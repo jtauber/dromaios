@@ -1,13 +1,13 @@
 import type { Dos33Disk } from "../../src/components/devices/dos33-disk.js";
 import { hex } from "./apple2-explorer.js";
 import { inspectDos33Track } from "./dos33-track.js";
+import { diskCharacters } from "./apple2-disk-bytes.js";
 
 export function diskByteDump(bytes: readonly number[], base: number, digits: number): string {
   const lines = [];
   for (let i = 0; i < bytes.length; i += 16) {
     const row = bytes.slice(i, i + 16);
-    const text = row.map(byte => { const c = byte & 0x7f; return c >= 32 && c < 127 ? String.fromCharCode(c) : "."; }).join("");
-    lines.push(`${hex(base + i, digits)}  ${row.map(byte => hex(byte, 2)).join(" ").padEnd(47)}  ${text}`);
+    lines.push(`${hex(base + i, digits)}  ${row.map(byte => hex(byte, 2)).join(" ").padEnd(47)}  ${diskCharacters(row)}`);
   }
   return lines.join("\n");
 }

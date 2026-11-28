@@ -94,3 +94,30 @@ export function dos33FileSectors(bytes: readonly number[], file: Dos33File): Dos
   }
   return result;
 }
+
+/** Resolve a byte in the mounted image using the logical sector numbers in each file's T/S lists. */
+export function dos33FileByteLookup(image: readonly number[], files: readonly Dos33File[]) {
+  type Allocation = { file: Dos33File; fileSector: number; header: number; length?: number };
+  const allocations = new Map<number, Allocation[]>();
+  for (const file of files) {
+    let sectors: Dos33FileSector[];
+    try { sectors = dos33FileSectors(image, file); }
+    catch { continue; } // A damaged file must not prevent inspection of the rest of the disk.
+    const first = sectors.find(s => s.fileSector === 0);
+    const header = file.type === "B" ? 4 : file.type === "A" || file.type === "I" ? 2 : 0;
+    let length: number | undefined;
+    if (first && header === 4) length = dos33BinaryHeader(image, first.index).length;
+    if (first && header === 2) length = dos33BasicLength(image, first.index);
+    for (const { index, fileSector } of sectors) {
+      if (fileSector === undefined) continue;
+      const owners = allocations.get(index) ?? [];
+      owners.push({ file, fileSector, header, length });
+      allocations.set(index, owners);
+    }
+  }
+  return (index: number, offset: number) => (allocations.get(index) ?? []).map(({ file, fileSector, header, length }) => {
+    const fileOffset = fileSector * 256 + offset, payload = fileOffset - header;
+    const payloadOffset = length !== undefined && payload >= 0 && payload < length ? payload : undefined;
+    return { name: file.name, fileOffset, payloadOffset };
+  });
+}

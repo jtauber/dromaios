@@ -88,10 +88,11 @@ searched its five cache slots, found them empty, and chose buffer 0 at
 in the command overrides the binary file’s header address, `$4400`.
 
 Continue to **Copy the doorway bytes**. In **Disk → DOS disk inspector**,
-select `BLOCK1` and **File sector 0**, then select **DOS sector read trace**
-and find the read into **$9853** from **T34 S0**. One view shows the mounted image
-and the other shows the 256 bytes DOS received. Follow the four bytes
-through these locations.
+select `BLOCK1` and **File sector 0 · T34 S0**. In the row beginning
+at `22070`, select the third byte, `DC`. The inspector shows file offset
+`$72`, payload offset `$6E`, and image offset `$22072`. Choose **Show DOS
+read** to keep that byte selected in the captured sector, then **Browse
+live RAM $98C5**. Follow the four bytes through these locations.
 
 | Where to look | Address of `DC 2B DC 71` |
 | --- | --- |

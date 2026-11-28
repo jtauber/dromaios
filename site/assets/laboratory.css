@@ -29,6 +29,10 @@
 :is([data-dos-inspector], [data-disk-set]) h2 { font: 600 14px/1.4 system-ui, sans-serif; }
 [data-dos-inspector] label { display: grid; grid-template-columns: 6.5em minmax(0, 1fr); align-items: start; gap: 6px; margin: 6px 0; }
 [data-dos-inspector] pre { overflow-x: auto; }
+.laboratory-page [data-dos-dump] button { padding: 0; border: 0; border-radius: 2px; background: transparent; font: inherit; }
+.laboratory-page [data-dos-dump] button:hover { background: #283f60; }
+.laboratory-page [data-dos-dump] button[aria-pressed=true] { background: #304e73; color: #eff6ff; }
+.laboratory-page [data-dos-dump] button:focus-visible { outline-offset: 0; }
 [data-dos-encoded] { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 8px; }
 [data-dos-encoded] summary { cursor: pointer; color: var(--accent); }
 [data-dos-encoded] > details { margin: 10px 0; }

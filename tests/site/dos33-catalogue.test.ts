@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { dos33Catalogue, dos33FileSectors } from "../../site/interactive/dos33-catalogue.js";
+import { dos33Catalogue, dos33FileByteLookup, dos33FileSectors } from "../../site/interactive/dos33-catalogue.js";
 
 function example() {
   const bytes = new Array<number>(143360).fill(0);
@@ -47,4 +47,23 @@ test("a binary file exposes its little-endian load address and length in file se
   const sectors = dos33FileSectors(bytes, dos33Catalogue(bytes).files[0]!);
   assert.match(sectors.find(s => s.fileSector === 0)!.detail, /load address \$6000 and length 300 bytes/);
   assert.doesNotMatch(sectors.find(s => s.fileSector === 2)!.detail, /binary header/);
+});
+
+test("sector bytes retain logical file positions across holes and payload offsets only within declared data", () => {
+  const image = example(), entry = 0x0810b;
+  image[entry + 2] = 4; // Binary, with 512 payload bytes and a hole at file sector 1.
+  image.splice(0xc500, 4, 0, 0x44, 0, 2);
+  const file = dos33Catalogue(image).files[0]!, lookup = dos33FileByteLookup(image, [file]);
+  const at = (fileOffset: number, payloadOffset?: number) => [{ name: "ANSWER", fileOffset, payloadOffset }];
+  assert.deepEqual(lookup(197, 3), at(3));
+  assert.deepEqual(lookup(197, 4), at(4, 0));
+  assert.deepEqual(lookup(197, 0x72), at(0x72, 0x6e));
+  assert.deepEqual(lookup(74, 3), at(0x203, 0x1ff));
+  assert.deepEqual(lookup(74, 4), at(0x204));
+  assert.deepEqual(lookup(198, 0x72), []); // The T/S list has no file-byte offset.
+
+  const basic = dos33FileByteLookup(image, [{ ...file, type: "A" }]); // Two-byte length prefix.
+  assert.deepEqual(basic(197, 2), at(2, 0));
+  const text = dos33FileByteLookup(image, [{ ...file, type: "T" }]);
+  assert.deepEqual(text(197, 2), at(2));
 });
