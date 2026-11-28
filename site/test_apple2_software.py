@@ -53,16 +53,19 @@ class SoftwareWalkthroughTests(unittest.TestCase):
         self.assertEqual(changed[2]["steps"][7]["address"], "4C44")
         self.assertEqual([changed[5]["steps"][i]["address"] for i in (2, 5)], ["7900", "7900"])
 
-    def test_open_door_stops_publish_the_bus_transfers_and_selected_dot(self):
+    def test_mystery_house_stops_publish_disk_and_picture_transfers_and_the_selected_dot(self):
         source = MYSTERY_HOUSE.read_text()
-        *_, door = software_walkthroughs(self.source, source)
-        self.assertEqual(door["id"], "mystery-house-door")
+        tours = {tour["id"]: tour for tour in software_walkthroughs(self.source, source)}
+        door = tours["mystery-house-door"]
         self.assertEqual([(s["address"], s["after"]["pc"], s["after"]["access"]) for s in door["steps"]], [
             ("7907", 0x790A, {"kind": "write", "address": 0x0839, "value": 2}),
             ("7A43", 0x7A45, {"kind": "read", "address": 0x7D71, "value": 0x71}),
             ("6BC6", 0x6BC8, {"kind": "write", "address": 0x2047, "value": 8}),
         ])
         self.assertEqual(door["steps"][2]["pixel"], [220, 64])
+        block = tours["mystery-house-block1"]
+        self.assertEqual([(s["address"], s["after"]["access"]["address"]) for s in block["steps"]],
+                         [("732D", 0x7347), ("BEEA", 0x7D71), ("727D", 0x08A1)])
         with self.assertRaises(ValueError):
             software_walkthroughs(source, source)
 

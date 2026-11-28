@@ -76,6 +76,42 @@ For example, `$0800` is also used by disk boot code before `ADVENTURE` arrives.
 The acceptance check verifies the entire loaded title and game binaries before
 treating either entry address as a software checkpoint.
 
+### Trace BLOCK1 from a cold boot
+
+Pause at the title prompt. In **Disassembly → Breakpoints**, add `0800`,
+queue `G` and Return, then press **Run**. When DOS hands control to
+`ADVENTURE` at `$0800`, remove the breakpoint. Select **Mystery House ·
+Load and reuse BLOCK1** in Walkthrough.
+Run to **Request BLOCK1**. To draw the front yard (picture 3), the game
+searched its five cache slots, found them empty, and chose buffer 0 at
+`$7D00`. At `$7330` its DOS command is ready to print. The `A$7D00`
+in the command overrides the binary file’s header address, `$4400`.
+
+Continue to **Copy the doorway bytes**. In **Disk → DOS disk inspector**,
+select `BLOCK1` and **File sector 0**, then select **DOS sector read trace**
+and find the read into **$9853** from **T34 S0**. One view shows the mounted image
+and the other shows the 256 bytes DOS received. Follow the four bytes
+through these locations.
+
+| Where to look | Address of `DC 2B DC 71` |
+| --- | --- |
+| File sector 0, DOS track 34, sector 0 | Sector offsets `$72–$75`, image offsets `$22072–$22075`. The four-byte DOS header makes `$72` payload offset `$6E`. |
+| DOS sector buffer at `$9853` | `$98C5–$98C8`. RWTS returned to `$B093` with the sector in RAM. |
+| Game buffer at `$7D00` | `$7D6E–$7D71`. For each byte, `LDA ($42),Y` at `$BEE8` read the DOS buffer and `STA ($48),Y` at `$BEEA` wrote the game buffer. |
+
+Resume to the yard prompt, enter `GO STAIRS`, and save at the closed-porch
+prompt. Restore that checkpoint and queue **one** `OPEN DOOR` with Return
+while paused. Run to **Reuse BLOCK1 on the porch**. The hit path at
+`$727D` stamps turn 3 into slot 0 at `$08A1`. The slot still holds block 1.
+Picture 2’s directory entry at `$5306` gives offset `$004E`, so the picture stream
+starts at `$7D4E`.
+
+With that same command in flight, switch to **Mystery House · Open the porch
+door**, select **Read the doorway edge**, and continue to **Light pixel
+(220,64)**. Resume to the prompt. The completed DOS read trace stays empty
+throughout the replay. The acceptance test also checks every CPU access to
+the slot-6 Disk II switches during the command.
+
 ## Repeat an experiment
 
 Pause at the first yard prompt and save a state named **Mystery House — yard**.
@@ -224,6 +260,9 @@ The initial Space acknowledges the notice without queuing an extra Return.
     "sha256": "2e3258aabbf2ee97a67f520d011bb3b235cfd245b4373690404f922f92143196"
   },
   "stops": {
+    "blockCommandReady": { "address": 29485, "bytes": [141, 71, 115] },
+    "copyBlockByte": { "address": 48874, "bytes": [145, 72] },
+    "stampCacheHit": { "address": 29309, "bytes": [145, 133] },
     "selectPicture": { "address": 30983, "bytes": [141, 57, 8] },
     "readEdge": { "address": 31299, "bytes": [177, 117] },
     "lightPixel": { "address": 27590, "bytes": [145, 38] }
@@ -258,6 +297,37 @@ The initial Space acknowledges the notice without queuing an extra Return.
         "after": {"pc": 27592, "access": {"kind": "write", "address": 8263, "value": 8}},
         "inspect": [{"label": "Screen byte", "space": "ram", "address": 8263}, {"label": "Row pointer", "space": "ram", "address": 38}],
         "pixel": [220, 64]
+      }
+    ]
+  }, {
+    "id": "mystery-house-block1",
+    "title": "Mystery House · Load and reuse BLOCK1",
+    "setup": "Cold boot Mystery House. Pause at the title prompt, add a Disassembly breakpoint at 0800, queue G and Return, and press Run. Remove the breakpoint when DOS enters ADVENTURE. For the last stop, restore the closed-porch checkpoint.",
+    "requires": ["stops.blockCommandReady", "stops.stampCacheHit", "stops.selectPicture"],
+    "steps": [
+      {
+        "title": "Request BLOCK1", "stop": "stops.blockCommandReady", "limit": 4000000,
+        "prepare": "Run from the ADVENTURE entry. The front yard needs picture 3, which shares BLOCK1 with both porch pictures.",
+        "observe": "All five cache slots missed. The last address digit of the BLOAD command is in place. The JSR at $7330 will print it for DOS, selecting buffer 0 at $7D00.",
+        "when": [{"address": 2105, "bytes": [3]}, {"address": 2185, "bytes": [1]}, {"address": 29613, "bytes": [0]}],
+        "after": {"pc": 29488, "access": {"kind": "write", "address": 29511, "value": 176}},
+        "inspect": [{"label": "DOS command", "space": "ram", "address": 29491}, {"label": "Cache slots", "space": "ram", "address": 2209}]
+      },
+      {
+        "title": "Copy the doorway bytes", "stop": "stops.copyBlockByte", "limit": 6000000,
+        "prepare": "Continue from the request. DOS looks up BLOCK1 and reads its first file sector.",
+        "observe": "The DOS sector read trace shows T34 S0 returned at $9853. Offsets $72–$75 hold DC 2B DC 71. DOS has just copied the last of these four bytes to $7D71.",
+        "when": [{"address": 2105, "bytes": [3]}, {"address": 2185, "bytes": [1]}, {"address": 39109, "bytes": [220, 43, 220, 113]}],
+        "after": {"pc": 48876, "access": {"kind": "write", "address": 32113, "value": 113}},
+        "inspect": [{"label": "Bytes in DOS buffer", "space": "ram", "address": 39109}, {"label": "Bytes in game buffer", "space": "ram", "address": 32110}]
+      },
+      {
+        "title": "Reuse BLOCK1 on the porch", "stop": "stops.stampCacheHit", "limit": 200000,
+        "prepare": "Restore the closed-porch checkpoint. With Inspect off and execution paused, enter OPEN DOOR and press Return once.",
+        "observe": "FINDBUF found block 1 in slot 0 and stamped turn 3 at $08A1. Picture 2 starts at $7D4E. Continue with Read the doorway edge in the open-door walkthrough without typing another command.",
+        "when": [{"address": 2105, "bytes": [2]}, {"address": 2185, "bytes": [1, 78, 0]}, {"address": 2211, "bytes": [1]}],
+        "after": {"pc": 29311, "access": {"kind": "write", "address": 2209, "value": 3}},
+        "inspect": [{"label": "Slot 0", "space": "ram", "address": 2209}, {"label": "Picture 2 directory entry", "space": "ram", "address": 21254}]
       }
     ]
   }],

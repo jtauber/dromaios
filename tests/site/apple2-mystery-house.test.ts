@@ -13,7 +13,7 @@ import { families } from "../../src/components/cpus/semantics/generated/6502.js"
 import { instructionCatalogue6502 } from "../../site/6502-instruction-catalogue.js";
 import { apple2HiresFrame } from "../../site/interactive/apple2-screen.js";
 import { encodeApple2SavedState, prepareApple2SavedState } from "../../site/interactive/apple2-saved-state.js";
-import { dos33Catalogue, dos33FileSectors } from "../../site/interactive/dos33-catalogue.js";
+import { dos33BinaryHeader, dos33Catalogue, dos33FileSectors } from "../../site/interactive/dos33-catalogue.js";
 import { createDos33ReadTrace } from "../../site/interactive/dos33-reads.js";
 import type { Cpu6502StepRecord } from "../../src/components/cpus/generated/6502-cpu.js";
 
@@ -30,12 +30,20 @@ function record(path: string): unknown {
 const media = record("src/machines/6502/apple2.md") as Apple2Media;
 const guide = record("docs/software/mystery-house.md") as {
   stops: Record<string, SoftwareBytes>;
-  walkthroughs: readonly { steps: readonly (Omit<SoftwareCheckpoint, "address" | "bytes" | "after"> & {
+  walkthroughs: readonly { id: string; steps: readonly (Omit<SoftwareCheckpoint, "address" | "bytes" | "after"> & {
     stop: string; after: NonNullable<SoftwareCheckpoint["after"]>;
   })[] }[];
   disk: Identity; title: Identity & { dotsSha256: string }; adventure: Identity; scenes: readonly Scene[];
   savedGame: Identity & { address: number; track: number; sectors: readonly number[] }; continuation: Scene;
 };
+function checkpoints(id: string) {
+  const tour = guide.walkthroughs.find(tour => tour.id === id)!;
+  return tour.steps.map(step => {
+    const { address, bytes } = guide.stops[step.stop.slice("stops.".length)]!;
+    return { ...step, address: address.toString(16), bytes };
+  });
+}
+type Observer = (record: Cpu6502StepRecord) => void;
 const hash = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 function file(path: string) {
   const bytes = new Uint8Array(readFileSync(path));
@@ -54,6 +62,9 @@ test("Mystery House opens, replays a checkpoint, and restores a game from an exp
   assert.ok(rom.bootstrap, "Boot needs the 20 KiB container's slot-6 firmware");
   const disk = await readApple2Disk(selected, media.disk, "writable-copy");
   let session = createApple2Session(rom.image, { bootstrap: rom.bootstrap, image: disk.disk });
+  const instructions = instructionCatalogue6502(Object.values(families).flat());
+  const [requestBlock, copyEdge, cacheHit] = checkpoints("mystery-house-block1");
+  assert.ok(requestBlock && copyEdge && cacheHit);
   async function checkpoint(name: string): Promise<void> {
     const directory = process.env.APPLE2_MYSTERY_HOUSE_CHECKPOINTS;
     if (!directory) return;
@@ -82,7 +93,7 @@ test("Mystery House opens, replays a checkpoint, and restores a game from an exp
     assert.deepEqual(displayed.slice(0, 160).flat(), [...dots]);
     assert.ok(displayed.slice(160).every(row => row === undefined), "Mixed mode leaves four rows for text");
   }
-  function runUntil(done: (pc: number) => boolean, limit: number, observe?: (step: Cpu6502StepRecord) => void): void {
+  function runUntil(done: (pc: number) => boolean, limit: number, observe?: Observer): void {
     for (let i = 0; i < limit; i++) {
       const step = session.step();
       assert.equal(step.outcome, "executed");
@@ -91,14 +102,14 @@ test("Mystery House opens, replays a checkpoint, and restores a game from an exp
     }
     assert.fail(`No stop after ${limit} instructions at $${session.machine.cpu.snapshot().pc.toString(16)}:\n${text()}`);
   }
-  function waitForInput(limit = 10_000_000): void {
+  function waitForInput(limit = 10_000_000, observe?: Observer): void {
     let polls = 0;
     runUntil(pc => {
       // Stop just before KEYIN2 reads the keyboard, after the final queued key
       // has returned through ROM/DOS and the next input wait has begun.
       if (pc === 0xfd21 && !session.pendingInput && !session.machine.keyboard.snapshot().strobe) polls++;
       return polls === 10;
-    }, limit);
+    }, limit, observe);
   }
   function checkScene(scene: Scene): void {
     assert.equal(session.machine.ram.read(0x852), scene.room);
@@ -122,16 +133,56 @@ test("Mystery House opens, replays a checkpoint, and restores a game from an exp
     assert.match(text(), /ENTER G FOR GAME OR I FOR INSTRUCTIONS/);
     checkPicture(guide.title.dotsSha256);
   }
-  function enterGame(): void {
+  function enterGame(observe?: Observer): void {
     session.send(apple2Input(guide.scenes[0]!.command));
     runUntil(pc => pc === 0x0800, 80_000_000);
     assert.equal(hash(bytes(0x0800, guide.adventure.bytes)), guide.adventure.sha256);
-    waitForInput(20_000_000);
+    waitForInput(20_000_000, observe);
     checkScene(guide.scenes[0]!);
   }
   await t.test("cold boot reaches the notice, then executes the loaded title program", bootToTitle);
   await checkpoint("title");
-  await t.test("DOS BRUN loads the exact game binary and draws the front yard", enterGame);
+  await t.test("cold-start DOS supplies the BLOCK1 doorway bytes from track 34 sector 0 to the game buffer", () => {
+    const image = [...disk.disk.exportImage()], block = dos33Catalogue(image).files.find(f => f.name === "BLOCK1");
+    assert.ok(block && block.type === "B");
+    const sectors = dos33FileSectors(image, block), data = sectors.filter(s => s.fileSector !== undefined);
+    assert.deepEqual(data.map(s => s.index), [34 * 16, 16 * 16 + 15, 16 * 16 + 14, 16 * 16 + 13]);
+    const first = data[0]!.index, sector = image.slice(first * 256, (first + 1) * 256);
+    const header = dos33BinaryHeader(image, first);
+    assert.deepEqual(header, { address: 0x4400, length: 874 });
+    assert.deepEqual(sector.slice(0x72, 0x76), [220, 43, 220, 113]);
+
+    const trace = createDos33ReadTrace(), transfer = { track: 34, sector: 0, buffer: 0x9853 };
+    const milestones: string[] = [], copied: number[][] = [];
+    enterGame(step => {
+      trace.observe(session.machine, step);
+      if (step.after.pc === requestBlock.after.pc && softwareCheckpointMatches(session.machine, requestBlock, step, instructions)) {
+        assert.equal(String.fromCharCode(...bytes(0x7333, 22).map(b => b & 0x7f)), "\x04BLOAD BLOCK1 ,A$7D00\r");
+        milestones.push("request");
+      }
+      if (step.after.pc === 0xb093 && trace.matches(transfer)) {
+        assert.deepEqual(trace.reads.at(-1)!.bytes, sector); // All 256 bytes at the successful RWTS return.
+        assert.deepEqual([...bytes(0x98c5, 4)], [220, 43, 220, 113]);
+        assert.deepEqual([...bytes(0x7d6e, 4)], [0, 0, 0, 0]);
+        milestones.push("sector");
+      }
+      const pc = step.before.pc;
+      if ((pc === 0xbee8 || pc === 0xbeea) && milestones.at(-1) === "sector") {
+        for (const a of step.accesses) {
+          const source = a.kind === "read" && a.address >= 0x98c5 && a.address <= 0x98c8;
+          const destination = a.kind === "write" && a.address >= 0x7d6e && a.address <= 0x7d71;
+          if (source || destination) copied.push([pc, a.address, a.value]);
+        }
+      }
+      if (step.after.pc === copyEdge.after.pc && softwareCheckpointMatches(session.machine, copyEdge, step, instructions)) {
+        milestones.push("copy");
+      }
+    });
+    assert.deepEqual(milestones, ["request", "sector", "copy"]);
+    assert.deepEqual(copied, [220, 43, 220, 113].flatMap((b, i) => [[0xbee8, 0x98c5 + i, b], [0xbeea, 0x7d6e + i, b]]));
+    const payload = data.flatMap(s => image.slice(s.index * 256, (s.index + 1) * 256)).slice(4, 4 + header.length);
+    assert.deepEqual([...bytes(0x7d00, header.length)], payload);
+  });
   await checkpoint("yard");
   await t.test("a serialized yard checkpoint replays GO STAIRS with identical hardware and input state", async () => {
     const saved = await encodeApple2SavedState({ machine: "apple2-plus", name: "Mystery House — yard",
@@ -156,22 +207,24 @@ test("Mystery House opens, replays a checkpoint, and restores a game from an exp
     assert.deepEqual(dot.selected, { x, bit: 3, address: 0x2047, byte: 0 });
     assert.equal(dot.rgb, 0);
     const changed = watchApple2HiresPixel(ram, video, x, y, false);
-    const image = [...session.machine.disk.exportImage()], block = dos33Catalogue(image).files.find(f => f.name === "BLOCK1");
-    assert.ok(block && block.type === "B");
-    const first = dos33FileSectors(image, block).find(s => s.fileSector === 0)!;
-    const payload = first.index * 256 + 4; // Skip the DOS binary header.
     assert.deepEqual([...bytes(0x5306, 3)], [1, 0x4e, 0]); // Picture 2's directory entry.
-    assert.deepEqual(image.slice(payload + 0x6e, payload + 0x72), [220, 43, 220, 113]);
     assert.deepEqual([...bytes(0x7d6e, 4)], [220, 43, 220, 113]);
     assert.equal(ram.read(0x839), 1);
-    const instructions = instructionCatalogue6502(Object.values(families).flat());
+    assert.deepEqual([...bytes(0x8a1, 4)], [2, 0, 1, 0]); // Last-used turn and block number in slot 0.
+    const diskTrace = createDos33ReadTrace();
+    let controllerAccesses = 0;
+    const observeDisk: Observer = step => {
+      diskTrace.observe(session.machine, step);
+      for (const a of step.accesses) if (a.address >= 0xc0e0 && a.address <= 0xc0ef) controllerAccesses++;
+    };
     const hits: number[] = [], reads: number[][] = [], lit: number[] = [];
     session.send(apple2Input(guide.scenes[2]!.command));
-    for (const authored of guide.walkthroughs[0]!.steps) {
-      const signature = guide.stops[authored.stop.slice("stops.".length)]!;
-      const stop = { ...authored, address: signature.address.toString(16), bytes: signature.bytes };
+    const [select, edge, light] = checkpoints("mystery-house-door");
+    assert.ok(select && edge && light);
+    for (const stop of [select, cacheHit, edge, light]) {
       let reached = false;
       runUntil(() => reached, stop.limit, step => {
+        observeDisk(step);
         const pc = step.before.pc;
         if (pc === 0x7a08 || pc === 0x7a43) {
           for (const a of step.accesses) if (a.kind === "read" && a.address >= 0x7d6e && a.address <= 0x7d71) {
@@ -183,13 +236,16 @@ test("Mystery House opens, replays a checkpoint, and restores a game from an exp
         if (reached) hits.push(pc);
       });
     }
-    assert.deepEqual(hits, [0x7907, 0x7a43, 0x6bc6]);
+    assert.deepEqual(hits, [0x7907, 0x727d, 0x7a43, 0x6bc6]);
     assert.deepEqual(reads, [[0x7a08, 0x7d6e, 220], [0x7a43, 0x7d6f, 43],
       [0x7a08, 0x7d70, 220], [0x7a43, 0x7d71, 113]]);
     assert.deepEqual(lit, [0x6bc6]); assert.equal(ram.read(0x2047), 8);
     assert.equal(apple2HiresPixel(ram, video, x, y, false)!.rgb, 0xff44fd);
     assert.equal(apple2HiresPixel(ram, video, x, y, true)!.rgb, 0x00c800);
-    waitForInput(); checkScene(guide.scenes[2]!);
+    waitForInput(10_000_000, observeDisk); checkScene(guide.scenes[2]!);
+    assert.deepEqual([...bytes(0x8a1, 4)], [3, 0, 1, 0]);
+    assert.deepEqual(diskTrace.reads, []);
+    assert.equal(controllerAccesses, 0, "OPEN DOOR must reach its next command prompt without touching the Disk II controller");
     assert.deepEqual(session.snapshot(), open);
   });
   for (const scene of guide.scenes.slice(3)) await t.test(scene.name, () => command(scene));
