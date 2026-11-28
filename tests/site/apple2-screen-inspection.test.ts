@@ -4,7 +4,8 @@ import { Cpu6502 } from "../../src/components/cpus/generated/6502-cpu.js";
 import { create6502Apple2 } from "../../src/machines/generated/6502/apple2.js";
 import { Apple2Video } from "../../src/components/devices/generated/apple2-video.js";
 import { Ram } from "../../src/components/memory/ram.js";
-import { apple2LoresPixel, apple2ScreenCell, apple2RasterTarget, createApple2ScreenWrites, watchApple2LoresPixel } from "../../site/interactive/apple2-screen-inspection.js";
+import { apple2HiresPixel, watchApple2HiresPixel, apple2LoresPixel, apple2ScreenCell, apple2RasterTarget, createApple2ScreenWrites, watchApple2LoresPixel } from "../../site/interactive/apple2-screen-inspection.js";
+import { apple2RasterFrame } from "../../site/interactive/apple2-raster.js";
 import { compareApple2Screens } from "../../site/interactive/apple2-state-comparison.js";
 import { createApple2Session } from "../../site/interactive/apple2-session.js";
 import { pixelColour } from "../../site/interactive/screen-comparison.js";
@@ -28,12 +29,56 @@ test("saved screen comparison honours flash, mixed rows, and the monitor palette
   assert.equal(colour.changed.length, 28);
   assert.deepEqual([pixelColour(colour.before, dot), pixelColour(colour.after, dot)], [0xd00030, 0x000080]);
   assert.deepEqual(compareApple2Screens(saved, current, false, false, true).changed, []);
-  assert.deepEqual(apple2RasterTarget(video, 13, 15), { x: 1, y: 3, label: "pixel (1,3)" });
+  assert.deepEqual(apple2RasterTarget(video, 13, 15), { x: 13, y: 15, label: "pixel (1,3)" });
   ram.write(video.textAddress(20, 2), 0x41);
   const blinking = session.snapshot();
   assert.equal(compareApple2Screens(blinking, blinking, true, false, false).changed.length, 7 * 8);
-  assert.deepEqual(apple2RasterTarget(video, 14, 167), { x: 2, y: 40, label: "cell (2,20)" });
-  video.write(7, 0); assert.equal(apple2RasterTarget(video, 7, 12), undefined);
+  assert.deepEqual(apple2RasterTarget(video, 14, 167), { x: 14, y: 167, label: "cell (2,20)" });
+  video.write(7, 0); assert.deepEqual(apple2RasterTarget(video, 7, 12), { x: 7, y: 12, label: "pixel (7,12)" });
+});
+
+test("HIRES pixel stops follow the rendered pair across $2000/$2001 or just the selected monochrome dot", () => {
+  const { ram, video } = createApple2Session().machine;
+  video.write(0, 0); video.write(7, 0);
+  ram.write(0x2000, 0x40);
+  const read = (x: number, mono: boolean) => apple2HiresPixel(ram, video, x, 0, mono)!;
+  const colour = watchApple2HiresPixel(ram, video, 6, 0, false), mono = watchApple2HiresPixel(ram, video, 6, 0, true);
+  assert.deepEqual(read(6, false).selected, { x: 6, address: 0x2000, bit: 6, byte: 0x40 });
+  assert.deepEqual(read(6, false).partner, { x: 7, address: 0x2001, bit: 0, byte: 0 });
+  assert.equal(read(6, true).partner, undefined);
+  const rgb = (x: number, m: boolean) => pixelColour(apple2RasterFrame(ram, video, false, m), x);
+  for (const [first, second, expected] of [
+    [0x40, 0x80, 0xff44fd], [0xc0, 0x80, 0x14cffd], [0xc0, 0x81, 0xffffff], [0x80, 0x81, 0xff6a3c], [0, 1, 0x14f53c],
+  ] as const) {
+    const before = read(6, false).rgb, lit = read(6, true).rgb;
+    ram.write(0x2000, first); ram.write(0x2001, second);
+    const colourHit = colour(), monoHit = mono();
+    assert.equal(colourHit?.before.rgb, before === expected ? undefined : before);
+    assert.equal(colourHit?.after?.rgb, before === expected ? undefined : expected);
+    const green = first & 0x40 ? 0x00c800 : 0;
+    assert.equal(monoHit?.after?.rgb, lit === green ? undefined : green);
+    for (const x of [6, 7]) {
+      assert.equal(read(x, false).rgb, expected); assert.equal(rgb(x, false), expected);
+      assert.equal(read(x, true).rgb, rgb(x, true));
+    }
+  }
+  video.write(5, 0);
+  assert.equal(colour()?.after?.selected.address, 0x4000); assert.equal(mono(), undefined);
+  video.write(1, 0); const left = colour(); assert.ok(left); assert.equal(left.after, undefined);
+});
+
+test("HIRES inspection matches the raster throughout a mixed page and yields text rows to the cell inspector", () => {
+  const { ram, video } = createApple2Session().machine;
+  video.write(0, 0); video.write(3, 0); video.write(5, 0); video.write(7, 0);
+  for (let i = 0; i < 0x2000; i++) ram.write(0x4000 + i, (i * 73 + (i >> 6)) & 0xff);
+  for (const mono of [false, true]) {
+    const frame = apple2RasterFrame(ram, video, false, mono);
+    for (const y of [0, 7, 8, 63, 64, 159]) for (let x = 0; x < 280; x++) {
+      assert.equal(apple2HiresPixel(ram, video, x, y, mono)!.rgb, pixelColour(frame, 280 * y + x));
+    }
+    assert.equal(apple2HiresPixel(ram, video, 0, 160, mono), undefined);
+    assert.equal(apple2HiresPixel(ram, video, 280, 0, mono), undefined);
+  }
 });
 
 test("the one-shot LORES stop ignores the other nibble and equivalent monochrome colours, and follows page switches", () => {

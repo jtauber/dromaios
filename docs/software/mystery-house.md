@@ -89,6 +89,22 @@ permission. It is a laboratory checkpoint, distinct from the game's `SAVE GAME`
 command below. Later puzzles, winning, and alternate disk versions remain
 outside this acceptance pass.
 
+### Catch the instruction that draws the open door
+
+At the closed-porch prompt after `GO STAIRS`, pause and save a state.
+Run `OPEN DOOR` to the next prompt, pause, and compare the screen with the
+closed porch in **Saved states**. Click the highlighted dot at `(220,64)`
+on the right edge of the open door. **Inspect** shows bit 3 of `$2047`.
+In colour, the dot and its neighbour at `(221,64)` share a violet pair.
+In monochrome, only the first dot lights.
+
+Restore the closed porch. With execution still paused, press Escape on the
+screen to return to typing, enter `OPEN DOOR` and press Return. Turn
+**Inspect** back on and choose **Run until this pixel changes**. The game
+stops just after `STA ($26),Y` at `$6BC6` writes `$08` to the previously
+zero byte. Follow `$2047` to Memory or `$6BC6` to Disassembly. Run again
+to finish drawing the open porch.
+
 ## Save a game and resume after a fresh boot
 
 At the hall prompt, enter `SAVE GAME` and wait for the next `ENTER COMMAND?`.

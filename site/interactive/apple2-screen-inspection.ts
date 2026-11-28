@@ -4,14 +4,46 @@ import type { DebugLocation } from "./instruction-debugger.js";
 import type { Apple2MemoryChange } from "./apple2-inspection.js";
 import { apple2MemoryCharacter } from "./apple2-memory-characters.js";
 import type { IntegerPlot } from "./apple2-integer-plot.js";
-import { apple2LoresPalette } from "./apple2-raster.js";
+import { apple2HiresPalette, apple2LoresPalette } from "./apple2-raster.js";
 import { hex } from "./apple2-explorer.js";
 
-/** Screen Inspect uses a 40 × 48 grid. A text cell spans two of its rows. */
-export function apple2RasterTarget(video: Apple2Video, dotX: number, dotY: number) {
-  const x = Math.floor(dotX / 7), y = Math.floor(dotY / 4), row = y >> 1;
-  if (video.visibleRow(row)) return { x, y: row * 2, label: `cell (${x},${row})` };
-  if (video.visibleLoresRow(y)) return { x, y, label: `pixel (${x},${y})` };
+/** Keep the raster position when moving from a checkpoint comparison to the live display. */
+export function apple2RasterTarget(video: Apple2Video, x: number, y: number) {
+  if (!Number.isInteger(x) || x < 0 || x >= 280 || !Number.isInteger(y) || y < 0 || y >= 192) return undefined;
+  const column = Math.floor(x / 7), row = Math.floor(y / 8);
+  if (video.visibleRow(row)) return { x, y, label: `cell (${column},${row})` };
+  if (video.visibleHiresRow(y)) return { x, y, label: `pixel (${x},${y})` };
+  return { x, y, label: `pixel (${column},${Math.floor(y / 4)})` };
+}
+
+type DisplayRam = { read(address: number): number };
+
+/** The colour monitor groups two dots; the monochrome monitor resolves each bit separately. */
+export function apple2HiresPixel(ram: DisplayRam, video: Apple2Video, x: number, y: number, monochrome: boolean) {
+  if (!Number.isInteger(x) || x < 0 || x >= 280 || !Number.isInteger(y) || y < 0 || y >= 192 || !video.visibleHiresRow(y)) return undefined;
+  const address = video.hiresAddress(y, Math.floor(x / 7)), byte = ram.read(address);
+  const selected = { x, address, bit: x % 7, byte };
+  const page = video.snapshot().page2 ? 2 : 1, palette = apple2HiresPalette(monochrome);
+  if (monochrome) return { x, y, page, selected, rgb: palette[(byte >> selected.bit) & 1]! };
+
+  const otherX = x ^ 1, otherAddress = video.hiresAddress(y, Math.floor(otherX / 7));
+  const partner = { x: otherX, address: otherAddress, bit: otherX % 7, byte: otherAddress === address ? byte : ram.read(otherAddress) };
+  // Both dots can share a byte. At a boundary the even and odd dots supply their own bytes and phases.
+  const even = x % 2 === 0 ? selected : partner, odd = x % 2 === 0 ? partner : selected;
+  const colour = video.hiresPairColour(even.byte, odd.byte, Math.floor((x % 14) / 2));
+  return { x, y, page, selected, partner, rgb: palette[colour]! };
+}
+
+export function watchApple2HiresPixel(ram: DisplayRam, video: Apple2Video, x: number, y: number, monochrome: boolean) {
+  const sample = () => apple2HiresPixel(ram, video, x, y, monochrome);
+  const first = sample();
+  if (!first) throw new Error("Select a visible high-resolution pixel.");
+  let previous = first;
+  return () => {
+    const current = sample(), before = previous;
+    if (current) previous = current;
+    if (current?.rgb !== before.rgb) return { before, after: current };
+  };
 }
 
 /** Read physical display RAM through the video specification's views, never the guest bus. */

@@ -292,9 +292,9 @@ function traceKaleidoscope(session: ReturnType<typeof createApple2Session>, repl
         const { changed } = compareApple2Screens(saved, session.snapshot(), false, false, false);
         assert.deepEqual(changed, Array.from({ length: 28 }, (_, i) => (12 + Math.floor(i / 7)) * 280 + 7 + i % 7));
         const dot = changed[0]!, target = apple2RasterTarget(video, dot % 280, Math.floor(dot / 280))!;
-        assert.deepEqual([target.x, target.y], [1, 3]);
+        assert.deepEqual(target, { x: 7, y: 12, label: "pixel (1,3)" });
         replay.restore(saved);
-        const restored = replay.machine, until = watchApple2LoresPixel(restored.ram, restored.video, target.x, target.y, false);
+        const restored = replay.machine, until = watchApple2LoresPixel(restored.ram, restored.video, x, y, false);
         for (let steps = 0; ; steps++) {
           assert.ok(steps < 100_000, "The selected pixel must change on replay");
           const record = replay.step();

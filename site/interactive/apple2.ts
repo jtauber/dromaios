@@ -8,7 +8,6 @@ import { createMachineSound } from "./machine-sound-view.js";
 import { createExecutionIntervalView } from "./execution-interval-view.js";
 import { createApple2Session, apple2ControlKey, apple2ScreenKey, apple2Input } from "./apple2-session.js";
 import { createApple2ScreenInspector } from "./apple2-screen-inspector-view.js";
-import { watchApple2LoresPixel } from "./apple2-screen-inspection.js";
 import { createApple2Screen } from "./apple2-screen-view.js";
 import { readApple2Disk } from "./apple2-media.js";
 import type { Apple2RomFile, Apple2DiskMode } from "./apple2-media.js";
@@ -146,7 +145,7 @@ export function mountApple2(root: HTMLElement, showPanel: (id: string) => void =
       screenInspector?.observe(record, before, writes);
       // Complete manual stepping before its single refresh, preserving sample-based highlights.
       if (!execution.running) pauseBeforeStep(record.after);
-      return { record, romMapped };
+      return { record, romMapped, caller: before };
     },
     canStep: () => session.hasFirmware && !selecting,
     pauseBeforeStep,
@@ -155,15 +154,17 @@ export function mountApple2(root: HTMLElement, showPanel: (id: string) => void =
   });
   const explorer = createApple2Explorer(root, () => session.machine, () => { message.textContent = ""; execution.run(); }, shouldUpdate, {
     memoryAddress: () => inspection.memoryAddress, browseMemory: address => inspection.browseMemory(address), browse: navigation.browse,
-    inspectPixel,
+    inspectPixel: (column, row) => inspectPixel(column * 7, row * 4),
     browseDiskSector: (track, sector) => diskInspector?.browseSector(track, sector),
   }, diskInspector?.trace);
   const screenInspector = createApple2ScreenInspector(root, () => session.machine, {
     memory: address => navigation.browse("memory", address),
     watch: address => inspection.watchMemory(address, "write"), code: explorer.browseCode,
-    runUntilPixelChanges: (x, y) => action(() => {
-      const { ram, video } = session.machine, changed = watchApple2LoresPixel(ram, video, x, y, monochrome.checked);
-      explorer.stepUntil(() => changed(execution.records.at(-1)!.record.before.pc));
+    runUntilPixelChanges: boundary => action(() => {
+      explorer.stepUntil(() => {
+        const { record, caller } = execution.records.at(-1)!;
+        return boundary(record, caller);
+      });
       message.textContent = ""; execution.run();
     }),
   });

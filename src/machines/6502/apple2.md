@@ -755,6 +755,16 @@ runs the exact published program through Applesoft, checks independently
 specified byte patterns and every displayed colour pair, and exercises page
 and mode changes without modifying the firmware.
 
+In the laboratory, **Inspect** shows which bits supply a high-resolution
+dot. Select `(6,0)` on page one. Its bit is the last dot in `$2000`
+(bit 6), and the next dot uses bit 0 of `$2001`. With `$40` and `$00`
+in those bytes the pair appears violet. A store of `$01` to `$2001`
+makes the pair white, so **Run until this pixel changes** catches the
+store even when you select the left dot. Switch to **Monochrome** and
+the same left dot stays green throughout that store. The inspector links
+each contributing byte to Memory and the instruction at a pixel stop to
+Disassembly.
+
 ## Booting DOS 3.3
 
 The Disk II controller leaves much of the work to software. Its small slot ROM

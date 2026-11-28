@@ -7,6 +7,7 @@ import { romImages } from "../../src/machines/generated/6502/apple2.js";
 import { readApple2Rom, readApple2Disk } from "../../site/interactive/apple2-media.js";
 import type { Apple2Media } from "../../site/interactive/apple2-media.js";
 import { createApple2Session, apple2Input } from "../../site/interactive/apple2-session.js";
+import { apple2HiresPixel, watchApple2HiresPixel } from "../../site/interactive/apple2-screen-inspection.js";
 import { apple2HiresFrame } from "../../site/interactive/apple2-screen.js";
 import { encodeApple2SavedState, prepareApple2SavedState } from "../../site/interactive/apple2-saved-state.js";
 import { dos33Catalogue, dos33FileSectors } from "../../site/interactive/dos33-catalogue.js";
@@ -136,7 +137,32 @@ test("Mystery House opens, replays a checkpoint, and restores a game from an exp
     command(guide.scenes[1]!);
     assert.deepEqual(session.snapshot(), porch);
   });
-  for (const scene of guide.scenes.slice(2)) await t.test(scene.name, () => command(scene));
+  await t.test("restoring the closed porch and replaying OPEN DOOR catches the first write that lights the doorway", async () => {
+    const closed = await encodeApple2SavedState({ machine: "apple2-plus", name: "Closed porch",
+      savedAt: "2026-11-28T00:00:00Z", diskName: "mystery-house.dsk", flash: false, state: session.snapshot() });
+    command(guide.scenes[2]!);
+    const open = session.snapshot();
+    session = (await prepareApple2SavedState(closed, rom.image, media)).session;
+    const { ram, video } = session.machine, x = 220, y = 64;
+    const dot = apple2HiresPixel(ram, video, x, y, false)!;
+    assert.deepEqual(dot.selected, { x, bit: 3, address: 0x2047, byte: 0 });
+    assert.equal(dot.rgb, 0);
+    const changed = watchApple2HiresPixel(ram, video, x, y, false);
+    session.send(apple2Input(guide.scenes[2]!.command));
+    let hit = false;
+    runUntil(() => hit, 300_000, step => {
+      const change = changed();
+      if (!change) return;
+      assert.equal(change.after?.rgb, 0xff44fd);
+      assert.equal(apple2HiresPixel(ram, video, x, y, true)!.rgb, 0x00c800);
+      assert.deepEqual([step.before.pc, step.instruction.bytes, step.after.pc], [0x6bc6, [0x91, 0x26], 0x6bc8]);
+      assert.deepEqual(step.accesses.filter(a => a.kind === "write"), [{ kind: "write", address: 0x2047, value: 0x08 }]);
+      hit = true;
+    });
+    waitForInput(); checkScene(guide.scenes[2]!);
+    assert.deepEqual(session.snapshot(), open);
+  });
+  for (const scene of guide.scenes.slice(3)) await t.test(scene.name, () => command(scene));
 
   await t.test("SAVE GAME writes every byte to disk; a cold RESTORE GAME returns to the hall and allows EAST", async () => {
     assert.equal(hash(session.machine.disk.exportImage()), guide.disk.sha256, "Opening play must not change the disk");

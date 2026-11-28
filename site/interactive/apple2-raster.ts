@@ -25,6 +25,10 @@ export function apple2LoresPalette(monochrome: boolean) {
   return monochrome ? monochromeLoresColours : loresColours;
 }
 
+export function apple2HiresPalette(monochrome: boolean) {
+  return monochrome ? monochromeHiresColours : hiresColours;
+}
+
 /** Compose bitmap text and decoded graphics on the native 280×192 raster. */
 export function apple2RasterFrame(ram: { read(address: number): number }, video: Apple2Video, flash: boolean, monochrome = false) {
   const width = 280, height = 192;
@@ -43,8 +47,7 @@ export function apple2RasterFrame(ram: { read(address: number): number }, video:
 
   const hires = video.snapshot().hires;
   const graphics = hires ? apple2HiresFrame(ram, video, monochrome) : apple2LoresFrame(ram, video);
-  const hiresPalette = monochrome ? monochromeHiresColours : hiresColours;
-  const colours = hires ? hiresPalette : apple2LoresPalette(monochrome);
+  const colours = hires ? apple2HiresPalette(monochrome) : apple2LoresPalette(monochrome);
   const hiresDotWidth = monochrome ? 1 : 2;
   const blockWidth = hires ? hiresDotWidth : 7, blockHeight = hires ? 1 : 4;
   graphics.forEach((row, y) => row?.forEach((colour, x) => {
