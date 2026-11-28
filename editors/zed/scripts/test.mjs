@@ -48,7 +48,7 @@ for (const [text, category] of [
   ['external', 'keyword'], ['sha256', 'keyword'], ['clock', 'keyword'],
   ['1.023', 'number'], ['MHz', 'type'],
   ['window', 'keyword'], ['read', 'keyword'], ['write', 'keyword'], ['discard', 'keyword'],
-  ['offset', 'keyword'], ['when', 'keyword'], ['and', 'keyword'], ['ramRead', 'property'],
+  ['offset', 'keyword'], ['mirror', 'keyword'], ['stride', 'keyword'], ['when', 'keyword'], ['and', 'keyword'], ['ramRead', 'property'],
   ['378ba00c86a64cca49cedaca7de8d5d351983ebc295d9d11e0752febfc346249', 'string'],
 ]) {
   assert.ok(html.includes(`<span class='${category}'>${text}</span>`), `${text} is highlighted as ${category}`);

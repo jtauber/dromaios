@@ -104,8 +104,9 @@ change the wrapped connection's host-argument validation.
 
 The [Altair chapter](../../src/machines/8080/altair-basic.md) uses FF for unused
 addresses around 4 KiB of RAM. The machine language requires an explicit
-`unmapped = byte` declaration inside an 8080 or 6502 map; 68000 maps retain their fault
-policy. The [Apple II chapter](../../src/machines/6502/apple2.md) chooses 00 for
+`unmapped = byte` declaration on the 8080, 6502, 6809 and 8088. On the
+68000 omitting the declaration preserves bus errors. The
+[Macintosh chapter](../../src/machines/68000/mac-128k.md) selects a fixed zero. The [Apple II chapter](../../src/machines/6502/apple2.md) chooses 00 for
 its initial ROM/keyboard composition. The adapter models a chosen constant undriven value, not a bus latch,
 electrical pull-up strength, or cycle timing.
 

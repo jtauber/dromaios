@@ -4,8 +4,9 @@ The first Macintosh target is a cold boot from a 400 KiB System disk to a
 Finder desktop where the user can open and close the startup disk. On
 2026-11-28 the pinned [dromaios-mac reference][ref] completed that interaction
 in Chromium. Dromaios's [generated 68000](../../src/components/cpus/specifications/68000.md)
-has separately read this ROM's reset vectors. The board, floppy path, and
-Finder session below are acceptance criteria for the native implementation.
+now runs the [native machine chapter](../../src/machines/68000/mac-128k.md)
+through the RAM test and overlay switch to the same Happy Mac screen. The
+floppy path and Finder session below are the remaining native milestones.
 
 ## Configuration and media
 
@@ -96,8 +97,16 @@ Treat these as reference implementation details when comparing traces.
 | Disk | The reference models drive-control lines but uses the CPU-level copy above for the boot blocks. Later it also constructs an MFS volume control block and supplies some resource and file operations in JavaScript. | Let the guest trap dispatcher and Sony driver run. Trace the IWM reads supplying both blocks, independently compare all 1,024 destination bytes, then follow the branch into boot code. Exercise the empty-drive path separately. |
 | Input and Finder | The browser queues button edges. Vertical blank raises VIA CA1 so the ROM can sample the button and post events. The reference also writes absolute mouse coordinates into low memory and has targeted ROM/heap workarounds. | Wire mouse and vertical blank to the guest. Run the directory interaction above through System and Finder. Restore a desktop checkpoint with its disk and pending input state, then repeat the double-click and close. |
 
-Implement **reset, overlay, and the Happy Mac screen** first. The next
-milestone is the **native two-block read**. Finder and checkpoint replay
+The [native boot acceptance](../../tests/machines/68000/mac-128k.test.ts) checks
+the taken branch at `$4000F0`, its failure when a test byte is corrupted,
+and the `$68` overlay write from `$4002A8`. At `$4004E8` the packed
+framebuffer's SHA-256 was
+`7d1c799cb8ca3d08d98687c74cb9271971ef47dbbe93f0b850fdd381c59c2121`
+in both machines. To reproduce the independent display comparison, pause the
+reference at the transfer breakpoint above, call `app.video.render()`, and compare the 512 × 342 pixels in
+row order, normalizing black to 0 and the lit phosphor to 255.
+
+The next milestone is the **native two-block read**. Finder and checkpoint replay
 follow once the ROM can mount the disk and load its software. These checks
 allow the 68000, board, and devices to be tested independently as the machine
 comes up. [Reference memory map][mem] · [Frame loop and input][main] · [Machine definition guide](definitions.md)

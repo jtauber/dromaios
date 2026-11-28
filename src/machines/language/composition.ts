@@ -31,7 +31,7 @@ export interface ComponentsDefinition {
   readonly externalImages?: readonly ExternalImageDefinition[];
 }
 export type MappedRegionDefinition = { readonly start: number } & (
-  | { readonly component: string }
+  | { readonly component: string; readonly stride?: number }
   | { readonly window: MemoryWindowDefinition }
 );
 export interface CompositionDefinition extends ComponentsDefinition {
@@ -181,6 +181,11 @@ export function compositionSyntax(syntax: MachineSyntax) {
               const window = readMemoryWindow(syntax, component);
               regions.push({ start, window: window.definition, token });
               windows.push(window.validate);
+            } else if (current().text === "stride") {
+              take();
+              const step = take(), stride = readNumber(step, "Register stride", 0xffffff);
+              if (!stride) fail(step, "Register stride must be positive");
+              regions.push({ start, component: token.text, stride, token });
             } else regions.push({ start, component: token.text, token });
           });
           break;
@@ -269,11 +274,10 @@ export function compositionSyntax(syntax: MachineSyntax) {
       } else if (mapSize !== undefined) {
         if (!["68000", "8080", "6502", "6809", "8088"].includes(cpu)) fail(declarations.get("map")!, "Mapped memory currently requires CPU 6502, 6809, 8080, 8088, or 68000");
         if (cpu !== "68000" && unmapped === undefined) fail(declarations.get("map")!, `A ${cpu} map requires an explicit unmapped bus value`);
-        if (cpu === "68000" && unmapped !== undefined) fail(declarations.get("map")!, "68000 maps report bus errors; unmapped bus values currently require CPU 6502, 6809, 8080, or 8088");
         if (mapSize !== requiredSize) fail(declarations.get("map")!, `Address-space size for ${cpu} must be ${requiredSize.toString(16).toUpperCase()}`);
         for (const validate of windows) validate();
         const sorted = regions.map(region => ({ ...region,
-          end: region.start + ("window" in region ? region.window.size : size(component(region.token))) }))
+          end: region.start + ("window" in region ? region.window.size : (size(component(region.token)) - 1) * (region.stride ?? 1) + 1) }))
           .sort((left, right) => left.start - right.start);
         for (const [index, region] of sorted.entries()) {
           if (region.end > mapSize) fail(region.token, "Mapped component extends beyond the address space");

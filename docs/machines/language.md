@@ -244,9 +244,14 @@ spans its full 20-bit physical address space, `100000`. `unmapped` is a
 byte in the usual hexadecimal notation and may occur once anywhere in the
 block. Unanswered reads return it; unanswered writes are discarded. This
 includes a mapped component's `bus-error` response, such as a ROM write refusal.
-Thrown host errors still propagate. A 68000 map rejects this declaration and
-keeps its existing fault behavior. Other CPUs do not yet accept maps in this
-language, although their public byte-memory APIs can accept composed connections.
+Thrown host errors still propagate. A 68000 map without this declaration
+reports bus errors. A board can instead select a fixed unanswered byte.
+Other CPUs do not yet accept maps in this language.
+
+A component mapping can space its bytes apart. For example,
+`EFE1FE = via stride 200` places register 0 at EFE1FE, register 1 at EFE3FE,
+and register 15 at EFFFFE. Intermediate bytes are unanswered. The component
+occupies the region through its last register.
 
 ### Memory windows
 
@@ -273,8 +278,12 @@ result; it does not try another route.
 A destination is a component with an optional hexadecimal `offset` (default
 zero), `discard` for writes only, or `unmapped` for reads only. An unmapped
 read returns a failed transfer to the board bus, which applies its declared
-undriven value (or raises a bus error on the 68000). The whole window must fit every destination
-from that offset. Its own extent must fit the map and not overlap other regions.
+undriven value or propagates a bus error. Normally the whole window must fit
+its destination from that offset. An optional `mirror` after the component
+and any offset specifies a power-of-two span that divides the window size.
+For example, `read = ram mirror 20000` repeats the same 128 KiB of RAM
+throughout the window. Only the repeated span must fit the destination. The
+window itself must fit the map without overlapping other regions.
 A write to `discard` succeeds without touching storage; a write routed to ROM
 retains ROM's normal refusal. A window owns no bytes, latches, or snapshot state:
 named components retain that ownership. Generated factories emit ordinary typed

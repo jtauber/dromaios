@@ -69,16 +69,21 @@ export function compileComposition(machine: ComposedMachineDefinition | Componen
     fields.unshift(`readonly cpu: ConstructorParameters<typeof ${cpuClass}>[1]`);
     snapshots.unshift("cpu: instance.cpu.snapshot()");
     imports.unshift(`import { ${cpuClass} } from "${path(`cpus/${cpuModule}`)}";`);
-    if (machine.connection.kind === "mapped") imports.push(`import { MemoryMap } from "${path("memory/memory-map")}";`);
     if (machine.ports !== undefined) imports.push(`import type { BytePorts } from "${path("cpus/port-access")}";`);
 
     let memory: string;
     if (machine.connection.kind === "mapped") {
       memory = "memory";
       const { size, regions, unmapped } = machine.connection;
+      const spaced = regions.some(region => "stride" in region) ? ", spacedRegisters" : "";
+      imports.push(`import { MemoryMap${spaced} } from "${path("memory/memory-map")}";`);
       if (unmapped !== undefined) imports.push(`import { ByteMemoryBus } from "${path("memory/byte-memory-bus")}";`);
       body.push(`const memory = ${unmapped === undefined ? "" : "new ByteMemoryBus("}new MemoryMap(${size}, [`,
-        ...regions.map(region => `  { start: ${region.start}, memory: ${"window" in region ? window(region.window) : part(region.component)} },`),
+        ...regions.map(region => {
+          let connection = "window" in region ? window(region.window) : part(region.component);
+          if ("stride" in region) connection = `spacedRegisters(${connection}, ${region.stride})`;
+          return `  { start: ${region.start}, memory: ${connection} },`;
+        }),
         `])${unmapped === undefined ? "" : `, ${unmapped})`};`);
     } else memory = part(machine.connection.component);
 
@@ -152,8 +157,9 @@ export function compileComposition(machine: ComposedMachineDefinition | Componen
       lines.push(`    ${direction}: (address: number${direction === "write" ? ", value: number" : ""}) => {`);
       for (const route of definition[direction]) {
         const condition = route.when.map(({ component, view }) => `${part(component)}.${view}()`).join(" && ");
+        const address = typeof route.target === "object" && route.target.mirror ? `(address & ${route.target.mirror - 1})` : "address";
         const result = route.target === "discard" ? "" : route.target === "unmapped" ? ' "bus-error" as const'
-          : ` ${part(route.target.component)}.${direction}(address + ${route.target.offset}${direction === "write" ? ", value" : ""})`;
+          : ` ${part(route.target.component)}.${direction}(${address} + ${route.target.offset}${direction === "write" ? ", value" : ""})`;
         lines.push(`      ${condition ? `if (${condition}) ` : ""}return${result};`);
       }
       lines.push("    },");

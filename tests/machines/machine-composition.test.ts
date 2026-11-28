@@ -71,6 +71,8 @@ components { bank=ram 1000 rom=rom 2000 card=apple2-language-card video=apple2-v
   } }]);
   assert.doesNotThrow(() => parseMachine(source.replace("read=rom offset 1000", "read=unmapped")));
   for (const [before, after, message] of [
+    ["offset 1000", "offset 1000 mirror 300", /power of two/],
+    ["offset 1000", "offset 1FFF mirror 2", /beyond its target/],
     ["window 1000", "window 0", /must be positive/],
     ["window 1000", "window 1001", /beyond its target/],
     ["offset 1000", "offset 1001", /beyond its target/],
@@ -209,6 +211,9 @@ test("8080 maps and ports declare unanswered bus values without changing the 680
   assert.ok("components" in machine);
   assert.deepEqual(machine.connection, { kind: "mapped", size: 65536, unmapped: 255, regions: [{ start: 0, component: "ram" }] });
   assert.equal(machine.unmappedPorts, 0x5a);
+  const macBus = parseMachine(mapped.replace("map 1000000 {", "map 1000000 { unmapped=00"));
+  assert.ok("connection" in macBus && macBus.connection.kind === "mapped");
+  assert.equal(macBus.connection.unmapped, 0);
   for (const [bad, error] of [
     [source.replace("unmapped=FF", "unmapped=FF unmapped=00"), /Duplicate unmapped bus/],
     [source.replace("unmapped=FF", "unmapped=100"), /Unmapped bus value must be/],
@@ -217,7 +222,8 @@ test("8080 maps and ports declare unanswered bus values without changing the 680
     [source.replace("map 10000", "map 1000"), /Address-space size for 8080/],
     [source.replace("0000=ram", "F001=ram"), /beyond the address space/],
     [source.replace("0000=ram", "0000=ram 0FFF=ram"), /overlap/],
-    [mapped.replace("map 1000000 {", "map 1000000 { unmapped=FF"), /68000 maps report bus errors/],
+    [mapped.replace("030000 = input", "FFFFFF = input stride 200"), /beyond the address space/],
+    [mapped.replace("030000 = input", "030000 = input stride 0"), /stride must be positive/],
   ] as const) assert.throws(() => parseMachine(bad), error);
 });
 

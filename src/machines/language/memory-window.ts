@@ -3,7 +3,7 @@ import type { ComponentDefinition } from "./composition.ts";
 import type { MachineSyntax, Token } from "./syntax.ts";
 
 export interface MemoryRoute {
-  readonly target: { readonly component: string; readonly offset: number } | "discard" | "unmapped";
+  readonly target: { readonly component: string; readonly offset: number; readonly mirror?: number } | "discard" | "unmapped";
   readonly when: readonly { readonly component: string; readonly view: string }[];
 }
 export interface MemoryWindowDefinition {
@@ -35,11 +35,18 @@ export function readMemoryWindow(syntax: MachineSyntax, component: (token: Token
     } else {
       let offset = 0;
       if (current().text === "offset") { take(); offset = readNumber(take(), "Component offset", 0xffffff); }
-      target = { component: destination.text, offset };
+      let mirror: number | undefined;
+      if (current().text === "mirror") {
+        take();
+        const span = take();
+        mirror = readNumber(span, "Mirror span", size);
+        if (!mirror || (mirror & (mirror - 1)) || size % mirror) fail(span, "Mirror span must be a power of two dividing the window");
+      }
+      target = { component: destination.text, offset, ...(mirror === undefined ? {} : { mirror }) };
       checks.push(() => {
         const value = component(destination);
         const length = "size" in value ? value.size : deviceModels[value.kind].size;
-        if (offset + size > length) fail(destination, "Window extends beyond its target component");
+        if (offset + (mirror ?? size) > length) fail(destination, "Window extends beyond its target component");
       });
     }
     const when: { component: string; view: string }[] = [];

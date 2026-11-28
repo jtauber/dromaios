@@ -48,3 +48,21 @@ export class MemoryMap implements MemoryConnection {
     return this.#regions.find(region => address >= region.start && address < region.end);
   }
 }
+
+/** Present local registers at successive bus addresses separated by stride bytes. */
+export function spacedRegisters(device: MemoryConnection, stride: number): MemoryConnection {
+  if (!Number.isSafeInteger(stride) || stride < 1) throw new RangeError("Register stride must be positive.");
+  const size = (device.size - 1) * stride + 1;
+  return {
+    size,
+    read(address) {
+      checkUnsigned("Memory address", address, size - 1);
+      return address % stride === 0 ? device.read(address / stride) : "bus-error";
+    },
+    write(address, value) {
+      checkUnsigned("Memory address", address, size - 1);
+      checkUnsigned("Memory byte", value, 0xff);
+      return address % stride === 0 ? device.write(address / stride, value) : "bus-error";
+    },
+  };
+}

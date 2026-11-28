@@ -1,0 +1,232 @@
+# Macintosh 128K VIA at startup
+
+The 6522 connects the processor to the display, sound, keyboard, clock and
+mouse. Two port A outputs matter before the first disk read. PA4 places ROM
+at zero during reset. PA6 chooses which part of RAM the display scans. Both
+are released high in this board profile until firmware enables their output
+drivers. PB3 reads high for the released mouse button. The other external
+port B inputs are held low, including the real-time clock data line.
+
+This profile implements port direction and data, CA1 vertical blank, and
+interrupt masking. The shift, auxiliary control and peripheral control
+registers retain their programmed bytes. Timers, keyboard shifts, mouse
+motion, RTC transactions and audio are outside this boot milestone.
+[Apple's Macintosh Hardware, “The Versatile Interface Adapter”][hardware]
+
+```device
+device "mac-via"
+
+state {
+  register ORA: 8
+  register ORB: 8
+  register DDRA: 8
+  register DDRB: 8
+  register SR: 8
+  register ACR: 8
+  register PCR: 8
+  register IER: 8
+  latch CA1_PENDING
+}
+
+action reset "Release the ports and clear the interrupt logic" {
+  ORA <- u8(0)
+  ORB <- u8(0)
+  DDRA <- u8(0)
+  DDRB <- u8(0)
+  SR <- u8(0)
+  ACR <- u8(0)
+  PCR <- u8(0)
+  IER <- u8(0)
+  CA1_PENDING <- 0
+}
+
+source validState "All stored values fit their hardware fields" : flag {
+  enables = register IER
+  return not(bit(enables, 7))
+}
+
+source pins "Combine output drivers and external inputs" (output: 8, direction: 8, external: 8): 8 {
+  return or(and(output, direction), and(external, xor(direction, u8($FF))))
+}
+
+source pinsA "Read port A without acknowledging CA1" : 8 {
+  output = register ORA
+  direction = register DDRA
+  pins = source pins(output, direction, u8($50))
+  return pins
+}
+
+source overlay "PA4 selects the startup map" : flag {
+  pins = source pinsA()
+  return bit(pins, 4)
+}
+
+source screenBase "PA6 selects the main or alternate 128 KiB screen" : 32 {
+  pins = source pinsA()
+  return select(bit(pins, 6), u32($1A700), u32($12700))
+}
+
+source pinsB "PB3 reads high while the mouse button is up" : 8 {
+  output = register ORB
+  direction = register DDRB
+  pins = source pins(output, direction, u8($08))
+  return pins
+}
+```
+
+## Vertical blank and interrupts
+
+Each vertical-blank pulse contains the active CA1 edge. It latches IFR bit
+1 even if masked. IER bit 1 gates the VIA's level-1 interrupt output. The
+ROM can poll IFR, clear the flag by writing a one, or acknowledge CA1
+through the handshaking port A register. Its other port A address, register
+15, preserves the pending flag.
+
+```device
+action verticalBlank "Latch a vertical-blank pulse on CA1" {
+  CA1_PENDING <- 1
+}
+
+source irq "An enabled CA1 request signals interrupt level 1" : flag {
+  pending = latch CA1_PENDING
+  enables = register IER
+  return and(pending, bit(enables, 1))
+}
+
+source flags "Read IFR with its summary in bit 7" : 8 {
+  active = source irq()
+  pending = latch CA1_PENDING
+  return pack<8>(active, 0, 0, 0, 0, 0, pending, 0)
+}
+
+source clearFlags "Writing a one to IFR acknowledges that source" (byte: 8): flag {
+  when bit(byte, 1) {
+    CA1_PENDING <- 0
+  }
+  return 1
+}
+
+source enables "Read IER with bit 7 set" : 8 {
+  mask = register IER
+  return or(u8($80), mask)
+}
+
+source changeEnables "Bit 7 chooses set or clear for the selected enables" (byte: 8): flag {
+  mask = register IER
+  bits = and(byte, u8($7F))
+  IER <- select(bit(byte, 7), or(mask, bits), and(mask, xor(bits, u8($7F))))
+  return 1
+}
+
+source readHandshakeA "Read port A and acknowledge CA1" : 8 {
+  pins = source pinsA()
+  CA1_PENDING <- 0
+  return pins
+}
+
+source writeHandshakeA "Drive port A and acknowledge CA1" (byte: 8): flag {
+  ORA <- byte
+  CA1_PENDING <- 0
+  return 1
+}
+```
+
+## Register bindings
+
+The ROM uses the documented register numbers. The machine chapter supplies
+their physical spacing on the upper byte lane.
+
+```device
+source writeORA "Write ORA" (byte: 8): flag {
+  ORA <- byte
+  return 1
+}
+
+source writeORB "Write ORB" (byte: 8): flag {
+  ORB <- byte
+  return 1
+}
+
+source readDDRA "Read DDRA" : 8 {
+  value = register DDRA
+  return value
+}
+
+source writeDDRA "Write DDRA" (byte: 8): flag {
+  DDRA <- byte
+  return 1
+}
+
+source readDDRB "Read DDRB" : 8 {
+  value = register DDRB
+  return value
+}
+
+source writeDDRB "Write DDRB" (byte: 8): flag {
+  DDRB <- byte
+  return 1
+}
+
+source readSR "Read SR" : 8 {
+  value = register SR
+  return value
+}
+
+source writeSR "Write SR" (byte: 8): flag {
+  SR <- byte
+  return 1
+}
+
+source readACR "Read ACR" : 8 {
+  value = register ACR
+  return value
+}
+
+source writeACR "Write ACR" (byte: 8): flag {
+  ACR <- byte
+  return 1
+}
+
+source readPCR "Read PCR" : 8 {
+  value = register PCR
+  return value
+}
+
+source writePCR "Write PCR" (byte: 8): flag {
+  PCR <- byte
+  return 1
+}
+
+interface MacVia {
+  size 16
+  initialize reset
+  reset reset
+  validate validState
+  view overlay
+  view screenBase
+  view irq
+  input verticalBlank
+  read 0 pinsB
+  write 0 writeORB
+  read 1 readHandshakeA
+  write 1 writeHandshakeA
+  read 2 readDDRB
+  write 2 writeDDRB
+  read 3 readDDRA
+  write 3 writeDDRA
+  read 10 readSR
+  write 10 writeSR
+  read 11 readACR
+  write 11 writeACR
+  read 12 readPCR
+  write 12 writePCR
+  read 13 flags
+  write 13 clearFlags
+  read 14 enables
+  write 14 changeEnables
+  read 15 pinsA
+  write 15 writeORA
+}
+```
+
+[hardware]: https://mirrors.apple2.org.za/www.bitsavers.org/pdf/apple/mac/Inside_Macintosh_Hardware_198502.pdf
