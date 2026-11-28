@@ -1,0 +1,112 @@
+# Macintosh 128K reference audit and acceptance specification
+
+The first Macintosh target is a cold boot from a 400 KiB System disk to a
+Finder desktop where the user can open and close the startup disk. On
+2026-11-28 the pinned [dromaios-mac reference][ref] completed that interaction
+in Chromium. Dromaios's [generated 68000](../../src/components/cpus/specifications/68000.md)
+has separately read this ROM's reset vectors. The board, floppy path, and
+Finder session below are acceptance criteria for the native implementation.
+
+## Configuration and media
+
+Use the original 128 KiB machine with its 64 KiB ROM, 512 × 342 monochrome
+screen, one-button mouse, M0110 keyboard, and one internal single-sided Sony
+3½-inch drive. The MC68000 runs at 7.8336 MHz. Apple's hardware chapter describes
+the VIA-controlled reset overlay, display fetches, vertical blank, and the IWM
+floppy interface. Use it as the authority for the board wiring. [Macintosh Hardware][hardware]
+
+Both images come from reference commit `9fa206830687b3ccdec4943d7ea5e318d6ba05ee`.
+Keep the working copies in the ignored local media directory. Start each
+reference run with the original bytes.
+
+| File | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `mac128.rom` | 65,536 | `13fe8312cf6167a2bb4351297b48cc1ee29c523b788e58270434742bfeda864c` |
+| `system1.img` | 409,600 | `3c7c39de0c830924657b075d666159e0df6513058de4a67bb6771a04e6eb31dc` |
+
+The image contains 800 logical blocks of 512 bytes. Blocks 0 and 1 contain
+the boot code. Block 2 contains the Macintosh File System (MFS) master
+directory block with signature `$D2D7` and volume name `System Disk`.
+
+## The first disk operation the reference performs for the ROM
+
+ROM code at **`$4004E8`** executes **`$A002` (`_Read`)**. It asks the
+Sony driver for the first two boot blocks. The reference's CPU recognizes
+the trap and driver reference number, copies the bytes from its flat image
+to guest RAM, completes the parameter block, and resumes at `$4004EA`.
+The later `_MountVol` at `$01016C` is a separate intervention. [Raw transfer][transfer] · [Volume mounting][mount]
+
+| At the first read | Observed value |
+| --- | --- |
+| Parameter block | `A0 = $00FC00`, drive 1, `ioRefNum = $FFFB` (−5) |
+| Request | `ioPosMode = 1` (from start), `ioPosOffset = 0`, `ioReqCount = $400`, `ioBuffer = $010000` |
+| Completion | `ioResult = 0`, `ioActCount = $400`, `ioPosOffset = $400` |
+| Data | Image `$0000–$03FF` matched RAM `$010000–$0103FF` byte for byte. SHA-256 of the 1,024 bytes was `0db97536cc03a892ab97bf96845a563e749b89602cdf1116c8dd243cf4d61b98`. |
+| Handoff | The first word is `$4C4B` (“LK”). Execution reached the branch at `$010002` and its destination `$01008A`. |
+
+Earlier ROM code issues driver setup traps and touches IWM registers. A
+cold-boot probe counted eight IWM register reads and one write before the
+transfer. Those counts stayed unchanged across the copy, and the IWM
+`readData` count was zero. This distinguishes the first **sector transfer**
+from earlier drive setup.
+
+To reproduce it, break on the first line after the driver guard in
+[`_transferDiskImage`][transfer] (line 1001) and reload the reference page.
+Inspect the request above. At the successful return (line 1051), evaluate
+`mem.ram.subarray(buffer, buffer + count).every((b, i) => b === disk[offset + i])`.
+It returned `true` on the audited boot.
+
+## Finder double-click
+
+Serve the pinned checkout locally with `python3 -m http.server 8025 --bind 127.0.0.1`
+and open its index page. The reference loads both images automatically. Wait
+for the menu bar, **System Disk**, and **Trash**. Positions below are guest
+pixels measured from the canvas's top-left corner.
+
+1. Single-click the **System Disk** icon at **(471,45)** and wait. Finder
+   selects it and leaves the desktop as the front window.
+2. Double-click the same icon. The browser delivered down, up, down, up at
+   (471,45). Finder opened **System Disk**, with a close box and the two
+   entries **System Folder** and **Empty Folder**. The header read
+   **2 items**, **219K in disk**, and **181K available**.
+3. Click the close box at **(15,30)**. The directory window closes and the
+   desktop returns. The guest window-list head at `$09D6` stayed at
+   `$019C5E` after the single click, changed to `$019D08` when the window
+   opened, and returned to `$019C5E` on close. These addresses identify this
+   reference run. The visible contents and window transitions are the native
+   acceptance checks.
+
+The reference suite passed all 58 tests under Node 24. Its input test follows
+the four edges into the guest event queue. Its window test checks the title
+and close box in the framebuffer. Run `node --test tests/*.test.cjs` in the
+pinned checkout to repeat them. [Input check][mouse] · [Window check][window]
+
+## What to carry into the native machine
+
+Two reference shortcuts matter even before Finder loads. The CPU can redirect
+the Sad Mac path at `$4000F4` to the RAM-test success path. In this run it
+reached `$40026C` without taking that redirect. After the boot-block read,
+the hook at `$400546` changed the stack from `$00FC00` to `$01A300`.
+Treat these as reference implementation details when comparing traces.
+
+| Area | Evidence from the reference | Native acceptance |
+| --- | --- | --- |
+| Reset and memory | The ROM supplies `$28BA61CE` at address 0 and `$0040002A` at address 4. A reset-only probe with Dromaios's 68000 read bytes 0–7 and loaded those exact SSP and PC values. The reference later clears the overlay with VIA port A = `$68`. | Declare the ROM, RAM, and board mappings in a literate machine chapter. Verify reset vectors, protected ROM, RAM at `$600000` during startup, and low RAM after the ROM clears VIA port A bit 4. |
+| First screen | Immediately before the first `_Read`, `ScrnBase` at `$0824` held `$01A700`. Decoding 64 bytes per row, most significant bit first, showed the Happy Mac on a stippled background. | Boot to that first recognizable screen. Connect observed 68000 writes to the RAM the display actually scans. Preserve the ROM's own RAM-test result and screen drawing. |
+| Disk | The reference models drive-control lines but uses the CPU-level copy above for the boot blocks. Later it also constructs an MFS volume control block and supplies some resource and file operations in JavaScript. | Let the guest trap dispatcher and Sony driver run. Trace the IWM reads supplying both blocks, independently compare all 1,024 destination bytes, then follow the branch into boot code. Exercise the empty-drive path separately. |
+| Input and Finder | The browser queues button edges. Vertical blank raises VIA CA1 so the ROM can sample the button and post events. The reference also writes absolute mouse coordinates into low memory and has targeted ROM/heap workarounds. | Wire mouse and vertical blank to the guest. Run the directory interaction above through System and Finder. Restore a desktop checkpoint with its disk and pending input state, then repeat the double-click and close. |
+
+Implement **reset, overlay, and the Happy Mac screen** first. The next
+milestone is the **native two-block read**. Finder and checkpoint replay
+follow once the ROM can mount the disk and load its software. These checks
+allow the 68000, board, and devices to be tested independently as the machine
+comes up. [Reference memory map][mem] · [Frame loop and input][main] · [Machine definition guide](definitions.md)
+
+[ref]: https://github.com/jtauber/dromaios-mac/tree/9fa206830687b3ccdec4943d7ea5e318d6ba05ee
+[transfer]: https://github.com/jtauber/dromaios-mac/blob/9fa206830687b3ccdec4943d7ea5e318d6ba05ee/js/cpu.js#L995-L1051
+[mount]: https://github.com/jtauber/dromaios-mac/blob/9fa206830687b3ccdec4943d7ea5e318d6ba05ee/js/cpu.js#L885-L991
+[mem]: https://github.com/jtauber/dromaios-mac/blob/9fa206830687b3ccdec4943d7ea5e318d6ba05ee/js/mem.js#L170-L213
+[main]: https://github.com/jtauber/dromaios-mac/blob/9fa206830687b3ccdec4943d7ea5e318d6ba05ee/js/main.js
+[mouse]: https://github.com/jtauber/dromaios-mac/blob/9fa206830687b3ccdec4943d7ea5e318d6ba05ee/tests/io.test.cjs#L465
+[window]: https://github.com/jtauber/dromaios-mac/blob/9fa206830687b3ccdec4943d7ea5e318d6ba05ee/tests/windows.test.cjs
+[hardware]: https://mirrors.apple2.org.za/www.bitsavers.org/pdf/apple/mac/Inside_Macintosh_Hardware_198502.pdf

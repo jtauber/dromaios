@@ -243,7 +243,7 @@ inspection tools, and examples:
 | TRS-80 Color Computer (CoCo) | `dromaios-coco` |
 | Game Boy and Game Boy Color | `dromaios-gameboy` |
 | Apple II | `dromaios-apple2` |
-| Macintosh 128K | `dromaios-mac` |
+| Macintosh 128K | [`dromaios-mac` audit and Finder acceptance](docs/machines/mac-128k.md) |
 | IBM PC XT, with an AT scaffold | `dromaios-pc` |
 | Microcomputer tutorial | `microcomputer-tutorial` |
 

@@ -246,6 +246,12 @@ of representative software for each machine, then carry it through boot,
 loading, interaction, and repeatable use. Agree those acceptance criteria before
 implementation, using the existing emulator projects as references.
 
+The next machine is the **Macintosh 128K**. Its
+[reference audit and acceptance specification](docs/machines/mac-128k.md)
+follows the first two boot blocks into RAM and verifies opening the startup
+disk in Finder. Begin with the generated 68000, reset overlay, and Happy Mac
+screen, then bring up the native floppy read and Finder interaction.
+
 The [TRS-80 Color Computer](docs/machines/coco.md) has completed its initial
 ROM BASIC milestone, using **dromaios-coco** as its primary reference and the
 existing generated 6809. The [native executable chapter](src/machines/6809/coco.md)
