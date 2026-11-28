@@ -154,9 +154,9 @@ export function mountApple2(root: HTMLElement, showPanel: (id: string) => void =
   });
   const explorer = createApple2Explorer(root, () => session.machine, () => { message.textContent = ""; execution.run(); }, shouldUpdate, {
     memoryAddress: () => inspection.memoryAddress, browseMemory: address => inspection.browseMemory(address), browse: navigation.browse,
-    inspectPixel: (column, row) => inspectPixel(column * 7, row * 4),
+    inspectPixel,
     browseDiskSector: (track, sector) => diskInspector?.browseSector(track, sector),
-  }, diskInspector?.trace);
+  }, () => execution.records.at(-1)?.record, diskInspector?.trace);
   const screenInspector = createApple2ScreenInspector(root, () => session.machine, {
     memory: address => navigation.browse("memory", address),
     watch: address => inspection.watchMemory(address, "write"), code: explorer.browseCode,

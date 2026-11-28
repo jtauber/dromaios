@@ -1,16 +1,25 @@
-"""Publish Ultima IV's authored tours, resolving stops from its existing acceptance record."""
+"""Publish Apple II software tours, resolving stops from each game’s acceptance record."""
 
 import json
 from pathlib import Path
 import re
 
-ULTIMA_IV = Path(__file__).resolve().parent.parent / "docs/software/ultima-iv.md"
+SOFTWARE = Path(__file__).resolve().parent.parent / "docs/software"
+ULTIMA_IV = SOFTWARE / "ultima-iv.md"
+MYSTERY_HOUSE = SOFTWARE / "mystery-house.md"
 
 
-def ultima4_walkthroughs(source):
+def software_walkthroughs(*sources):
+    tours = [tour for source in sources for tour in _guide_walkthroughs(source)]
+    if len({tour["id"] for tour in tours}) != len(tours):
+        raise ValueError("Software walkthrough IDs must be unique across guides.")
+    return tours
+
+
+def _guide_walkthroughs(source):
     fences = re.findall(r"^```json\n(.*?)^```$", source, re.M | re.S)
     if len(fences) != 1:
-        raise ValueError("The Ultima IV guide needs one acceptance record.")
+        raise ValueError("Each software guide needs one acceptance record.")
     record = json.loads(fences[0])
 
     def text(value):
@@ -27,7 +36,7 @@ def ultima4_walkthroughs(source):
         return check
 
     def stop(name):
-        if not isinstance(name, str) or not re.fullmatch(r"(?:stops|save|(?:combat|magic|companions|rooms)\.stops)\.[A-Za-z]+", name):
+        if not isinstance(name, str) or not re.fullmatch(r"(?:[A-Za-z]+\.)+[A-Za-z]+", name):
             raise ValueError(f"Invalid software stop reference: {name!r}.")
         value = record
         for part in name.split("."):
@@ -38,19 +47,19 @@ def ultima4_walkthroughs(source):
 
     tours = record.get("walkthroughs")
     if not isinstance(tours, list) or not tours:
-        raise ValueError("Ultima IV needs walkthroughs.")
-    result, ids = [], set()
+        raise ValueError("A software guide needs walkthroughs.")
+    result = []
     for tour in tours:
         if not isinstance(tour, dict) or set(tour) != {"id", "title", "setup", "requires", "steps"}:
-            raise ValueError("Invalid Ultima IV walkthrough fields.")
-        if not all(text(tour[key]) for key in ("id", "title", "setup")) or tour["id"] in ids:
-            raise ValueError("Walkthroughs need unique IDs and introductions.")
-        ids.add(tour["id"])
+            raise ValueError("Invalid software walkthrough fields.")
+        if not all(text(tour[key]) for key in ("id", "title", "setup")):
+            raise ValueError("Walkthroughs need an ID, title, and setup.")
         if not isinstance(tour["requires"], list) or not tour["requires"] or not isinstance(tour["steps"], list) or not tour["steps"]:
             raise ValueError("Walkthroughs need loaded-code checks and checkpoints.")
         steps = []
         for step in tour["steps"]:
-            if not isinstance(step, dict) or set(step) != {"title", "stop", "prepare", "observe", "when", "inspect", "limit"}:
+            required = {"title", "stop", "prepare", "observe", "when", "inspect", "limit"}
+            if not isinstance(step, dict) or not required <= set(step) <= required | {"after", "pixel"}:
                 raise ValueError("Invalid software checkpoint fields.")
             if not all(text(step[key]) for key in ("title", "prepare", "observe")):
                 raise ValueError("Software checkpoints need preparation and observations.")
@@ -65,6 +74,22 @@ def ultima4_walkthroughs(source):
                 if type(address) is not int or not ((space == "ram" and 0 <= address < 0xc000)
                                                    or (space == "lc-upper" and 0xe000 <= address <= 0xffff)):
                     raise ValueError("Software inspections must name main or upper Language Card RAM.")
+            if "after" in step:
+                after = step["after"]
+                if (not isinstance(after, dict) or set(after) != {"pc", "access"}
+                        or type(after["pc"]) is not int or not 0 <= after["pc"] < 0xc000):
+                    raise ValueError("An observed software stop needs a continuation in main RAM.")
+                access = after["access"]
+                if (not isinstance(access, dict) or set(access) != {"kind", "address", "value"}
+                        or access["kind"] not in ("read", "write")
+                        or type(access["address"]) is not int or not 0 <= access["address"] < 0xc000
+                        or type(access["value"]) is not int or not 0 <= access["value"] <= 255):
+                    raise ValueError("An observed software stop needs a main RAM read or write and its byte.")
+            if "pixel" in step:
+                pixel = step["pixel"]
+                if (not isinstance(pixel, list) or len(pixel) != 2 or any(type(n) is not int for n in pixel)
+                        or not 0 <= pixel[0] < 280 or not 0 <= pixel[1] < 192):
+                    raise ValueError("An Apple II raster dot must be inside the 280 × 192 display.")
             resolved = stop(step["stop"])
             steps.append({key: value for key, value in step.items() if key != "stop"} | {
                 "address": f"{resolved['address']:04X}", "bytes": resolved["bytes"],

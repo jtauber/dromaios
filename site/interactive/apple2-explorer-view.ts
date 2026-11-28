@@ -37,7 +37,7 @@ export function createApple2Explorer(root: HTMLElement, machine: () => Machine |
   readonly inspectPixel: (x: number, y: number) => void;
   readonly browse: (tool: InspectorTool, address: number, from?: InspectorTool) => void;
   readonly browseDiskSector: (track: number, sector: number) => void;
-}, reads?: ReturnType<typeof createDos33ReadTrace>) {
+}, latestInstruction: () => Cpu6502StepRecord | undefined, reads?: ReturnType<typeof createDos33ReadTrace>) {
   const element = <T extends HTMLElement>(name: string) => root.querySelector<T>(`[data-${name}]`)!;
   const catalogue = JSON.parse(element("rom-catalogue").textContent!) as RomGuide & {
     readonly instructions: InstructionCatalogue;
@@ -67,7 +67,7 @@ export function createApple2Explorer(root: HTMLElement, machine: () => Machine |
       run();
     },
     browse: navigation.browse,
-    inspectPixel: navigation.inspectPixel,
+    inspectPixel: navigation.inspectPixel, latestInstruction,
   });
   const history = createApple2History(root, catalogue);
   function browseCode(target: DebugLocation): string | undefined {

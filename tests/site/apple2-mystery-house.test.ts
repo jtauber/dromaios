@@ -8,6 +8,9 @@ import { readApple2Rom, readApple2Disk } from "../../site/interactive/apple2-med
 import type { Apple2Media } from "../../site/interactive/apple2-media.js";
 import { createApple2Session, apple2Input } from "../../site/interactive/apple2-session.js";
 import { apple2HiresPixel, watchApple2HiresPixel } from "../../site/interactive/apple2-screen-inspection.js";
+import { softwareCheckpointMatches, type SoftwareCheckpoint, type SoftwareBytes } from "../../site/interactive/apple2-software-walkthrough.js";
+import { families } from "../../src/components/cpus/semantics/generated/6502.js";
+import { instructionCatalogue6502 } from "../../site/6502-instruction-catalogue.js";
 import { apple2HiresFrame } from "../../site/interactive/apple2-screen.js";
 import { encodeApple2SavedState, prepareApple2SavedState } from "../../site/interactive/apple2-saved-state.js";
 import { dos33Catalogue, dos33FileSectors } from "../../site/interactive/dos33-catalogue.js";
@@ -26,6 +29,10 @@ function record(path: string): unknown {
 }
 const media = record("src/machines/6502/apple2.md") as Apple2Media;
 const guide = record("docs/software/mystery-house.md") as {
+  stops: Record<string, SoftwareBytes>;
+  walkthroughs: readonly { steps: readonly (Omit<SoftwareCheckpoint, "address" | "bytes" | "after"> & {
+    stop: string; after: NonNullable<SoftwareCheckpoint["after"]>;
+  })[] }[];
   disk: Identity; title: Identity & { dotsSha256: string }; adventure: Identity; scenes: readonly Scene[];
   savedGame: Identity & { address: number; track: number; sectors: readonly number[] }; continuation: Scene;
 };
@@ -137,7 +144,8 @@ test("Mystery House opens, replays a checkpoint, and restores a game from an exp
     command(guide.scenes[1]!);
     assert.deepEqual(session.snapshot(), porch);
   });
-  await t.test("restoring the closed porch and replaying OPEN DOOR catches the first write that lights the doorway", async () => {
+  await checkpoint("porch");
+  await t.test("one OPEN DOOR from the restored porch selects picture 2, reads its endpoints, and lights the doorway", async () => {
     const closed = await encodeApple2SavedState({ machine: "apple2-plus", name: "Closed porch",
       savedAt: "2026-11-28T00:00:00Z", diskName: "mystery-house.dsk", flash: false, state: session.snapshot() });
     command(guide.scenes[2]!);
@@ -148,17 +156,39 @@ test("Mystery House opens, replays a checkpoint, and restores a game from an exp
     assert.deepEqual(dot.selected, { x, bit: 3, address: 0x2047, byte: 0 });
     assert.equal(dot.rgb, 0);
     const changed = watchApple2HiresPixel(ram, video, x, y, false);
+    const image = [...session.machine.disk.exportImage()], block = dos33Catalogue(image).files.find(f => f.name === "BLOCK1");
+    assert.ok(block && block.type === "B");
+    const first = dos33FileSectors(image, block).find(s => s.fileSector === 0)!;
+    const payload = first.index * 256 + 4; // Skip the DOS binary header.
+    assert.deepEqual([...bytes(0x5306, 3)], [1, 0x4e, 0]); // Picture 2's directory entry.
+    assert.deepEqual(image.slice(payload + 0x6e, payload + 0x72), [220, 43, 220, 113]);
+    assert.deepEqual([...bytes(0x7d6e, 4)], [220, 43, 220, 113]);
+    assert.equal(ram.read(0x839), 1);
+    const instructions = instructionCatalogue6502(Object.values(families).flat());
+    const hits: number[] = [], reads: number[][] = [], lit: number[] = [];
     session.send(apple2Input(guide.scenes[2]!.command));
-    let hit = false;
-    runUntil(() => hit, 300_000, step => {
-      const change = changed();
-      if (!change) return;
-      assert.equal(change.after?.rgb, 0xff44fd);
-      assert.equal(apple2HiresPixel(ram, video, x, y, true)!.rgb, 0x00c800);
-      assert.deepEqual([step.before.pc, step.instruction.bytes, step.after.pc], [0x6bc6, [0x91, 0x26], 0x6bc8]);
-      assert.deepEqual(step.accesses.filter(a => a.kind === "write"), [{ kind: "write", address: 0x2047, value: 0x08 }]);
-      hit = true;
-    });
+    for (const authored of guide.walkthroughs[0]!.steps) {
+      const signature = guide.stops[authored.stop.slice("stops.".length)]!;
+      const stop = { ...authored, address: signature.address.toString(16), bytes: signature.bytes };
+      let reached = false;
+      runUntil(() => reached, stop.limit, step => {
+        const pc = step.before.pc;
+        if (pc === 0x7a08 || pc === 0x7a43) {
+          for (const a of step.accesses) if (a.kind === "read" && a.address >= 0x7d6e && a.address <= 0x7d71) {
+            reads.push([pc, a.address, a.value]);
+          }
+        }
+        if (changed()) lit.push(pc);
+        reached = step.after.pc === stop.after.pc && softwareCheckpointMatches(session.machine, stop, step, instructions);
+        if (reached) hits.push(pc);
+      });
+    }
+    assert.deepEqual(hits, [0x7907, 0x7a43, 0x6bc6]);
+    assert.deepEqual(reads, [[0x7a08, 0x7d6e, 220], [0x7a43, 0x7d6f, 43],
+      [0x7a08, 0x7d70, 220], [0x7a43, 0x7d71, 113]]);
+    assert.deepEqual(lit, [0x6bc6]); assert.equal(ram.read(0x2047), 8);
+    assert.equal(apple2HiresPixel(ram, video, x, y, false)!.rgb, 0xff44fd);
+    assert.equal(apple2HiresPixel(ram, video, x, y, true)!.rgb, 0x00c800);
     waitForInput(); checkScene(guide.scenes[2]!);
     assert.deepEqual(session.snapshot(), open);
   });

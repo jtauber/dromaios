@@ -3,7 +3,7 @@ import json
 import re
 import unittest
 
-from apple2_software import ULTIMA_IV, ultima4_walkthroughs
+from apple2_software import MYSTERY_HOUSE, ULTIMA_IV, software_walkthroughs
 
 
 class SoftwareWalkthroughTests(unittest.TestCase):
@@ -12,7 +12,7 @@ class SoftwareWalkthroughTests(unittest.TestCase):
         self.record = json.loads(re.search(r"^```json\n(.*?)^```$", self.source, re.M | re.S)[1])
 
     def test_tours_resolve_the_acceptance_stops_and_publish_both_memory_spaces(self):
-        party, combat, magic, companions, rooms, rules, levels = ultima4_walkthroughs(self.source)
+        party, combat, magic, companions, rooms, rules, levels = software_walkthroughs(self.source)
         self.assertEqual([t["id"] for t in (party, combat, magic, companions, rooms, rules, levels)],
                          ["ultima4-party", "ultima4-combat", "ultima4-magic", "ultima4-companions", "ultima4-rooms", "ultima4-room-rules", "ultima4-levels"])
         self.assertEqual([s["address"] for s in party["steps"]], ["40C0", "590E", "5959", "4047", "408D", "40C0"])
@@ -48,10 +48,23 @@ class SoftwareWalkthroughTests(unittest.TestCase):
         self.record["stops"]["command"]["address"] = 0x4000
         self.record["magic"]["stops"]["healed"]["address"] = 0x4c44
         self.record["rooms"]["stops"]["trigger"]["address"] = 0x7900
-        changed = ultima4_walkthroughs("```json\n" + json.dumps(self.record) + "\n```")
+        changed = software_walkthroughs("```json\n" + json.dumps(self.record) + "\n```")
         self.assertEqual(changed[0]["steps"][0]["address"], "4000")
         self.assertEqual(changed[2]["steps"][7]["address"], "4C44")
         self.assertEqual([changed[5]["steps"][i]["address"] for i in (2, 5)], ["7900", "7900"])
+
+    def test_open_door_stops_publish_the_bus_transfers_and_selected_dot(self):
+        source = MYSTERY_HOUSE.read_text()
+        *_, door = software_walkthroughs(self.source, source)
+        self.assertEqual(door["id"], "mystery-house-door")
+        self.assertEqual([(s["address"], s["after"]["pc"], s["after"]["access"]) for s in door["steps"]], [
+            ("7907", 0x790A, {"kind": "write", "address": 0x0839, "value": 2}),
+            ("7A43", 0x7A45, {"kind": "read", "address": 0x7D71, "value": 0x71}),
+            ("6BC6", 0x6BC8, {"kind": "write", "address": 0x2047, "value": 8}),
+        ])
+        self.assertEqual(door["steps"][2]["pixel"], [220, 64])
+        with self.assertRaises(ValueError):
+            software_walkthroughs(source, source)
 
     def test_bad_references_unbounded_runs_and_device_inspections_are_rejected(self):
         changes = [
@@ -65,6 +78,9 @@ class SoftwareWalkthroughTests(unittest.TestCase):
             lambda r: r["walkthroughs"][0]["steps"][0]["inspect"][0].update(address=0xc010),
             lambda r: r["walkthroughs"][0]["steps"][0]["inspect"][0].update(space="rom"),
             lambda r: r["walkthroughs"][0]["steps"][0]["when"][0].update(address=0xc080),
+            lambda r: r["walkthroughs"][0]["steps"][0].update(after={"pc": 0xC000}),
+            lambda r: r["walkthroughs"][0]["steps"][0].update(after={"pc": 123, "access": {"kind": "read", "address": 0, "value": 256}}),
+            lambda r: r["walkthroughs"][0]["steps"][0].update(pixel=[280, 0]),
             lambda r: r["stops"]["command"].update(bytes=[]),
             lambda r: r["stops"]["command"].update(bytes=[256]),
         ]
@@ -73,4 +89,4 @@ class SoftwareWalkthroughTests(unittest.TestCase):
                 record = copy.deepcopy(self.record)
                 change(record)
                 with self.assertRaises(ValueError):
-                    ultima4_walkthroughs("```json\n" + json.dumps(record) + "\n```")
+                    software_walkthroughs("```json\n" + json.dumps(record) + "\n```")

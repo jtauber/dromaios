@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { Cpu6502 } from "../../src/components/cpus/generated/6502-cpu.js";
+import { families } from "../../src/components/cpus/semantics/generated/6502.js";
+import { instructionCatalogue6502 } from "../../site/6502-instruction-catalogue.js";
 import { createApple2Session } from "../../site/interactive/apple2-session.js";
 import { softwareCheckpointMatches, softwareInspectionAvailable, softwareWalkthroughAvailable } from "../../site/interactive/apple2-software-walkthrough.js";
 import type { SoftwareCheckpoint, SoftwareWalkthrough } from "../../site/interactive/apple2-software-walkthrough.js";
@@ -26,6 +29,27 @@ test("software stops require loaded instructions and matching mode, without oper
   assert.equal(softwareCheckpointMatches(machine, step), false);
   machine.ram.write(0x40c0, 0);
   assert.equal(softwareWalkthroughAvailable(machine, tour), false);
+});
+
+test("observed software stops require the executed instruction’s data transfer, even when RAM already holds the expected byte", () => {
+  const { machine } = createApple2Session(), { ram } = machine;
+  const instructions = instructionCatalogue6502(Object.values(families).flat());
+  const access = { kind: "read" as const, address: 0x7d71, value: 0x71 };
+  const endpoint = { ...step, address: "7A43", bytes: [0xb1, 0x75], when: [], after: { pc: 0x7a45, access } };
+  endpoint.bytes.forEach((byte, i) => ram.write(0x7a43 + i, byte));
+  ram.write(0x75, 0x70); ram.write(0x76, 0x7d); ram.write(0x7d70, 0xdc); ram.write(0x7d71, 0x71);
+  const read = (y: number) => {
+    machine.cpu = new Cpu6502(machine.memory, { ...machine.cpu.snapshot(), pc: 0x7a43, y });
+    return machine.step();
+  };
+  assert.equal(softwareCheckpointMatches(machine, endpoint), false);
+  assert.equal(softwareCheckpointMatches(machine, endpoint, read(0), instructions), false);
+  const result = read(1);
+  assert.ok(softwareCheckpointMatches(machine, endpoint, result, instructions));
+  const fetch = { ...access, address: 0x7a44, value: 0x75 };
+  assert.equal(softwareCheckpointMatches(machine, { ...endpoint, after: { pc: 0x7a45, access: fetch } }, result, instructions), false);
+  ram.write(0x7d71, 0x72);
+  assert.equal(softwareCheckpointMatches(machine, endpoint, read(1), instructions), false);
 });
 
 test("party and enemy links follow upper RAM mapping without toggling it", () => {

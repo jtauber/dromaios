@@ -105,6 +105,24 @@ stops just after `STA ($26),Y` at `$6BC6` writes `$08` to the previously
 zero byte. Follow `$2047` to Memory or `$6BC6` to Disassembly. Run again
 to finish drawing the open porch.
 
+To follow the drawing back to its source, restore the same closed-porch
+state. With **Inspect** off and the CPU paused, type `OPEN DOOR` and press
+Return once. Choose **Mystery House · Open the porch door** in **Walkthrough**.
+Use **Run to checkpoint** for the first stop, then **Next** and **Run to
+checkpoint** for each of the other two. Each stop pauses just after the
+listed instruction.
+
+| Stop | Instruction | What the game has done |
+| --- | --- | --- |
+| Select picture $02 | `$7907  STA $0839` | The game rule at `$6680` changed the porch record’s current picture at `$0D1D` from 1 to 2. `SHOWROOM` has copied that number to `$0839`. Next it clears the old picture. |
+| Read the doorway edge | `$7A43  LDA ($75),Y` | `DRAWPIC` has read `DC 2B DC 71` from `$7D6E–$7D71` in the cached `BLOCK1` picture data. These are two endpoints, `(220,43)` and `(220,113)`. This stop catches the final byte, `$71`, before the game draws the vertical line between them. |
+| Light pixel (220,64) | `$6BC6  STA ($26),Y` | On scan line 64, the row starts at `$2028` and Y is `$1F`. The store changes `$2047` from `$00` to `$08`. Choose **Inspect pixel (220,64)** to see bit 3 and its colour partner. |
+
+Picture 2 starts at offset `$004E` in the `BLOCK1` payload. The four endpoint
+bytes start at offset `$006E`. The game already has the block in RAM at
+`$7D00` at the closed-porch checkpoint. Opening the door reads the cached
+coordinates and computes the dots between them.
+
 ## Save a game and resume after a fresh boot
 
 At the hall prompt, enter `SAVE GAME` and wait for the next `ENTER COMMAND?`.
@@ -184,7 +202,8 @@ byte-for-byte comparison is made before that routine resumes.
 ## Acceptance record
 
 The following data is consumed by
-[the native session test](../../tests/site/apple2-mystery-house.test.ts).
+[the native session test](../../tests/site/apple2-mystery-house.test.ts)
+and the laboratory walkthrough.
 Addresses elsewhere in this guide are hexadecimal; room, turn, and picture
 numbers below are decimal. Each command includes its Return as `\n`.
 The initial Space acknowledges the notice without queuing an extra Return.
@@ -204,6 +223,44 @@ The initial Space acknowledges the notice without queuing an extra Return.
     "bytes": 29952,
     "sha256": "2e3258aabbf2ee97a67f520d011bb3b235cfd245b4373690404f922f92143196"
   },
+  "stops": {
+    "selectPicture": { "address": 30983, "bytes": [141, 57, 8] },
+    "readEdge": { "address": 31299, "bytes": [177, 117] },
+    "lightPixel": { "address": 27590, "bytes": [145, 38] }
+  },
+  "walkthroughs": [{
+    "id": "mystery-house-door",
+    "title": "Mystery House · Open the porch door",
+    "setup": "From the front yard, enter GO STAIRS. Pause at the closed-porch prompt and save a state. Restore it and leave the CPU paused.",
+    "requires": ["stops.selectPicture", "stops.readEdge", "stops.lightPixel"],
+    "steps": [
+      {
+        "title": "Select picture $02", "stop": "stops.selectPicture", "limit": 100000,
+        "prepare": "With Screen Inspect off, type OPEN DOOR and press Return once while paused. Run to this checkpoint.",
+        "observe": "SHOWROOM copied picture $02 from the porch record at $0D1D to $0839. The door is still closed on screen. The next instruction calls HGR to clear the picture.",
+        "when": [{"address": 2130, "bytes": [2]}],
+        "after": {"pc": 30986, "access": {"kind": "write", "address": 2105, "value": 2}},
+        "inspect": [{"label": "Porch picture", "space": "ram", "address": 3357}, {"label": "Selected picture", "space": "ram", "address": 2105}]
+      },
+      {
+        "title": "Read the doorway edge", "stop": "stops.readEdge", "limit": 200000,
+        "prepare": "Continue from picture selection with no more input.",
+        "observe": "Read the four bytes at $7D6E as two points. DC 2B is (220,43) and DC 71 is (220,113). The pen is down. LDA ($75),Y just read the final $71 from $7D71 with Y = 1.",
+        "when": [{"address": 2105, "bytes": [2]}, {"address": 2128, "bytes": [0]}],
+        "after": {"pc": 31301, "access": {"kind": "read", "address": 32113, "value": 113}},
+        "inspect": [{"label": "Edge endpoints", "space": "ram", "address": 32110}, {"label": "Picture pointer", "space": "ram", "address": 117}]
+      },
+      {
+        "title": "Light pixel (220,64)", "stop": "stops.lightPixel", "limit": 10000,
+        "prepare": "Continue from the endpoint read. The line routine will visit the selected dot on its way down the edge.",
+        "observe": "STA ($26),Y wrote $08 to $2047. The row pointer is $2028 and Y is $1F. Bit 3 lights dot (220,64), violet in colour or green in monochrome. Run to finish drawing the porch.",
+        "when": [{"address": 2105, "bytes": [2]}, {"address": 117, "bytes": [112, 125]}],
+        "after": {"pc": 27592, "access": {"kind": "write", "address": 8263, "value": 8}},
+        "inspect": [{"label": "Screen byte", "space": "ram", "address": 8263}, {"label": "Row pointer", "space": "ram", "address": 38}],
+        "pixel": [220, 64]
+      }
+    ]
+  }],
   "scenes": [
     {
       "name": "Front yard", "command": "G\n", "room": 1, "turn": 1, "picture": 3,

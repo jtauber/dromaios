@@ -6,7 +6,8 @@ import { createRomWalkthrough } from "./rom-walkthrough-view.js";
 import { dos33BasicLength, dos33BinaryHeader, dos33Catalogue, dos33FileSectors, sectorLabel } from "./dos33-catalogue.js";
 import { hasDos33Rwts } from "./dos33-reads.js";
 import type { createDos33ReadTrace, LoadObservation } from "./dos33-reads.js";
-import { hex } from "./apple2-explorer.js";
+import type { Cpu6502StepRecord } from "../../src/components/cpus/generated/6502-cpu.js";
+import { hex, type InstructionCatalogue } from "./apple2-explorer.js";
 import { softwareWalkthroughAvailable, softwareCheckpointMatches, softwareInspectionAvailable } from "./apple2-software-walkthrough.js";
 import type { SoftwareCheckpoint, SoftwareWalkthrough } from "./apple2-software-walkthrough.js";
 
@@ -47,11 +48,12 @@ function matchesDisk(image: readonly number[], tour: LoadTour): boolean {
   } catch { return false; } // Other disk formats and damaged catalogues have no matching tour.
 }
 
-export function createApple2Walkthrough(root: HTMLElement, guide: RomGuide, machine: () => Machine | undefined,
+export function createApple2Walkthrough(root: HTMLElement, guide: RomGuide & { instructions: InstructionCatalogue }, machine: () => Machine | undefined,
   trace: ReturnType<typeof createDos33ReadTrace> | undefined, actions: {
     runTo(address: string, space: string, when?: () => boolean, limit?: number): void;
     browse(tool: "code" | "memory" | "rom", address: number): void;
     inspectPixel(x: number, y: number): void;
+    latestInstruction(): Cpu6502StepRecord | undefined;
   }) {
   const source = root.querySelector("[data-load-walkthroughs]");
   const tours: LoadTour[] = source ? JSON.parse(source.textContent!) : [];
@@ -59,7 +61,7 @@ export function createApple2Walkthrough(root: HTMLElement, guide: RomGuide, mach
   const software: SoftwareWalkthrough[] = softwareSource ? JSON.parse(softwareSource.textContent!) : [];
   function matchesSoftware(step: SoftwareCheckpoint): boolean {
     const tour = software.find(tour => tour.steps.includes(step));
-    return !!tour && softwareWalkthroughAvailable(machine(), tour) && softwareCheckpointMatches(machine(), step);
+    return !!tour && softwareWalkthroughAvailable(machine(), tour) && softwareCheckpointMatches(machine(), step, actions.latestInstruction(), guide.instructions);
   }
   let lastImage: readonly number[] | undefined;
   const enabled = new Map<LoadTour, boolean>();
@@ -76,8 +78,9 @@ export function createApple2Walkthrough(root: HTMLElement, guide: RomGuide, mach
     runTo(address, step) {
       if (softwareStep(step)) {
         // A reusable command stop must consume the queued key before stopping there again.
-        let atStart = machine()?.cpu.snapshot().pc === parseInt(address, 16);
-        actions.runTo(address, "ram", () => {
+        const target = step.after ? hex(step.after.pc) : address;
+        let atStart = machine()?.cpu.snapshot().pc === parseInt(target, 16);
+        actions.runTo(target, "ram", () => {
           if (atStart) { atStart = false; return false; }
           return matchesSoftware(step);
         }, step.limit);
@@ -88,23 +91,29 @@ export function createApple2Walkthrough(root: HTMLElement, guide: RomGuide, mach
     browse: address => actions.browse("code", address),
     reference: address => actions.browse("rom", address),
     inspect(step) {
-      if (softwareStep(step)) return step.inspect.map(link => ({
-        label: `${link.label} · $${hex(link.address)}`,
-        available: () => softwareInspectionAvailable(machine(), link),
-        show: () => actions.browse("memory", link.address),
-      }));
+      if (softwareStep(step)) {
+        const links = step.inspect.map(link => ({
+          label: `${link.label} · $${hex(link.address)}`,
+          available: () => softwareInspectionAvailable(machine(), link),
+          show: () => actions.browse("memory", link.address),
+        }));
+        if (!step.pixel) return links;
+        const [x, y] = step.pixel;
+        return [...links, { label: `Inspect pixel (${x},${y})`, show: () => actions.inspectPixel(x, y) }];
+      }
       if (!loadStep(step)) return [];
       if ("loresPixel" in step.expect) {
         const [x, y] = step.expect.loresPixel;
-        return [{ label: `Inspect pixel (${x},${y})`, show: () => actions.inspectPixel(x, y) }];
+        return [{ label: `Inspect pixel (${x},${y})`, show: () => actions.inspectPixel(x * 7, y * 4) }];
       }
       return [{ label: `Inspect ${step.inspect >= 0xd000 ? "mapped memory" : "RAM"} $${hex(step.inspect)}`, show: () => actions.browse("memory", step.inspect) }];
     },
     position(step, location: DebugLocation | undefined, available, running) {
       if (softwareStep(step)) {
-        if (!available || !location) return "Load the Ultima IV main game described in the setup. Its code is not present yet.";
+        if (!available || !location) return "Load the game described in the walkthrough setup.";
         if (running) return `Running to ${step.title} at $${step.address}.`;
-        if (location.space === "ram" && location.address === parseInt(step.address, 16) && matchesSoftware(step)) {
+        if (location.space === "ram" && location.address === (step.after?.pc ?? parseInt(step.address, 16)) && matchesSoftware(step)) {
+          if (step.after) return `At checkpoint · ${step.title} ($${step.address}). PC is now $${hex(location.address)}.`;
           return `At checkpoint · ${step.title} ($${step.address}). Compare the observations below.`;
         }
         return `Paused at $${hex(location.address)} (${location.space}) · waiting for ${step.title}.`;
