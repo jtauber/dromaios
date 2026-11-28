@@ -8,6 +8,7 @@ import { createMachineSound } from "./machine-sound-view.js";
 import { createExecutionIntervalView } from "./execution-interval-view.js";
 import { createApple2Session, apple2ControlKey, apple2ScreenKey, apple2Input } from "./apple2-session.js";
 import { createApple2ScreenInspector } from "./apple2-screen-inspector-view.js";
+import { watchApple2LoresPixel } from "./apple2-screen-inspection.js";
 import { createApple2Screen } from "./apple2-screen-view.js";
 import { readApple2Disk } from "./apple2-media.js";
 import type { Apple2RomFile, Apple2DiskMode } from "./apple2-media.js";
@@ -154,13 +155,21 @@ export function mountApple2(root: HTMLElement, showPanel: (id: string) => void =
   });
   const explorer = createApple2Explorer(root, () => session.machine, () => { message.textContent = ""; execution.run(); }, shouldUpdate, {
     memoryAddress: () => inspection.memoryAddress, browseMemory: address => inspection.browseMemory(address), browse: navigation.browse,
-    inspectPixel: (x, y) => { showPanel("screen"); screenInspector?.selectPixel(x, y); },
+    inspectPixel,
     browseDiskSector: (track, sector) => diskInspector?.browseSector(track, sector),
   }, diskInspector?.trace);
   const screenInspector = createApple2ScreenInspector(root, () => session.machine, {
     memory: address => navigation.browse("memory", address),
     watch: address => inspection.watchMemory(address, "write"), code: explorer.browseCode,
+    runUntilPixelChanges: (x, y) => action(() => {
+      const { ram, video } = session.machine, changed = watchApple2LoresPixel(ram, video, x, y, monochrome.checked);
+      explorer.stepUntil(() => changed(execution.records.at(-1)!.record.before.pc));
+      message.textContent = ""; execution.run();
+    }),
   });
+  function inspectPixel(x: number, y: number): void {
+    showPanel("screen"); screenInspector?.selectPixel(x, y);
+  }
   const diskSetView = createApple2DiskSetView(root, {
     insert: entry => action(() => {
       if (selecting || !rom?.bootstrap) return;
@@ -201,7 +210,10 @@ export function mountApple2(root: HTMLElement, showPanel: (id: string) => void =
       if (keyboard) keyboard.value = "";
       message.textContent = `Restored “${saved.name}”. Paused; CPU clocks restored, instruction count restarted.`;
     }),
-    compare: saved => withSavedState(saved, prepared => ({ saved: prepared.session.snapshot(), current: session.snapshot() })),
+    compare: saved => withSavedState(saved, prepared => ({
+      saved: prepared.session.snapshot(), current: session.snapshot(), flash, monochrome: monochrome.checked,
+    })),
+    inspectPixel,
     memory: change => {
       if (!apple2MemoryHighlights(session.machine, [change]).has(change.address)) {
         return "That physical RAM bank is not currently mapped. Its saved and current values are shown here; mapping is unchanged.";
@@ -297,7 +309,7 @@ export function mountApple2(root: HTMLElement, showPanel: (id: string) => void =
     if (execution.running && now >= nextFlash) { flash = !flash; nextFlash = now + 500; }
     const { ram, video } = session.machine;
     renderScreen(ram, video, flash, monochrome.checked);
-    screenInspector?.refresh(execution.running);
+    screenInspector?.refresh(execution.running, available && execution.error === undefined);
     savedStates?.refresh(session.machine, !execution.running && !selecting);
     const display = video.snapshot();
     const mode = display.text ? "Text" : display.hires ? "High-resolution graphics" : "Low-resolution graphics";

@@ -4,7 +4,10 @@ import { Cpu6502 } from "../../src/components/cpus/generated/6502-cpu.js";
 import { create6502Apple2 } from "../../src/machines/generated/6502/apple2.js";
 import { Apple2Video } from "../../src/components/devices/generated/apple2-video.js";
 import { Ram } from "../../src/components/memory/ram.js";
-import { apple2LoresPixel, apple2ScreenCell, createApple2ScreenWrites } from "../../site/interactive/apple2-screen-inspection.js";
+import { apple2LoresPixel, apple2ScreenCell, apple2RasterTarget, createApple2ScreenWrites, watchApple2LoresPixel } from "../../site/interactive/apple2-screen-inspection.js";
+import { compareApple2Screens } from "../../site/interactive/apple2-state-comparison.js";
+import { createApple2Session } from "../../site/interactive/apple2-session.js";
+import { pixelColour } from "../../site/interactive/screen-comparison.js";
 import { createApple2ChangeLog } from "../../site/interactive/apple2-change-log.js";
 import { apple2DebugLocation } from "../../site/interactive/apple2-debugger.js";
 import { addMemoryWatch } from "../../site/interactive/apple2-watches.js";
@@ -13,6 +16,35 @@ import { addMemoryWatch } from "../../site/interactive/apple2-watches.js";
 const rows = [0x400, 0x480, 0x500, 0x580, 0x600, 0x680, 0x700, 0x780,
   0x428, 0x4a8, 0x528, 0x5a8, 0x628, 0x6a8, 0x728, 0x7a8,
   0x450, 0x4d0, 0x550, 0x5d0, 0x650, 0x6d0, 0x750, 0x7d0];
+
+test("saved screen comparison honours flash, mixed rows, and the monitor palette on each page", () => {
+  const session = createApple2Session(), { ram, video } = session.machine;
+  video.write(0, 0); video.write(3, 0); // Mixed LORES.
+  ram.write(0x481, 0x10); ram.write(0x881, 0x20);
+  const saved = session.snapshot();
+  video.write(5, 0); const current = session.snapshot();
+  const dot = 12 * 280 + 7;
+  const colour = compareApple2Screens(saved, current, false, false, false);
+  assert.equal(colour.changed.length, 28);
+  assert.deepEqual([pixelColour(colour.before, dot), pixelColour(colour.after, dot)], [0xd00030, 0x000080]);
+  assert.deepEqual(compareApple2Screens(saved, current, false, false, true).changed, []);
+  assert.deepEqual(apple2RasterTarget(video, 13, 15), { x: 1, y: 3, label: "pixel (1,3)" });
+  ram.write(video.textAddress(20, 2), 0x41);
+  const blinking = session.snapshot();
+  assert.equal(compareApple2Screens(blinking, blinking, true, false, false).changed.length, 7 * 8);
+  assert.deepEqual(apple2RasterTarget(video, 14, 167), { x: 2, y: 40, label: "cell (2,20)" });
+  video.write(7, 0); assert.equal(apple2RasterTarget(video, 7, 12), undefined);
+});
+
+test("the one-shot LORES stop ignores the other nibble and equivalent monochrome colours, and follows page switches", () => {
+  const { ram, video } = createApple2Session().machine;
+  video.write(0, 0); ram.write(0x481, 0x10);
+  const changed = watchApple2LoresPixel(ram, video, 1, 3, true);
+  ram.write(0x481, 0x1f); assert.equal(changed(1), undefined);
+  ram.write(0x481, 0x2f); assert.equal(changed(2), undefined);
+  video.write(5, 0); assert.match(changed(3)!, /\$0481 = \$2F → \$0881 = \$00/);
+  video.write(1, 0); assert.match(changed(4)!, /left low-resolution graphics/);
+});
 
 test("screen inspection follows all text cells on both physical pages and decodes every character byte", () => {
   const ram = new Ram(0xc000), video = new Apple2Video();

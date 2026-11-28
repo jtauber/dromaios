@@ -4,6 +4,15 @@ import type { DebugLocation } from "./instruction-debugger.js";
 import type { Apple2MemoryChange } from "./apple2-inspection.js";
 import { apple2MemoryCharacter } from "./apple2-memory-characters.js";
 import type { IntegerPlot } from "./apple2-integer-plot.js";
+import { apple2LoresPalette } from "./apple2-raster.js";
+import { hex } from "./apple2-explorer.js";
+
+/** Screen Inspect uses a 40 × 48 grid. A text cell spans two of its rows. */
+export function apple2RasterTarget(video: Apple2Video, dotX: number, dotY: number) {
+  const x = Math.floor(dotX / 7), y = Math.floor(dotY / 4), row = y >> 1;
+  if (video.visibleRow(row)) return { x, y: row * 2, label: `cell (${x},${row})` };
+  if (video.visibleLoresRow(y)) return { x, y, label: `pixel (${x},${y})` };
+}
 
 /** Read physical display RAM through the video specification's views, never the guest bus. */
 export function apple2ScreenCell(ram: { read(address: number): number }, video: Apple2Video, row: number, column: number) {
@@ -19,6 +28,23 @@ export function apple2LoresPixel(ram: { read(address: number): number }, video: 
   if (!Number.isInteger(x) || x < 0 || x >= 40 || !Number.isInteger(y) || y < 0 || y >= 48 || !video.visibleLoresRow(y)) return undefined;
   const address = video.loresAddress(y, x), byte = ram.read(address);
   return { x, y, page: video.snapshot().page2 ? 2 : 1, address, byte, colour: video.loresColour(byte, y) };
+}
+
+/** Follow the visible square across a page switch; a store to the other nibble need not change its colour. */
+export function watchApple2LoresPixel(ram: { read(address: number): number }, video: Apple2Video, x: number, y: number, monochrome: boolean) {
+  const first = apple2LoresPixel(ram, video, x, y);
+  if (!first) throw new Error("Select a visible low-resolution pixel.");
+  let previous = first;
+  const palette = apple2LoresPalette(monochrome);
+  const sample = (pixel: typeof first) => `$${hex(pixel.address)} = $${hex(pixel.byte, 2)}`;
+  return (instruction: number) => {
+    const current = apple2LoresPixel(ram, video, x, y);
+    if (!current) return `Pixel (${x},${y}) left low-resolution graphics at $${hex(instruction)}.`;
+    if (palette[previous.colour] !== palette[current.colour]) {
+      return `Pixel (${x},${y}) changed at $${hex(instruction)}. ${sample(previous)} → ${sample(current)}.`;
+    }
+    previous = current;
+  };
 }
 
 export interface Apple2ScreenWrite {

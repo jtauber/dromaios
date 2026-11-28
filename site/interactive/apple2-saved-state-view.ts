@@ -1,7 +1,10 @@
 import { apple2SavedStates, encodeApple2SavedState } from "./apple2-saved-state.js";
 import type { Apple2SavedState } from "./apple2-saved-state.js";
 import type { Apple2SessionState } from "./apple2-session.js";
-import { compareApple2States } from "./apple2-state-comparison.js";
+import { compareApple2Screens, compareApple2States } from "./apple2-state-comparison.js";
+import { createScreenComparisonView } from "./screen-comparison-view.js";
+import { apple2RasterTarget } from "./apple2-screen-inspection.js";
+import { Apple2Video } from "../../src/components/devices/generated/apple2-video.js";
 import { apple2RamRegions } from "./apple2-inspection.js";
 import type { Apple2MemoryChange } from "./apple2-inspection.js";
 import { hex } from "./apple2-explorer.js";
@@ -11,7 +14,8 @@ import type { Apple2DiskSetSnapshot } from "./apple2-disk-set.js";
 export function createApple2SavedStateView(root: HTMLElement, actions: {
   capture(): { readonly state: Apple2SessionState; readonly diskName: string | null; readonly flash: boolean; readonly diskSet?: Apple2DiskSetSnapshot };
   restore(saved: Apple2SavedState): Promise<void>;
-  compare(saved: Apple2SavedState): Promise<{ saved: Apple2SessionState; current: Apple2SessionState }>;
+  compare(saved: Apple2SavedState): Promise<{ saved: Apple2SessionState; current: Apple2SessionState; flash: boolean; monochrome: boolean }>;
+  inspectPixel(x: number, y: number): void;
   memory(change: Apple2MemoryChange): string | undefined;
   registers(): void;
 }) {
@@ -24,6 +28,10 @@ export function createApple2SavedStateView(root: HTMLElement, actions: {
   const remove = element<HTMLButtonElement>("delete"), more = element<HTMLButtonElement>("more");
   const status = element("status"), summary = element("summary"), output = element("differences"), details = element("details");
   const store = apple2SavedStates(() => window.localStorage);
+  const screen = createScreenComparisonView(panel, (x, y) => {
+    if (available && !busy) actions.inspectPixel(x, y);
+    else status.textContent = "Pause to inspect the selected screen location.";
+  });
   let available = false, busy = false, identity: object | undefined;
   let comparison: ReturnType<typeof compareApple2States> | undefined, shown = 0;
   function controls(): void {
@@ -32,7 +40,7 @@ export function createApple2SavedStateView(root: HTMLElement, actions: {
     choice.disabled = remove.disabled = busy || !choice.value;
     more.disabled = busy || !available;
   }
-  function invalidate(): void { comparison = undefined; output.replaceChildren(); summary.textContent = ""; more.hidden = true; }
+  function invalidate(): void { comparison = undefined; output.replaceChildren(); summary.textContent = ""; more.hidden = true; screen.clear(); }
   function describe(): void {
     details.textContent = "";
     if (choice.value) {
@@ -98,6 +106,10 @@ export function createApple2SavedStateView(root: HTMLElement, actions: {
     void action(async () => {
       const saved = store.read(choice.value), samples = await actions.compare(saved);
       invalidate(); comparison = compareApple2States(samples.saved, samples.current); shown = 0;
+      const video = new Apple2Video(samples.current.hardware.video);
+      screen.show(samples.monochrome ? "Monochrome" : "Colour",
+        () => compareApple2Screens(samples.saved, samples.current, saved.flash, samples.flash, samples.monochrome),
+        (x, y) => apple2RasterTarget(video, x, y));
       const { registers, flags, memory, devices, inputChanged } = comparison;
       const counts = ([[registers.length, "register"], [flags.length, "flag"], [memory.length, "RAM byte"], [devices.length, "device field"]] as const)
         .map(([count, label]) => `${count.toLocaleString()} ${label}${count === 1 ? "" : "s"}`).join(", ");

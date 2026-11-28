@@ -14,6 +14,7 @@ type Machine = ReturnType<typeof createApple2Session>["machine"];
 export function createApple2ScreenInspector(root: HTMLElement, machine: () => Machine, navigation: {
   readonly memory: (address: number) => void;
   readonly watch: (address: number) => void;
+  readonly runUntilPixelChanges: (x: number, y: number) => void;
   readonly code: (location: DebugLocation) => string | undefined;
 }) {
   const panel = root.querySelector<HTMLElement>("[data-screen-inspector]");
@@ -23,6 +24,7 @@ export function createApple2ScreenInspector(root: HTMLElement, machine: () => Ma
   const cellInfo = panel.querySelector<HTMLElement>("[data-screen-cell]")!, writerInfo = panel.querySelector<HTMLElement>("[data-screen-writer]")!;
   const notice = panel.querySelector<HTMLElement>("[data-screen-notice]")!;
   const watch = panel.querySelector<HTMLButtonElement>("[data-screen-watch]")!;
+  const until = panel.querySelector<HTMLButtonElement>("[data-screen-until]")!;
   const { instructions } = JSON.parse(root.querySelector<HTMLElement>("[data-rom-catalogue]")!.textContent!) as { instructions: InstructionCatalogue };
   const history = createApple2ScreenWrites(), plots = createIntegerPlotTrace();
   // A text cell spans two rows of the 40 × 48 low-resolution grid.
@@ -35,6 +37,7 @@ export function createApple2ScreenInspector(root: HTMLElement, machine: () => Ma
   function refresh(): void {
     if (!active) return;
     const cell = selection(), pixel = cell && "colour" in cell;
+    until.hidden = !pixel;
     const writer = cell && (pixel ? history.colourChange(cell.address, y) : history.at(cell.address));
     const key = JSON.stringify([x, y, cell, writer]);
     if (key === rendered) return;
@@ -64,10 +67,12 @@ export function createApple2ScreenInspector(root: HTMLElement, machine: () => Ma
     screen.setAttribute("aria-label", value ? "Inspect Apple II text or low-resolution pixels. Click or use the arrow keys. Escape returns to typing." : "Apple II display");
     rendered = undefined;
     if (!value && selected) { delete selected.dataset.inspected; selected = undefined; }
-    else if (value && !selection() && machine().video.visibleRow(23)) y = 40;
     refresh(); screen.focus({ preventScroll: true });
   }
-  toggle.addEventListener("click", () => setActive(!active));
+  toggle.addEventListener("click", () => {
+    if (!active && !selection() && machine().video.visibleRow(23)) y = 40;
+    setActive(!active);
+  });
   screen.addEventListener("click", event => {
     if (!active) return;
     const cell = (event.target as Element).closest<HTMLElement>("[data-screen-row]");
@@ -92,6 +97,7 @@ export function createApple2ScreenInspector(root: HTMLElement, machine: () => Ma
     const cell = selection();
     if (cell) navigation.watch(cell.address);
   });
+  until.onclick = () => { navigation.runUntilPixelChanges(x, y); screen.focus({ preventScroll: true }); };
   return {
     get active() { return active; },
     selectPixel(column: number, row: number): void { x = column; y = row; setActive(true); },
@@ -99,6 +105,9 @@ export function createApple2ScreenInspector(root: HTMLElement, machine: () => Ma
       history.observe(record, caller, writes, plots.observe(record, caller, machine().ram));
     },
     reset(): void { history.reset(); plots.reset(); rendered = undefined; },
-    refresh(running: boolean): void { panel.setAttribute("aria-live", running ? "off" : "polite"); refresh(); },
+    refresh(running: boolean, runnable: boolean): void {
+      until.disabled = running || !runnable;
+      panel.setAttribute("aria-live", running ? "off" : "polite"); refresh();
+    },
   };
 }

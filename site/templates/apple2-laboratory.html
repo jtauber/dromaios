@@ -40,7 +40,8 @@
           <div data-screen-cell></div>
           <div data-screen-writer></div>
           <div class="lab-screen-actions"><span class="lab-hint">Rows/columns start at 0 · arrows select · Esc types</span>
-            <button type="button" data-screen-watch>Watch writes</button></div>
+            <button type="button" data-screen-watch>Watch writes</button>
+            <button type="button" data-screen-until hidden>Run until this pixel changes</button></div>
           <div class="lab-hint" data-screen-notice></div>
         </div>
       </div>
@@ -125,6 +126,7 @@
       <h2>Saved → current</h2>
       <p class="lab-hint">Compare captures net changes, including hidden RAM banks. Values are hex; device fields use their snapshot values.</p>
       <p data-state-summary class="lab-hint"></p>
+      {% include "screen-comparison.html" %}
       <div data-state-differences class="lab-state-differences"></div>
       <button type="button" data-state-more hidden>Show more</button>
     </section>

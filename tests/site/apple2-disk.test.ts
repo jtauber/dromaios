@@ -11,7 +11,8 @@ import { applesoftCursor, applesoftKeywords, createApplesoftListing } from "../.
 import { applesoftBranches, resolveApplesoftBranch } from "../../site/interactive/apple2-applesoft-flow.js";
 import { apple2DebugLocation } from "../../site/interactive/apple2-debugger.js";
 import { createIntegerPlotTrace } from "../../site/interactive/apple2-integer-plot.js";
-import { apple2LoresPixel, createApple2ScreenWrites } from "../../site/interactive/apple2-screen-inspection.js";
+import { apple2LoresPixel, apple2RasterTarget, createApple2ScreenWrites, watchApple2LoresPixel } from "../../site/interactive/apple2-screen-inspection.js";
+import { compareApple2Screens } from "../../site/interactive/apple2-state-comparison.js";
 import type { Apple2Media } from "../../site/interactive/apple2-media.js";
 import { createApple2Session, apple2Input } from "../../site/interactive/apple2-session.js";
 import { createDos33ReadTrace } from "../../site/interactive/dos33-reads.js";
@@ -242,13 +243,14 @@ function traceInterpreterSwitches(dos: ReturnType<typeof dosTerminal>): void {
 }
 
 /** Follow the actual interpreter from choice 3 to the first pair of coloured pixels. */
-function traceKaleidoscope(session: ReturnType<typeof createApple2Session>): void {
+function traceKaleidoscope(session: ReturnType<typeof createApple2Session>, replay: ReturnType<typeof createApple2Session>): void {
   const { machine } = session, { ram, video } = machine;
   const trace = createDos33ReadTrace(), plots = createIntegerPlotTrace(), history = createApple2ScreenWrites();
   const writes: Apple2MemoryChange[] = [];
   const detach = ram.observeWrites(w => writes.push({ ...w, region: "ram" }));
   const pair = [[1, 3, 0x0481, 0x9319], [3, 1, 0x0403, 0x931e]] as const;
   let gr = false, blackPlots = 0, coloured = 0;
+  let saved: ReturnType<typeof session.snapshot> | undefined;
   session.send(apple2Input("3\n"));
   try {
     for (let i = 0; i < 200_000 && coloured < pair.length; i++) {
@@ -258,6 +260,7 @@ function traceKaleidoscope(session: ReturnType<typeof createApple2Session>): voi
       trace.observe(machine, r, writes);
       const source = plots.observe(r, caller, ram);
       history.observe(r, caller, writes, source);
+      if (!saved && gr && r.after.pc === 0xee4b) saved = session.snapshot();
       if (r.after.pc === 0xe686 && trace.matches({ kind: "read", address: 0x92c4, value: 0x4c })) {
         assert.equal(caller.space, "lc-upper");
         assert.equal(ram.read(0x92c2) + 256 * ram.read(0x92c3), 700);
@@ -284,6 +287,23 @@ function traceKaleidoscope(session: ReturnType<typeof createApple2Session>): voi
       assert.deepEqual(writer.bytes, [0x91, 0x26]);
       assert.equal(writer.plot?.line, 760); assert.equal(writer.plot.token, token);
       assert.equal(ram.read(token), 0x67);
+      if (!coloured) {
+        assert.ok(saved);
+        const { changed } = compareApple2Screens(saved, session.snapshot(), false, false, false);
+        assert.deepEqual(changed, Array.from({ length: 28 }, (_, i) => (12 + Math.floor(i / 7)) * 280 + 7 + i % 7));
+        const dot = changed[0]!, target = apple2RasterTarget(video, dot % 280, Math.floor(dot / 280))!;
+        assert.deepEqual([target.x, target.y], [1, 3]);
+        replay.restore(saved);
+        const restored = replay.machine, until = watchApple2LoresPixel(restored.ram, restored.video, target.x, target.y, false);
+        for (let steps = 0; ; steps++) {
+          assert.ok(steps < 100_000, "The selected pixel must change on replay");
+          const record = replay.step();
+          if (!until(record.before.pc)) continue;
+          assert.deepEqual([record.before.pc, record.instruction.bytes, record.after.pc], [0xf816, [0x91, 0x26], 0xf818]);
+          assert.equal(restored.ram.read(0x481), 0x10); assert.equal(apple2LoresPixel(restored.ram, restored.video, 1, 2)!.colour, 0);
+          break;
+        }
+      }
       coloured++;
     }
     assert.equal(coloured, 2);
@@ -601,7 +621,7 @@ test("native Disk II boots DOS, runs BASIC, and distinguishes protected and writ
     } finally { detach(); }
     assert.ok(cleared);
     assert.match(menu, /APPLE DEMONSTRATION PROGRAMS[\s\S]+WHICH WOULD YOU LIKE\?$/);
-    traceKaleidoscope(demo);
+    traceKaleidoscope(demo, createApple2Session(rom.image));
     assert.match(dos.command(""), /WHICH WOULD YOU LIKE\?$/);
     dos.command("5");
     assert.match(dos.command("LIST 30"), /30 DIM A\$\(40\)/);

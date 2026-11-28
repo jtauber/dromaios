@@ -1438,6 +1438,17 @@ share a byte. The even row uses bits 3–0 and the odd row uses bits 7–4.
 Both points in this pair are on odd rows, so the store changes `$00` to
 `$10`. Use the arrow keys to inspect the other half of the byte.
 
+To find the first point from a saved screen, run from **Enter Kaleidoscope
+on line 700** to address `$EE4B`, the Integer BASIC handler's call to PLOT.
+Save a state here, then run to **PLOT draws the first coloured point**.
+In **Saved states**, choose **Compare**. The 28 highlighted raster dots
+form one low-resolution pixel, seven dots wide and four high. Choose
+**Inspect pixel (1,3)**, restore the state, and choose **Run until this
+pixel changes**. The black plots run through. The debugger pauses at
+`$F818`, just after `STA ($26),Y` at `$F816` turns the high nibble of
+`$0481` from 0 to 1. Press Up with the screen focused to inspect
+`(1,2)`. It uses the low nibble of the same byte and is still black.
+
 **Last colour change** links to the 6502 store that changed the selected
 four bits. At both stops it is `STA ($26),Y` at `$F816`. The **PLOT**
 token link distinguishes the BASIC statements behind that same instruction.

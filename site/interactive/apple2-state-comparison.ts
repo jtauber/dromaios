@@ -1,6 +1,18 @@
 import type { Apple2SessionState } from "./apple2-session.js";
 import { apple2RamRegions } from "./apple2-inspection.js";
 import type { Apple2MemoryChange } from "./apple2-inspection.js";
+import { Apple2Video } from "../../src/components/devices/generated/apple2-video.js";
+import { apple2RasterFrame } from "./apple2-raster.js";
+import { compareScreenFrames } from "./screen-comparison.js";
+
+/** The two captures keep their own page, mode and flash phase under the same monitor setting. */
+export function compareApple2Screens(saved: Apple2SessionState, current: Apple2SessionState,
+  savedFlash: boolean, currentFlash: boolean, monochrome: boolean) {
+  function frame({ hardware: { ram, video } }: Apple2SessionState, flash: boolean) {
+    return apple2RasterFrame({ read: address => ram[address]! }, new Apple2Video(video), flash, monochrome);
+  }
+  return compareScreenFrames(frame(saved, savedFlash), frame(current, currentFlash));
+}
 
 export interface Apple2ValueDifference {
   readonly name: string;
