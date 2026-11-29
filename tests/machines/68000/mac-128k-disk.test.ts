@@ -268,12 +268,22 @@ function verifySystemResourceFork({ machine, step, until, bytes, word, long, pas
   assert.equal(word(resultSlot), fileRef);
 }
 
-function findInitReference({ machine, step, until, bytes, word, long }: BootSession, disk: Buffer) {
+const startupResources = [
+  { imageOffset: 0x4904, size: 650, global: 0x029e }, // Key1Trans
+  { imageOffset: 0x4b92, size: 100, global: 0x02a2 }, // Key2Trans
+  { imageOffset: 0x4bfa, size: 870, global: 0x02ba }, // DSAlertTab
+] as const;
+
+function beginInitLookup({ machine, until, bytes, word }: BootSession, id: number) {
   until(0x1026e);
   const args = machine.cpu.snapshot().a7;
-  assert.equal(word(0x1026e), 0xa9a0); // _GetResource('INIT', 0)
-  assert.equal(word(args), 0);
+  assert.equal(word(0x1026e), 0xa9a0); // _GetResource('INIT', id)
+  assert.equal(word(args), id);
   assert.equal(bytes(args + 2, 4).toString("ascii"), "INIT");
+  return args + 6;
+}
+
+function findInitReference({ machine, step, until, bytes, word, long }: BootSession, disk: Buffer, id: number) {
   const map = long(long(0x0a50)); // TopMapHndl -> master pointer -> resource map.
   assert.equal(word(map + 20), 2); // System file reference.
   const typeList = map + word(map + 24);
@@ -282,11 +292,15 @@ function findInitReference({ machine, step, until, bytes, word, long }: BootSess
   assert.equal(list, typeList);
   assert.equal(bytes(type, 4).toString("ascii"), "INIT");
   assert.equal(word(type + 4) + 1, 3);
-  const reference = typeList + word(type + 6);
-  until(0x40dcb6); // CMP.W (A2),D2 compares the requested ID with the reference record.
-  assert.equal(machine.cpu.snapshot().a2, reference);
-  assert.equal(word(reference), 0);
-  assert.equal(step().after.flags.z, true);
+  const references = typeList + word(type + 6);
+  for (let candidate = 0; candidate <= id; candidate++) {
+    until(0x40dcb6); // CMP.W (A2),D2 walks the twelve-byte reference records.
+    const entry = machine.cpu.snapshot().a2;
+    assert.equal(entry, references + 12 * candidate);
+    assert.equal(word(entry), candidate);
+    assert.equal(step().after.flags.z, candidate === id);
+  }
+  const reference = references + 12 * id;
 
   // Compare both map entries before the ROM fills in the handle.
   const diskMap = 0x25a00;
@@ -295,20 +309,20 @@ function findInitReference({ machine, step, until, bytes, word, long }: BootSess
   assert.deepEqual(bytes(reference, 12), onDisk(reference, 12));
   assert.equal(long(reference + 8), 0);
   const dataOffset = long(map) + (long(reference + 4) & 0xffffff);
-  assert.equal(dataOffset, 0x100);
-  return { reference, dataOffset, resultSlot: args + 6 };
+  return { reference, dataOffset };
 }
 
-function verifyInitResource(session: BootSession, disk: Buffer) {
+function loadInitResource(session: BootSession, disk: Buffer, id: number, resultSlot: number,
+  { imageOffset, size }: (typeof startupResources)[number]) {
   const { machine, step, until, bytes, word, long } = session;
-  const { reference, dataOffset, resultSlot } = findInitReference(session, disk);
+  const { reference, dataOffset } = findInitReference(session, disk, id);
+  assert.equal(0x4800 + dataOffset + 4, imageOffset);
   until(0x40deea); // _Read the length prefix.
   const pb = machine.cpu.snapshot().a0, lengthBuffer = long(pb + 32);
   assert.deepEqual([word(pb + 24), long(pb + 36), long(pb + 46)], [2, 4, dataOffset]);
   until(0x40deec);
-  const size = long(lengthBuffer);
-  assert.equal(size, 650);
-  assert.equal(size, disk.readUInt32BE(0x4900));
+  assert.equal(long(lengthBuffer), size);
+  assert.equal(size, disk.readUInt32BE(imageOffset - 4));
 
   until(0x40de1e); // MOVE.L A0,8(A2) enters the new handle in the map.
   const handle = machine.cpu.snapshot().a0;
@@ -321,7 +335,7 @@ function verifyInitResource(session: BootSession, disk: Buffer) {
   assert.deepEqual([word(pb + 24), long(pb + 32), long(pb + 36), long(pb + 46)], [2, data, size, dataOffset + 4]);
   until(0x40deec);
   assert.deepEqual([word(pb + 16), long(pb + 40)], [0, size]);
-  const payload = disk.subarray(0x4904, 0x4904 + size);
+  const payload = disk.subarray(imageOffset, imageOffset + size);
   assert.deepEqual(bytes(data, size), payload);
 
   until(0x10270);
@@ -335,26 +349,85 @@ function verifyInitResource(session: BootSession, disk: Buffer) {
   assert.equal(pointer, 0x80000000 + data);
   assert.equal(step().after.a0, handle);
   assert.equal(step().after.a0, pointer);
+  return { data, pointer, payload };
+}
 
+function installInitResource(session: BootSession, resource: ReturnType<typeof loadInitResource>, global: number) {
+  const { step, until, bytes, word, long } = session;
+  const { data, pointer, payload } = resource;
   assert.equal(word(0x1027c), 0x4e90); // JSR (A0)
   const call = step();
   assert.equal(call.before.pc, 0x1027c);
   assert.deepEqual([call.after.pc, call.after.physicalPc], [pointer, data]);
   assert.equal(call.after.a7, call.before.a7 - 4);
   assert.equal(long(call.after.a7), 0x1027e);
-  assert.deepEqual(bytes(data, size), payload);
-  assert.equal(long(data), 0x6000027e); // BRA.W from the extension-word address, entry + 2.
+  assert.deepEqual(bytes(data, payload.length), payload);
+  assert.equal(word(data), 0x6000); // BRA.W to the ten-byte installer at the end of the resource.
+  const installer = payload.length - 10;
+  assert.equal(word(data + 2), installer - 2);
   const branch = step();
-  assert.deepEqual([branch.after.pc, branch.after.physicalPc, branch.after.a7], [pointer + 0x280, data + 0x280, call.after.a7]);
+  assert.deepEqual([branch.after.pc, branch.after.physicalPc, branch.after.a7], [pointer + installer, data + installer, call.after.a7]);
+
+  const body = pointer + 4;
+  assert.equal(step().after.a0, body); // LEA body(PC),A0
+  assert.notEqual(long(global), body);
+  assert.equal(long(data + installer + 4), 0x21c80000 + global); // MOVE.L A0,global.W
+  step();
+  assert.equal(long(global), body);
+  const ret = step(); // RTS to the boot code.
+  assert.deepEqual([ret.after.pc, ret.after.a7], [0x1027e, call.before.a7]);
+
+  until(0x10286);
+  assert.equal(step().after.pc, 0x10288);
+  assert.deepEqual([word(data), word(data + 2)], [0x4e71, installer - 2]);
+  assert.equal(step().after.pc, 0x1028a);
+  assert.equal(long(data), 0x4e714e71);
 }
 
-test("the Macintosh boots from System Disk and calls INIT 0 from the System resource fork", systemMedia, async () => {
+function skipMissingInit({ machine, step, until, long }: BootSession, resultSlot: number) {
+  until(0x10270);
+  assert.equal(machine.cpu.snapshot().a7, resultSlot);
+  assert.equal(long(resultSlot), 0);
+  assert.equal(step().after.d7, 0);
+  assert.equal(step().after.pc, 0x102d8); // BEQ bypasses detach, call and patch.
+  assert.equal(step().after.a7, resultSlot + 4);
+  assert.equal(step().after.pc, 0x1028a);
+}
+
+function verifyInitLoop(session: BootSession, disk: Buffer) {
+  const { machine, step, bytes, long } = session;
+  const installed = [];
+  for (let id = 0; id < 32; id++) {
+    const resultSlot = beginInitLookup(session, id);
+    const expected = startupResources[id];
+    if (expected) {
+      const resource = loadInitResource(session, disk, id, resultSlot, expected);
+      const { global } = expected;
+      installInitResource(session, resource, global);
+      installed.push({ ...resource, global });
+    } else {
+      skipMissingInit(session, resultSlot);
+    }
+    assert.equal(machine.cpu.snapshot().a7, resultSlot + 4);
+    assert.equal(step().after.d6, id + 1); // ADDQ.W, CMPI.W #32, BLT
+    step();
+    assert.equal(step().after.pc, id === 31 ? 0x10292 : 0x10264);
+  }
+  // Each low-memory pointer and the body it selects survive the remaining lookups.
+  for (const { data, pointer, payload, global } of installed) {
+    assert.equal(long(global), pointer + 4);
+    assert.equal(long(data), 0x4e714e71);
+    assert.deepEqual(bytes(data + 4, payload.length - 4), payload.subarray(4));
+  }
+}
+
+test("the Macintosh boots from System Disk, installs INITs 0–2 and skips IDs 3–31", systemMedia, async () => {
   const disk = systemDisk();
   const session = await boot(disk);
   verifyBootBlocks(session, disk);
   verifyVolumeMount(session, disk);
   verifySystemResourceFork(session, disk);
-  verifyInitResource(session, disk);
+  verifyInitLoop(session, disk);
 });
 
 test("the Macintosh rejects a readable master directory block with a damaged MFS signature", systemMedia, async () => {

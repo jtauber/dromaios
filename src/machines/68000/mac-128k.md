@@ -4,7 +4,8 @@ The first thing the original Macintosh shows us about itself is a picture.
 Its 68000, ROM and 128 KiB of RAM are enough to draw the Happy Mac before a
 single block arrives from floppy disk. Follow that boot from the first vector
 fetch through the Sony driver to the ROM routines that mount System Disk,
-open the System file and load its first startup resource into executable RAM.
+open the System file and run the startup resources that install keyboard
+translation and system error alerts.
 
 ## Reset places ROM at address zero
 
@@ -258,6 +259,37 @@ uses its low 24 bits to address the bus.
 | `$01027C` | `JSR (A0)` pushes return address `$01027E` at `$00FBFC`. The new PC is `$800023FE` and the first instruction comes from physical RAM at `$0023FE`. |
 | `$0023FE` (physical) | The resource begins with `60 00 02 7E` (`BRA.W`). The displacement is relative to the extension word at `$002400`, so the next fetch is at `$00267E`, offset `$280` within the loaded code. The stacked return address is still in place. |
 
+## What the INIT loop installs
+
+The branch at the start of each of the three resources jumps over its body
+to a ten-byte installer at the end. The installer uses `LEA` to take the
+address of the body (entry + 4), writes that address to a longword in low
+memory, then executes `RTS`. The installed pointer retains the lock bit
+in its high byte. Apple identifies the three low-memory locations in its
+[table of Macintosh globals][globals].
+
+| ID | Payload in `system1.img` | Entry in physical RAM | Installer’s `MOVE.L A0` (physical PC) | Low-memory result |
+| --- | --- | --- | --- | --- |
+| 0 | `$4904` · 650 bytes | `$0023FE` | `$002682` | `$029E` (`Key1Trans`) receives `$80002402`, the keyboard translation routine. |
+| 1 | `$4B92` · 100 bytes | `$001688` | `$0016E6` | `$02A2` (`Key2Trans`) receives `$8000168C`, the numeric keypad translation routine. It selects one of two byte tables and indexes it with the low five bits of D2. |
+| 2 | `$4BFA` · 870 bytes | `$002692` | `$0029F2` | `$02BA` (`DSAlertTab`) receives `$80002696`, the system error alert table. Its body starts with the word `$0015` and contains the text “Sorry... A serious system error has occurred.” |
+
+Each `RTS` returns to `$01027E`. The boot code follows the handle in D7
+back to the resource entry and loads D0 with `$4E71`, the opcode for
+`NOP`. At `$010286` and `$010288`, two `MOVE.W D0,(A0)+` instructions
+overwrite the opening branch and its displacement. For `INIT` 0, the
+words at `$0023FE` and `$002400` change from `6000 027E` to `4E71 4E71`.
+The keyboard translator begins at the very next word, `$002402`. For all
+three resources, the bytes from entry + 4 to the end still match the disk
+image when the loop finishes.
+
+The boot code tries every ID through 31. For each ID from 3 through 31,
+`_GetResource` returns a zero handle at `$00FBFC`. The `BEQ` at
+`$010272` takes the skip path to `$0102D8`, which discards the four-byte
+result and rejoins the loop at `$01028A`. After ID 31 the increment leaves
+D6 at 32. The `BLT` at `$010290` falls through to **`$010292`** with
+A7 back at `$00FC00` and all three installed pointers intact.
+
 ## Reproducing the boot
 
 Run the [boot acceptance](../../../tests/machines/68000/mac-128k.test.ts)
@@ -269,3 +301,4 @@ MAC128_ROM=media/mac-128k/mac128.rom MAC128_DISK=media/mac-128k/system1.img npm 
 ```
 
 [hardware]: https://mirrors.apple2.org.za/www.bitsavers.org/pdf/apple/mac/Inside_Macintosh_Hardware_198502.pdf
+[globals]: https://mirrors.apple2.org.za/www.bitsavers.org/pdf/apple/mac/a_ux/aux_2.0/030-0787-A_AUX_Toolbox_Macintosh_ROM_Interface_1990.pdf
