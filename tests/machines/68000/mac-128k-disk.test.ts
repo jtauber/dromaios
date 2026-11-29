@@ -105,7 +105,7 @@ async function boot(disk?: Uint8Array) {
     if (++boundaries % 10_000 === 0) machine.via.verticalBlank();
     const record = stepMac128k(machine);
     pc = record.after.pc;
-    if (record.outcome === "halted" || boundaries > 4_000_000) assert.fail(`Macintosh stalled at $${pc.toString(16)}`);
+    if (record.outcome === "halted" || boundaries > 4_500_000) assert.fail(`Macintosh stalled at $${pc.toString(16)}`);
     return record;
   }
   function until(target: number, observe?: (pc: number, record: Step) => void) {
@@ -118,7 +118,8 @@ async function boot(disk?: Uint8Array) {
   const bytes = (address: number, length: number) => Buffer.from(Array.from({ length }, (_, i) => ram.read(address + i)));
   const word = (address: number) => machine.memory.read(address) * 256 + machine.memory.read(address + 1);
   const long = (address: number) => word(address) * 65536 + word(address + 2);
-  return { machine, step, until, bytes, word, long };
+  const pascalString = (address: number) => bytes(address + 1, ram.read(address)).toString("latin1");
+  return { machine, step, until, bytes, word, long, pascalString };
 }
 
 const systemMedia = {
@@ -188,11 +189,8 @@ function readMasterDirectoryBlock({ machine, step, until, bytes, word, long }: B
   return mountPB;
 }
 
-test("the Macintosh reads both boot blocks through the IWM, branches to $01008A and mounts System Disk", systemMedia, async () => {
-  const disk = systemDisk();
-  const session = await boot(disk);
-  const { machine, step, until, bytes, word, long } = session;
-  verifyBootBlocks(session, disk);
+function verifyVolumeMount(session: BootSession, disk: Buffer) {
+  const { machine, step, until, bytes, word, long, pascalString } = session;
   const mountPB = readMasterDirectoryBlock(session, disk);
 
   assert.equal(step().after.flags.z, true); // Accepted MFS signature.
@@ -204,13 +202,78 @@ test("the Macintosh reads both boot blocks through the IWM, branches to $01008A 
   assert.deepEqual([machine.cpu.snapshot().d0, word(mountPB + 16), word(mountPB + 22)], [0, 0, 0xffff]);
   assert.deepEqual([long(0x352), long(0x358), long(0x35c)], [vcb, vcb, vcb]); // Default, queue head and tail.
   assert.equal(word(vcb + 8), 0xd2d7);
-  const nameLength = machine.ram.read(vcb + 44);
-  assert.equal(bytes(vcb + 45, nameLength).toString("ascii"), "System Disk");
+  assert.equal(pascalString(vcb + 44), "System Disk");
   assert.deepEqual([word(vcb + 72), word(vcb + 74), word(vcb + 78)], [1, 0xfffb, 0xffff]);
   const mapSize = word(vcb + 88);
   assert.equal(mapSize, 587);
   assert.deepEqual(bytes(long(vcb + 80), mapSize), disk.subarray(1088, 1088 + mapSize));
   assert.equal(step().after.pc, 0x10172); // The boot code continues on success.
+}
+
+function verifySystemResourceFork({ machine, step, until, bytes, word, long, pascalString }: BootSession, disk: Buffer) {
+  // The preceding StartUpScreen lookup brings directory block 4 into the volume's sector buffer.
+  until(0x10358);
+  assert.equal(pascalString(long(machine.cpu.snapshot().a0 + 18)), "StartUpScreen");
+  until(0x4045e4);
+  assert.equal(long(machine.cpu.snapshot().a0 + 46), 0x800);
+  until(0x4021a4);
+  assert.deepEqual(step().accesses.at(-1), { kind: "read", address: 0xdff9ff, value: 0x9d });
+
+  until(0x101c6);
+  const resultSlot = machine.cpu.snapshot().a7;
+  assert.equal(word(0x101c6), 0xa995); // _InitResources
+  assert.equal(step().after.pc, 0x401018);
+
+  until(0x40d86a); // _OpenRF
+  const openPB = machine.cpu.snapshot().a0;
+  assert.equal(pascalString(long(openPB + 18)), "System");
+  assert.equal(word(openPB + 22), 0); // Use the default volume.
+  const vcb = long(0x352), cache = long(vcb + 84);
+  assert.equal(word(cache - 2), 4);
+  assert.deepEqual(bytes(cache, 512), disk.subarray(0x800, 0xa00));
+  until(0x403f38); // Successful directory search leaves the selected entry in A5.
+  const entry = machine.cpu.snapshot().a5;
+  assert.equal(entry, cache + 0x3a);
+  assert.equal(pascalString(entry + 50), "System");
+  const allocationBlock = word(entry + 32), forkLength = long(entry + 34);
+  assert.deepEqual([long(entry + 18), allocationBlock, forkLength], [2, 12, 137728]);
+
+  until(0x40d86c);
+  const fileRef = word(openPB + 24), fcb = long(0x34e) + fileRef;
+  assert.deepEqual([machine.cpu.snapshot().d0, word(openPB + 16), fileRef], [0, 0, 2]);
+  assert.deepEqual([long(fcb), word(fcb + 6), long(fcb + 8), long(fcb + 20)], [2, allocationBlock, forkLength, vcb]);
+
+  until(0x40deea); // Resource Manager reads 16 bytes at offset zero of the open fork.
+  const readPB = machine.cpu.snapshot().a0, header = long(readPB + 32);
+  assert.deepEqual([word(readPB + 24), long(readPB + 36), long(readPB + 46)], [fileRef, 16, 0]);
+  until(0x4045e4); // File Manager issues the underlying 512-byte Sony read.
+  const driverPB = machine.cpu.snapshot().a0;
+  // MFS allocation block 2 starts at the first allocation sector.
+  const imageOffset = word(vcb + 36) * 512 + (allocationBlock - 2) * long(vcb + 28);
+  assert.equal(imageOffset, 0x4800);
+  assert.deepEqual([word(driverPB + 24), long(driverPB + 32), long(driverPB + 36), long(driverPB + 46)],
+    [0xfffb, cache, 512, imageOffset]);
+  until(0x404780); // _BlockMove from the cached sector into the caller’s buffer.
+  const copy = machine.cpu.snapshot();
+  assert.deepEqual([word(cache - 2), copy.a0, copy.a1, copy.d0], [36, cache, header, 16]);
+  assert.deepEqual(bytes(cache, 512), disk.subarray(imageOffset, imageOffset + 512));
+  until(0x40deec);
+  assert.deepEqual([word(readPB + 16), long(readPB + 40)], [0, 16]);
+  assert.deepEqual(bytes(header, 16), disk.subarray(0x4800, 0x4810));
+  assert.deepEqual([long(header), long(header + 4), long(header + 8), long(header + 12)],
+    [0x100, 0x21200, 0x21100, 0x6ea]);
+
+  until(0x101c8); // _InitResources returns the file reference in its Pascal result slot.
+  assert.equal(machine.cpu.snapshot().a7, resultSlot);
+  assert.equal(word(resultSlot), fileRef);
+}
+
+test("the Macintosh reads the boot blocks, mounts System Disk and opens the System resource fork", systemMedia, async () => {
+  const disk = systemDisk();
+  const session = await boot(disk);
+  verifyBootBlocks(session, disk);
+  verifyVolumeMount(session, disk);
+  verifySystemResourceFork(session, disk);
 });
 
 test("the Macintosh rejects a readable master directory block with a damaged MFS signature", systemMedia, async () => {

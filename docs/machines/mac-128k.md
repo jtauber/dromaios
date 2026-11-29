@@ -6,8 +6,9 @@ Finder desktop where the user can open and close the startup disk. On
 in Chromium. Dromaios's [generated 68000](../../src/components/cpus/specifications/68000.md)
 now runs the [native machine chapter](../../src/machines/68000/mac-128k.md)
 through the RAM test and overlay switch to the same Happy Mac screen. The
-ROM reads the boot blocks through the IWM and mounts System Disk. The
-next native milestone is opening the System file on the way to Finder.
+ROM reads the boot blocks through the IWM, mounts System Disk and opens
+the System resource fork. The next milestone is following a resource lookup
+on the way to Finder.
 
 ## Configuration and media
 
@@ -120,12 +121,20 @@ checks the default volume and queue after return. The mounted record names
 `System Disk` and retains the MFS signature `$D2D7`. A disk with a damaged
 signature reaches the same ROM comparison and returns error −57. The
 [mount walkthrough](../../src/machines/68000/mac-128k.md#mounting-system-disk)
-gives the instruction and memory addresses for both outcomes. Next, follow
-the first lookup of the System file through the mounted volume.
+gives the instruction and memory addresses for both outcomes.
+
+The reference handles the System resource-fork open in its CPU and assigns
+file reference 100. The native ROM finds `System` in directory block 4,
+creates a file control block and returns reference 2. The acceptance follows
+that reference through a 16-byte file read, compares the caller’s buffer with
+image offset `$4800`, and checks the reference returned by `_InitResources`
+to the boot code. [Reference open][openrf] ·
+[Native resource-fork walkthrough](../../src/machines/68000/mac-128k.md#opening-the-system-resource-fork)
 
 [ref]: https://github.com/jtauber/dromaios-mac/tree/9fa206830687b3ccdec4943d7ea5e318d6ba05ee
 [transfer]: https://github.com/jtauber/dromaios-mac/blob/9fa206830687b3ccdec4943d7ea5e318d6ba05ee/js/cpu.js#L995-L1051
 [mount]: https://github.com/jtauber/dromaios-mac/blob/9fa206830687b3ccdec4943d7ea5e318d6ba05ee/js/cpu.js#L885-L991
+[openrf]: https://github.com/jtauber/dromaios-mac/blob/9fa206830687b3ccdec4943d7ea5e318d6ba05ee/js/cpu.js#L3133-L3172
 [mem]: https://github.com/jtauber/dromaios-mac/blob/9fa206830687b3ccdec4943d7ea5e318d6ba05ee/js/mem.js#L170-L213
 [main]: https://github.com/jtauber/dromaios-mac/blob/9fa206830687b3ccdec4943d7ea5e318d6ba05ee/js/main.js
 [mouse]: https://github.com/jtauber/dromaios-mac/blob/9fa206830687b3ccdec4943d7ea5e318d6ba05ee/tests/io.test.cjs#L465

@@ -3,7 +3,8 @@
 The first thing the original Macintosh shows us about itself is a picture.
 Its 68000, ROM and 128 KiB of RAM are enough to draw the Happy Mac before a
 single block arrives from floppy disk. Follow that boot from the first vector
-fetch through the Sony driver and into the boot code that mounts System Disk.
+fetch through the Sony driver to the ROM routines that mount System Disk
+and open the System file.
 
 ## Reset places ROM at address zero
 
@@ -192,10 +193,45 @@ a successful 512-byte read. This time the comparison at `$403A1E` fails,
 the ROM returns error −57 (`$FFC7`), the volume queue stays empty, and the
 boot code takes its error branch to `$01031A`.
 
+## Opening the System resource fork
+
+The boot code calls `_InitResources` (`$A995`) at `$0101C6`. The Resource
+Manager needs the `System` file’s resource fork, which holds resources such
+as fonts and menus. The boot blocks supplied the length-prefixed file name
+at `$01000A` and copied it to `$0AD8`. The ROM can now ask the File Manager
+to open that name on the default volume.
+
+| Guest PC | What to inspect |
+| --- | --- |
+| `$40D86A` | `_OpenRF` receives A0 = `$00FBBE`. The name pointer at offset 18 leads to `06 53 79 73 74 65 6D` (System). Volume reference zero requests the default volume. |
+| `$403F38` | The directory search has taken the equal-name branch at `$404362` and returned the matching entry in A5 = `$001266`. Block 4 is already in RAM at `$00122C` from the earlier lookup for `StartUpScreen`. The entry lies at offset `$3A` in that block (image `$083A`), and records allocation block 12 and length 137,728 for the resource fork. |
+| `$40D86C` | `_OpenRF` has returned. Both D0 and `ioResult` are zero, and `ioRefNum` at parameter-block offset 24 is **2**. Add that reference to the file control block table base (`$00104A`) to find the open record at `$00104C`. It contains the fork’s starting block and length. |
+| `$40DEEA` | The Resource Manager calls `_Read` with file reference 2, fork offset zero, count 16 and destination `$00177A`. The File Manager issues a 512-byte Sony read at `$4045E4`. |
+| `$404780` | The sector buffer now contains disk block 36. `_BlockMove` copies its first 16 bytes from `$00122C` to `$00177A`. At `$40DEEC` the file read reports 16 bytes transferred. |
+
+The volume’s allocation area begins at disk block 16. Each allocation block
+holds two 512-byte sectors, and MFS numbers allocation blocks starting at 2.
+So allocation block 12 starts at disk block `16 + (12 − 2) × 2 = 36`,
+or byte offset `$4800` in `system1.img`.
+
+At `$40DEEC`, RAM `$00177A–$001789` matches image `$4800–$480F` byte
+for byte. Its four big-endian longs describe the layout of the fork.
+
+| RAM address | Bytes | Meaning |
+| --- | --- | --- |
+| `$00177A` | `00 00 01 00` | Resource data starts at fork offset `$100`. |
+| `$00177E` | `00 02 12 00` | Resource map starts at fork offset `$21200`. |
+| `$001782` | `00 02 11 00` | Resource data length is `$21100` bytes. |
+| `$001786` | `00 00 06 EA` | Resource map length is `$6EA` bytes. |
+
+The Resource Manager uses this header to read the map. When `_InitResources`
+returns to the boot code at `$0101C8`, the Pascal result word on the stack
+at `$00FBF8` holds the same file reference, 2.
+
 ## Reproducing the boot
 
 Run the [boot acceptance](../../../tests/machines/68000/mac-128k.test.ts)
-and the [disk-read and mount acceptance](../../../tests/machines/68000/mac-128k-disk.test.ts)
+and the [disk, mount and resource-fork acceptance](../../../tests/machines/68000/mac-128k-disk.test.ts)
 with the locally supplied ROM and disk:
 
 ```sh

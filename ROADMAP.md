@@ -248,9 +248,9 @@ implementation, using the existing emulator projects as references.
 
 The **Macintosh 128K** shows the Happy Mac, reads the boot blocks through the
 ROM Sony driver, and mounts System Disk through the ROM File Manager. The
-[native chapter](src/machines/68000/mac-128k.md) traces the MFS master
-directory block from disk into the mounted volume record. Next, follow the
-guest’s first lookup and open of the System file. The
+[native chapter](src/machines/68000/mac-128k.md) follows the System file from
+its MFS directory entry to the resource-fork header in RAM. Next, trace a
+resource lookup by type and ID through the map to its data. The
 [reference audit](docs/machines/mac-128k.md) defines the longer-term Finder
 milestone of opening and closing the startup disk.
 
