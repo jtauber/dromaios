@@ -3,8 +3,8 @@
 The first thing the original Macintosh shows us about itself is a picture.
 Its 68000, ROM and 128 KiB of RAM are enough to draw the Happy Mac before a
 single block arrives from floppy disk. Follow that boot from the first vector
-fetch through the Sony driver to the ROM routines that mount System Disk
-and open the System file.
+fetch through the Sony driver to the ROM routines that mount System Disk,
+open the System file and load its first startup resource into executable RAM.
 
 ## Reset places ROM at address zero
 
@@ -228,10 +228,40 @@ The Resource Manager uses this header to read the map. When `_InitResources`
 returns to the boot code at `$0101C8`, the Pascal result word on the stack
 at `$00FBF8` holds the same file reference, 2.
 
+## Executing the first System startup resource
+
+At `$01026E` the boot code calls `_GetResource('INIT', 0)` (`$A9A0`).
+The System file stores several startup routines under the four-character
+type `INIT`. The word at the top of the stack selects ID 0. Immediately
+above it are the four type bytes (`49 4E 49 54`) and a four-byte slot
+where the ROM will return a handle.
+
+| Guest PC | Following the lookup on System Disk |
+| --- | --- |
+| `$40DC82` | A4 holds the map handle `$000B98`. Dereferencing it gives the map at `$0032AA`. Its file reference is 2 and its type list begins at map offset `$1C`, or `$0032C6`. |
+| `$40DCC8` | The ROM compares four type bytes at a time. The matching entry at `$003388` reads `49 4E 49 54 00 02 06 0A`. The count field stores two for three resources. Add `$060A` to the **start of the type list** to reach the first reference at `$0038D0`. |
+| `$40DCB6` | The first reference matches ID 0. Its twelve bytes are `00 00 FF FF 50 00 00 00 00 00 00 00`. After the ID come the name offset (`$FFFF` means unnamed), the attributes (`$50`), a three-byte offset of zero into the resource data, and an empty four-byte handle field. The same record begins at image offset `$26026`. |
+| `$40DE1E` | The ROM has read the length prefix at fork offset `$100` (image `$4900`), allocated 650 bytes and received handle `$000B94`. It writes that handle to the reference at `$0038D8`. |
+| `$40DEEA` | For the payload, the file read requests `$28A` bytes starting at fork offset `$104`, with destination `$0023FE`. On return at `$40DEEC`, all 650 bytes in RAM through `$002687` match image offsets `$4904–$4B8D`. |
+
+The boot code needs a second dereference to call the routine. At `$010270`
+it copies the returned handle from `$00FBFC` into D7. That handle points
+to a *master pointer* whose high byte records heap flags. At this point
+the pointer contains `$A00023FE`. The `_DetachResource` call at `$010276`
+clears the map’s handle field and the resource bit in the master pointer.
+The block stays locked, so the pointer now reads `$800023FE`. The 68000
+uses its low 24 bits to address the bus.
+
+| Guest PC | Transfer of control |
+| --- | --- |
+| `$010278`, `$01027A` | `MOVEA.L D7,A0` puts the handle in A0. `MOVEA.L (A0),A0` follows it to `$800023FE`. |
+| `$01027C` | `JSR (A0)` pushes return address `$01027E` at `$00FBFC`. The new PC is `$800023FE` and the first instruction comes from physical RAM at `$0023FE`. |
+| `$0023FE` (physical) | The resource begins with `60 00 02 7E` (`BRA.W`). The displacement is relative to the extension word at `$002400`, so the next fetch is at `$00267E`, offset `$280` within the loaded code. The stacked return address is still in place. |
+
 ## Reproducing the boot
 
 Run the [boot acceptance](../../../tests/machines/68000/mac-128k.test.ts)
-and the [disk, mount and resource-fork acceptance](../../../tests/machines/68000/mac-128k-disk.test.ts)
+and the [System Disk startup acceptance](../../../tests/machines/68000/mac-128k-disk.test.ts)
 with the locally supplied ROM and disk:
 
 ```sh

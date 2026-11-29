@@ -7,8 +7,8 @@ in Chromium. Dromaios's [generated 68000](../../src/components/cpus/specificatio
 now runs the [native machine chapter](../../src/machines/68000/mac-128k.md)
 through the RAM test and overlay switch to the same Happy Mac screen. The
 ROM reads the boot blocks through the IWM, mounts System Disk and opens
-the System resource fork. The next milestone is following a resource lookup
-on the way to Finder.
+the System resource fork. The boot code now calls the first `INIT` routine
+loaded from that fork.
 
 ## Configuration and media
 
@@ -130,6 +130,12 @@ that reference through a 16-byte file read, compares the caller’s buffer with
 image offset `$4800`, and checks the reference returned by `_InitResources`
 to the boot code. [Reference open][openrf] ·
 [Native resource-fork walkthrough](../../src/machines/68000/mac-128k.md#opening-the-system-resource-fork)
+
+For `_GetResource('INIT', 0)`, the acceptance follows the ROM’s type and ID
+lookup, checks the returned handle against the map entry and compares all
+650 bytes in RAM with the image at `$4904`. It then steps the indirect
+call and the resource’s opening branch.
+[Startup resource walkthrough](../../src/machines/68000/mac-128k.md#executing-the-first-system-startup-resource)
 
 [ref]: https://github.com/jtauber/dromaios-mac/tree/9fa206830687b3ccdec4943d7ea5e318d6ba05ee
 [transfer]: https://github.com/jtauber/dromaios-mac/blob/9fa206830687b3ccdec4943d7ea5e318d6ba05ee/js/cpu.js#L995-L1051

@@ -105,7 +105,7 @@ async function boot(disk?: Uint8Array) {
     if (++boundaries % 10_000 === 0) machine.via.verticalBlank();
     const record = stepMac128k(machine);
     pc = record.after.pc;
-    if (record.outcome === "halted" || boundaries > 4_500_000) assert.fail(`Macintosh stalled at $${pc.toString(16)}`);
+    if (record.outcome === "halted" || boundaries > 6_000_000) assert.fail(`Macintosh stalled at $${pc.toString(16)}`);
     return record;
   }
   function until(target: number, observe?: (pc: number, record: Step) => void) {
@@ -268,12 +268,93 @@ function verifySystemResourceFork({ machine, step, until, bytes, word, long, pas
   assert.equal(word(resultSlot), fileRef);
 }
 
-test("the Macintosh reads the boot blocks, mounts System Disk and opens the System resource fork", systemMedia, async () => {
+function findInitReference({ machine, step, until, bytes, word, long }: BootSession, disk: Buffer) {
+  until(0x1026e);
+  const args = machine.cpu.snapshot().a7;
+  assert.equal(word(0x1026e), 0xa9a0); // _GetResource('INIT', 0)
+  assert.equal(word(args), 0);
+  assert.equal(bytes(args + 2, 4).toString("ascii"), "INIT");
+  const map = long(long(0x0a50)); // TopMapHndl -> master pointer -> resource map.
+  assert.equal(word(map + 20), 2); // System file reference.
+  const typeList = map + word(map + 24);
+  until(0x40dcd4); // The ROM found the type and is about to read its count and reference-list offset.
+  const { a2: type, a3: list } = machine.cpu.snapshot();
+  assert.equal(list, typeList);
+  assert.equal(bytes(type, 4).toString("ascii"), "INIT");
+  assert.equal(word(type + 4) + 1, 3);
+  const reference = typeList + word(type + 6);
+  until(0x40dcb6); // CMP.W (A2),D2 compares the requested ID with the reference record.
+  assert.equal(machine.cpu.snapshot().a2, reference);
+  assert.equal(word(reference), 0);
+  assert.equal(step().after.flags.z, true);
+
+  // Compare both map entries before the ROM fills in the handle.
+  const diskMap = 0x25a00;
+  const onDisk = (entry: number, length: number) => disk.subarray(diskMap + entry - map, diskMap + entry - map + length);
+  assert.deepEqual(bytes(type, 8), onDisk(type, 8));
+  assert.deepEqual(bytes(reference, 12), onDisk(reference, 12));
+  assert.equal(long(reference + 8), 0);
+  const dataOffset = long(map) + (long(reference + 4) & 0xffffff);
+  assert.equal(dataOffset, 0x100);
+  return { reference, dataOffset, resultSlot: args + 6 };
+}
+
+function verifyInitResource(session: BootSession, disk: Buffer) {
+  const { machine, step, until, bytes, word, long } = session;
+  const { reference, dataOffset, resultSlot } = findInitReference(session, disk);
+  until(0x40deea); // _Read the length prefix.
+  const pb = machine.cpu.snapshot().a0, lengthBuffer = long(pb + 32);
+  assert.deepEqual([word(pb + 24), long(pb + 36), long(pb + 46)], [2, 4, dataOffset]);
+  until(0x40deec);
+  const size = long(lengthBuffer);
+  assert.equal(size, 650);
+  assert.equal(size, disk.readUInt32BE(0x4900));
+
+  until(0x40de1e); // MOVE.L A0,8(A2) enters the new handle in the map.
+  const handle = machine.cpu.snapshot().a0;
+  step();
+  assert.equal(long(reference + 8), handle);
+  until(0x40de8a); // The loader has skipped the prefix and now requests the payload.
+  until(0x40deea);
+  const data = long(handle);
+  assert.equal(machine.cpu.snapshot().a0, pb);
+  assert.deepEqual([word(pb + 24), long(pb + 32), long(pb + 36), long(pb + 46)], [2, data, size, dataOffset + 4]);
+  until(0x40deec);
+  assert.deepEqual([word(pb + 16), long(pb + 40)], [0, size]);
+  const payload = disk.subarray(0x4904, 0x4904 + size);
+  assert.deepEqual(bytes(data, size), payload);
+
+  until(0x10270);
+  assert.equal(machine.cpu.snapshot().a7, resultSlot);
+  assert.equal(long(resultSlot), handle);
+  assert.equal(long(handle), 0xa0000000 + data); // Locked resource.
+  assert.equal(step().after.d7, handle);
+  until(0x10278); // _DetachResource cleared the map entry. D7 still owns the handle.
+  assert.equal(long(reference + 8), 0);
+  const pointer = long(handle);
+  assert.equal(pointer, 0x80000000 + data);
+  assert.equal(step().after.a0, handle);
+  assert.equal(step().after.a0, pointer);
+
+  assert.equal(word(0x1027c), 0x4e90); // JSR (A0)
+  const call = step();
+  assert.equal(call.before.pc, 0x1027c);
+  assert.deepEqual([call.after.pc, call.after.physicalPc], [pointer, data]);
+  assert.equal(call.after.a7, call.before.a7 - 4);
+  assert.equal(long(call.after.a7), 0x1027e);
+  assert.deepEqual(bytes(data, size), payload);
+  assert.equal(long(data), 0x6000027e); // BRA.W from the extension-word address, entry + 2.
+  const branch = step();
+  assert.deepEqual([branch.after.pc, branch.after.physicalPc, branch.after.a7], [pointer + 0x280, data + 0x280, call.after.a7]);
+}
+
+test("the Macintosh boots from System Disk and calls INIT 0 from the System resource fork", systemMedia, async () => {
   const disk = systemDisk();
   const session = await boot(disk);
   verifyBootBlocks(session, disk);
   verifyVolumeMount(session, disk);
   verifySystemResourceFork(session, disk);
+  verifyInitResource(session, disk);
 });
 
 test("the Macintosh rejects a readable master directory block with a damaged MFS signature", systemMedia, async () => {
