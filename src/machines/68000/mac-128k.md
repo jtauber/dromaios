@@ -3,7 +3,7 @@
 The first thing the original Macintosh shows us about itself is a picture.
 Its 68000, ROM and 128 KiB of RAM are enough to draw the Happy Mac before a
 single block arrives from floppy disk. Follow that boot from the first vector
-fetch through the Sony driver to the first branch executed from floppy disk.
+fetch through the Sony driver and into the boot code that mounts System Disk.
 
 ## Reset places ROM at address zero
 
@@ -164,8 +164,38 @@ at `$4004EA` falls through to `$4004EE`. After its delay loop at
 external drive, and tries drive 1 again. The destination buffer retains its
 original contents throughout all three requests.
 
+## Mounting System Disk
+
+The boot blocks have given the processor code to execute. To open files by
+name, that code first asks the ROM File Manager to mount drive 1. There are
+two parameter blocks to follow. The boot code passes its mount request on
+the stack. The File Manager makes a separate read request for the Macintosh
+File System (MFS) master directory block, logical block 2.
+
+| Guest PC | What to inspect on a cold boot of `system1.img` |
+| --- | --- |
+| `$01016C` | `_MountVol` (`$A00F`) takes the line-A vector to `$401018`. A0 points to the caller’s parameter block at `$00FBCA`, with drive 1 at offset 22. The dispatcher reaches the ROM mount routine at `$4039B8`. |
+| `$4045E4` | The File Manager calls `_Read` (`$A402`) with its own parameter block at `$0003A4`. It requests 512 bytes from disk offset `$400` into `$00122C`. At `$4021A4` the Sony driver reads `$9A` from the IWM, the GCR code for sector 2. |
+| `$403A1E` | Inspect `(A5)` before the ROM compares its first word with `$D2D7`. All 512 bytes at `$00122C–$00142B` match image offsets `$400–$5FF`. Later reads reuse this buffer. |
+| `$403A3A` | `MOVE.W (A1)+,(A0)+` copies 32 words from the master directory block into the volume control block (VCB) at A2 + 8. In this run A2 is `$0011BC`. The signature lands at `$0011C4` and the length-prefixed name at `$0011E8`. |
+| `$01016E` | The trap returns with D0 and `ioResult` both zero. The caller’s `ioVRefNum` now holds −1, the reference for the mounted volume. The boot code continues at `$010172`. |
+
+The VCB outlives the disk buffer. The ROM copies the 587-byte allocation map
+from the remainder of block 2 and the start of block 3, then scans the
+directory. On return, the default-volume pointer at `$0352` and both links in
+the volume queue (`$0358` and `$035C`) point to the same VCB. Follow any of
+them and inspect offset 8 for `$D2D7`, then offset 44 for `$0B` followed by
+the eleven characters of **System Disk**.
+
+Changing just the signature to `$D2D6` in a copy of the image still gives
+a successful 512-byte read. This time the comparison at `$403A1E` fails,
+the ROM returns error −57 (`$FFC7`), the volume queue stays empty, and the
+boot code takes its error branch to `$01031A`.
+
+## Reproducing the boot
+
 Run the [boot acceptance](../../../tests/machines/68000/mac-128k.test.ts)
-and the [disk-read acceptance](../../../tests/machines/68000/mac-128k-disk.test.ts)
+and the [disk-read and mount acceptance](../../../tests/machines/68000/mac-128k-disk.test.ts)
 with the locally supplied ROM and disk:
 
 ```sh

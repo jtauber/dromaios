@@ -6,8 +6,8 @@ Finder desktop where the user can open and close the startup disk. On
 in Chromium. Dromaios's [generated 68000](../../src/components/cpus/specifications/68000.md)
 now runs the [native machine chapter](../../src/machines/68000/mac-128k.md)
 through the RAM test and overlay switch to the same Happy Mac screen. The
-ROM now also reads the boot blocks through the IWM and enters disk code.
-Mounting the volume and reaching Finder are the next native milestones.
+ROM reads the boot blocks through the IWM and mounts System Disk. The
+next native milestone is opening the System file on the way to Finder.
 
 ## Configuration and media
 
@@ -15,7 +15,7 @@ Use the original 128 KiB machine with its 64 KiB ROM, 512 × 342 monochrome
 screen, one-button mouse, M0110 keyboard, and one internal single-sided Sony
 3½-inch drive. The MC68000 runs at 7.8336 MHz. Apple's hardware chapter describes
 the VIA-controlled reset overlay, display fetches, vertical blank, and the IWM
-floppy interface. Use it as the authority for the board wiring. [Macintosh Hardware][hardware]
+floppy interface. Use it as the authority for the board wiring. [Macintosh Hardware][hardware] · [Reference memory map][mem]
 
 Both images come from reference commit `9fa206830687b3ccdec4943d7ea5e318d6ba05ee`.
 Keep the working copies in the ignored local media directory. Start each
@@ -81,7 +81,7 @@ pixels measured from the canvas's top-left corner.
 The reference suite passed all 58 tests under Node 24. Its input test follows
 the four edges into the guest event queue. Its window test checks the title
 and close box in the framebuffer. Run `node --test tests/*.test.cjs` in the
-pinned checkout to repeat them. [Input check][mouse] · [Window check][window]
+pinned checkout to repeat them. [Input check][mouse] · [Window check][window] · [Frame loop and input][main]
 
 ## What to carry into the native machine
 
@@ -113,11 +113,15 @@ addresses. Both blocks match the source image and the guest takes the
 branch to `$01008A`. The ROM leaves `ioPosOffset` at the requested zero.
 The reference advances that field to `$400`. Both report `$400` bytes
 transferred. An empty internal drive returns −65 and the ROM retries.
-The next milestone is the boot blocks' `_MountVol` at `$01016C` and the
-first native read of the MFS master directory block. Finder and checkpoint
-replay follow once the ROM can mount the disk and load its software. These checks
-allow the 68000, board, and devices to be tested independently as the machine
-comes up. [Reference memory map][mem] · [Frame loop and input][main] · [Machine definition guide](definitions.md)
+
+At `_MountVol` the native acceptance compares all of block 2 in RAM with
+the disk image, follows the ROM’s copy into its volume control block, and
+checks the default volume and queue after return. The mounted record names
+`System Disk` and retains the MFS signature `$D2D7`. A disk with a damaged
+signature reaches the same ROM comparison and returns error −57. The
+[mount walkthrough](../../src/machines/68000/mac-128k.md#mounting-system-disk)
+gives the instruction and memory addresses for both outcomes. Next, follow
+the first lookup of the System file through the mounted volume.
 
 [ref]: https://github.com/jtauber/dromaios-mac/tree/9fa206830687b3ccdec4943d7ea5e318d6ba05ee
 [transfer]: https://github.com/jtauber/dromaios-mac/blob/9fa206830687b3ccdec4943d7ea5e318d6ba05ee/js/cpu.js#L995-L1051
