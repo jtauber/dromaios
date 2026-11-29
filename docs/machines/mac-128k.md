@@ -6,7 +6,8 @@ Finder desktop where the user can open and close the startup disk. On
 in Chromium. Dromaios's [generated 68000](../../src/components/cpus/specifications/68000.md)
 now runs the [native machine chapter](../../src/machines/68000/mac-128k.md)
 through the RAM test and overlay switch to the same Happy Mac screen. The
-floppy path and Finder session below are the remaining native milestones.
+ROM now also reads the boot blocks through the IWM and enters disk code.
+Mounting the volume and reaching Finder are the next native milestones.
 
 ## Configuration and media
 
@@ -106,8 +107,15 @@ in both machines. To reproduce the independent display comparison, pause the
 reference at the transfer breakpoint above, call `app.video.render()`, and compare the 512 × 342 pixels in
 row order, normalizing black to 0 and the lit phosphor to 255.
 
-The next milestone is the **native two-block read**. Finder and checkpoint replay
-follow once the ROM can mount the disk and load its software. These checks
+The [native disk acceptance](../../tests/machines/68000/mac-128k-disk.test.ts)
+follows real IWM data reads and guest stores into all 1,024 destination
+addresses. Both blocks match the source image and the guest takes the
+branch to `$01008A`. The ROM leaves `ioPosOffset` at the requested zero.
+The reference advances that field to `$400`. Both report `$400` bytes
+transferred. An empty internal drive returns −65 and the ROM retries.
+The next milestone is the boot blocks' `_MountVol` at `$01016C` and the
+first native read of the MFS master directory block. Finder and checkpoint
+replay follow once the ROM can mount the disk and load its software. These checks
 allow the 68000, board, and devices to be tested independently as the machine
 comes up. [Reference memory map][mem] · [Frame loop and input][main] · [Machine definition guide](definitions.md)
 

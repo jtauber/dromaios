@@ -30,8 +30,8 @@ export interface ComponentsDefinition {
   readonly images: readonly ImageDefinition[];
   readonly externalImages?: readonly ExternalImageDefinition[];
 }
-export type MappedRegionDefinition = { readonly start: number } & (
-  | { readonly component: string; readonly stride?: number }
+export type MappedRegionDefinition = { readonly start: number; readonly stride?: number } & (
+  | { readonly component: string }
   | { readonly window: MemoryWindowDefinition }
 );
 export interface CompositionDefinition extends ComponentsDefinition {
@@ -177,16 +177,15 @@ export function compositionSyntax(syntax: MachineSyntax) {
             const start = readNumber(take(), "Region start", 0xffffff);
             expect("=");
             const token = name();
-            if (token.text === "window") {
-              const window = readMemoryWindow(syntax, component);
-              regions.push({ start, window: window.definition, token });
-              windows.push(window.validate);
-            } else if (current().text === "stride") {
+            const window = token.text === "window" ? readMemoryWindow(syntax, component) : undefined;
+            if (window) windows.push(window.validate);
+            const target = window ? { window: window.definition } : { component: token.text };
+            if (current().text === "stride") {
               take();
               const step = take(), stride = readNumber(step, "Register stride", 0xffffff);
               if (!stride) fail(step, "Register stride must be positive");
-              regions.push({ start, component: token.text, stride, token });
-            } else regions.push({ start, component: token.text, token });
+              regions.push({ start, ...target, stride, token });
+            } else regions.push({ start, ...target, token });
           });
           break;
         case "image": {
@@ -276,8 +275,10 @@ export function compositionSyntax(syntax: MachineSyntax) {
         if (cpu !== "68000" && unmapped === undefined) fail(declarations.get("map")!, `A ${cpu} map requires an explicit unmapped bus value`);
         if (mapSize !== requiredSize) fail(declarations.get("map")!, `Address-space size for ${cpu} must be ${requiredSize.toString(16).toUpperCase()}`);
         for (const validate of windows) validate();
-        const sorted = regions.map(region => ({ ...region,
-          end: region.start + ("window" in region ? region.window.size : (size(component(region.token)) - 1) * (region.stride ?? 1) + 1) }))
+        const sorted = regions.map(region => {
+          const bytes = "window" in region ? region.window.size : size(component(region.token));
+          return { ...region, end: region.start + (bytes - 1) * (region.stride ?? 1) + 1 };
+        })
           .sort((left, right) => left.start - right.start);
         for (const [index, region] of sorted.entries()) {
           if (region.end > mapSize) fail(region.token, "Mapped component extends beyond the address space");

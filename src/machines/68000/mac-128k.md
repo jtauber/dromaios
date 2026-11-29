@@ -3,7 +3,7 @@
 The first thing the original Macintosh shows us about itself is a picture.
 Its 68000, ROM and 128 KiB of RAM are enough to draw the Happy Mac before a
 single block arrives from floppy disk. Follow that boot from the first vector
-fetch to the instruction that asks the Sony driver to read blocks 0 and 1.
+fetch through the Sony driver to the first branch executed from floppy disk.
 
 ## Reset places ROM at address zero
 
@@ -18,8 +18,8 @@ at `$40002A`, and stays visible when the low copy disappears.
 components {
     firmware = rom 10000
     ram = ram 20000
-    via = mac-via
-    iwm = mac-iwm
+    via = mac-board-via
+    iwm = mac-floppy
 }
 
 image firmware external sha256 13fe8312cf6167a2bb4351297b48cc1ee29c523b788e58270434742bfeda864c
@@ -73,7 +73,12 @@ map 1000000 {
         write = ram mirror 20000 when via.overlay
         write = discard
     }
-    DFE1FF = iwm stride 200
+    DFE1FF = window 10 {
+        read = iwm offset 10 when via.diskSelect
+        read = iwm
+        write = iwm offset 10 when via.diskSelect
+        write = iwm
+    } stride 200
     EFE1FE = via stride 200
     unmapped = 00
 }
@@ -81,7 +86,8 @@ map 1000000 {
 
 The map names the documented I/O addresses used by the ROM. Successive
 registers are $200 bytes apart, the VIA on the even byte lane and the IWM on
-the odd lane. Unanswered reads return a fixed zero and unanswered writes
+the odd lane. VIA PA5 routes the sixteen IWM switches through the same
+controller with SEL high or low at the drive connector. Unanswered reads return a fixed zero and unanswered writes
 are discarded. This boot profile omits electrical bus-hold effects, further
 I/O aliases, the serial controller and the debugger socket.
 
@@ -123,11 +129,47 @@ pinned reference at the same PC. It also checks the request while its trap
 is still the next instruction. The [reference audit](../../../docs/machines/mac-128k.md)
 describes what the other emulator does when it executes that trap.
 
+## From the Sony driver to the boot blocks
+
+At `$4004E8` the ROM executes `_Read`. The 68000 takes the line-A
+exception to `$401018`. The trap dispatcher calls the Device Manager at
+`$4013BA`, which uses driver reference −5 to reach the ROM's Sony driver.
+Its parameter block at `$FC00` asks for two consecutive 512-byte blocks.
+The following points are observable on the original 64 KiB ROM with
+`system1.img` mounted in the internal drive.
+
+| Guest PC | What crosses the bus |
+| --- | --- |
+| `$401B9E` | Read IWM status at `$DFFDFF`. Bit 7 carries the sense signal selected by CA2:CA0 and VIA PA5. The driver uses this routine to test whether the disk is inserted. |
+| `$401F9C`, `$401FBC` | With TACH selected on that same status bit, wait for low and high. At `$401F72` the ROM reads the high byte of VIA Timer 2, then the low byte at `$401F76`, to measure elapsed time. |
+| `$4020E8` | Poll the lower-head data register at `$DFF9FF` for the address mark `D5 AA 96`. The following field identifies the track and sector. |
+| `$40218A`, `$4021A4` | Find the data mark `D5 AA AD`, then read the sector number again. The two accepted fields begin with encoded sector bytes `$96` and `$97` (sectors 0 and 1). |
+| `$402236`, `$40224A`, `$402266` | The ROM translates the GCR groups, updates its running checksum and stores decoded bytes through `(A0)+`. Block 0 fills `$010000–$0101FF`. Block 1 fills `$010200–$0103FF`. |
+| `$4004EA`, `$400546` | The completed request returns zero in D0 and `ioResult`, with `ioActCount = $400`. The ROM branches to its check for the `LK` signature (`$4C4B`). |
+| `$010002` | The disk supplies `60 00 00 86` (`BRA.W`). Its destination is `$01008A`, the first instruction of boot-block startup. |
+
+The physical head streams a repeating track. The [Sony drive](../../components/devices/specifications/sony-400k.md)
+describes how the raw image becomes address fields, tagged sectors and checksums.
+The board advances the VIA timer and spindle feedback by one E clock per
+execution boundary. The drive supplies one ready byte for each read with
+the lower head selected. This gives repeatable driver behaviour with
+instruction-level timing.
+
+### With the drive empty
+
+The same ROM call takes the same trap. Drive 1 reports no disk, and the
+Sony driver returns −65 (`$FFBF`) with zero bytes transferred. The branch
+at `$4004EA` falls through to `$4004EE`. After its delay loop at
+`$400530`, the ROM tries drive 2, gets −64 (`$FFC0`) for the absent
+external drive, and tries drive 1 again. The destination buffer retains its
+original contents throughout all three requests.
+
 Run the [boot acceptance](../../../tests/machines/68000/mac-128k.test.ts)
-with the locally supplied ROM:
+and the [disk-read acceptance](../../../tests/machines/68000/mac-128k-disk.test.ts)
+with the locally supplied ROM and disk:
 
 ```sh
-MAC128_ROM=media/mac-128k/mac128.rom npm test -- 68000
+MAC128_ROM=media/mac-128k/mac128.rom MAC128_DISK=media/mac-128k/system1.img npm test -- 68000
 ```
 
 [hardware]: https://mirrors.apple2.org.za/www.bitsavers.org/pdf/apple/mac/Inside_Macintosh_Hardware_198502.pdf

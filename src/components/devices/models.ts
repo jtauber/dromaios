@@ -11,6 +11,9 @@ const xtIo = {
 export const deviceModels = {
   "i8253": { name: "I8253", module: "devices/i8253", size: 4,
     reads: [0, 1, 2], writes: [0, 1, 2, 3], output: false, selectors: [] },
+  "mac-board-via": { ...generated["mac-via"], name: "MacBoardVia", module: "../machines/68000/mac-128k/via" },
+  "mac-floppy": { name: "MacFloppy", module: "../machines/68000/mac-128k/floppy", size: 32,
+    reads: Array.from({ length: 32 }, (_, i) => i), writes: Array.from({ length: 32 }, (_, i) => i), output: false, selectors: [] },
   "xt-io": { ...xtIo, name: "XtIo" },
   "xt-ega-io": { ...xtIo, name: "XtEgaIo" },
   "ibm-ega": { name: "IbmEga", module: "devices/ibm-ega", size: 0x20000, separatePorts: true,

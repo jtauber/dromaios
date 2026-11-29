@@ -131,7 +131,7 @@ examples add polling and consuming input reads with the same devices.
 - [Macintosh 128K target](machines/mac-128k.md) traces the reference's first
   boot-block read and defines the native milestones through opening a Finder window.
 - [Macintosh 128K chapter](../src/machines/68000/mac-128k.md) follows the original
-  ROM from reset through the RAM test and VIA overlay switch to the Happy Mac.
+  ROM through the RAM test, the Happy Mac, and the Sony driver’s first two boot blocks.
 - [TRS-80 Color Computer chapter](../src/machines/6809/coco.md): native 6809,
   PIAs, SAM, text/semigraphics, and the verified Color BASIC transcript.
 - [CoCo with Disk BASIC](../src/machines/6809/coco-disk.md): FD-502 cartridge,

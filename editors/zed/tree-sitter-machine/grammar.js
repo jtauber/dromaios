@@ -65,7 +65,7 @@ module.exports = grammar({
     memory_connection: $ => seq('memory', '=', $.component_name),
     map_block: $ => seq('map', field('size', $.number), '{', repeat(choice($.map_entry, $.unmapped_value)), '}'),
     unmapped_value: $ => seq('unmapped', '=', $.number),
-    map_entry: $ => seq(field('address', $.number), '=', choice(seq($.component_name, optional(seq('stride', $.number))), $.memory_window)),
+    map_entry: $ => seq(field('address', $.number), '=', choice($.component_name, $.memory_window), optional(seq('stride', $.number))),
     memory_window: $ => seq('window', field('size', $.number), '{', repeat($.memory_route), '}'),
     memory_route: $ => seq(choice('read', 'write'), '=', choice(
       'discard', 'unmapped', seq($.component_name, optional(seq('offset', $.number)), optional(seq('mirror', $.number))),

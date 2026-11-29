@@ -246,12 +246,13 @@ of representative software for each machine, then carry it through boot,
 loading, interaction, and repeatable use. Agree those acceptance criteria before
 implementation, using the existing emulator projects as references.
 
-The **Macintosh 128K** now boots its original ROM to the Happy Mac in the
+The **Macintosh 128K** shows the Happy Mac and reads the System boot blocks through its
+ROM Sony driver in the
 [native chapter](src/machines/68000/mac-128k.md). Its
 [reference audit and acceptance specification](docs/machines/mac-128k.md)
 follows the first two boot blocks into RAM and verifies opening the startup
-disk in the reference Finder. The next native milestone is to let the Sony
-driver read both blocks through the IWM and execute the disk boot code.
+disk in the reference Finder. Native execution reaches the disk entry at `$01008A`. The
+next milestone is mounting the MFS volume from the boot blocks.
 
 The [TRS-80 Color Computer](docs/machines/coco.md) has completed its initial
 ROM BASIC milestone, using **dromaios-coco** as its primary reference and the

@@ -251,7 +251,9 @@ Other CPUs do not yet accept maps in this language.
 A component mapping can space its bytes apart. For example,
 `EFE1FE = via stride 200` places register 0 at EFE1FE, register 1 at EFE3FE,
 and register 15 at EFFFFE. Intermediate bytes are unanswered. The component
-occupies the region through its last register.
+occupies the region through its last register. The same suffix after a
+window’s closing brace spaces its logical addresses before routing each
+access. The window’s size and target offsets count registers.
 
 ### Memory windows
 

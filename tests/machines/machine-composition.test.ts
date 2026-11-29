@@ -88,6 +88,8 @@ components { bank=ram 1000 rom=rom 2000 card=apple2-language-card video=apple2-v
     ["card.ramRead", "absent.ramRead", /Unknown component/],
     ["card.ramRead", "card", /component.view/],
     ["read=bank", "read=absent", /Unknown component/],
+    ["} unmapped=00", "} stride 4 unmapped=00", /beyond the address space/],
+    ["} unmapped=00", "} stride 2 EFFE=bank unmapped=00", /overlap/],
     ["D000=window", "F001=window", /beyond the address space/],
     ["unmapped=00", "DFFF=bank unmapped=00", /overlap/],
   ] as const) assert.throws(() => parseMachine(source.replace(before, after), "window.machine"), error => {

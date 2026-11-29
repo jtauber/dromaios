@@ -1,4 +1,4 @@
-# Macintosh 128K VIA at startup
+# Macintosh 128K VIA
 
 The 6522 connects the processor to the display, sound, keyboard, clock and
 mouse. Two port A outputs matter before the first disk read. PA4 places ROM
@@ -7,9 +7,9 @@ are released high in this board profile until firmware enables their output
 drivers. PB3 reads high for the released mouse button. The other external
 port B inputs are held low, including the real-time clock data line.
 
-This profile implements port direction and data, CA1 vertical blank, and
-interrupt masking. The shift, auxiliary control and peripheral control
-registers retain their programmed bytes. Timers, keyboard shifts, mouse
+This profile implements port direction and data, CA1 vertical blank,
+Timer 2 interval counting, and interrupt masking. The shift, auxiliary control
+and peripheral control registers retain their programmed bytes. Timer 1, keyboard shifts, mouse
 motion, RTC transactions and audio are outside this boot milestone.
 [Apple's Macintosh Hardware, “The Versatile Interface Adapter”][hardware]
 
@@ -26,6 +26,10 @@ state {
   register PCR: 8
   register IER: 8
   latch CA1_PENDING
+  register T2_LOW: 8
+  register T2: 16
+  latch T2_ARMED
+  latch T2_PENDING
 }
 
 action reset "Release the ports and clear the interrupt logic" {
@@ -38,6 +42,10 @@ action reset "Release the ports and clear the interrupt logic" {
   PCR <- u8(0)
   IER <- u8(0)
   CA1_PENDING <- 0
+  T2_LOW <- u8(0)
+  T2 <- u16(0)
+  T2_ARMED <- 0
+  T2_PENDING <- 0
 }
 
 source validState "All stored values fit their hardware fields" : flag {
@@ -52,7 +60,7 @@ source pins "Combine output drivers and external inputs" (output: 8, direction: 
 source pinsA "Read port A without acknowledging CA1" : 8 {
   output = register ORA
   direction = register DDRA
-  pins = source pins(output, direction, u8($50))
+  pins = source pins(output, direction, u8($D0))
   return pins
 }
 
@@ -64,6 +72,16 @@ source overlay "PA4 selects the startup map" : flag {
 source screenBase "PA6 selects the main or alternate 128 KiB screen" : 32 {
   pins = source pinsA()
   return select(bit(pins, 6), u32($1A700), u32($12700))
+}
+
+source diskSelect "PA5 selects the Sony sense input" : flag {
+  pins = source pinsA()
+  return bit(pins, 5)
+}
+
+source speedBuffer "PA3 selects the sound and disk-speed page" : 32 {
+  pins = source pinsA()
+  return select(bit(pins, 3), u32($1FD00), u32($1A100))
 }
 
 source pinsB "PB3 reads high while the mouse button is up" : 8 {
@@ -87,19 +105,24 @@ action verticalBlank "Latch a vertical-blank pulse on CA1" {
   CA1_PENDING <- 1
 }
 
-source irq "An enabled CA1 request signals interrupt level 1" : flag {
+source irq "Enabled CA1 or Timer 2 requests assert interrupt level 1" : flag {
   pending = latch CA1_PENDING
   enables = register IER
-  return and(pending, bit(enables, 1))
+  timer = latch T2_PENDING
+  return or(and(pending, bit(enables, 1)), and(timer, bit(enables, 5)))
 }
 
 source flags "Read IFR with its summary in bit 7" : 8 {
   active = source irq()
   pending = latch CA1_PENDING
-  return pack<8>(active, 0, 0, 0, 0, 0, pending, 0)
+  timer = latch T2_PENDING
+  return pack<8>(active, 0, timer, 0, 0, 0, pending, 0)
 }
 
 source clearFlags "Writing a one to IFR acknowledges that source" (byte: 8): flag {
+  when bit(byte, 5) {
+    T2_PENDING <- 0
+  }
   when bit(byte, 1) {
     CA1_PENDING <- 0
   }
@@ -127,6 +150,55 @@ source readHandshakeA "Read port A and acknowledge CA1" : 8 {
 source writeHandshakeA "Drive port A and acknowledge CA1" (byte: 8): flag {
   ORA <- byte
   CA1_PENDING <- 0
+  return 1
+}
+```
+
+## Timer 2 and the Sony driver
+
+Writing the low latch and then the high counter starts a 16-bit countdown.
+The transition from zero to $FFFF sets IFR bit 5 once per load. Reading the
+low counter or writing IFR bit 5 acknowledges it. The counter continues to
+wrap after the interrupt. The ROM uses the count both to schedule disk work
+and to measure the interval between tachometer pulses. ACR bit 5 selects
+external PB6 counting, for which this profile supplies no pulses. PA7 is
+released high because the idle SCC has no received character waiting.
+
+```device
+action tickTimer2 "One VIA E clock in interval mode" {
+  acr = register ACR
+  when not(bit(acr, 5)) {
+    timer = register T2
+    armed = latch T2_ARMED
+    when and(armed, zero(timer)) {
+      T2_PENDING <- 1
+      T2_ARMED <- 0
+    }
+    T2 <- subtract(timer, u16(1))
+  }
+}
+
+source timerLow "Read low count and acknowledge expiration" : 8 {
+  timer = register T2
+  T2_PENDING <- 0
+  return lowByte(timer)
+}
+
+source timerHigh "Read high count" : 8 {
+  timer = register T2
+  return highByte(timer)
+}
+
+source latchLow "Latch the next counter low byte" (byte: 8): flag {
+  T2_LOW <- byte
+  return 1
+}
+
+source loadTimer "Load and arm the counter on the high-byte write" (byte: 8): flag {
+  low = register T2_LOW
+  T2 <- or(shiftBits(extend(byte, 16), left, 8), extend(low, 16))
+  T2_ARMED <- 1
+  T2_PENDING <- 0
   return 1
 }
 ```
@@ -205,6 +277,9 @@ interface MacVia {
   view overlay
   view screenBase
   view irq
+  view diskSelect
+  view speedBuffer
+  input tickTimer2
   input verticalBlank
   read 0 pinsB
   write 0 writeORB
@@ -214,6 +289,10 @@ interface MacVia {
   write 2 writeDDRB
   read 3 readDDRA
   write 3 writeDDRA
+  read 8 timerLow
+  write 8 latchLow
+  read 9 timerHigh
+  write 9 loadTimer
   read 10 readSR
   write 10 writeSR
   read 11 readACR
