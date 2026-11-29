@@ -251,8 +251,9 @@ ROM Sony driver, and mounts System Disk through the ROM File Manager. The
 [native chapter](src/machines/68000/mac-128k.md) follows the System file from
 its MFS directory entry through installation of the keyboard and keypad
 translators and the system error alert table. The startup resource loop
-exits at `$010292`. Next, trace the boot code’s selection of Finder and
-its handoff to `_Launch`. The
+exits at `$010292`. The boot code launches Finder, and the ROM transfers
+control through the jump table into Finder’s first code segment. Next,
+follow Finder’s initialization to its first visible desktop drawing. The
 [reference audit](docs/machines/mac-128k.md) defines the longer-term Finder
 milestone of opening and closing the startup disk.
 

@@ -105,7 +105,7 @@ async function boot(disk?: Uint8Array) {
     if (++boundaries % 10_000 === 0) machine.via.verticalBlank();
     const record = stepMac128k(machine);
     pc = record.after.pc;
-    if (record.outcome === "halted" || boundaries > 6_000_000) assert.fail(`Macintosh stalled at $${pc.toString(16)}`);
+    if (record.outcome === "halted" || boundaries > 8_500_000) assert.fail(`Macintosh stalled at $${pc.toString(16)}`);
     return record;
   }
   function until(target: number, observe?: (pc: number, record: Step) => void) {
@@ -421,13 +421,126 @@ function verifyInitLoop(session: BootSession, disk: Buffer) {
   }
 }
 
-test("the Macintosh boots from System Disk, installs INITs 0–2 and skips IDs 3–31", systemMedia, async () => {
+function openFinderFork({ machine, step, until, bytes, word, long, pascalString }: BootSession, disk: Buffer) {
+  until(0x10330); // _GetFileInfo for the first boot-block name.
+  const info = machine.cpu.snapshot().a0, name = long(info + 18);
+  assert.deepEqual([pascalString(0x1005a), pascalString(0x1001a)], ["Finder", "Finder"]);
+  assert.equal(name, 0x1005a);
+  until(0x40439e); // Directory search returned the matching MFS entry in A5.
+  const { a5: entry, a2: vcb } = machine.cpu.snapshot();
+  const cache = long(vcb + 84);
+  assert.deepEqual([word(cache - 2), entry - cache], [4, 0x74]);
+  assert.deepEqual(bytes(entry, 57), disk.subarray(0x874, 0x874 + 57));
+  assert.equal(pascalString(entry + 50), "Finder");
+  const number = long(entry + 18), block = word(entry + 32), length = long(entry + 34);
+  assert.deepEqual([number, block, length], [3, 147, 45568]);
+  until(0x10332);
+  assert.deepEqual([word(info + 16), long(info + 48), word(info + 62), long(info + 64)], [0, number, block, length]);
+  until(0x102be);
+  assert.equal(step().after.pc, 0x102c8); // The successful branch skips the fallback name.
+
+  until(0x102d0); // _Launch takes the ten-byte block at A0.
+  const launch = machine.cpu.snapshot();
+  assert.equal(launch.a0, launch.a7);
+  assert.deepEqual([long(launch.a0), word(launch.a0 + 4), long(launch.a0 + 6)], [name, 0, 0]);
+  assert.equal(word(0x102d0), 0xa9f2);
+  assert.equal(step().after.pc, 0x401018);
+  until(0x404c98); // _OpenResFile(&CurApName)
+  assert.equal(long(machine.cpu.snapshot().a7), 0x910);
+  assert.equal(pascalString(0x910), "Finder");
+  until(0x40d86a); // _OpenRF on the default volume.
+  const open = machine.cpu.snapshot().a0;
+  assert.deepEqual([long(open + 18), word(open + 22)], [0x910, 0]);
+  until(0x403f38);
+  assert.equal(machine.cpu.snapshot().a5, entry);
+  until(0x40d86c);
+  const fileRef = word(open + 24), fcb = long(0x34e) + fileRef;
+  assert.deepEqual([word(open + 16), fileRef, long(fcb), word(fcb + 6), long(fcb + 8)], [0, 32, number, block, length]);
+  const imageOffset = word(vcb + 36) * 512 + (block - 2) * long(vcb + 28);
+  assert.equal(imageOffset, 0x26400);
+  return { fileRef, imageOffset };
+}
+
+/** Match the ROM's selected CODE reference and completed file read with the original disk. */
+function readFinderCode({ machine, until, bytes, word, long }: BootSession, disk: Buffer,
+  fork: ReturnType<typeof openFinderFork>, id: number, imageOffset: number, size: number) {
+  until(0x40de8a); // Resource Manager is about to read the payload.
+  const { a2: reference, a1: handle } = machine.cpu.snapshot();
+  const map = long(long(0xa50)), type = map + 0x6e;
+  assert.equal(word(map + 20), fork.fileRef);
+  assert.equal(bytes(type, 4).toString("ascii"), "CODE");
+  assert.equal(reference, map + word(map + 24) + word(type + 6) + id * 12);
+  assert.equal(word(reference), id);
+  assert.equal(long(reference + 8), handle);
+  const fields = long(reference + 4); // Attribute byte followed by 24-bit offset into the data area.
+  assert.equal(fields >>> 24, id === 1 ? 0x34 : 0x20);
+  const offset = long(map) + (fields & 0xffffff) + 4;
+  assert.equal(fork.imageOffset + offset, imageOffset);
+  assert.equal(disk.readUInt32BE(imageOffset - 4), size);
+  const address = long(handle) & 0xffffff;
+  until(0x40deea);
+  const pb = machine.cpu.snapshot().a0;
+  assert.deepEqual([word(pb + 24), long(pb + 46), long(pb + 36), long(pb + 32)], [fork.fileRef, offset, size, address]);
+  until(0x40deec);
+  assert.deepEqual([word(pb + 16), long(pb + 40)], [0, size]);
+  const payload = disk.subarray(imageOffset, imageOffset + size);
+  assert.deepEqual(bytes(address, size), payload);
+  return { handle, address, payload };
+}
+
+function verifyFinderEntry(session: BootSession, disk: Buffer) {
+  const { machine, step, until, bytes, word, long } = session;
+  const fork = openFinderFork(session, disk);
+  const segment = readFinderCode(session, disk, fork, 1, 0x266b8, 3704); // Preloaded inside _OpenResFile.
+  until(0x404c9a);
+  assert.equal(word(machine.cpu.snapshot().a7), fork.fileRef);
+  until(0x404bb4); // _GetResource('CODE', 0)
+  const args = machine.cpu.snapshot().a7;
+  assert.deepEqual([word(args), bytes(args + 2, 4).toString("ascii")], [0, "CODE"]);
+  const code0 = readFinderCode(session, disk, fork, 0, 0x26504, 432);
+  until(0x404cec); // Copy the CODE 0 jump table into the application's A5 world.
+  const { a0: source, a1: table, a3: stub, a5, d0: count } = machine.cpu.snapshot();
+  assert.equal(long(0x930), code0.handle);
+  assert.deepEqual([source & 0xffffff, count, table - a5, stub - table], [code0.address + 16, 416, 32, 2]);
+  until(0x404d0c);
+  assert.deepEqual(bytes(table, count), code0.payload.subarray(16));
+  assert.equal(step().after.pc, stub); // JSR (A3) enters the first copied jump-table entry.
+  assert.equal(long(stub), 0x3f3c0001); // MOVE.W #1,-(SP)
+  const push = step();
+  assert.deepEqual([push.after.pc, word(push.after.a7)], [stub + 4, 1]);
+  assert.equal(word(stub + 4), 0xa9f0); // _LoadSeg
+  assert.equal(step().after.pc, 0x401018);
+  until(0x404b50, pc => assert.notEqual(pc, 0x40deea, "_LoadSeg should reuse the preloaded segment without a file read"));
+  assert.equal(machine.cpu.snapshot().a0, segment.handle);
+  assert.equal(long(segment.handle) & 0xffffff, segment.address);
+
+  until(0x404ba2); // The ROM has patched the jump table and will retry the same entry.
+  const entries = segment.payload.readUInt16BE(2);
+  assert.equal(segment.payload.readUInt16BE(0), 0); // First entry starts at the base of the table.
+  assert.equal(entries, 24);
+  for (let i = 0; i < entries; i++) {
+    const entry = table + 8 * i, offset = code0.payload.readUInt16BE(16 + 8 * i);
+    assert.deepEqual([word(entry), word(entry + 2), long(entry + 4)], [1, 0x4ef9, segment.address + 4 + offset]);
+  }
+  assert.equal(step().after.pc, stub);
+  const entry = step().after.pc; // The patched JMP.L now reaches CODE 1, four bytes past its header.
+  assert.equal(entry, segment.address + 4);
+  const first = step(); // JSR ($0E5C,PC)
+  assert.deepEqual(first.accesses.filter(access => access.kind === "read"),
+    Array.from(segment.payload.subarray(4, 8), (value, i) => ({ kind: "read", address: entry + i, value })));
+  assert.equal(long(entry), 0x4eba0e5c);
+  assert.equal(first.after.pc, entry + 2 + 0xe5c);
+  assert.equal(long(first.after.a7), entry + 4);
+}
+
+test("the Macintosh cold-boots System Disk through the INIT loop and into Finder's first code segment", systemMedia, async () => {
   const disk = systemDisk();
   const session = await boot(disk);
   verifyBootBlocks(session, disk);
   verifyVolumeMount(session, disk);
   verifySystemResourceFork(session, disk);
   verifyInitLoop(session, disk);
+  verifyFinderEntry(session, disk);
 });
 
 test("the Macintosh rejects a readable master directory block with a damaged MFS signature", systemMedia, async () => {

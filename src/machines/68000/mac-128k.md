@@ -4,8 +4,7 @@ The first thing the original Macintosh shows us about itself is a picture.
 Its 68000, ROM and 128 KiB of RAM are enough to draw the Happy Mac before a
 single block arrives from floppy disk. Follow that boot from the first vector
 fetch through the Sony driver to the ROM routines that mount System Disk,
-open the System file and run the startup resources that install keyboard
-translation and system error alerts.
+run the System file’s startup resources, and transfer control to Finder.
 
 ## Reset places ROM at address zero
 
@@ -289,6 +288,53 @@ The boot code tries every ID through 31. For each ID from 3 through 31,
 result and rejoins the loop at `$01028A`. After ID 31 the increment leaves
 D6 at 32. The `BLT` at `$010290` falls through to **`$010292`** with
 A7 back at `$00FC00` and all three installed pointers intact.
+
+## Launching Finder
+
+The boot blocks contain two Pascal strings spelling `Finder`. At
+`$0102B8` the boot code puts the address of the first candidate,
+`$01005A`, in A3. The file lookup and the branch on its result tell us
+which name actually reaches the launcher.
+
+| Guest PC | What to inspect on a cold boot of `system1.img` |
+| --- | --- |
+| `$010330` | `_GetFileInfo` (`$A00C`) receives A0 = `$00FBAC`. Its name pointer at offset 18 is `$01005A`. |
+| `$40439E` | The successful directory search leaves A5 at `$0012A0`, offset `$74` in cached disk block 4. The entry at image offset `$0874` names Finder, file number 3, with type `FNDR`, creator `MACS` and a 45,568-byte resource fork starting at allocation block 147. |
+| `$0102BE` | The lookup returned zero. `BEQ` goes directly to `$0102C8`, skipping the second candidate at `$01001A`. |
+| `$0102D0` | `_Launch` (`$A9F2`) takes A0 = A7 = `$00FBF6`. The block holds the selected name pointer followed by six zero bytes (`00 01 00 5A 00 00 00 00 00 00`). The trap enters the ROM through `$401018`. |
+| `$404C98` | The ROM has copied the name to `CurApName` at `$0910` and passes that address to `_OpenResFile`. Its `_OpenRF` call finds the same MFS entry and returns file reference 32 (`$0020`). On this volume the fork begins at image offset `$26400`. |
+
+### From two CODE resources to the first instruction
+
+Two resources supply the startup path. `CODE` 0 describes the application’s
+jump table. `CODE` 1 contains the first routines reached through that table
+and arrives in RAM first.
+
+| Resource | When it is read | Fork offset | Image offset | Destination and size |
+| --- | --- | --- | --- | --- |
+| `CODE` 1 | Its map entry has attributes `$34`, including preload. The Resource Manager reads it while opening Finder. | `$02B8` | `$266B8` | `$004E44`, 3,704 bytes |
+| `CODE` 0 | After the open returns, the launcher requests `_GetResource('CODE', 0)` at `$404BB4`. | `$0104` | `$26504` | `$0079E0`, 432 bytes |
+
+Both buffers match the disk byte for byte at the return from the ROM file
+read (`$40DEEC`). The first 16 bytes of `CODE` 0 give the space to
+reserve above and below A5 (`$1C0` and `$9BE`), the jump-table size
+(`$1A0`), and its offset from A5 (`$20`). The ROM sets A5 to `$01A540`.
+At `$404CEC`, `_BlockMove` copies the remaining 416 bytes to `$01A560`.
+
+1. **Execute the first jump-table entry.** At `$404D0C`, `JSR (A3)`
+   enters the table two bytes past its start. The first Finder-supplied
+   instruction is `MOVE.W #1,-(SP)` at `$01A562` (image `$26516`).
+   It pushes the segment ID. The next word, `$A9F0`, calls `_LoadSeg`.
+2. **Patch the table.** The ROM obtains the existing `CODE` 1 handle,
+   `$004E1C`. The segment’s first four bytes, `00 00 00 18`, specify
+   jump-table offset zero and 24 entries. The ROM rewrites those entries.
+   The first changes from `00 00 3F 3C 00 01 A9 F0` to
+   `00 01 4E F9 00 00 4E 48`. When the loader returns to `$01A562`,
+   the instruction there is now `JMP $004E48`.
+3. **Execute the first instruction in the segment.** The 68000 fetches
+   `4E BA 0E 5C` at `$004E48`, four bytes into `CODE` 1, matching
+   image offset `$266BC`. This PC-relative `JSR` pushes `$004E4C`
+   and enters Finder’s subroutine at `$005CA6`.
 
 ## Reproducing the boot
 

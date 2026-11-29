@@ -7,8 +7,8 @@ in Chromium. Dromaios's [generated 68000](../../src/components/cpus/specificatio
 now runs the [native machine chapter](../../src/machines/68000/mac-128k.md)
 through the RAM test and overlay switch to the same Happy Mac screen. The
 ROM reads the boot blocks through the IWM, mounts System Disk and opens
-the System resource fork. The boot code runs all three `INIT` resources
-on the disk and completes its scan through ID 31.
+the System resource fork. After the startup resource loop, the boot code
+launches Finder and the 68000 executes its first code segment.
 
 ## Configuration and media
 
@@ -137,6 +137,12 @@ pointers and the two rewritten instruction words. For IDs 3–31 it follows
 each zero result through the skip branch. The loop exits at `$010292`.
 [Startup resource lookup](../../src/machines/68000/mac-128k.md#executing-the-first-system-startup-resource) ·
 [Installer and loop walkthrough](../../src/machines/68000/mac-128k.md#what-the-init-loop-installs)
+
+The Finder acceptance follows the name pointer from `_GetFileInfo` through
+`_Launch` to the open resource fork. It compares all of `CODE` 0 and 1 in
+RAM with the image, checks the jump-table entries patched by the ROM and
+steps the first subroutine call in Finder’s code.
+[Finder launch walkthrough](../../src/machines/68000/mac-128k.md#launching-finder)
 
 [ref]: https://github.com/jtauber/dromaios-mac/tree/9fa206830687b3ccdec4943d7ea5e318d6ba05ee
 [transfer]: https://github.com/jtauber/dromaios-mac/blob/9fa206830687b3ccdec4943d7ea5e318d6ba05ee/js/cpu.js#L995-L1051
