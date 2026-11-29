@@ -4,7 +4,7 @@ The first thing the original Macintosh shows us about itself is a picture.
 Its 68000, ROM and 128 KiB of RAM are enough to draw the Happy Mac before a
 single block arrives from floppy disk. Follow that boot from the first vector
 fetch through the Sony driver to the ROM routines that mount System Disk,
-run the System file’s startup resources, and transfer control to Finder.
+run the System file’s startup resources, and draw Finder’s first desktop rectangle.
 
 ## Reset places ROM at address zero
 
@@ -335,6 +335,24 @@ At `$404CEC`, `_BlockMove` copies the remaining 416 bytes to `$01A560`.
    `4E BA 0E 5C` at `$004E48`, four bytes into `CODE` 1, matching
    image offset `$266BC`. This PC-relative `JSR` pushes `$004E4C`
    and enters Finder’s subroutine at `$005CA6`.
+
+## Finder’s first desktop rectangle
+
+Finder calls `_InitGraf` at `$004E9A`, `_InitFonts` at `$004E9C` and
+`_InitWindows` at `$004E9E`. Watching the selected video page from
+`_InitGraf` onward shows when initialization first leaves a visible mark.
+The Window Manager calls QuickDraw’s `_PaintRect` to paint the top twelve
+scanlines black. The existing dither makes the first store visible.
+
+| Guest PC | What to inspect |
+| --- | --- |
+| `$40BC76` | At `_PaintRect` (`$A8A2`), the longword on the stack points to a QuickDraw rectangle at `$09FA`. Its four words give top 0, left 0, bottom 12, right 512. The bottom and right coordinates are exclusive. No screen pixel has changed yet. |
+| `$40763E` | `MOVE.W D0,(A5)+` (`$3AC0`) writes `$FFFF` over `$FAAA` at `$01A700`, the first word of the active framebuffer. A5 advances to `$01A702`. |
+| `$407640` | Pixel **(5,0)** is the first changed dot from the left. The display reads each byte most significant bit first. For x = 5 the mask is `$04`. It was clear in `$FA` (white) and is set in `$FF` (black). The same word store turns five other white dots black. |
+| `$40BC78` | On return from `_PaintRect`, all 6,144 pixels in rows 0–11 are black. The call changed 3,060 dots and preserved every row below the rectangle. |
+
+The [reference comparison](../../../docs/machines/mac-128k.md#comparing-the-first-desktop-rectangle)
+follows the same ROM store and compares both renderers at these three boundaries.
 
 ## Reproducing the boot
 

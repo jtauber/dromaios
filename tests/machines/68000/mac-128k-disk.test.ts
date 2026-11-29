@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { powerOnMac128k, stepMac128k } from "../../../src/machines/68000/mac-128k/board.js";
+import { powerOnMac128k, renderMac128kScreen, stepMac128k } from "../../../src/machines/68000/mac-128k/board.js";
+import type { RamWrite } from "../../../src/components/memory/ram.js";
 import { Mac400kDisk } from "../../../src/components/devices/mac-400k-disk.js";
 import { create68000Mac128k, romImages } from "../../../src/machines/generated/68000/mac-128k.js";
 import { RomImage } from "../../../src/machines/rom-image.js";
@@ -533,7 +534,55 @@ function verifyFinderEntry(session: BootSession, disk: Buffer) {
   assert.equal(long(first.after.a7), entry + 4);
 }
 
-test("the Macintosh cold-boots System Disk through the INIT loop and into Finder's first code segment", systemMedia, async () => {
+function verifyFirstDesktopPaint({ machine, step, until, word, long }: BootSession) {
+  until(0x4e9a); // Finder CODE 1: _InitGraf
+  assert.equal(word(0x4e9a), 0xa86e);
+  const base = machine.via.screenBase(), before = renderMac128kScreen(machine);
+  assert.equal(base, 0x1a700);
+  const band = 512 * 12;
+  // The pinned reference renderer supplies one luminance byte per dot (black = 0, white = 255).
+  assert.equal(sha256(before.subarray(0, band)), "70e80fa1881694f90e583318ccedd2cd842e7fcc1527a000ecf6325e9d5ea39d");
+  assert.equal(before[5], 255); // (5,0) is bit 2 of the first byte.
+
+  const changes: RamWrite[] = [];
+  const stopWatching = machine.ram.observeWrites(write => {
+    if (write.before !== write.after && write.address >= base && write.address < base + before.length / 8) changes.push(write);
+  });
+  const sameVideoPage = () => assert.equal(machine.via.screenBase(), base);
+  try {
+    until(0x4e9c, sameVideoPage);
+    assert.equal(word(0x4e9c), 0xa8fe); // _InitFonts
+    until(0x4e9e, sameVideoPage);
+    assert.equal(word(0x4e9e), 0xa912); // _InitWindows
+    until(0x40bc76, sameVideoPage);
+    assert.equal(word(0x40bc76), 0xa8a2); // _PaintRect
+    const rect = long(machine.cpu.snapshot().a7);
+    assert.equal(rect, 0x9fa);
+    assert.deepEqual([word(rect), word(rect + 2), word(rect + 4), word(rect + 6)], [0, 0, 12, 512]);
+
+    until(0x40763e, sameVideoPage);
+    assert.deepEqual(changes, []); // Includes writes through any alias of screen RAM.
+    assert.equal(word(base), 0xfaaa);
+    assert.equal(word(0x40763e), 0x3ac0); // MOVE.W D0,(A5)+
+    const store = step();
+    assert.deepEqual([store.before.a5, store.before.d0 & 0xffff, store.after.a5], [base, 0xffff, base + 2]);
+    assert.deepEqual(changes, [
+      { address: base, before: 0xfa, after: 0xff },
+      { address: base + 1, before: 0xaa, after: 0xff },
+    ]);
+  } finally {
+    stopWatching();
+  }
+  const first = renderMac128kScreen(machine);
+  assert.equal(first[5], 0);
+  assert.equal(sha256(first.subarray(0, band)), "e75bac3df6c53393a6c33854a66bc445005da8007e6a984755f8ad50a78c88cc");
+  until(0x40bc78, sameVideoPage); // Return from this _PaintRect, before the next rectangle is prepared.
+  const painted = renderMac128kScreen(machine);
+  assert.ok(painted.subarray(0, band).every(pixel => pixel === 0));
+  assert.deepEqual(painted.subarray(band), before.subarray(band));
+}
+
+test("the Macintosh cold-boots System Disk into Finder and paints its first desktop rectangle", systemMedia, async () => {
   const disk = systemDisk();
   const session = await boot(disk);
   verifyBootBlocks(session, disk);
@@ -541,6 +590,7 @@ test("the Macintosh cold-boots System Disk through the INIT loop and into Finder
   verifySystemResourceFork(session, disk);
   verifyInitLoop(session, disk);
   verifyFinderEntry(session, disk);
+  verifyFirstDesktopPaint(session);
 });
 
 test("the Macintosh rejects a readable master directory block with a damaged MFS signature", systemMedia, async () => {

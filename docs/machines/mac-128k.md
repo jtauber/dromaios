@@ -8,7 +8,7 @@ now runs the [native machine chapter](../../src/machines/68000/mac-128k.md)
 through the RAM test and overlay switch to the same Happy Mac screen. The
 ROM reads the boot blocks through the IWM, mounts System Disk and opens
 the System resource fork. After the startup resource loop, the boot code
-launches Finder and the 68000 executes its first code segment.
+launches Finder. Its first desktop rectangle matches the reference rendering.
 
 ## Configuration and media
 
@@ -143,6 +143,30 @@ The Finder acceptance follows the name pointer from `_GetFileInfo` through
 RAM with the image, checks the jump-table entries patched by the ROM and
 steps the first subroutine call in Finder’s code.
 [Finder launch walkthrough](../../src/machines/68000/mac-128k.md#launching-finder)
+
+## Comparing the first desktop rectangle
+
+On the same ROM and System disk, Finder reaches `_InitGraf` at `$004E9A`
+in Dromaios and `$016D54` in the pinned reference. Both enter the same ROM
+`_PaintRect` at `$40BC76`. This gives both machines a common breakpoint
+regardless of where they loaded Finder or which video frame they are on.
+[Native pixel walkthrough](../../src/machines/68000/mac-128k.md#finders-first-desktop-rectangle)
+
+| Capture in both machines | Black dots in the 512 × 12 rectangle | SHA-256 of the rendered rectangle |
+| --- | ---: | --- |
+| Before the first store at `$40763E`, A5 = `$01A700` | 3,084 | `70e80fa1881694f90e583318ccedd2cd842e7fcc1527a000ecf6325e9d5ea39d` |
+| Immediately after it, at `$407640`, A5 = `$01A702` | 3,090 | `e75bac3df6c53393a6c33854a66bc445005da8007e6a984755f8ad50a78c88cc` |
+| On return to `$40BC78` | 6,144 | `fd9243e1ba57263ed469c3bdbd7ade6ec5254e7ed924a9f5737fa44749933cc0` |
+
+To repeat the captures, cold-boot the [pinned reference][ref], pause at
+Finder’s `_InitGraf`, then at the ROM PCs above. Call `app.video.render()`
+at each stop. Take the red channel of `app.video.pixels` for rows 0–11 in
+row order, mapping zero to 0 and lit phosphor to 255. Compare those 6,144
+bytes with the first 6,144 bytes from `renderMac128kScreen`.
+
+The rectangle had zero differing pixels at all three stops. Elsewhere on
+the screen, 28,897 pixels already differed at `_InitGraf`; those same
+differences remained when this call returned.
 
 [ref]: https://github.com/jtauber/dromaios-mac/tree/9fa206830687b3ccdec4943d7ea5e318d6ba05ee
 [transfer]: https://github.com/jtauber/dromaios-mac/blob/9fa206830687b3ccdec4943d7ea5e318d6ba05ee/js/cpu.js#L995-L1051
