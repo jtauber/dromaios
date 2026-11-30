@@ -3,8 +3,8 @@
 The first thing the original Macintosh shows us about itself is a picture.
 Its 68000, ROM and 128 KiB of RAM are enough to draw the Happy Mac before a
 single block arrives from floppy disk. Follow that boot from the first vector
-fetch through the Sony driver to the ROM routines that mount System Disk,
-run the System file’s startup resources, and draw Finder’s first desktop rectangle.
+fetch through the Sony driver and the System file’s startup resources to
+Finder drawing its menu bar, System Disk and Trash.
 
 ## Reset places ROM at address zero
 
@@ -353,6 +353,37 @@ scanlines black. The existing dither makes the first store visible.
 
 The [reference comparison](../../../docs/machines/mac-128k.md#comparing-the-first-desktop-rectangle)
 follows the same ROM store and compares both renderers at these three boundaries.
+
+## Drawing the Finder desktop
+
+The black strips along the top and bottom of the screen are temporary.
+Still inside `_InitWindows`, the ROM calls `_FillRoundRect` at `$40BC90`.
+Its rectangle spans the whole 512 × 342 screen, with 16 × 16 corner ovals.
+The eight bytes at `$0A3C` alternate `$AA` and `$55`. Moving down one row
+reverses the black and white dots, giving the desktop its grey appearance.
+On return at `$40BC92`, all 28,897 pixels that differed between the two
+emulators at `_InitGraf` agree.
+
+The Menu Manager first draws an empty bar during `_InitMenus`. Once Finder
+has installed its menus, it calls `_DrawMenuBar` (`$A937`) at `$00E2AE`.
+The 68000 enters the ROM trap dispatcher at `$401018`. Break at `$40C91C`
+inside the call to see the five Pascal strings passed to `_DrawString`.
+The first is the single byte `$14`, the Apple menu glyph. The rest read
+**File**, **Edit**, **View** and **Special**. On return to Finder at
+`$00E2B0`, 531 pixels have changed, all within the menu bar.
+
+Finder draws the icons and their labels in separate operations. Break on
+the bitmap copy and the text call to see which object Finder is drawing.
+
+| Guest PC | What to inspect |
+| --- | --- |
+| `$00CD82` | At `_CopyBits`, the word at SP + 4 gives the transfer mode. The pointer at SP + 6 leads to the destination rectangle. Each icon is 32 × 32, with its top-left corner at (456,28) for System Disk or (456,284) for Trash. Mode 3 clears the silhouette with its mask. Mode 1 draws the icon into that space. |
+| `$40F7C8` | At `_DrawText`, the stack holds a byte count, a starting index and a text pointer. Reading the indicated bytes gives **System Disk**, then **Trash**, then **System Disk** as Finder redraws the selected disk. |
+| `$00CD84` | After each System Disk label, Finder makes one more `_CopyBits` call in mode 2 (XOR) to highlight the icon. The return from the second highlight is the comparison point for the finished desktop. |
+
+The complete desktop, including the pointer at the upper left, matches the
+reference at that return. The [desktop comparison](../../../docs/machines/mac-128k.md#comparing-the-finder-desktop)
+gives the corresponding breakpoints in both emulators.
 
 ## Reproducing the boot
 

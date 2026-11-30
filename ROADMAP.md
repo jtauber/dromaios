@@ -252,12 +252,11 @@ ROM Sony driver, and mounts System Disk through the ROM File Manager. The
 its MFS directory entry through installation of the keyboard and keypad
 translators and the system error alert table. The startup resource loop
 exits at `$010292`. The boot code launches Finder, and the ROM transfers
-control through the jump table into Finder’s first code segment. The first
-QuickDraw desktop fill matches the reference across the top twelve rows.
-Next, follow the menu bar and desktop icons until System Disk and Trash are
-visible. The
-[reference audit](docs/machines/mac-128k.md) defines the longer-term Finder
-milestone of opening and closing the startup disk.
+control through the jump table into Finder’s first code segment. The menu
+bar, selected System Disk, Trash and their labels match the reference across
+the whole screen. Next, deliver mouse input to Finder, double-click System
+Disk to open its directory, and close the window again.
+[Reference interaction and acceptance criteria](docs/machines/mac-128k.md#finder-double-click)
 
 The [TRS-80 Color Computer](docs/machines/coco.md) has completed its initial
 ROM BASIC milestone, using **dromaios-coco** as its primary reference and the

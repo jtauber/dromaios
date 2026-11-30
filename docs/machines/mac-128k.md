@@ -8,7 +8,8 @@ now runs the [native machine chapter](../../src/machines/68000/mac-128k.md)
 through the RAM test and overlay switch to the same Happy Mac screen. The
 ROM reads the boot blocks through the IWM, mounts System Disk and opens
 the System resource fork. After the startup resource loop, the boot code
-launches Finder. Its first desktop rectangle matches the reference rendering.
+launches Finder. Its desktop matches the reference across the entire display.
+Opening and closing the disk with the mouse is the next native acceptance check.
 
 ## Configuration and media
 
@@ -167,6 +168,40 @@ bytes with the first 6,144 bytes from `renderMac128kScreen`.
 The rectangle had zero differing pixels at all three stops. Elsewhere on
 the screen, 28,897 pixels already differed at `_InitGraf`; those same
 differences remained when this call returned.
+
+## Comparing the Finder desktop
+
+Cold-boot both machines with the media above and leave the mouse untouched.
+At the stops below, render the full screen and compare the same normalized
+luminance values used for the first rectangle. ROM addresses agree, but
+Finder loads at different addresses. Stop on the corresponding instruction
+in each emulator to capture the same drawing operation.
+[Native menu and icon walkthrough](../../src/machines/68000/mac-128k.md#drawing-the-finder-desktop)
+
+| Drawing boundary | Dromaios PC | Reference PC | Differing pixels out of 175,104 |
+| --- | --- | --- | ---: |
+| Before the desktop `_FillRoundRect` | `$40BC90` | `$40BC90` | 28,897 |
+| After the fill | `$40BC92` | `$40BC92` | 0 |
+| Finder calls `_DrawMenuBar` | `$00E2AE` | `$00EE16` | 0 |
+| Return with the five menu titles visible | `$00E2B0` | `$00EE18` | 0 |
+| Return from the final System Disk highlight | `$00CD84` | `$0159EE` | 0 |
+
+For the final stop, follow the three label draws at ROM `$40F7C8`. After
+the second **System Disk** label, let the XOR `_CopyBits` return. That
+synchronizes both the disk selection and the pointer position. These five
+regions were compared individually before checking the whole desktop.
+Coordinates start at the upper left.
+
+| Desktop region | Top-left pixel | Width × height | Differing pixels |
+| --- | --- | --- | ---: |
+| Menu bar | (0,0) | 512 × 20 | 0 |
+| System Disk icon | (456,28) | 32 × 32 | 0 |
+| System Disk label | (441,60) | 62 × 12 | 0 |
+| Trash icon | (456,284) | 32 × 32 | 0 |
+| Trash label | (456,316) | 32 × 12 | 0 |
+
+The [cold-boot test](../../tests/machines/68000/mac-128k-disk.test.ts) checks
+the reference digest for each region and for the full 512 × 342 desktop.
 
 [ref]: https://github.com/jtauber/dromaios-mac/tree/9fa206830687b3ccdec4943d7ea5e318d6ba05ee
 [transfer]: https://github.com/jtauber/dromaios-mac/blob/9fa206830687b3ccdec4943d7ea5e318d6ba05ee/js/cpu.js#L995-L1051

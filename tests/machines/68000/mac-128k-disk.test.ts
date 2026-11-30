@@ -106,11 +106,13 @@ async function boot(disk?: Uint8Array) {
     if (++boundaries % 10_000 === 0) machine.via.verticalBlank();
     const record = stepMac128k(machine);
     pc = record.after.pc;
-    if (record.outcome === "halted" || boundaries > 8_500_000) assert.fail(`Macintosh stalled at $${pc.toString(16)}`);
+    if (record.outcome === "halted") assert.fail(`Macintosh halted at $${pc.toString(16)}`);
     return record;
   }
   function until(target: number, observe?: (pc: number, record: Step) => void) {
+    const deadline = boundaries + 5_000_000;
     while (pc !== target) {
+      if (boundaries === deadline) assert.fail(`Did not reach $${target.toString(16)}; stopped at $${pc.toString(16)}`);
       const before = pc, record = step();
       observe?.(before, record);
     }
@@ -582,7 +584,76 @@ function verifyFirstDesktopPaint({ machine, step, until, word, long }: BootSessi
   assert.deepEqual(painted.subarray(band), before.subarray(band));
 }
 
-test("the Macintosh cold-boots System Disk into Finder and paints its first desktop rectangle", systemMedia, async () => {
+function verifyFinderMenuBar({ machine, until, step, word, long, bytes, pascalString }: BootSession) {
+  until(0x40bc90); // _InitWindows fills the rounded desktop with the pattern at $0A3C.
+  assert.equal(word(0x40bc90), 0xa8b4);
+  const sp = machine.cpu.snapshot().a7, bounds = long(sp + 8);
+  assert.deepEqual([long(sp), word(sp + 4), word(sp + 6)], [0xa3c, 16, 16]);
+  assert.deepEqual([word(bounds), word(bounds + 2), word(bounds + 4), word(bounds + 6)], [0, 0, 342, 512]);
+  assert.equal(bytes(0xa3c, 8).toString("hex"), "aa55aa55aa55aa55");
+  until(0x40bc92);
+  assert.equal(sha256(renderMac128kScreen(machine)), "3c1f877f14e65220093b855b87b2a8327fdad9588504e2dbb92d1a1efe260a72",
+    "the whole screen matches the reference after _FillRoundRect");
+
+  until(0xe2ae); // Finder asks the Menu Manager to draw its installed menus.
+  assert.equal(word(0xe2ae), 0xa937);
+  const before = renderMac128kScreen(machine);
+  assert.equal(sha256(before), "af72a7bb105df39d0dd44e6fe75cd94337fa2ce307f56865ad52b92afb8c5389");
+  assert.equal(step().after.pc, 0x401018);
+  const titles: string[] = [];
+  until(0xe2b0, (pc, record) => {
+    if (pc === 0x40c91c) { // _DrawString receives a pointer to the Pascal title.
+      assert.equal(word(pc), 0xa884);
+      titles.push(pascalString(long(record.before.a7)));
+    }
+  });
+  assert.deepEqual(titles, ["\x14", "File", "Edit", "View", "Special"]); // $14 draws the Apple glyph.
+  const after = renderMac128kScreen(machine);
+  assert.equal(sha256(after), "db6f6a1d0cecd3ea639a0179e4460ecaf2e284109336c3dcaeefbf12e5ad6d59");
+  assert.deepEqual(after.subarray(20 * 512), before.subarray(20 * 512));
+}
+
+function verifyFinderDesktop({ machine, until, word, long, bytes }: BootSession) {
+  function copyIcon(top: number, mode: number) {
+    until(0xcd82);
+    assert.equal(word(0xcd82), 0xa8ec); // _CopyBits
+    const sp = machine.cpu.snapshot().a7, rect = long(sp + 6);
+    assert.equal(word(sp + 4), mode);
+    assert.deepEqual([word(rect), word(rect + 2), word(rect + 4), word(rect + 6)], [top, 456, top + 32, 488]);
+    until(0xcd84);
+  }
+
+  for (const [label, top] of [["System Disk", 28], ["Trash", 284], ["System Disk", 28]] as const) {
+    copyIcon(top, 3); // srcBic clears the icon silhouette.
+    copyIcon(top, 1); // srcOr draws the icon bits.
+    until(0x40f7c8);
+    assert.equal(word(0x40f7c8), 0xa885); // _DrawText(buffer, firstByte, byteCount)
+    const sp = machine.cpu.snapshot().a7, buffer = long(sp + 4) & 0xffffff;
+    assert.equal(bytes(buffer + word(sp + 2), word(sp)).toString("latin1"), label);
+    if (label === "System Disk") copyIcon(top, 2); // srcXor highlights the selected disk.
+  }
+
+  // Reference luminance at the matching _CopyBits return, before any mouse input.
+  const screen = renderMac128kScreen(machine);
+  const regions = [
+    ["menu bar", 0, 0, 512, 20, "d5d0d2a7a96bcc55bb270ade9fa2b7c42aa9ebbd4a672cc68999c7012fbf3eca"],
+    ["System Disk icon", 456, 28, 32, 32, "de85e0756aa8aac7231c83136f2c08a9da8812e6a0a82cb6fc64636f3b275e4c"],
+    ["System Disk label", 441, 60, 62, 12, "58ad5499848ae060cb3d928ec3a58d1408fe4ec1bcefeb1020e582d2b9248c3b"],
+    ["Trash icon", 456, 284, 32, 32, "2e1028cbeefcc7342326e047c42252524cedcbfdc920d3645ecf1f82587d3ae5"],
+    ["Trash label", 456, 316, 32, 12, "ce99db283e3152594f90c73ce51c1fe5d87f863fcef106f4ede3e2659ef607d2"],
+  ] as const;
+  for (const [name, left, top, width, height, expected] of regions) {
+    const hash = createHash("sha256");
+    for (let y = top; y < top + height; y++) {
+      const start = 512 * y + left;
+      hash.update(screen.subarray(start, start + width));
+    }
+    assert.equal(hash.digest("hex"), expected, name);
+  }
+  assert.equal(sha256(screen), "95792b126abba5fccbaee03380b89461998cf84ff5c13bcfe29b4ecf304f9dad", "Finder desktop");
+}
+
+test("the Macintosh cold-boots System Disk to the Finder menu bar, disk and Trash", systemMedia, async () => {
   const disk = systemDisk();
   const session = await boot(disk);
   verifyBootBlocks(session, disk);
@@ -591,6 +662,8 @@ test("the Macintosh cold-boots System Disk into Finder and paints its first desk
   verifyInitLoop(session, disk);
   verifyFinderEntry(session, disk);
   verifyFirstDesktopPaint(session);
+  verifyFinderMenuBar(session);
+  verifyFinderDesktop(session);
 });
 
 test("the Macintosh rejects a readable master directory block with a damaged MFS signature", systemMedia, async () => {

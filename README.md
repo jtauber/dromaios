@@ -243,7 +243,7 @@ inspection tools, and examples:
 | TRS-80 Color Computer (CoCo) | `dromaios-coco` |
 | Game Boy and Game Boy Color | `dromaios-gameboy` |
 | Apple II | `dromaios-apple2` |
-| Macintosh 128K | [Happy Mac and the first native floppy read](src/machines/68000/mac-128k.md) · [Finder acceptance](docs/machines/mac-128k.md) |
+| Macintosh 128K | [dromaios-mac reference and Finder acceptance](docs/machines/mac-128k.md) · [Cold boot from Happy Mac to the Finder desktop](src/machines/68000/mac-128k.md) |
 | IBM PC XT, with an AT scaffold | `dromaios-pc` |
 | Microcomputer tutorial | `microcomputer-tutorial` |
 
