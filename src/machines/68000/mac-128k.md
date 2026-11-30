@@ -4,7 +4,7 @@ The first thing the original Macintosh shows us about itself is a picture.
 Its 68000, ROM and 128 KiB of RAM are enough to draw the Happy Mac before a
 single block arrives from floppy disk. Follow that boot from the first vector
 fetch through the Sony driver and the System file’s startup resources to
-Finder drawing its menu bar, System Disk and Trash.
+Finder drawing its desktop and opening System Disk when you double-click.
 
 ## Reset places ROM at address zero
 
@@ -19,6 +19,7 @@ at `$40002A`, and stays visible when the low copy disappears.
 components {
     firmware = rom 10000
     ram = ram 20000
+    scc = mac-scc
     via = mac-board-via
     iwm = mac-floppy
 }
@@ -37,7 +38,7 @@ cpu 68000 {
     flags { X = 0  N = 0  Z = 0  V = 0  C = 0  T = 0  S = 1 }
 }
 
-reset-devices { via iwm }
+reset-devices { via scc iwm }
 ```
 
 Fresh power-on creates zeroed RAM and attaches a verified ROM image. The
@@ -74,6 +75,14 @@ map 1000000 {
         write = ram mirror 20000 when via.overlay
         write = discard
     }
+    9FFFF8 = window 2 {
+        read = scc
+        write = discard
+    } stride 2
+    BFFFF9 = window 2 {
+        read = unmapped
+        write = scc
+    } stride 2
     DFE1FF = window 10 {
         read = iwm offset 10 when via.diskSelect
         read = iwm
@@ -90,7 +99,7 @@ registers are $200 bytes apart, the VIA on the even byte lane and the IWM on
 the odd lane. VIA PA5 routes the sixteen IWM switches through the same
 controller with SEL high or low at the drive connector. Unanswered reads return a fixed zero and unanswered writes
 are discarded. This boot profile omits electrical bus-hold effects, further
-I/O aliases, the serial controller and the debugger socket.
+I/O aliases, serial data transfer and the debugger socket.
 
 Follow the ROM through these three boundaries:
 
@@ -384,6 +393,43 @@ the bitmap copy and the text call to see which object Finder is drawing.
 The complete desktop, including the pointer at the upper left, matches the
 reference at that return. The [desktop comparison](../../../docs/machines/mac-128k.md#comparing-the-finder-desktop)
 gives the corresponding breakpoints in both emulators.
+
+## Opening System Disk with the mouse
+
+The mouse sends movement counts. The ROM turns those counts into screen
+coordinates. Each axis has two optical signals a quarter-cycle apart. An
+edge on the first reaches the [SCC](../../components/devices/specifications/mac-scc.md)
+and requests a level-2 interrupt. The second reaches VIA PB4 (horizontal)
+or PB5 (vertical). Its level at the instant of the edge gives the direction.
+The button has its own wire to PB3. Pressing it pulls PB3 low.
+[Apple’s Macintosh Hardware, “The Mouse”][hardware]
+
+| Guest PC | What to inspect |
+| --- | --- |
+| `$400BBC` | The level-2 handler selects SCC register 2 at `$BFFFF9` and reads it at `$9FFFF8`. Bits 3–1 identify channel A for horizontal motion or B for vertical. The handler reads that channel’s RR0 and acknowledges its status change. |
+| `$400F02` / `$400F2A` | The horizontal and vertical routines read VIA port B and combine the quadrature bit with the DCD bit from RR0. They add one to or subtract one from the horizontal word at `$082A` or the vertical word at `$0828`. The ROM’s first status sample on each axis establishes its comparison value. |
+| `$400F54` | The cursor task applies the ROM’s acceleration and screen bounds, updates the point at `$0830` and redraws the pointer. A slow movement lets you follow one count at a time. |
+| `$400C68` | On even vertical-blank ticks the ROM samples PB3. It accepts a changed button after at least three ticks since the preceding transition and records its state at `$0172`. |
+| `$400CA2` | The ROM calls `_PostEvent` with event kind 1 (down) or 2 (up). On return at `$400CA4`, the tail pointer at `$0150` leads to the queued event. Read its kind at offset 6, tick at 12, vertical coordinate at 16 and horizontal coordinate at 18. |
+
+Move the pointer onto **System Disk** at (471,45). A single click leaves
+the desktop in front. Two clicks eight ticks apart, within the 32-tick
+double-click interval on this disk, open the directory. Finder makes its
+window the head of the list at `$09D6`. The title reads **System Disk**.
+Below it are **2 items**, **219K in disk**, **181K available**, and the
+icons for **System Folder** and **Empty Folder**. Click the close box at
+(15,30) to return the desktop to the head of the list.
+
+The [interaction test](../../../tests/machines/68000/mac-128k-finder.ts)
+saves the desktop with the disk mounted and the button down, before the
+ROM samples it. It also retains the phase of its external vertical-blank
+clock so each restored run samples that same press at the same boundary.
+The [board restore function](mac-128k/checkpoint.ts) retains the SCC’s
+pending interrupts and both chips’ pin levels. It also accepts earlier
+stationary-mouse checkpoints from the ROM boot. The test checks the event
+records as well as the rendered windows. The
+[reference audit](../../../docs/machines/mac-128k.md#finder-double-click)
+gives the corresponding browser interaction.
 
 ## Reproducing the boot
 

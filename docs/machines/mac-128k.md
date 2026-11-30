@@ -8,8 +8,8 @@ now runs the [native machine chapter](../../src/machines/68000/mac-128k.md)
 through the RAM test and overlay switch to the same Happy Mac screen. The
 ROM reads the boot blocks through the IWM, mounts System Disk and opens
 the System resource fork. After the startup resource loop, the boot code
-launches Finder. Its desktop matches the reference across the entire display.
-Opening and closing the disk with the mouse is the next native acceptance check.
+launches Finder. The native machine now completes the same mouse interaction
+and matches the reference on the desktop and inside the System Disk window.
 
 ## Configuration and media
 
@@ -84,6 +84,15 @@ The reference suite passed all 58 tests under Node 24. Its input test follows
 the four edges into the guest event queue. Its window test checks the title
 and close box in the framebuffer. Run `node --test tests/*.test.cjs` in the
 pinned checkout to repeat them. [Input check][mouse] · [Window check][window] · [Frame loop and input][main]
+
+The native cold boot drives the mouse pins and follows the ROM posting all
+four events at (471,45). From an independent restore, one click leaves the
+disk selected beyond the double-click interval. The selected desktop, open
+directory and closed desktop each match all 175,104 reference pixels, with
+the pointer moved to (256,171) for the post-close comparison in both machines.
+Restoring the checkpoint taken before the first press was sampled reproduces
+the open and close, including the final machine and disk state.
+[Native mouse walkthrough](../../src/machines/68000/mac-128k.md#opening-system-disk-with-the-mouse)
 
 ## What to carry into the native machine
 

@@ -254,8 +254,10 @@ translators and the system error alert table. The startup resource loop
 exits at `$010292`. The boot code launches Finder, and the ROM transfers
 control through the jump table into Finder’s first code segment. The menu
 bar, selected System Disk, Trash and their labels match the reference across
-the whole screen. Next, deliver mouse input to Finder, double-click System
-Disk to open its directory, and close the window again.
+the whole screen. Mouse motion through the SCC and button presses through
+the VIA open and close System Disk in Finder. Replaying the interaction
+from a desktop checkpoint reproduces the directory and the final machine
+state. The next milestone is a browser laboratory for the same interaction.
 [Reference interaction and acceptance criteria](docs/machines/mac-128k.md#finder-double-click)
 
 The [TRS-80 Color Computer](docs/machines/coco.md) has completed its initial

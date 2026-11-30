@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { powerOnMac128k, renderMac128kScreen, stepMac128k } from "../../../src/machines/68000/mac-128k/board.js";
+import { renderMac128kScreen } from "../../../src/machines/68000/mac-128k/board.js";
 import type { RamWrite } from "../../../src/components/memory/ram.js";
 import { Mac400kDisk } from "../../../src/components/devices/mac-400k-disk.js";
-import { create68000Mac128k, romImages } from "../../../src/machines/generated/68000/mac-128k.js";
-import { RomImage } from "../../../src/machines/rom-image.js";
+import { create68000Mac128k } from "../../../src/machines/generated/68000/mac-128k.js";
+import { boot, sha256, systemDisk, systemMedia, type BootSession } from "./mac-128k-session.js";
+import { verifyFinderMouse } from "./mac-128k-finder.js";
 
 test("the five Sony speed zones interleave sectors and carry the high track bit on side zero", () => {
   const image = new Uint8Array(Mac400kDisk.size);
@@ -93,49 +93,6 @@ test("a Macintosh checkpoint retains disk bytes, head position, stream position 
   assert.equal(older.iwm.read(14), 31);
   assert.equal(older.via.read(13), 0);
 });
-
-const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
-type Step = ReturnType<typeof stepMac128k>;
-
-async function boot(disk?: Uint8Array) {
-  const firmware = await RomImage.verify(readFileSync(process.env.MAC128_ROM!), romImages.firmware, async bytes => sha256(bytes));
-  const { machine, reset } = powerOnMac128k(firmware, disk);
-  const { ram } = machine;
-  let pc = reset.after.pc, boundaries = 0;
-  function step() {
-    if (++boundaries % 10_000 === 0) machine.via.verticalBlank();
-    const record = stepMac128k(machine);
-    pc = record.after.pc;
-    if (record.outcome === "halted") assert.fail(`Macintosh halted at $${pc.toString(16)}`);
-    return record;
-  }
-  function until(target: number, observe?: (pc: number, record: Step) => void) {
-    const deadline = boundaries + 5_000_000;
-    while (pc !== target) {
-      if (boundaries === deadline) assert.fail(`Did not reach $${target.toString(16)}; stopped at $${pc.toString(16)}`);
-      const before = pc, record = step();
-      observe?.(before, record);
-    }
-  }
-  until(0x4004e8);
-  const bytes = (address: number, length: number) => Buffer.from(Array.from({ length }, (_, i) => ram.read(address + i)));
-  const word = (address: number) => machine.memory.read(address) * 256 + machine.memory.read(address + 1);
-  const long = (address: number) => word(address) * 65536 + word(address + 2);
-  const pascalString = (address: number) => bytes(address + 1, ram.read(address)).toString("latin1");
-  return { machine, step, until, bytes, word, long, pascalString };
-}
-
-const systemMedia = {
-  skip: !(process.env.MAC128_ROM && process.env.MAC128_DISK) && "Set MAC128_ROM and MAC128_DISK to the original ROM and System 1 image.",
-};
-
-function systemDisk() {
-  const disk = readFileSync(process.env.MAC128_DISK!);
-  assert.equal(sha256(disk), "3c7c39de0c830924657b075d666159e0df6513058de4a67bb6771a04e6eb31dc");
-  return disk;
-}
-
-type BootSession = Awaited<ReturnType<typeof boot>>;
 
 function verifyBootBlocks({ step, until, bytes, word, long }: BootSession, disk: Buffer) {
   assert.equal(step().after.pc, 0x401018); // $A002 through the line-A vector.
@@ -653,7 +610,7 @@ function verifyFinderDesktop({ machine, until, word, long, bytes }: BootSession)
   assert.equal(sha256(screen), "95792b126abba5fccbaee03380b89461998cf84ff5c13bcfe29b4ecf304f9dad", "Finder desktop");
 }
 
-test("the Macintosh cold-boots System Disk to the Finder menu bar, disk and Trash", systemMedia, async () => {
+test("the Macintosh cold-boots Finder, opens System Disk with the mouse and replays the interaction", systemMedia, async () => {
   const disk = systemDisk();
   const session = await boot(disk);
   verifyBootBlocks(session, disk);
@@ -664,6 +621,7 @@ test("the Macintosh cold-boots System Disk to the Finder menu bar, disk and Tras
   verifyFirstDesktopPaint(session);
   verifyFinderMenuBar(session);
   verifyFinderDesktop(session);
+  verifyFinderMouse(session);
 });
 
 test("the Macintosh rejects a readable master directory block with a damaged MFS signature", systemMedia, async () => {

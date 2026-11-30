@@ -4,13 +4,14 @@ The 6522 connects the processor to the display, sound, keyboard, clock and
 mouse. Two port A outputs matter before the first disk read. PA4 places ROM
 at zero during reset. PA6 chooses which part of RAM the display scans. Both
 are released high in this board profile until firmware enables their output
-drivers. PB3 reads high for the released mouse button. The other external
+drivers. PB3 reads high for the released mouse button. PB4 and PB5 sample the second
+quadrature signals on the horizontal and vertical axes. The remaining external
 port B inputs are held low, including the real-time clock data line.
 
 This profile implements port direction and data, CA1 vertical blank,
 Timer 2 interval counting, and interrupt masking. The shift, auxiliary control
-and peripheral control registers retain their programmed bytes. Timer 1, keyboard shifts, mouse
-motion, RTC transactions and audio are outside this boot milestone.
+and peripheral control registers retain their programmed bytes. Timer 1, keyboard shifts,
+RTC transactions and audio are outside this boot milestone.
 [Apple's Macintosh Hardware, “The Versatile Interface Adapter”][hardware]
 
 ```device
@@ -26,6 +27,9 @@ state {
   register PCR: 8
   register IER: 8
   latch CA1_PENDING
+  latch BUTTON_DOWN
+  latch X2
+  latch Y2
   register T2_LOW: 8
   register T2: 16
   latch T2_ARMED
@@ -84,10 +88,27 @@ source speedBuffer "PA3 selects the sound and disk-speed page" : 32 {
   return select(bit(pins, 3), u32($1FD00), u32($1A100))
 }
 
-source pinsB "PB3 reads high while the mouse button is up" : 8 {
+action setMouseButton "Sample the switch on PB3" (down: flag) {
+  BUTTON_DOWN <- down
+}
+
+action setMousePhase "Sample the second optical signal on PB4 or PB5" (horizontal: flag, high: flag) {
+  when horizontal {
+    X2 <- high
+  }
+  when not(horizontal) {
+    Y2 <- high
+  }
+}
+
+source pinsB "Combine the button and movement pins with the VIA outputs" : 8 {
   output = register ORB
   direction = register DDRB
-  pins = source pins(output, direction, u8($08))
+  down = latch BUTTON_DOWN
+  x = latch X2
+  y = latch Y2
+  external = pack<8>(0, 0, y, x, not(down), 0, 0, 0)
+  pins = source pins(output, direction, external)
   return pins
 }
 ```
@@ -279,6 +300,8 @@ interface MacVia {
   view irq
   view diskSelect
   view speedBuffer
+  input setMouseButton
+  input setMousePhase
   input tickTimer2
   input verticalBlank
   read 0 pinsB

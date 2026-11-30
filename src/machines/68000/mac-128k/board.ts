@@ -11,12 +11,22 @@ export function powerOnMac128k(firmware: RomImage, disk?: Uint8Array) {
   return { machine, reset };
 }
 
-/** One boundary, either VIA interrupt entry or execution of the next guest instruction. */
+/** One optical count. The SCC sees the DCD edge and the VIA sees the accompanying quadrature level. */
+export function moveMac128kMouse(machine: Mac128k, direction: "left" | "right" | "up" | "down"): void {
+  const horizontal = direction === "left" || direction === "right";
+  const channel = horizontal ? 1 : 0; // A is X, B is Y.
+  const asserted = !machine.scc.dcd(channel);
+  machine.via.setMousePhase(horizontal, asserted !== (direction === "right" || direction === "up"));
+  machine.scc.setDcd(channel, asserted);
+}
+
+/** Sample interrupt requests at an instruction boundary, highest priority first. */
 export function stepMac128k(machine: Mac128k) {
   machine.via.tickTimer2();
   machine.iwm.advance(machine.ram, machine.via);
-  if (machine.via.irq()) {
-    const entry = machine.cpu.interrupt(1, () => "autovector");
+  const level = machine.scc.irq() ? 2 : machine.via.irq() ? 1 : 0;
+  if (level) {
+    const entry = machine.cpu.interrupt(level, () => "autovector");
     if (entry.outcome !== "ignored") return entry;
   }
   return machine.cpu.step();

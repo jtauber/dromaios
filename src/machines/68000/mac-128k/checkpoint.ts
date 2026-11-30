@@ -1,0 +1,28 @@
+import { MacScc } from "../../../components/devices/generated/mac-scc.ts";
+import type { RomImage } from "../../rom-image.ts";
+import { create68000Mac128k, romImages } from "../../generated/68000/mac-128k.ts";
+import { MacBoardVia, type EarlierVia } from "./via.ts";
+import type { Mac128k } from "./board.ts";
+
+type BoardSnapshot = ReturnType<Mac128k["snapshot"]>;
+type EarlierBoard = Omit<BoardSnapshot, "scc" | "via"> & { readonly via: EarlierVia };
+
+/** Before mouse support, checkpoints recorded neither the SCC nor the optical pins. */
+export function restoreMac128k(firmware: RomImage | null, state: BoardSnapshot | EarlierBoard): Mac128k {
+  if ("scc" in state) return create68000Mac128k({ firmware }, state);
+  if ("button_down" in state.via) throw new TypeError("Macintosh checkpoint is missing its SCC.");
+
+  const scc = new MacScc();
+  // The original ROM stores SCCRd before sending two 16-byte setup sequences (B then A).
+  // Older checkpoints discarded those writes. Reproduce exactly the portion reached at startup.
+  const hasSccReadBase = [0, 0x9f, 0xff, 0xf8].every((byte, i) => state.ram[0x1d8 + i] === byte);
+  if (firmware && hasSccReadBase) {
+    const rom = firmware.createRom(romImages.firmware);
+    const { pc, a2 } = state.cpu;
+    let sent = 32;
+    if (pc === 0x4005ce) sent = 0; // LEA has yet to set A2 to the first table byte.
+    else if (pc > 0x4005ce && pc <= 0x4005ea) sent = Math.min(32, Math.max(0, a2 - 0x40059a));
+    for (let i = 0; i < sent; i++) scc.write(i < 16 ? 0 : 1, rom.read(0x59a + i));
+  }
+  return create68000Mac128k({ firmware }, { ...state, via: new MacBoardVia(state.via).snapshot(), scc: scc.snapshot() });
+}
