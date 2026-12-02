@@ -7,28 +7,34 @@ interface RomStorage {
   removeItem(key: string): void;
 }
 
+export function packLocalFile(name: string, bytes: Uint8Array): string {
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  return JSON.stringify({ name, base64: btoa(binary) });
+}
+
 /** Remember owned file bytes; every restoration goes through the same verified media reader. */
-export function romFileStorage<Rom extends RomFile>(storage: () => RomStorage, key: string,
-  maxBytes: number, read: (file: RomFileSource) => Promise<Rom>) {
+export function localMediaStorage<Media>(storage: () => RomStorage, key: string,
+  maxBytes: number, read: (file: RomFileSource) => Promise<Media>) {
   const maxBase64 = Math.ceil(maxBytes / 3) * 4;
   return {
-    // Prepare first; only the caller accepting this selection may replace the saved ROM.
+    // Prepare first; only the caller accepting this selection may replace the saved file.
     async prepare(file: RomFileSource) {
       let buffer: Promise<ArrayBuffer> | undefined;
       const arrayBuffer = () => buffer ??= file.arrayBuffer();
-      const rom = await read({ name: file.name, size: file.size, arrayBuffer });
-      const base64 = btoa(String.fromCharCode(...new Uint8Array(await arrayBuffer())));
-      return { rom, stored: JSON.stringify({ name: file.name, base64 }) };
+      const media = await read({ name: file.name, size: file.size, arrayBuffer });
+      const bytes = new Uint8Array(await arrayBuffer());
+      return { media, stored: packLocalFile(file.name, bytes) };
     },
-    async restore(): Promise<Rom | undefined> {
+    async restore(): Promise<Media | undefined> {
       const stored = storage().getItem(key);
       if (stored === null) return undefined;
-      if (stored.length > maxBase64 + 8192) throw new Error("Saved ROM is too large.");
+      if (stored.length > maxBase64 + 8192) throw new Error("Saved file is too large.");
       const value: unknown = JSON.parse(stored);
       if (typeof value !== "object" || value === null || !("name" in value) || !("base64" in value)
         || typeof value.name !== "string" || value.name.length > 1024
         || typeof value.base64 !== "string" || value.base64.length > maxBase64) {
-        throw new Error("Invalid saved ROM.");
+        throw new Error("Invalid saved file.");
       }
       const bytes = Uint8Array.from(atob(value.base64), character => character.charCodeAt(0));
       // Storage is untrusted: the caller rechecks the complete media identity.
@@ -44,4 +50,13 @@ export function romFileStorage<Rom extends RomFile>(storage: () => RomStorage, k
     },
     forget(): void { storage().removeItem(key); },
   };
+}
+
+export function romFileStorage<Rom extends RomFile>(storage: () => RomStorage, key: string,
+  maxBytes: number, read: (file: RomFileSource) => Promise<Rom>) {
+  const files = localMediaStorage(storage, key, maxBytes, read);
+  return { ...files, async prepare(file: RomFileSource) {
+    const { media: rom, stored } = await files.prepare(file);
+    return { rom, stored };
+  } };
 }

@@ -1,0 +1,10 @@
+[data-mac-laboratory] .lab-tool-screen .lab-panel-body { grid-template-rows: minmax(0, 1fr); }
+[data-mac-laboratory] canvas {
+  display: block;
+  width: min(100cqw, calc(100cqh * 512 / 342));
+  height: auto;
+  image-rendering: pixelated;
+  touch-action: none;
+  user-select: none;
+}
+[data-mac-laboratory] canvas[hidden] { display: none; }

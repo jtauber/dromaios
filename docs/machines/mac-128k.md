@@ -94,6 +94,14 @@ Restoring the checkpoint taken before the first press was sampled reproduces
 the open and close, including the final machine and disk state.
 [Native mouse walkthrough](../../src/machines/68000/mac-128k.md#opening-system-disk-with-the-mouse)
 
+To repeat the browser acceptance, save **Finder desktop**, reload the page,
+and check that the ROM and disk filenames return. Eject the disk, restore
+the checkpoint, and confirm the drive again contains System Disk. Run the
+three clicks above. The laboratory canvas matches the reference across
+the full screen after selection, after opening, and after closing with the
+pointer returned to (256,171).
+[Local media and laboratory controls](../../src/machines/68000/mac-128k.md#using-the-laboratory)
+
 ## What to carry into the native machine
 
 Two reference shortcuts matter even before Finder loads. The CPU can redirect

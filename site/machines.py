@@ -9,11 +9,13 @@ ALTAIR = ROOT / "src/machines/8080/altair-basic.md"
 APPLE2 = ROOT / "src/machines/6502/apple2.md"
 COCO = ROOT / "src/machines/6809/coco.md"
 XT = ROOT / "src/machines/8088/pc-xt.md"
+MAC128K = ROOT / "src/machines/68000/mac-128k.md"
 MACHINES = {
     ALTAIR: "machines/altair-8800/",
     APPLE2: "machines/apple-ii-plus/",
     COCO: "machines/color-computer/",
     XT: "machines/ibm-pc-xt/",
+    MAC128K: "machines/macintosh-128k/",
 }
 
 

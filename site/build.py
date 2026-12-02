@@ -20,7 +20,7 @@ from check import check_site
 from diagrams import state_diagram
 from lessons import BASIC_LESSONS, LESSON_GROUPS
 from lesson_rendering import basic_lesson_catalogue, lesson_markdown
-from machines import ALTAIR, APPLE2, COCO, XT, MACHINES, media_record, rom_container_record
+from machines import ALTAIR, APPLE2, COCO, XT, MAC128K, MACHINES, media_record, rom_container_record
 from apple2_rom import APPLE2_ROM, explorer_catalogue, dos_walkthroughs
 from apple2_software import MYSTERY_HOUSE, ULTIMA_IV, software_walkthroughs
 from coco_rom import coco_annotations
@@ -86,6 +86,7 @@ def build(base):
     site.set_global("apple2_script", f"{interactive}/site/interactive/apple2-page.js")
     site.set_global("apple2_lab_script", f"{interactive}/site/interactive/apple2-laboratory.js")
     site.set_global("coco_lab_script", f"{interactive}/site/interactive/coco-laboratory.js")
+    site.set_global("mac_lab_script", f"{interactive}/site/interactive/mac128k-laboratory.js")
     site.set_global("xt_lab_script", f"{interactive}/site/interactive/xt-laboratory.js")
     site.write_output("assets/highlight.css", HtmlFormatter(style="friendly").get_style_defs(".code-block"))
     site.add_hash("assets/style.css")
@@ -93,6 +94,7 @@ def build(base):
     site.add_hash("assets/workspace.css")
     site.add_hash("assets/coco.css")
     site.add_hash("assets/xt.css")
+    site.add_hash("assets/mac128k.css")
     site.set_global("chapters", chapters)
     site.set_global("lesson_groups", lesson_groups)
     site.set_global("lesson_count", len(lessons))
@@ -160,6 +162,10 @@ def build(base):
     site.render_template("coco-laboratory.html", f"{coco_lab}index.html",
                          {"coco_url": MACHINES[COCO], "title": "Color Computer laboratory", "coco_instructions": coco_instructions,
                           "coco_rom_guides": coco_annotations(COCO.read_text(), coco_instructions["romImages"], coco_instructions)})
+    mac_lab = machine_guide(MAC128K, "Motorola 68000", "Macintosh",
+                            "Boot the original Macintosh 128K and open System Disk in Finder.")
+    site.render_template("mac128k-laboratory.html", f"{mac_lab}index.html",
+                         {"mac_url": MACHINES[MAC128K], "title": "Macintosh 128K laboratory"})
     xt_lab = machine_guide(XT, "Intel 8088", "XT",
                            "Explore the IBM PC/XT’s executable specification and boot its laboratory into ROM BASIC or DOS.")
     ultima = ultima_walkthroughs((ROOT / "docs/machines/pc-xt-ultima-v.md").read_text())
@@ -201,7 +207,7 @@ def build(base):
         "hero_diagram": diagram(state_diagram(chapters[0]["state"], width=400), "8008-state-compact"),
     })
     check_site(site.output_dir, base)
-    print(f"Built home + lesson index + {len(lessons)} introductory lessons + {len(chapters)} CPU chapters + {len(MACHINES)} machine guides + Apple II, CoCo, and XT laboratories in {site.output_dir} (base {base}).")
+    print(f"Built home + lesson index + {len(lessons)} introductory lessons + {len(chapters)} CPU chapters + {len(MACHINES)} machine guides + Apple II, CoCo, XT and Macintosh laboratories in {site.output_dir} (base {base}).")
 
 
 if __name__ == "__main__":

@@ -110,6 +110,10 @@ and runs `VER` and `DIR`. Its [laboratory](src/machines/8088/pc-xt.md#using-the-
 adds local firmware loading, CGA text and four-colour graphics, keyboard input, and a drive A whose
 mounted disk is included in session checkpoints.
 
+The [Macintosh 128K laboratory](src/machines/68000/mac-128k.md#using-the-laboratory)
+cold-boots System Disk into Finder. Its monochrome screen and mouse let you
+open the disk directory and restore the desktop from a named checkpoint.
+
 All eight documented instruction sets now use shared definitions that generate
 execution and explanations. [CPU implementation coverage](docs/cpus/coverage.md)
 tracks literate authoring, source footprint, supported features, and remaining

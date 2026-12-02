@@ -6,6 +6,24 @@ single block arrives from floppy disk. Follow that boot from the first vector
 fetch through the Sony driver and the System file’s startup resources to
 Finder drawing its desktop and opening System Disk when you double-click.
 
+## Using the laboratory
+
+Load the original 64 KiB ROM (`mac128.rom`), insert the raw 400 KiB System
+Disk (`system1.img`), and choose **Run**. The ROM tests RAM before showing
+the Happy Mac. When Finder has drawn the menu bar, System Disk and Trash,
+choose **Pause** and save a checkpoint named **Finder desktop**.
+
+Choose **Run** again. Click System Disk once to select it, double-click to
+open the directory, and click the close box at the upper left of the window
+to return to the desktop. The browser feeds optical motion and button edges
+to the SCC and VIA. The ROM posts mouse events and Finder decides what to
+open. Vertical blank uses the acceptance model’s interval of 10,000 execution
+boundaries.
+
+The browser remembers your local ROM and disk. **Fresh power-on** starts
+from reset with the mounted disk. Restoring a named checkpoint also recovers
+the drive position, pending mouse input and position within the frame.
+
 ## Reset places ROM at address zero
 
 The 68000 begins by reading two big-endian longs at addresses 0 and 4. The

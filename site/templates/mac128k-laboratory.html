@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block description %}Boot a Macintosh 128K from System Disk and explore Finder with its original mouse and monochrome display.{% endblock %}
+{% block body_class %}laboratory-page{% endblock %}
+{% block head %}<script type="module" src="{{ calc_url(mac_lab_script) }}"></script>{% endblock %}
+{% block styles %}
+<link rel="stylesheet" href="{{ calc_url('assets/laboratory.css') }}">
+<link rel="stylesheet" href="{{ calc_url('assets/workspace.css') }}">
+<link rel="stylesheet" href="{{ calc_url('assets/mac128k.css') }}">
+{% endblock %}
+{% block header %}
+<header class="laboratory-header">
+  <a class="laboratory-brand" href="{{ calc_url('') }}">microcomputer.world</a>
+  <h1>Macintosh 128K <span>/ Laboratory</span></h1>
+  <div class="workspace-toolbar" data-workspace-controls role="group" aria-label="Workspace layout"></div>
+</header>
+{% endblock %}
+{% block footer %}{% endblock %}
+{% block main %}
+<main id="main" class="laboratory" data-mac-laboratory>
+  <noscript><p>Enable JavaScript to run the Macintosh. <a href="{{ calc_url(mac_url) }}">Read the machine guide</a>.</p></noscript>
+  <div class="workspace-scroll"><div class="workspace-dock" data-workspace-root aria-label="Macintosh laboratory workspace"></div></div>
+  <div hidden data-workspace-panels>
+    <section class="lab-tool lab-tool-screen" data-workspace-panel="screen" data-panel-title="Macintosh 128K" data-panel-detail="512 × 342">
+      <div class="lab-panel-body"><div class="lab-display-area">
+        <p data-screen-notice>Load the Macintosh ROM and System Disk, then choose Run.</p>
+        <canvas width="512" height="342" data-screen hidden aria-label="Macintosh monochrome display and mouse"></canvas>
+      </div></div>
+    </section>
+    <section class="lab-tool lab-panel-body lab-scroll lab-machine-controls" data-workspace-panel="execution" data-panel-title="Execution">
+      <div class="basic-controls"><button data-run disabled>Run</button><button data-pause disabled>Pause</button><button data-power disabled>Fresh power-on</button></div>
+      <p class="basic-readout" data-execution role="status"></p>
+    </section>
+    <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="media" data-panel-title="Media">
+      <h2>64 KiB ROM</h2>
+      <div class="basic-controls"><button data-load-rom disabled>Load ROM</button><input data-rom-file type="file" hidden><span data-rom-name></span></div>
+      <h2>Internal 400 KiB drive</h2>
+      <div class="basic-controls"><button data-load-disk disabled>Insert disk</button><input data-disk-file type="file" hidden><button data-eject disabled>Eject</button><span data-disk-name></span></div>
+      <p class="lab-hint">Local files are remembered in this browser. The drive reads raw 400 KiB images.</p>
+      <p class="basic-message" data-message role="status"></p>
+    </section>
+    <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="session" data-session data-panel-title="Checkpoints">
+      {% include "checkpoint-controls.html" %}
+      <p class="lab-hint">Pause at the Finder desktop to save the disk, screen and mouse state together.</p>
+    </section>
+  </div>
+</main>
+{% endblock %}

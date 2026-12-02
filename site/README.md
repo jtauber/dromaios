@@ -5,7 +5,7 @@ the processor models and executable specifications; it is credited alongside
 the site’s other tools, Ryland and Sauvignon.
 
 Ryland builds the home page, the lesson index, the introductory lessons, one
-guide per processor, and the Altair, Apple II Plus, Color Computer, and IBM PC/XT machine
+guide per processor, and the Altair, Apple II Plus, Color Computer, IBM PC/XT and Macintosh 128K machine
 guides from executable specifications. Sauvignon renders both
 architecture diagrams and state maps
 derived from the CPU compiler. Pages use ordinary HTML, CSS, and SVG, with
@@ -26,6 +26,12 @@ The build uses this catalogue both to render the lesson pages and to populate
 catalogue in their intended learning order; the shared navigation supplies their
 neighbors. BASIC lessons use the Markdown format below; earlier lessons retain
 their individual templates. The index works without JavaScript.
+
+## Macintosh 128K laboratory
+
+The [machine guide](../src/machines/68000/mac-128k.md#using-the-laboratory)
+describes the local media, native mouse and Finder desktop checkpoint used at
+`/machines/macintosh-128k/laboratory/`.
 
 ## IBM PC/XT laboratory
 
