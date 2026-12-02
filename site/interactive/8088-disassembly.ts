@@ -1,3 +1,4 @@
+import { hex as xtHex } from "./hex.js";
 import type { FlagCondition } from "./instruction-shape.js";
 
 /** An absent forms list means no ModR/M byte. An empty list admits every ModR/M byte. */
@@ -15,7 +16,7 @@ export interface Catalogue8088 {
   readonly segments: readonly string[];
   readonly bases: readonly string[];
 }
-export const xtHex = (value: number, width: number) => value.toString(16).toUpperCase().padStart(width, "0");
+export { xtHex };
 export const logical8088 = (cs: number, ip: number) => xtHex(cs, 4) + ":" + xtHex(ip, 4);
 export const physical8088 = (segment: number, offset: number) => ((segment << 4) + (offset & 0xffff)) & 0xfffff;
 const literal = (value: number, width: number) => xtHex(value, width).replace(/^[A-F]/, "0$&") + "h";

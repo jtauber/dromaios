@@ -1,3 +1,4 @@
+import { registerFields } from "./register-fields.js";
 import { cpu8088StateDescription as fields } from "../../src/components/cpus/generated/8088-cpu.js";
 import type { Cpu8088Snapshot } from "../../src/components/cpus/generated/8088-cpu.js";
 import type { FetchedInstruction } from "../../src/components/cpus/execution-records.js";
@@ -10,26 +11,8 @@ import type { DebugLocation } from "./instruction-debugger.js";
 import { xtLogicalLocation } from "./xt-debugger.js";
 
 export function createXtRegisterView(panel: HTMLElement) {
-  const numbers = panel.querySelector<HTMLElement>(".lab-registers")!, flags = panel.querySelector<HTMLElement>(".lab-flags")!;
+  const { field, show } = registerFields<Cpu8088Snapshot>(panel);
   const pointers = panel.querySelector<HTMLElement>("[data-pointers]")!;
-  const fieldsToShow: ((state: Cpu8088Snapshot, before?: Cpu8088Snapshot) => void)[] = [];
-  function field(name: string, read: (state: Cpu8088Snapshot) => number, digits: number, flag = false) {
-    const cell = document.createElement("span"), label = document.createElement("span"), value = document.createElement("span");
-    cell.className = flag ? "lab-cpu-value lab-cpu-flag" : "lab-cpu-value";
-    cell.dataset.field = name; label.className = "lab-cpu-label"; label.textContent = name;
-    value.className = "lab-cpu-number"; cell.append(label, value); (flag ? flags : numbers).append(cell);
-    if (flag) cell.setAttribute("role", "img");
-    fieldsToShow.push((state, before) => {
-      const now = read(state), changed = before !== undefined && read(before) !== now;
-      value.textContent = xtHex(now, digits);
-      cell.title = name + " " + value.textContent + (changed ? " (was " + xtHex(read(before), digits) + ")" : "");
-      cell.classList.toggle("is-changed", changed);
-      if (flag) {
-        cell.classList.toggle("is-set", now !== 0);
-        cell.setAttribute("aria-label", cell.title);
-      }
-    });
-  }
   for (const key of Object.keys(fields) as (keyof typeof fields)[]) {
     const spec = fields[key];
     if (spec.kind === "unsigned") field(key.toUpperCase(), state => Number(state[key]), spec.bits / 4);
@@ -38,7 +21,7 @@ export function createXtRegisterView(panel: HTMLElement) {
     field(key.toUpperCase(), state => Number(state.flags[key]), 1, true);
   }
   return (state: Cpu8088Snapshot, before?: Cpu8088Snapshot) => {
-    for (const show of fieldsToShow) show(state, before);
+    show(state, before);
     pointers.textContent = `CS:IP ${logical8088(state.cs, state.ip)} → ${xtHex(state.pc, 5)}\nSS:SP ${logical8088(state.ss, state.sp)} → ${xtHex(physical8088(state.ss, state.sp), 5)}`;
   };
 }

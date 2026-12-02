@@ -8,3 +8,9 @@
   user-select: none;
 }
 [data-mac-laboratory] canvas[hidden] { display: none; }
+[data-mac-laboratory] .lab-tool-registers .lab-registers {
+  grid-template-columns: repeat(auto-fit, minmax(12ch, 1fr));
+  font-size: 16px;
+}
+[data-mac-laboratory] .lab-tool-registers .lab-flags { grid-template-columns: repeat(7, 30px); }
+[data-mac-laboratory] [data-code-panel] .basic-controls { align-items: end; }

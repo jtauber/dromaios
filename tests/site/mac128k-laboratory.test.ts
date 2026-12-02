@@ -6,6 +6,9 @@ import { Mac400kDisk } from "../../src/components/devices/mac-400k-disk.js";
 import { advanceMacPointer, checkPointer, idlePointer, queueMacButton } from "../../site/interactive/mac128k-pointer.js";
 import { readMacDisk } from "../../site/interactive/mac128k-session.js";
 import { localMediaStorage } from "../../site/interactive/rom-storage.js";
+import { macWorkspaceKey, migrateMacWorkspace } from "../../site/interactive/mac128k-workspace.js";
+import { decodeWorkspaceState, encodeWorkspaceState } from "../../site/interactive/workspace/state.js";
+import { groups } from "../../site/interactive/workspace/layout.js";
 import { memoryStorage } from "../helpers/browser-storage.js";
 
 test("rapid double-click edges survive a checkpoint between guest samples", () => {
@@ -43,4 +46,21 @@ test("the browser remembers every byte of a 400 KiB disk and rechecks the size o
   await assert.rejects(files.prepare({ ...file, size: 400 }), /400 KiB/);
   storage.setItem("disk", JSON.stringify({ name: file.name, base64: "AABB" }));
   await assert.rejects(files.restore(), /400 KiB/);
+});
+
+test("an existing Macintosh workspace gains both inspectors without reopening hidden panels", () => {
+  const storage = memoryStorage();
+  storage.setItem("dromaios:workspace:mac128k:1", encodeWorkspaceState({
+    root: { kind: "tabs", id: "my-tabs", active: "session", panels: ["screen", "session"], collapsed: true },
+  }));
+  migrateMacWorkspace(storage);
+  const updated = decodeWorkspaceState(storage.getItem(macWorkspaceKey)!, ["screen", "session", "execution", "media", "registers", "code"]);
+  const panels = groups(updated);
+  assert.deepEqual(panels.flatMap(group => group.panels).sort(), ["code", "registers", "screen", "session"]);
+  assert.deepEqual(panels.find(group => group.id === "my-tabs"), {
+    kind: "tabs", id: "my-tabs", active: "session", panels: ["screen", "session"], collapsed: true,
+  });
+  const hidden = encodeWorkspaceState({ root: null });
+  storage.setItem(macWorkspaceKey, hidden); migrateMacWorkspace(storage);
+  assert.equal(storage.getItem(macWorkspaceKey), hidden);
 });

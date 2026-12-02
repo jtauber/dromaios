@@ -10,15 +10,12 @@ import { compressCheckpoint, expandCheckpoint, namedCheckpoints } from "./checkp
 import { createCheckpointView } from "./checkpoint-view.js";
 import { createWorkspace } from "./workspace/dock.js";
 import { mountWorkspaceControls } from "./workspace/controls.js";
-import type { TabGroup, WorkspaceLayout } from "./workspace/layout.js";
-
-const group = (id: string): TabGroup => ({ kind: "tabs", id: "mac-" + id, active: id, panels: [id], collapsed: false });
-const layout: WorkspaceLayout = { root: { kind: "split", id: "mac-columns", axis: "horizontal", items: [
-  { weight: .7, node: group("screen") },
-  { weight: .3, node: { kind: "split", id: "mac-tools", axis: "vertical", items: [
-    { weight: .23, node: group("execution") }, { weight: .38, node: group("media") }, { weight: .39, node: group("session") },
-  ] } },
-] } };
+import { createInstructionDebugger } from "./instruction-debugger.js";
+import { expand68000Names } from "./68000-disassembly.js";
+import { macDisassembly, macRegisters } from "./mac128k-inspector-view.js";
+import { macStorage, type MacRomStop } from "./mac128k-inspection.js";
+import { hex } from "./hex.js";
+import { macLayout, macWorkspaceKey, migrateMacWorkspace } from "./mac128k-workspace.js";
 
 for (const root of document.querySelectorAll<HTMLElement>("[data-mac-laboratory]")) mount(root);
 
@@ -40,20 +37,33 @@ function mount(root: HTMLElement): void {
   frame.data.fill(255);
   const message = at("message"), status = at("execution"), notice = at("screen-notice");
   let loading = true, lastDraw = -Infinity, captured: number | null = null;
+  const debug = createInstructionDebugger(), stops: MacRomStop[] = JSON.parse(at("mac-stops").textContent!);
+  const showRegisters = macRegisters(at("register-panel"));
+  const showCode = macDisassembly(at("code-panel"), expand68000Names(JSON.parse(at("mac-opcodes").textContent!)), stops);
+  const chooseStop = at<HTMLSelectElement>("rom-stop"), runTo = button("run-to");
+  const selectedStop = () => stops[chooseStop.selectedIndex]!;
+  chooseStop.onchange = () => { at("stop-description").textContent = selectedStop().description; };
+  at("stop-description").textContent = selectedStop().description;
+  const step = button("step");
+  let latest: ReturnType<Mac128kSession["step"]> | undefined;
+  const currentCpu = () => latest?.after ?? session.board!.cpu.snapshot();
+  const location = () => macStorage(session.board!, currentCpu().physicalPc);
   const execution = createExecutionController({
-    step: () => session.step(), canStep: () => !!session.board,
+    step() { latest = session.step(); debug.observeBoundary(); return latest; },
+    canStep: () => !!session.board, pauseBeforeStep: () => debug.beforeStep(location),
     batchSize: 10_000, batchTimeMs: 16,
     schedule(callback, ms) { const id = window.setTimeout(callback, ms); return () => clearTimeout(id); },
     onChange: refresh,
   });
   execution.setDelay(1);
+  function resetTools(): void { execution.reset(); debug.reset(); latest = undefined; }
   function remember(action: () => void): void {
     try { action(); } catch { message.textContent = "The loaded media is available for this visit. Browser storage is unavailable."; }
   }
   const checkpoints = createCheckpointView(at("session"), saves, {
     capture: () => session.capture(),
     restore(state) {
-      session.restore(state); execution.reset();
+      session.restore(state); resetTools();
       const disk = session.disk;
       remember(() => disk ? diskStore.remember(packLocalFile(disk.name, disk.bytes)) : diskStore.forget());
     },
@@ -65,17 +75,30 @@ function mount(root: HTMLElement): void {
   function refresh(): void {
     const running = execution.running, paused = !running && !loading && !checkpoints.busy;
     run.disabled = !paused || !session.board || !!execution.error;
+    step.disabled = runTo.disabled = run.disabled;
+    chooseStop.disabled = !paused;
     pause.disabled = !running;
     power.disabled = !paused || !session.rom;
     loadRom.disabled = loadDisk.disabled = !paused;
     eject.disabled = !paused || !session.disk;
     checkpoints.refresh(paused && !!session.board, paused);
     status.textContent = execution.error ?? (running ? "Running" : session.board ? "Paused" : "Waiting for ROM");
+    if (running && debug.request === "target") status.textContent = `Running to ${selectedStop().label}…`;
+    const stop = debug.stop;
+    if (stop?.kind === "target") {
+      const name = stops.find(entry => entry.address === stop.location.address)!.label;
+      status.textContent = `Stopped at ${name} · $${hex(stop.location.address, 6)}`;
+    }
+    if (debug.stop?.kind === "limit") status.textContent = "Stop not reached within 20 million boundaries.";
+    if (!running) release();
     romName.textContent = session.rom?.name ?? "No ROM loaded";
     diskName.textContent = session.disk?.name ?? "Drive empty";
     notice.hidden = !!session.board;
     canvas.hidden = !session.board;
     if (session.board && (!running || performance.now() - lastDraw >= 40)) {
+      const cpu = execution.error ? session.board.cpu.snapshot() : currentCpu();
+      showRegisters(cpu, execution.error ? undefined : latest?.before);
+      showCode(session.board, cpu.pc, execution.records);
       const pixels = renderMac128kScreen(session.board);
       for (let i = 0, rgb = 0; i < pixels.length; i++, rgb += 4) {
         frame.data[rgb] = frame.data[rgb + 1] = frame.data[rgb + 2] = pixels[i]!;
@@ -84,9 +107,15 @@ function mount(root: HTMLElement): void {
     }
   }
 
-  run.onclick = () => execution.run();
-  pause.onclick = () => { release(); execution.stop(); };
-  power.onclick = () => { execution.reset(); session.powerOn(); message.textContent = ""; refresh(); };
+  run.onclick = () => { debug.run(location()); execution.run(); };
+  step.onclick = () => { debug.run(location()); execution.step(); };
+  runTo.onclick = () => {
+    const target = selectedStop();
+    debug.runTo(location(), target.address, "rom", { limit: 20_000_000 });
+    execution.run();
+  };
+  pause.onclick = () => { release(); debug.pause(location()); execution.stop(); };
+  power.onclick = () => { resetTools(); session.powerOn(); message.textContent = ""; refresh(); };
   eject.onclick = () => { session.eject(); remember(() => diskStore.forget()); refresh(); };
 
   function loader<T>(control: HTMLButtonElement, input: HTMLInputElement,
@@ -103,7 +132,7 @@ function mount(root: HTMLElement): void {
       finally { input.value = ""; loading = false; refresh(); }
     };
   }
-  loader(loadRom, at<HTMLInputElement>("rom-file"), romStore, rom => { session.rom = rom; session.powerOn(); execution.reset(); });
+  loader(loadRom, at<HTMLInputElement>("rom-file"), romStore, rom => { session.rom = rom; session.powerOn(); resetTools(); });
   loader(loadDisk, at<HTMLInputElement>("disk-file"), diskStore, disk => session.mount(disk));
 
   function point(event: PointerEvent) {
@@ -137,8 +166,9 @@ function mount(root: HTMLElement): void {
   }));
   const layoutStatus = document.createElement("span");
   layoutStatus.setAttribute("role", "status"); layoutStatus.className = "workspace-status";
+  try { migrateMacWorkspace(localStorage); } catch { /* The default layout also works without storage. */ }
   const workspace = createWorkspace(at("workspace-root"), at("workspace-panels"), panels, {
-    defaults: layout, storageKey: "dromaios:workspace:mac128k:1", onShow: refresh,
+    defaults: macLayout, storageKey: macWorkspaceKey, onShow: refresh,
     onStatus: text => { layoutStatus.textContent = text; },
   });
   mountWorkspaceControls(document.querySelector<HTMLElement>("[data-workspace-controls]")!, workspace, layoutStatus);

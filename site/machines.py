@@ -19,6 +19,26 @@ MACHINES = {
 }
 
 
+def mac_rom_stops(source):
+    """The visible walkthrough table supplies the names and observations for Run to stop."""
+    header = "| Laboratory stop | ROM address | Opcode word | What to inspect |"
+    if source.count(header) != 1:
+        raise ValueError("The Macintosh chapter must have one laboratory stop table.")
+    rows = source.split(header + "\n", 1)[1].split("\n\n", 1)[0].splitlines()[1:]
+    stops = []
+    for row in rows:
+        match = re.fullmatch(r"\| ([^|]+) \| `\$(40[0-9A-F]{4})` \| `\$([0-9A-F]{4})` \| ([^|]+) \|", row)
+        if not match:
+            raise ValueError(f"Invalid Macintosh laboratory stop: {row}")
+        label, address, opcode, description = match.groups()
+        if int(address, 16) % 2 or any(stop["address"] == int(address, 16) or stop["label"] == label for stop in stops):
+            raise ValueError(f"Macintosh laboratory stops need distinct names and aligned addresses: {row}")
+        stops.append(dict(label=label, address=int(address, 16), opcode=int(opcode, 16), description=description.replace("`", "")))
+    if not stops:
+        raise ValueError("The Macintosh walkthrough needs a ROM stop.")
+    return stops
+
+
 def media_record(source):
     return read_media_record(source, {"bytes", "sha256"})
 

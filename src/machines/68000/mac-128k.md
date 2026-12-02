@@ -428,7 +428,21 @@ The button has its own wire to PB3. Pressing it pulls PB3 low.
 | `$400F02` / `$400F2A` | The horizontal and vertical routines read VIA port B and combine the quadrature bit with the DCD bit from RR0. They add one to or subtract one from the horizontal word at `$082A` or the vertical word at `$0828`. The ROM’s first status sample on each axis establishes its comparison value. |
 | `$400F54` | The cursor task applies the ROM’s acceleration and screen bounds, updates the point at `$0830` and redraws the pointer. A slow movement lets you follow one count at a time. |
 | `$400C68` | On even vertical-blank ticks the ROM samples PB3. It accepts a changed button after at least three ticks since the preceding transition and records its state at `$0172`. |
-| `$400CA2` | The ROM calls `_PostEvent` with event kind 1 (down) or 2 (up). On return at `$400CA4`, the tail pointer at `$0150` leads to the queued event. Read its kind at offset 6, tick at 12, vertical coordinate at 16 and horizontal coordinate at 18. |
+
+Restore **Finder desktop**. In Disassembly select **Post mouse event**,
+choose **Run to stop**, and click System Disk once at (471,45). The arrow
+marks the next instruction. The three rows above it show executed instructions
+using their captured bytes. **Step** advances one 68000 boundary, including
+an interrupt or exception entry if one is due.
+
+| Laboratory stop | ROM address | Opcode word | What to inspect |
+| --- | --- | --- | --- |
+| Post mouse event | `$400CA2` | `$A02F` | The ROM calls `_PostEvent`. Step once to enter the Line-A exception handler at `$401018`. |
+| Read queued event | `$400CA4` | `$1038` | Run to this return. The event queue tail at `$0150` points to the new record. For the press at (471,45), expect kind 1 (mouseDown) at +6, the tick at +12, and vertical 45 and horizontal 471 at +16 and +18. |
+
+The Disassembly panel reads the queue tail from guest RAM while paused. Run
+to the same pair of stops again and the release appears as kind 2 (mouseUp).
+
 
 Move the pointer onto **System Disk** at (471,45). A single click leaves
 the desktop in front. Two clicks eight ticks apart, within the 32-tick

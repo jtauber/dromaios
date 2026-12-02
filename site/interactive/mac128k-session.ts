@@ -45,13 +45,14 @@ export class Mac128kSession {
     this.disk = undefined;
   }
 
-  step(): void {
+  step() {
     const board = this.board!;
     this.#phase = (this.#phase + 1) % 10_000;
     if (this.pointer.target || this.pointer.edges.length) advanceMacPointer(board, this.pointer, this.#phase);
     if (!this.#phase) board.via.verticalBlank();
     const record = stepMac128k(board);
     if (record.outcome === "halted") throw new Error(`The 68000 halted at $${record.after.pc.toString(16).toUpperCase()}.`);
+    return record;
   }
 
   capture(): MacCheckpoint {

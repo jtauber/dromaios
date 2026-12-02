@@ -258,8 +258,8 @@ the whole screen. Mouse motion through the SCC and button presses through
 the VIA open and close System Disk in Finder. Replaying the interaction
 from a desktop checkpoint reproduces the directory and the final machine
 state. The browser laboratory runs that same boot and mouse interaction, with
-local media and named checkpoints. The next milestone is inspecting the 68000
-as Finder handles the click.
+local media and named checkpoints. Its Registers and Disassembly panels follow
+a mouse press into the Line-A handler and back to the queued event.
 [Reference interaction and acceptance criteria](docs/machines/mac-128k.md#finder-double-click)
 
 The [TRS-80 Color Computer](docs/machines/coco.md) has completed its initial
