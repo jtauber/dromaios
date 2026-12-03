@@ -1,7 +1,13 @@
 import type { Mac128k } from "../../src/machines/68000/mac-128k/board.js";
 import type { DebugLocation } from "./instruction-debugger.js";
 
-export interface MacRomStop { readonly address: number; readonly opcode: number; readonly label: string; readonly description: string }
+export interface MacLabStop {
+  readonly address: number;
+  readonly space: "rom" | "ram";
+  readonly instruction: readonly number[];
+  readonly label: string;
+  readonly description: string;
+}
 
 /** Only RAM and ROM are safe to inspect. In particular, reading the SCC can reset its register pointer. */
 export function macStorage(board: Mac128k, pc: number): DebugLocation {
@@ -22,12 +28,26 @@ export function readMacStorage(board: Mac128k, pc: number): number | undefined {
   return undefined;
 }
 
+const finderName = [6, 0x46, 0x69, 0x6e, 0x64, 0x65, 0x72]; // Pascal string at CurApName.
+
+export function macStopMatches(board: Mac128k, stop: MacLabStop, bytes?: readonly (number | undefined)[]): boolean {
+  if (macStorage(board, stop.address).space !== stop.space) return false;
+  if (stop.space === "ram" && !finderName.every((byte, i) => board.ram.read(0x910 + i) === byte)) return false;
+  if (bytes) return stop.instruction.length === bytes.length && stop.instruction.every((byte, i) => byte === bytes[i]);
+  return stop.instruction.every((byte, i) => readMacStorage(board, stop.address + i) === byte);
+}
+
+const ramWord = (board: Mac128k, a: number) => board.ram.read(a) * 256 + board.ram.read(a + 1);
+const ramLong = (board: Mac128k, a: number) => ramWord(board, a) * 65536 + ramWord(board, a + 2);
+
+export function macWindowList(board: Mac128k): number | undefined {
+  return board.via.overlay() ? undefined : ramLong(board, 0x9d6);
+}
+
 export function macQueuedEvent(board: Mac128k) {
   if (board.via.overlay()) return undefined;
-  const word = (a: number) => board.ram.read(a) * 256 + board.ram.read(a + 1);
-  const long = (a: number) => word(a) * 65536 + word(a + 2);
-  const address = long(0x150); // Event queue header's qTail, pointing to an EvQEl in RAM.
+  const address = ramLong(board, 0x150); // Event queue header's qTail, pointing to an EvQEl in RAM.
   if (!address || (address & 1) || address + 20 > board.ram.size) return undefined;
-  const coordinate = (a: number) => word(a) << 16 >> 16;
-  return { address, kind: word(address + 6), ticks: long(address + 12), x: coordinate(address + 18), y: coordinate(address + 16) };
+  const coordinate = (a: number) => ramWord(board, a) << 16 >> 16;
+  return { address, kind: ramWord(board, address + 6), ticks: ramLong(board, address + 12), x: coordinate(address + 18), y: coordinate(address + 16) };
 }

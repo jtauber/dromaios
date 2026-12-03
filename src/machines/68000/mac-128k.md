@@ -435,22 +435,51 @@ marks the next instruction. The three rows above it show executed instructions
 using their captured bytes. **Step** advances one 68000 boundary, including
 an interrupt or exception entry if one is due.
 
-| Laboratory stop | ROM address | Opcode word | What to inspect |
-| --- | --- | --- | --- |
-| Post mouse event | `$400CA2` | `$A02F` | The ROM calls `_PostEvent`. Step once to enter the Line-A exception handler at `$401018`. |
-| Read queued event | `$400CA4` | `$1038` | Run to this return. The event queue tail at `$0150` points to the new record. For the press at (471,45), expect kind 1 (mouseDown) at +6, the tick at +12, and vertical 45 and horizontal 471 at +16 and +18. |
+| Laboratory stop | Code | Address | Instruction bytes | What to inspect |
+| --- | --- | --- | --- | --- |
+| Post mouse event | ROM | `$400CA2` | `A0 2F` | The ROM calls `_PostEvent`. Step once to enter the Line-A exception handler at `$401018`. |
+| Read queued event | ROM | `$400CA4` | `10 38 01 6D` | Run to this return. The event queue tail at `$0150` points to the new record. For the press at (471,45), expect kind 1 (mouseDown) at +6, the tick at +12, and vertical 45 and horizontal 471 at +16 and +18. |
+| Count the click | Finder RAM | `$0065F0` | `67 06` | Step the BEQ. The first press branches to `$0065F8` to set the count to one. A second press close enough in time and position falls through to `$0065F2` to increment it. |
+| Count a second press | Finder RAM | `$0065F2` | `52 6D FF 2A` | Arm this stop before double-clicking. Both presses reach Finder without a pause between them. The preceding BEQ has fallen through. Step to increment the count from one to two. |
+| Choose the icon action | Finder RAM | `$008CD2` | `66 AC` | On System Disk, Step the BNE. One click continues at `$008CD4` with the desktop in front. Two clicks branch to `$008C80` on the way to opening the directory. |
+| Set the front window | ROM | `$40BDF2` | `21 CB 09 D6` | Compare A3 with WindowList. Step the store to put the directory window at the head of the list. Choose Run to let Finder draw its contents. |
 
-The Disassembly panel reads the queue tail from guest RAM while paused. Run
-to the same pair of stops again and the release appears as kind 2 (mouseUp).
+The Disassembly panel reads the queue tail from guest RAM. Run to the first
+pair of stops again and the release appears as kind 2 (mouseUp).
 
+### Follow the click into Finder
 
-Move the pointer onto **System Disk** at (471,45). A single click leaves
-the desktop in front. Two clicks eight ticks apart, within the 32-tick
-double-click interval on this disk, open the directory. Finder makes its
-window the head of the list at `$09D6`. The title reads **System Disk**.
-Below it are **2 items**, **219K in disk**, **181K available**, and the
-icons for **System Folder** and **Empty Folder**. Click the close box at
-(15,30) to return the desktop to the head of the list.
+Restore **Finder desktop** before each trial. Select **Count the click**,
+choose **Run to stop**, and click System Disk once at (471,45). At
+`$00656C` Finder has passed an all-events mask and the address of a
+16-byte event record on its stack. On return at `$006570`, the result byte
+is true and the record at A6−16 holds kind 1, the press tick and the
+coordinates. Finder dispatches this mouseDown to `$0065C4`.
+
+Two tests feed the branch at **Count the click**. Finder doubles the low
+word of the system’s `DoubleTime` at `$02F2` and keeps that interval at
+A5−212. On this disk it is 64 ticks. The new press must precede the
+previous press tick plus that interval. The routine at `$00C8D0` also
+compares the two positions. It adds the larger absolute axis displacement
+to half the smaller (rounded down), and Finder requires a result below four.
+The same spot scores zero. Step the branch, then run to **Choose the icon
+action** and step again. The single click leaves System Disk selected.
+
+Restore the same checkpoint. Choose **Count a second press**, run to the
+stop, and double-click the disk icon. The executed row above the arrow
+shows the very same BEQ at `$0065F0`, this time falling through. Step to
+increment the word at A5−214. At `$007C70` it reads this count,
+compares it with one and passes the resulting Boolean to the icon handler.
+At **Choose the icon action**, Z is now clear. Step, then run to **Set the
+front window**. The Window Manager links the old head
+into the new window at A3+144 and stores A3 at `$09D6` (`WindowList`).
+On the reference boot the head changes from `$019C5E` to `$019D08`.
+
+Resume drawing. The **System Disk** window contains **System Folder** and
+**Empty Folder** and reports **2 items**, **219K in disk**, and **181K
+available**. Click its close box at (15,30). At `$40B8EE` the ROM executes
+`MOVE.L 144(A1),144(A0)` to copy the next link over the head.
+Pause to see the original desktop pointer again in Disassembly.
 
 The [interaction test](../../../tests/machines/68000/mac-128k-finder.ts)
 saves the desktop with the disk mounted and the button down, before the

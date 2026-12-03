@@ -13,7 +13,7 @@ import { mountWorkspaceControls } from "./workspace/controls.js";
 import { createInstructionDebugger } from "./instruction-debugger.js";
 import { expand68000Names } from "./68000-disassembly.js";
 import { macDisassembly, macRegisters } from "./mac128k-inspector-view.js";
-import { macStorage, type MacRomStop } from "./mac128k-inspection.js";
+import { macStorage, macStopMatches, type MacLabStop } from "./mac128k-inspection.js";
 import { hex } from "./hex.js";
 import { macLayout, macWorkspaceKey, migrateMacWorkspace } from "./mac128k-workspace.js";
 
@@ -37,7 +37,7 @@ function mount(root: HTMLElement): void {
   frame.data.fill(255);
   const message = at("message"), status = at("execution"), notice = at("screen-notice");
   let loading = true, lastDraw = -Infinity, captured: number | null = null;
-  const debug = createInstructionDebugger(), stops: MacRomStop[] = JSON.parse(at("mac-stops").textContent!);
+  const debug = createInstructionDebugger(), stops: MacLabStop[] = JSON.parse(at("mac-stops").textContent!);
   const showRegisters = macRegisters(at("register-panel"));
   const showCode = macDisassembly(at("code-panel"), expand68000Names(JSON.parse(at("mac-opcodes").textContent!)), stops);
   const chooseStop = at<HTMLSelectElement>("rom-stop"), runTo = button("run-to");
@@ -111,7 +111,7 @@ function mount(root: HTMLElement): void {
   step.onclick = () => { debug.run(location()); execution.step(); };
   runTo.onclick = () => {
     const target = selectedStop();
-    debug.runTo(location(), target.address, "rom", { limit: 20_000_000 });
+    debug.runTo(location(), target.address, target.space, { limit: 20_000_000, when: () => macStopMatches(session.board!, target) });
     execution.run();
   };
   pause.onclick = () => { release(); debug.pause(location()); execution.stop(); };

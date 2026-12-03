@@ -48,7 +48,36 @@ function button(session: Session, down: boolean, x: number, y: number) {
 
 const screenHash = (session: Session) => sha256(renderMac128kScreen(session.machine));
 
-function openAndClose(session: Session) {
+/** Observe Finder and the Window Manager while leaving input and step timing untouched. */
+function traceFinder(session: Session) {
+  const presses: number[][] = [], counts: number[] = [], actions: number[][] = [], writes: number[][] = [];
+  let head = session.long(0x9d6);
+  function step() {
+    const record = session.step();
+    const { before, after } = record;
+    if (before.pc === 0x6570 && (after.d7 & 255) && session.word(before.a6 - 16) === 1) {
+      presses.push([session.long(before.a6 - 10), session.word(before.a6 - 4), session.word(before.a6 - 6)]);
+    }
+    if (before.pc === 0x65f0) counts.push(after.pc);
+    if (before.pc === 0x8cd2) actions.push([session.word(before.a5 - 214), after.pc]);
+    if (record.accesses.some(a => a.kind === "write" && a.address === 0x9d6)) {
+      const next = session.long(0x9d6);
+      const stores = record.accesses.flatMap(a => a.kind === "write" ? [[a.address, a.value]] : []);
+      assert.deepEqual(stores, [24, 16, 8, 0].map((shift, i) => [0x9d6 + i, next >>> shift & 255]));
+      if (before.pc === 0x40bdf2) {
+        assert.equal(before.a3, next);
+        assert.equal(session.long(next + 144), head, "the directory links back to the desktop");
+      }
+      writes.push([before.pc, head, next]);
+      head = next;
+    }
+    return record;
+  }
+  return { session: { ...session, step }, presses, counts, actions, writes };
+}
+
+function openAndClose(base: Session) {
+  const { session, presses, counts, actions, writes } = traceFinder(base);
   const desktop = session.long(0x9d6);
   const firstDown = waitForButtonEvent(session, true, 471, 45);
   button(session, false, 471, 45);
@@ -57,7 +86,12 @@ function openAndClose(session: Session) {
   button(session, false, 471, 45);
   assert.ok(secondDown > firstDown && secondDown - firstDown <= session.long(0x2f0), "inside the ROM double-click interval");
   advance(session, 1_100_000);
-  assert.notEqual(session.long(0x9d6), desktop);
+  const directory = session.long(0x9d6);
+  assert.notEqual(directory, desktop);
+  assert.deepEqual(presses, [[firstDown, 471, 45], [secondDown, 471, 45]], "Finder receives both posted press records");
+  assert.deepEqual(counts, [0x65f8, 0x65f2]);
+  assert.deepEqual(actions, [[1, 0x8cd4], [2, 0x8c80]]);
+  assert.deepEqual(writes, [[0x40bdf2, desktop, directory]]);
   // Independent reference frame includes the directory title, both folders and all three header counts.
   assert.equal(screenHash(session), "70951030878113a13d9b31cb85798f27c43fafb1277bd51f8fc3fb8f52b1b3a2", "open System Disk");
 
@@ -68,6 +102,7 @@ function openAndClose(session: Session) {
   button(session, false, 15, 30);
   advance(session, 750_000);
   assert.equal(session.long(0x9d6), desktop);
+  assert.deepEqual(writes, [[0x40bdf2, desktop, directory], [0x40b8ee, directory, desktop]]);
   travel(session, "right", 241);
   travel(session, "down", 141);
   checkPointer(session, 256, 171); // Same pointer position as the reference's post-close capture.
@@ -95,11 +130,15 @@ export function verifyFinderMouse(session: BootSession) {
     return macSession(restoreMac128k(session.firmware, board), framePhase);
   };
 
-  const single = restore(), desktop = single.long(0x9d6);
-  waitForButtonEvent(single, true, 471, 45);
+  const { session: single, presses, counts, actions, writes } = traceFinder(restore());
+  const desktop = single.long(0x9d6), tick = waitForButtonEvent(single, true, 471, 45);
   button(single, false, 471, 45);
   advance(single, 450_000); // Beyond DoubleTime. No directory should open.
   assert.equal(single.long(0x9d6), desktop);
+  assert.deepEqual(presses, [[tick, 471, 45]]);
+  assert.deepEqual(counts, [0x65f8]);
+  assert.deepEqual(actions, [[1, 0x8cd4]]);
+  assert.deepEqual(writes, []);
   assert.equal(screenHash(single), "b8627319131391a966382b907691193a2a2ccb7932fd9412d4fcfc57baadd2ac", "single click");
 
   openAndClose(session);

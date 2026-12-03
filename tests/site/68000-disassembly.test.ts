@@ -4,7 +4,7 @@ import { Cpu68000 } from "../../src/components/cpus/generated/68000-cpu.js";
 import { create68000Mac128k } from "../../src/machines/generated/68000/mac-128k.js";
 import { macOpcodeRuns } from "../../site/mac-instructions.js";
 import { decode68000, expand68000Names } from "../../site/interactive/68000-disassembly.js";
-import { macQueuedEvent, readMacStorage } from "../../site/interactive/mac128k-inspection.js";
+import { macQueuedEvent, readMacStorage, macStopMatches, macWindowList, type MacLabStop } from "../../site/interactive/mac128k-inspection.js";
 
 const names = expand68000Names(macOpcodeRuns());
 
@@ -57,4 +57,22 @@ test("Macintosh instruction inspection uses board storage without touching perip
   board.ram.write(0x807, 1); board.ram.write(0x80f, 27);
   board.ram.write(0x811, 45); board.ram.write(0x812, 1); board.ram.write(0x813, 0xd7);
   assert.deepEqual(macQueuedEvent(board), { address: 0x800, kind: 1, ticks: 27, x: 471, y: 45 });
+});
+
+test("a Finder stop requires mapped RAM, the current application and the complete instruction bytes", () => {
+  const board = create68000Mac128k({ firmware: null });
+  const stop: MacLabStop = { space: "ram", address: 0x65f0, instruction: [0x67, 6], label: "Count the click", description: "" };
+  board.ram.write(stop.address, 0x67); board.ram.write(stop.address + 1, 6);
+  [6, 70, 105, 110, 100, 101, 114].forEach((byte, i) => board.ram.write(0x910 + i, byte));
+  assert.equal(macStopMatches(board, stop), false, "ROM overlay");
+  assert.equal(macWindowList(board), undefined);
+  board.via.write(3, 0x10); board.via.write(1, 0);
+  assert.equal(macStopMatches(board, stop), true);
+  assert.equal(macWindowList(board), 0);
+  assert.equal(macStopMatches(board, stop, [0x67]), false, "truncated captured instruction");
+  board.ram.write(stop.address + 1, 8);
+  assert.equal(macStopMatches(board, stop), false, "different displacement at the same PC");
+  assert.equal(macStopMatches(board, stop, [0x67, 6]), true, "history uses the fetched bytes");
+  board.ram.write(0x911, 88);
+  assert.equal(macStopMatches(board, stop, [0x67, 6]), false, "another application");
 });

@@ -19,23 +19,33 @@ MACHINES = {
 }
 
 
-def mac_rom_stops(source):
-    """The visible walkthrough table supplies the names and observations for Run to stop."""
-    header = "| Laboratory stop | ROM address | Opcode word | What to inspect |"
+def mac_lab_stops(source):
+    """The chapter supplies both the mapped location and the bytes expected at each stop."""
+    header = "| Laboratory stop | Code | Address | Instruction bytes | What to inspect |"
     if source.count(header) != 1:
         raise ValueError("The Macintosh chapter must have one laboratory stop table.")
     rows = source.split(header + "\n", 1)[1].split("\n\n", 1)[0].splitlines()[1:]
     stops = []
     for row in rows:
-        match = re.fullmatch(r"\| ([^|]+) \| `\$(40[0-9A-F]{4})` \| `\$([0-9A-F]{4})` \| ([^|]+) \|", row)
+        match = re.fullmatch(r"\| ([^|]+) \| (ROM|Finder RAM) \| `\$([0-9A-F]{6})` \| `([0-9A-F ]+)` \| ([^|]+) \|", row)
         if not match:
             raise ValueError(f"Invalid Macintosh laboratory stop: {row}")
-        label, address, opcode, description = match.groups()
-        if int(address, 16) % 2 or any(stop["address"] == int(address, 16) or stop["label"] == label for stop in stops):
-            raise ValueError(f"Macintosh laboratory stops need distinct names and aligned addresses: {row}")
-        stops.append(dict(label=label, address=int(address, 16), opcode=int(opcode, 16), description=description.replace("`", "")))
+        label, code, pc, encoded, description = match.groups()
+        address = int(pc, 16)
+        if not re.fullmatch(r"[0-9A-F]{2}(?: [0-9A-F]{2}){1,9}", encoded):
+            raise ValueError(f"A Macintosh stop needs complete instruction words: {row}")
+        instruction = list(bytes.fromhex(encoded))
+        first, end = (0x400000, 0x410000) if code == "ROM" else (0, 0x20000)
+        if len(instruction) % 2:
+            raise ValueError(f"A Macintosh instruction must contain whole words: {row}")
+        if not first <= address <= end - len(instruction) or address % 2:
+            raise ValueError(f"Macintosh stop outside aligned {code}: {row}")
+        if any(stop["address"] == address or stop["label"] == label for stop in stops):
+            raise ValueError(f"Macintosh laboratory stops need distinct names and addresses: {row}")
+        stops.append(dict(label=label, address=address, space="rom" if code == "ROM" else "ram",
+                          instruction=instruction, description=description.replace("`", "")))
     if not stops:
-        raise ValueError("The Macintosh walkthrough needs a ROM stop.")
+        raise ValueError("The Macintosh walkthrough needs a stop.")
     return stops
 
 
