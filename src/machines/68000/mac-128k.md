@@ -22,7 +22,8 @@ boundaries.
 
 The browser remembers your local ROM and disk. **Fresh power-on** starts
 from reset with the mounted disk. Restoring a named checkpoint also recovers
-the drive position, pending mouse input and position within the frame.
+the drive position, pending mouse input, keyboard switches, outstanding
+keyboard transfer and position within the frame.
 
 ## Reset places ROM at address zero
 
@@ -443,6 +444,9 @@ an interrupt or exception entry if one is due.
 | Count a second press | Finder RAM | `$0065F2` | `52 6D FF 2A` | Arm this stop before double-clicking. Both presses reach Finder without a pause between them. The preceding BEQ has fallen through. Step to increment the count from one to two. |
 | Choose the icon action | Finder RAM | `$008CD2` | `66 AC` | On System Disk, Step the BNE. One click continues at `$008CD4` with the desktop in front. Two clicks branch to `$008C80` on the way to opening the directory. |
 | Set the front window | ROM | `$40BDF2` | `21 CB 09 D6` | Compare A3 with WindowList. Step the store to put the directory window at the head of the list. Choose Run to let Finder draw its contents. |
+| Translate key transition | ROM | `$4015F2` | `74 7F` | D0.B holds the switch byte just read from the VIA. Command sends $6F on press and $EF on release. O sends $3F and $BF. |
+| Post key event | ROM | `$40163C` | `A0 2F` | For O down, A0 is 3 and D0.W is $1F6F. The ROM has translated the switch into a key code and a character. |
+| Read keyboard menu choice | Finder RAM | `$006896` | `2D 5F FF FA` | Stack (A7) shows the menu and item returned by MenuKey. On the original disk Command-I gives $00020003 (File, Get Info) and Command-O gives zero. |
 
 The Disassembly panel reads the queue tail from guest RAM. Run to the first
 pair of stops again and the release appears as kind 2 (mouseUp).
@@ -491,6 +495,51 @@ stationary-mouse checkpoints from the ROM boot. The test checks the event
 records as well as the rendered windows. The
 [reference audit](../../../docs/machines/mac-128k.md#finder-double-click)
 gives the corresponding browser interaction.
+
+## Opening System Disk with the keyboard
+
+The original U.S. M0110 plugs into the front of the Macintosh. It clocks a
+command from the VIA's shift register, then clocks a reply back. The ROM
+asks for the keyboard model ($16), then repeatedly sends Inquiry ($10).
+Each inquiry returns one switch transition, or $7B after about a quarter
+second of inactivity. The emulated keyboard uses 15 vertical blanks for
+that timeout. The optional numeric keypad is outside this profile.
+[Apple’s Macintosh Hardware, “The Keyboard”][hardware]
+
+Single-click System Disk, then use the physical keyboard with the screen
+focused. The **Command** button also holds or releases the guest key so
+you can type the letter separately if your browser reserves the shortcut.
+Use it to save a **Command held** checkpoint. The button shows the physical
+switch and the Disassembly panel shows the ROM’s KeyMap. Restoring the
+checkpoint restores both states as well as any queued or partially shifted
+byte. Release Command and resume to see the ROM clear KeyMap.
+
+1. Choose **Translate key transition** and press Command. The VIA first
+   signals the outgoing byte, then raises IFR bit 2 again for the reply.
+   At `$4015C2` the ROM reads $6F from SR at `$EFF5FE`. It strips bits
+   7 and 0 to obtain key $37, then sets bit 7 of KeyMap byte `$017A`.
+   The modifier alone produces no character event.
+2. Run to **Post key event** and press O. The next inquiry returns $3F.
+   The System keyboard translator produces character $6F (lowercase o).
+   The ROM posts a keyDown with message `$00001F6F`. At Finder’s return
+   from GetNextEvent at `$006570`, the event carries modifiers $0180
+   (Command held and mouse button up).
+3. Run to **Read keyboard menu choice** and inspect **Stack (A7)**.
+   The original System Disk leaves
+   the command-key field of **File → Open** empty. MenuKey returns zero
+   and the disk stays selected. Try Command-I from the same selection:
+   **File → Get Info** has an I shortcut and returns `$00020003`.
+4. To follow Command-O through **Open**, make a separate copy of the
+   verified `system1.img` and set its byte at `$2F69C` from $00 to $4F
+   (uppercase O). This is the command-key field of the Open item in
+   Finder’s MENU resource 2. Cold-boot that copy so Finder loads its
+   menu, select System Disk and repeat. MenuKey now returns `$00020001`
+   (File, Open). **Set the front window** catches the same store as the
+   double-click. The open directory shows System Folder and Empty Folder.
+5. Restore **Command held** and release it. At **Translate key transition**,
+   D0.B is $EF. The ROM executes `BCLR.B D2,(A0)` at `$401650` and
+   the Command bit at `$017A` clears. Press O on its own and Finder
+   receives the same message with modifiers $0080.
 
 ## Reproducing the boot
 

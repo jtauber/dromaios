@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { moveMac128kMouse, renderMac128kScreen } from "../../../src/machines/68000/mac-128k/board.js";
 import { restoreMac128k } from "../../../src/machines/68000/mac-128k/checkpoint.js";
+import { verifyFinderKeyboard } from "./mac-128k-finder-keyboard.js";
 import { macSession, sha256, type BootSession } from "./mac-128k-session.js";
 
 type Session = ReturnType<typeof macSession>;
@@ -11,9 +12,11 @@ function advance(session: Session, boundaries: number) {
 }
 
 function travel(session: Session, direction: Direction, counts: number) {
+  // Apply counts between the VBL cursor task's read and reset intervals.
+  advance(session, (1500 - session.phase() + 10_000) % 10_000);
   for (let i = 0; i < counts; i++) {
     moveMac128kMouse(session.machine, direction);
-    advance(session, 3500); // Slow enough to stay below the ROM's acceleration threshold.
+    advance(session, session.phase() === 7500 ? 4000 : 3000);
   }
   advance(session, 20_000); // Allow the vertical-blank cursor task to draw the last count.
 }
@@ -109,6 +112,23 @@ function openAndClose(base: Session) {
   assert.equal(screenHash(session), "65a031630dc4e9c27e36e2538d129edee925ad30174829e70a6b236f7728a436", "closed desktop");
 }
 
+function aimAtSystemDisk(session: Session) {
+  advance(session, 200_000);
+  checkPointer(session, 15, 15);
+  // On each axis the first interrupt establishes the ROM's saved RR0. Subsequent edges count motion.
+  travel(session, "right", 1 + 456);
+  travel(session, "down", 1 + 30);
+  checkPointer(session, 471, 45);
+}
+
+export function selectSystemDisk(session: Session) {
+  aimAtSystemDisk(session);
+  button(session, true, 471, 45);
+  button(session, false, 471, 45);
+  advance(session, 450_000);
+  assert.equal(screenHash(session), "b8627319131391a966382b907691193a2a2ccb7932fd9412d4fcfc57baadd2ac");
+}
+
 /** Continue the same cold boot that verified the System disk, Finder code and desktop pixels. */
 export function verifyFinderMouse(session: BootSession) {
   // A desktop checkpoint from the previous board omitted SCC programming and all three mouse pins.
@@ -117,12 +137,7 @@ export function verifyFinderMouse(session: BootSession) {
   const migrated = restoreMac128k(session.firmware, { ...earlier, via: oldVia });
   assert.deepEqual(migrated.scc.snapshot(), scc);
   assert.deepEqual(migrated.via.snapshot(), via);
-  advance(session, 200_000);
-  checkPointer(session, 15, 15);
-  // On each axis the first interrupt establishes the ROM's saved RR0. Subsequent edges count motion.
-  travel(session, "right", 1 + 456);
-  travel(session, "down", 1 + 30);
-  checkPointer(session, 471, 45);
+  aimAtSystemDisk(session);
   session.machine.via.setMouseButton(true); // Save before the ROM samples the first press.
   const saved = JSON.stringify({ board: session.machine.snapshot(), framePhase: session.phase() });
   const restore = () => {
@@ -140,6 +155,8 @@ export function verifyFinderMouse(session: BootSession) {
   assert.deepEqual(actions, [[1, 0x8cd4]]);
   assert.deepEqual(writes, []);
   assert.equal(screenHash(single), "b8627319131391a966382b907691193a2a2ccb7932fd9412d4fcfc57baadd2ac", "single click");
+
+  verifyFinderKeyboard(single, session.firmware);
 
   openAndClose(session);
   const replay = restore();

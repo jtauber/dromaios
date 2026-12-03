@@ -1,4 +1,4 @@
-[data-mac-laboratory] .lab-tool-screen .lab-panel-body { grid-template-rows: minmax(0, 1fr); }
+[data-mac-laboratory] .lab-tool-screen .lab-panel-body { grid-template-rows: minmax(0, 1fr) auto; }
 [data-mac-laboratory] canvas {
   display: block;
   width: min(100cqw, calc(100cqh * 512 / 342));
@@ -14,3 +14,4 @@
 }
 [data-mac-laboratory] .lab-tool-registers .lab-flags { grid-template-columns: repeat(7, 30px); }
 [data-mac-laboratory] [data-code-panel] .basic-controls { align-items: end; }
+[data-mac-laboratory] .basic-controls [data-command][aria-pressed=false] { background: #101c30; color: var(--ink); }

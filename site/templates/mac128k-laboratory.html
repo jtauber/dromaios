@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block description %}Boot a Macintosh 128K from System Disk and explore Finder with its original mouse and monochrome display.{% endblock %}
+{% block description %}Boot a Macintosh 128K from System Disk and explore Finder with its M0110 keyboard, mouse and monochrome display.{% endblock %}
 {% block body_class %}laboratory-page{% endblock %}
 {% block head %}<script type="module" src="{{ calc_url(mac_lab_script) }}"></script>{% endblock %}
 {% block styles %}
@@ -25,8 +25,8 @@
     <section class="lab-tool lab-tool-screen" data-workspace-panel="screen" data-panel-title="Macintosh 128K" data-panel-detail="512 × 342">
       <div class="lab-panel-body"><div class="lab-display-area">
         <p data-screen-notice>Load the Macintosh ROM and System Disk, then choose Run.</p>
-        <canvas width="512" height="342" data-screen hidden aria-label="Macintosh monochrome display and mouse"></canvas>
-      </div></div>
+        <canvas width="512" height="342" data-screen hidden tabindex="0" aria-label="Macintosh display, mouse and keyboard"></canvas>
+      </div><div class="basic-controls"><button data-command aria-pressed="false" title="Hold or release the Macintosh Command key">Command</button></div></div>
     </section>
     <section class="lab-tool lab-panel-body lab-scroll lab-machine-controls" data-workspace-panel="execution" data-panel-title="Execution">
       <div class="basic-controls"><button data-run disabled>Run</button><button data-pause disabled>Pause</button><button data-step disabled>Step</button><button data-power disabled>Fresh power-on</button></div>
@@ -36,11 +36,13 @@
       <div class="lab-registers"></div><div class="lab-flags"></div>
     </section>
     <section class="lab-tool lab-panel-body lab-scroll" data-code-panel data-workspace-panel="code" data-panel-title="Disassembly">
-      <div class="basic-controls"><label>Finder mouse <select data-rom-stop>{% for stop in mac_stops %}<option>{{ stop.label }}</option>{% endfor %}</select></label>
+      <div class="basic-controls"><label>Finder <select data-rom-stop>{% for stop in mac_stops %}<option>{{ stop.label }}</option>{% endfor %}</select></label>
         <button data-run-to disabled>Run to stop</button></div>
       <p class="lab-hint" data-stop-description></p>
       <table class="lab-code"><thead><tr><th aria-label="Execution position"></th><th>Label</th><th>Address</th><th>Bytes</th><th>Instruction</th></tr></thead><tbody></tbody></table>
       <p class="basic-readout" data-event></p>
+      <p class="basic-readout" data-stack-top></p>
+      <p class="basic-readout" data-key-map></p>
       <p class="basic-readout" data-window-list></p>
     </section>
     <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="media" data-panel-title="Media">
@@ -53,7 +55,7 @@
     </section>
     <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="session" data-session data-panel-title="Checkpoints">
       {% include "checkpoint-controls.html" %}
-      <p class="lab-hint">Pause at the Finder desktop to save the disk, screen and mouse state together.</p>
+      <p class="lab-hint">Pause at the Finder desktop to save the disk, screen and input state together.</p>
     </section>
   </div>
 </main>

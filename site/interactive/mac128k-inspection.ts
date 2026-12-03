@@ -47,7 +47,7 @@ export function macWindowList(board: Mac128k): number | undefined {
 export function macQueuedEvent(board: Mac128k) {
   if (board.via.overlay()) return undefined;
   const address = ramLong(board, 0x150); // Event queue header's qTail, pointing to an EvQEl in RAM.
-  if (!address || (address & 1) || address + 20 > board.ram.size) return undefined;
+  if (!address || (address & 1) || address + 22 > board.ram.size) return undefined;
   const coordinate = (a: number) => ramWord(board, a) << 16 >> 16;
-  return { address, kind: ramWord(board, address + 6), ticks: ramLong(board, address + 12), x: coordinate(address + 18), y: coordinate(address + 16) };
+  return { address, kind: ramWord(board, address + 6), message: ramLong(board, address + 8), modifiers: ramWord(board, address + 20), ticks: ramLong(board, address + 12), x: coordinate(address + 18), y: coordinate(address + 16) };
 }

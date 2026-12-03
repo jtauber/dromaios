@@ -56,7 +56,7 @@ test("Macintosh instruction inspection uses board storage without touching perip
   board.ram.write(0x152, 8);
   board.ram.write(0x807, 1); board.ram.write(0x80f, 27);
   board.ram.write(0x811, 45); board.ram.write(0x812, 1); board.ram.write(0x813, 0xd7);
-  assert.deepEqual(macQueuedEvent(board), { address: 0x800, kind: 1, ticks: 27, x: 471, y: 45 });
+  assert.deepEqual(macQueuedEvent(board), { address: 0x800, kind: 1, message: 0, modifiers: 0, ticks: 27, x: 471, y: 45 });
 });
 
 test("a Finder stop requires mapped RAM, the current application and the complete instruction bytes", () => {

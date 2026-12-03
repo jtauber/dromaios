@@ -21,6 +21,8 @@ export function macRegisters(panel: HTMLElement) {
 
 export function macDisassembly(panel: HTMLElement, names: readonly (string | null)[], stops: readonly MacLabStop[]) {
   const body = panel.querySelector("tbody")!, event = panel.querySelector<HTMLElement>("[data-event]")!;
+  const stack = panel.querySelector<HTMLElement>("[data-stack-top]")!;
+  const keyMap = panel.querySelector<HTMLElement>("[data-key-map]")!;
   const windowList = panel.querySelector<HTMLElement>("[data-window-list]")!;
   function render(board: Mac128k, row: DisassemblyRow, kind: "executed" | "current" | "ahead"): HTMLTableRowElement {
     const tr = document.createElement("tr");
@@ -33,23 +35,29 @@ export function macDisassembly(panel: HTMLElement, names: readonly (string | nul
     tr.insertCell().textContent = row.assembly;
     return tr;
   }
-  return (board: Mac128k, pc: number, records: readonly ReturnType<typeof stepMac128k>[]) => {
+  return (board: Mac128k, cpu: Cpu68000Snapshot, records: readonly ReturnType<typeof stepMac128k>[]) => {
     const history = records.flatMap(record => record.instruction ? [record.instruction] : []).slice(-3);
     const rows = history.map(({ address, bytes }) => {
       const row = decode68000(a => bytes[(a - address) >>> 0], address, names);
       return render(board, { ...row, bytes }, "executed");
     });
     const read = (a: number) => readMacStorage(board, a);
-    for (let i = 0, address = pc; i < 7; i++) {
+    for (let i = 0, address = cpu.pc; i < 7; i++) {
       const row = decode68000(read, address, names);
       rows.push(render(board, row, i === 0 ? "current" : "ahead"));
       if (!row.complete) break;
       address = (address + row.bytes.length) >>> 0;
     }
     body.replaceChildren(...rows);
+    const bytes = Array.from({ length: 4 }, (_, i) => read(cpu.a7 + i));
+    stack.textContent = bytes.every(byte => byte !== undefined)
+      ? `Stack (A7) $${hex(cpu.a7, 8)} → $${bytes.map(byte => hex(byte, 2)).join("")}` : "";
     const head = macWindowList(board);
     windowList.textContent = head === undefined ? "" : `WindowList $09D6 → $${hex(head, 6)}`;
     const tail = macQueuedEvent(board);
-    event.textContent = tail ? `Event queue tail $${hex(tail.address, 6)} · ${tail.kind === 1 ? "mouseDown" : tail.kind === 2 ? "mouseUp" : "event"} ($${hex(tail.kind, 4)}) · (${tail.x},${tail.y}) · tick ${tail.ticks}` : "Event queue empty or unavailable";
+    keyMap.textContent = head === undefined ? "" : `KeyMap $017A · Command ${board.ram.read(0x17a) & 0x80 ? "down" : "up"}`;
+    const kind = tail && (["", "mouseDown", "mouseUp", "keyDown", "keyUp", "autoKey"][tail.kind] || "event");
+    event.textContent = tail ? `Event queue tail $${hex(tail.address, 6)} · ${kind} ($${hex(tail.kind, 4)}) · (${tail.x},${tail.y}) · tick ${tail.ticks}` : "Event queue empty or unavailable";
+    if (tail && tail.kind >= 3 && tail.kind <= 5) event.textContent += ` · message $${hex(tail.message, 8)} · modifiers $${hex(tail.modifiers, 4)}`;
   };
 }

@@ -5,11 +5,14 @@ import { MacBoardVia, type EarlierVia } from "./via.ts";
 import type { Mac128k } from "./board.ts";
 
 type BoardSnapshot = ReturnType<Mac128k["snapshot"]>;
-type EarlierBoard = Omit<BoardSnapshot, "scc" | "via"> & { readonly via: EarlierVia };
+type EarlierBoard = Omit<BoardSnapshot, "scc" | "via"> & { readonly via: EarlierVia; readonly scc?: BoardSnapshot["scc"] };
 
 /** Before mouse support, checkpoints recorded neither the SCC nor the optical pins. */
 export function restoreMac128k(firmware: RomImage | null, state: BoardSnapshot | EarlierBoard): Mac128k {
-  if ("scc" in state) return create68000Mac128k({ firmware }, state);
+  if (state.scc) {
+    const via = new MacBoardVia(state.via).snapshot();
+    return create68000Mac128k({ firmware }, { ...state, scc: state.scc, via });
+  }
   if ("button_down" in state.via) throw new TypeError("Macintosh checkpoint is missing its SCC.");
 
   const scc = new MacScc();

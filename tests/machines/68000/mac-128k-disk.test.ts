@@ -6,7 +6,8 @@ import type { RamWrite } from "../../../src/components/memory/ram.js";
 import { Mac400kDisk } from "../../../src/components/devices/mac-400k-disk.js";
 import { create68000Mac128k } from "../../../src/machines/generated/68000/mac-128k.js";
 import { boot, sha256, systemDisk, systemMedia, type BootSession } from "./mac-128k-session.js";
-import { verifyFinderMouse } from "./mac-128k-finder.js";
+import { verifyFinderOpenShortcut } from "./mac-128k-finder-keyboard.js";
+import { selectSystemDisk, verifyFinderMouse } from "./mac-128k-finder.js";
 
 test("the five Sony speed zones interleave sectors and carry the high track bit on side zero", () => {
   const image = new Uint8Array(Mac400kDisk.size);
@@ -610,7 +611,7 @@ function verifyFinderDesktop({ machine, until, word, long, bytes }: BootSession)
   assert.equal(sha256(screen), "95792b126abba5fccbaee03380b89461998cf84ff5c13bcfe29b4ecf304f9dad", "Finder desktop");
 }
 
-test("the Macintosh cold-boots Finder, opens System Disk with the mouse and replays the interaction", systemMedia, async () => {
+test("the Macintosh cold-boots Finder, opens System Disk with the mouse and follows M0110 shortcuts through Finder", systemMedia, async () => {
   const disk = systemDisk();
   const session = await boot(disk);
   verifyBootBlocks(session, disk);
@@ -622,6 +623,18 @@ test("the Macintosh cold-boots Finder, opens System Disk with the mouse and repl
   verifyFinderMenuBar(session);
   verifyFinderDesktop(session);
   verifyFinderMouse(session);
+});
+
+test("Command-O opens the selected System Disk when Finder's File menu assigns O to Open", systemMedia, async () => {
+  const disk = systemDisk();
+  // MENU 2 in the verified Finder fork. The name is followed by icon, command key, mark and style.
+  assert.deepEqual([...disk.subarray(0x2f696, 0x2f69f)], [4, 79, 112, 101, 110, 0, 0, 0, 0]);
+  disk[0x2f69c] = 0x4f;
+  const session = await boot(disk);
+  for (const pc of [0x1016c, 0x101c6, 0x10292, 0x102d0, 0x4e9a, 0xe2ae]) session.until(pc);
+  verifyFinderDesktop(session);
+  selectSystemDisk(session);
+  verifyFinderOpenShortcut(session);
 });
 
 test("the Macintosh rejects a readable master directory block with a damaged MFS signature", systemMedia, async () => {

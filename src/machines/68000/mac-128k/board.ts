@@ -23,6 +23,7 @@ export function moveMac128kMouse(machine: Mac128k, direction: "left" | "right" |
 /** Sample interrupt requests at an instruction boundary, highest priority first. */
 export function stepMac128k(machine: Mac128k) {
   machine.via.tickTimer2();
+  machine.via.tickShift();
   machine.iwm.advance(machine.ram, machine.via);
   const level = machine.scc.irq() ? 2 : machine.via.irq() ? 1 : 0;
   if (level) {

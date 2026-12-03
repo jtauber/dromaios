@@ -4,6 +4,7 @@ import { romImages } from "../../src/machines/generated/68000/mac-128k.js";
 import { readRomFile } from "./rom-file.js";
 import { localMediaStorage, packLocalFile } from "./rom-storage.js";
 import { Mac128kSession, readMacDisk, type MacCheckpoint } from "./mac128k-session.js";
+import { bindMacKeyboard, commandKey } from "./mac128k-keyboard.js";
 import { queueMacButton } from "./mac128k-pointer.js";
 import { createExecutionController } from "./execution-controller.js";
 import { compressCheckpoint, expandCheckpoint, namedCheckpoints } from "./checkpoint-storage.js";
@@ -33,6 +34,9 @@ function mount(root: HTMLElement): void {
       return JSON.parse(decoded);
     });
   const canvas = at<HTMLCanvasElement>("screen"), context = canvas.getContext("2d", { alpha: false })!;
+  const command = button("command");
+  const showCommand = () => command.setAttribute("aria-pressed", String(session.board?.via.keyHeld(commandKey) ?? false));
+  const forgetHostKeys = bindMacKeyboard(canvas, () => session.board?.via, showCommand);
   const frame = context.createImageData(canvas.width, canvas.height);
   frame.data.fill(255);
   const message = at("message"), status = at("execution"), notice = at("screen-notice");
@@ -56,7 +60,7 @@ function mount(root: HTMLElement): void {
     onChange: refresh,
   });
   execution.setDelay(1);
-  function resetTools(): void { execution.reset(); debug.reset(); latest = undefined; }
+  function resetTools(): void { forgetHostKeys(); execution.reset(); debug.reset(); latest = undefined; }
   function remember(action: () => void): void {
     try { action(); } catch { message.textContent = "The loaded media is available for this visit. Browser storage is unavailable."; }
   }
@@ -91,6 +95,8 @@ function mount(root: HTMLElement): void {
     }
     if (debug.stop?.kind === "limit") status.textContent = "Stop not reached within 20 million boundaries.";
     if (!running) release();
+    command.disabled = !session.board || loading || checkpoints.busy;
+    showCommand();
     romName.textContent = session.rom?.name ?? "No ROM loaded";
     diskName.textContent = session.disk?.name ?? "Drive empty";
     notice.hidden = !!session.board;
@@ -98,7 +104,7 @@ function mount(root: HTMLElement): void {
     if (session.board && (!running || performance.now() - lastDraw >= 40)) {
       const cpu = execution.error ? session.board.cpu.snapshot() : currentCpu();
       showRegisters(cpu, execution.error ? undefined : latest?.before);
-      showCode(session.board, cpu.pc, execution.records);
+      showCode(session.board, cpu, execution.records);
       const pixels = renderMac128kScreen(session.board);
       for (let i = 0, rgb = 0; i < pixels.length; i++, rgb += 4) {
         frame.data[rgb] = frame.data[rgb + 1] = frame.data[rgb + 2] = pixels[i]!;
@@ -107,12 +113,12 @@ function mount(root: HTMLElement): void {
     }
   }
 
-  run.onclick = () => { debug.run(location()); execution.run(); };
+  run.onclick = () => { debug.run(location()); execution.run(); canvas.focus({ preventScroll: true }); };
   step.onclick = () => { debug.run(location()); execution.step(); };
   runTo.onclick = () => {
     const target = selectedStop();
     debug.runTo(location(), target.address, target.space, { limit: 20_000_000, when: () => macStopMatches(session.board!, target) });
-    execution.run();
+    execution.run(); canvas.focus({ preventScroll: true });
   };
   pause.onclick = () => { release(); debug.pause(location()); execution.stop(); };
   power.onclick = () => { resetTools(); session.powerOn(); message.textContent = ""; refresh(); };
@@ -135,6 +141,12 @@ function mount(root: HTMLElement): void {
   loader(loadRom, at<HTMLInputElement>("rom-file"), romStore, rom => { session.rom = rom; session.powerOn(); resetTools(); });
   loader(loadDisk, at<HTMLInputElement>("disk-file"), diskStore, disk => session.mount(disk));
 
+  command.onclick = () => {
+    const via = session.board!.via;
+    via.setKey(commandKey, !via.keyHeld(commandKey));
+    canvas.focus({ preventScroll: true }); refresh();
+  };
+
   function point(event: PointerEvent) {
     const box = canvas.getBoundingClientRect();
     const scale = (offset: number, length: number, dots: number) => Math.max(0, Math.min(dots - 1, Math.floor(offset * dots / length)));
@@ -145,6 +157,7 @@ function mount(root: HTMLElement): void {
   };
   canvas.onpointerdown = event => {
     if (!execution.running || !event.isPrimary || event.button !== 0 || captured !== null) return;
+    canvas.focus({ preventScroll: true });
     captured = event.pointerId; canvas.setPointerCapture(captured);
     queueMacButton(session.pointer, point(event), true); event.preventDefault();
   };

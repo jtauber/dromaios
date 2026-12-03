@@ -9,9 +9,8 @@ quadrature signals on the horizontal and vertical axes. The remaining external
 port B inputs are held low, including the real-time clock data line.
 
 This profile implements port direction and data, CA1 vertical blank,
-Timer 2 interval counting, and interrupt masking. The shift, auxiliary control
-and peripheral control registers retain their programmed bytes. Timer 1, keyboard shifts,
-RTC transactions and audio are outside this boot milestone.
+Timer 2 interval counting, keyboard byte transfers and interrupt masking.
+Timer 1, RTC transactions and audio are outside this profile.
 [Apple's Macintosh Hardware, “The Versatile Interface Adapter”][hardware]
 
 ```device
@@ -23,6 +22,9 @@ state {
   register DDRA: 8
   register DDRB: 8
   register SR: 8
+  register SHIFT_BYTE: 8
+  register SHIFT_CLOCKS: 8
+  latch SHIFT_PENDING
   register ACR: 8
   register PCR: 8
   register IER: 8
@@ -42,6 +44,9 @@ action reset "Release the ports and clear the interrupt logic" {
   DDRA <- u8(0)
   DDRB <- u8(0)
   SR <- u8(0)
+  SHIFT_BYTE <- u8(0)
+  SHIFT_CLOCKS <- u8(0)
+  SHIFT_PENDING <- 0
   ACR <- u8(0)
   PCR <- u8(0)
   IER <- u8(0)
@@ -54,7 +59,8 @@ action reset "Release the ports and clear the interrupt logic" {
 
 source validState "All stored values fit their hardware fields" : flag {
   enables = register IER
-  return not(bit(enables, 7))
+  clocks = register SHIFT_CLOCKS
+  return and(not(bit(enables, 7)), lessThan(clocks, u8(9), unsigned))
 }
 
 source pins "Combine output drivers and external inputs" (output: 8, direction: 8, external: 8): 8 {
@@ -126,21 +132,26 @@ action verticalBlank "Latch a vertical-blank pulse on CA1" {
   CA1_PENDING <- 1
 }
 
-source irq "Enabled CA1 or Timer 2 requests assert interrupt level 1" : flag {
+source irq "Enabled CA1, shift register or Timer 2 requests assert interrupt level 1" : flag {
   pending = latch CA1_PENDING
   enables = register IER
   timer = latch T2_PENDING
-  return or(and(pending, bit(enables, 1)), and(timer, bit(enables, 5)))
+  shift = latch SHIFT_PENDING
+  return or(and(shift, bit(enables, 2)), or(and(pending, bit(enables, 1)), and(timer, bit(enables, 5))))
 }
 
 source flags "Read IFR with its summary in bit 7" : 8 {
   active = source irq()
   pending = latch CA1_PENDING
   timer = latch T2_PENDING
-  return pack<8>(active, 0, timer, 0, 0, 0, pending, 0)
+  shift = latch SHIFT_PENDING
+  return pack<8>(active, 0, timer, 0, 0, shift, pending, 0)
 }
 
 source clearFlags "Writing a one to IFR acknowledges that source" (byte: 8): flag {
+  when bit(byte, 2) {
+    SHIFT_PENDING <- 0
+  }
   when bit(byte, 5) {
     T2_PENDING <- 0
   }
@@ -224,6 +235,60 @@ source loadTimer "Load and arm the counter on the high-byte write" (byte: 8): fl
 }
 ```
 
+## The keyboard serial link
+
+The M0110 supplies the clock in both directions. In ACR bits 4–2,
+mode 7 shifts the Macintosh command out and mode 3 shifts the reply in.
+Each completed byte raises IFR bit 2. Accessing SR acknowledges it.
+The board advances eight shift clocks per byte, one per instruction
+boundary while a transfer is active. This preserves transfer order and
+interrupts. Individual CB1/CB2 waveforms and their timing are unmodeled.
+
+```device
+source shiftMode "Shift direction and clock source" : 8 {
+  acr = register ACR
+  return and(acr, u8($1C))
+}
+
+source shifting "A byte is still on the wire" : flag {
+  clocks = register SHIFT_CLOCKS
+  return not(zero(clocks))
+}
+
+action beginShift "Clock eight bits between the keyboard and SR" (byte: 8) {
+  SHIFT_BYTE <- byte
+  SHIFT_CLOCKS <- u8(8)
+}
+
+action tickShift "Latch the byte and request an interrupt on the eighth clock" {
+  clocks = register SHIFT_CLOCKS
+  when not(zero(clocks)) {
+    SHIFT_CLOCKS <- subtract(clocks, u8(1))
+    when equal(clocks, u8(1)) {
+      byte = register SHIFT_BYTE
+      SR <- byte
+      SHIFT_PENDING <- 1
+    }
+  }
+}
+
+source readSR "Acknowledge the shift interrupt and read SR" : 8 {
+  value = register SR
+  SHIFT_PENDING <- 0
+  return value
+}
+
+source writeSR "Acknowledge SR and transmit in external-clock output mode" (byte: 8): flag {
+  SR <- byte
+  SHIFT_PENDING <- 0
+  mode = source shiftMode()
+  when equal(mode, u8($1C)) {
+    perform beginShift(byte)
+  }
+  return 1
+}
+```
+
 ## Register bindings
 
 The ROM uses the documented register numbers. The machine chapter supplies
@@ -260,22 +325,16 @@ source writeDDRB "Write DDRB" (byte: 8): flag {
   return 1
 }
 
-source readSR "Read SR" : 8 {
-  value = register SR
-  return value
-}
-
-source writeSR "Write SR" (byte: 8): flag {
-  SR <- byte
-  return 1
-}
-
 source readACR "Read ACR" : 8 {
   value = register ACR
   return value
 }
 
 source writeACR "Write ACR" (byte: 8): flag {
+  previous = source shiftMode()
+  when not(equal(previous, and(byte, u8($1C)))) {
+    SHIFT_CLOCKS <- u8(0)
+  }
   ACR <- byte
   return 1
 }
@@ -302,6 +361,10 @@ interface MacVia {
   view speedBuffer
   input setMouseButton
   input setMousePhase
+  view shifting
+  view shiftMode
+  input beginShift
+  input tickShift
   input tickTimer2
   input verticalBlank
   read 0 pinsB
