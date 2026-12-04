@@ -36,7 +36,7 @@
       <div class="lab-registers"></div><div class="lab-flags"></div>
     </section>
     <section class="lab-tool lab-panel-body lab-scroll" data-code-panel data-workspace-panel="code" data-panel-title="Disassembly">
-      <div class="basic-controls"><label>Finder <select data-rom-stop>{% for stop in mac_stops %}<option>{{ stop.label }}</option>{% endfor %}</select></label>
+      <div class="basic-controls"><label>Stop <select data-rom-stop>{% for stop in mac_stops %}<option>{{ stop.label }}</option>{% endfor %}</select></label>
         <button data-run-to disabled>Run to stop</button></div>
       <p class="lab-hint" data-stop-description></p>
       <table class="lab-code"><thead><tr><th aria-label="Execution position"></th><th>Label</th><th>Address</th><th>Bytes</th><th>Instruction</th></tr></thead><tbody></tbody></table>

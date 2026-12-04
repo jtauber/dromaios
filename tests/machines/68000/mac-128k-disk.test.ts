@@ -7,6 +7,7 @@ import { Mac400kDisk } from "../../../src/components/devices/mac-400k-disk.js";
 import { create68000Mac128k } from "../../../src/machines/generated/68000/mac-128k.js";
 import { boot, sha256, systemDisk, systemMedia, type BootSession } from "./mac-128k-session.js";
 import { verifyFinderOpenShortcut } from "./mac-128k-finder-keyboard.js";
+import { verifyNotePad } from "./mac-128k-note-pad.js";
 import { selectSystemDisk, verifyFinderMouse } from "./mac-128k-finder.js";
 
 test("the five Sony speed zones interleave sectors and carry the high track bit on side zero", () => {
@@ -100,7 +101,18 @@ function verifyBootBlocks({ step, until, bytes, word, long }: BootSession, disk:
   until(0x4013ba); // The Device Manager dispatches the Sony request.
   const sectors: number[] = [], destination = new Set<number>(), writers = new Set<number>();
   const header: number[] = [], data: number[] = [];
+  const protection: number[] = [];
+  let sensingWriteProtect = false;
   until(0x4004ea, (pc, record) => {
+    if (pc === 0x401b92) sensingWriteProtect = (record.before.d0 & 255) === 6;
+    if (sensingWriteProtect && pc === 0x401b9e) {
+      assert.deepEqual(record.accesses.at(-1), { kind: "read", address: 0xdffdff, value: 0x3f });
+    }
+    if (pc === 0x401874) {
+      assert.ok(sensingWriteProtect);
+      assert.deepEqual(record.accesses.at(-1), { kind: "write", address: 0xcf8, value: 0xff });
+      protection.push(record.before.d0 & 255);
+    }
     for (const access of record.accesses) {
       if (access.kind === "write" && access.address >= 0x10000 && access.address < 0x10400) {
         destination.add(access.address);
@@ -112,6 +124,7 @@ function verifyBootBlocks({ step, until, bytes, word, long }: BootSession, disk:
       if (pc === 0x4021a4) sectors.push(access.value);
     }
   });
+  assert.deepEqual(protection, [0x3f]); // Active-low /WRTPRT, then SPL in the Sony driver.
   assert.ok(Buffer.from(header).includes(Buffer.from([0xd5, 0xaa, 0x96])));
   assert.ok(Buffer.from(data).includes(Buffer.from([0xd5, 0xaa, 0xad])));
   assert.deepEqual(sectors, [0x96, 0x97]); // GCR sector 0 followed by sector 1.
@@ -158,6 +171,13 @@ function verifyVolumeMount(session: BootSession, disk: Buffer) {
   until(0x403a40); // After the ROM copies 32 words, before it updates the volume attributes.
   const vcb = machine.cpu.snapshot().a2;
   assert.deepEqual(bytes(vcb + 8, 64), disk.subarray(1024, 1088));
+
+  until(0x403b72); // DriveStatus returned its write-protect byte.
+  const status = machine.cpu.snapshot().a0;
+  assert.equal(machine.ram.read(status + 30), 0xff);
+  until(0x403b7c);
+  assert.deepEqual(step().accesses.at(-1), { kind: "write", address: vcb + 19, value: 0x80 });
+  assert.equal(word(vcb + 18), 0x0080);
 
   until(0x1016e); // Mount returned to the boot code.
   assert.deepEqual([machine.cpu.snapshot().d0, word(mountPB + 16), word(mountPB + 22)], [0, 0, 0xffff]);
@@ -611,7 +631,7 @@ function verifyFinderDesktop({ machine, until, word, long, bytes }: BootSession)
   assert.equal(sha256(screen), "95792b126abba5fccbaee03380b89461998cf84ff5c13bcfe29b4ecf304f9dad", "Finder desktop");
 }
 
-test("the Macintosh cold-boots Finder, opens System Disk with the mouse and follows M0110 shortcuts through Finder", systemMedia, async () => {
+test("the Macintosh cold-boots Finder, opens System Disk, follows M0110 shortcuts and closes Note Pad on protected media", systemMedia, async () => {
   const disk = systemDisk();
   const session = await boot(disk);
   verifyBootBlocks(session, disk);
@@ -622,6 +642,7 @@ test("the Macintosh cold-boots Finder, opens System Disk with the mouse and foll
   verifyFirstDesktopPaint(session);
   verifyFinderMenuBar(session);
   verifyFinderDesktop(session);
+  verifyNotePad(session, disk);
   verifyFinderMouse(session);
 });
 

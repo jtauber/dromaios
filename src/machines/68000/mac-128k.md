@@ -447,6 +447,8 @@ an interrupt or exception entry if one is due.
 | Translate key transition | ROM | `$4015F2` | `74 7F` | D0.B holds the switch byte just read from the VIA. Command sends $6F on press and $EF on release. O sends $3F and $BF. |
 | Post key event | ROM | `$40163C` | `A0 2F` | For O down, A0 is 3 and D0.W is $1F6F. The ROM has translated the switch into a key code and a character. |
 | Read keyboard menu choice | Finder RAM | `$006896` | `2D 5F FF FA` | Stack (A7) shows the menu and item returned by MenuKey. On the original disk Command-I gives $00020003 (File, Get Info) and Command-O gives zero. |
+| Read drive write protection | ROM | `$401874` | `5A F1 10 02` | During the first boot read, the Sony driver has sampled /WRTPRT. D0.B is $3F. Step the SPL to record $FF for a protected disk. |
+| Check volume write protection | ROM | `$403ED2` | `4A 2A 00 13` | The File Manager tests bit 7 of the byte at A2+19. Step the test and the BMI. A set bit returns the hardware write-protection error already in D0 (−44). |
 
 The Disassembly panel reads the queue tail from guest RAM. Run to the first
 pair of stops again and the release appears as kind 2 (mouseUp).
@@ -541,6 +543,53 @@ byte. Release Command and resume to see the ROM clear KeyMap.
    the Command bit at `$017A` clears. Press O on its own and Finder
    receives the same message with modifiers $0080.
 
+## Opening and closing Note Pad
+
+From the Finder desktop, press and hold the Apple menu at (20,10), drag
+to **Note Pad** at (62,91), and release. The first page explains that the
+pad holds eight pages. Click the folded corner at (115,279) to turn to
+the blank second page, click in the page, and type `hello`. On this
+write-protected System Disk, all five letters reach the accessory. Each
+one takes its beep path and the page stays blank. Click the close box at
+(113,60) to return to Finder.
+
+**Where does the Macintosh first learn that the disk is protected?**
+Choose **Read drive write protection** on a fresh boot. While reading the
+boot blocks, the Sony driver selects drive sense 6 (CA0 and SEL high).
+At `$401B9E` it reads `$3F` from the IWM at `$DFFDFF`. Bit 7 is clear:
+the drive’s active-low `/WRTPRT` signal is asserted. At the stop,
+`SPL 2(A1,D1.W)` records `$FF` at `$0CF8` in the driver’s state.
+Later, during `_MountVol`, the ROM calls `_Status` at `$403B70`, reads
+that `$FF` in the returned drive status at `$03C2`, and sets bit 7 in
+the mounted volume’s attribute word. This bit comes from the drive.
+[Apple 400K Disk Drive, interface signals][drive-signals]
+
+**What does Note Pad do with that information?** Restore **Finder desktop**,
+choose **Check volume write protection**, select **Run to stop**, and open
+Note Pad. A2 points to the System Disk volume control block. The following
+addresses in RAM are from this cold boot of the verified System Disk.
+The accessory is a relocatable `DRVR` resource in the System file.
+
+| Guest PC | What happens |
+| --- | --- |
+| `$0138BE`, `$0138CE` | Note Pad calls `_GetFileInfo` and `_Open` on **Note Pad File**. The MFS entry at image offset `$08EC` identifies file 5, type `ZSYS`, creator `MACS`. Default permission opens its data fork successfully, returning reference `$005C`. The accessory itself has driver reference −17. |
+| `$0138DC` | The accessory calls `_SetEOF` on that file. It asks for eight 256-byte pages, exactly the existing length of `$0800`. This is its first request that requires a writable volume. |
+| `$403ED2` | The ROM has checked the software-lock bit and loaded −44 into D0. At **Check volume write protection**, `TST.B 19(A2)` reads `$C0` at `$11CF`. Step the `BMI` to `$403EDA`. Both D0 and the parameter block’s `ioResult` report `wPrErr` on return to `$0138DE`. |
+| `$0138F4`, `$013D88` | Note Pad sets byte 9 of its private storage to one, then opens the window. For each key it tests that byte and calls `_SysBeep` at `$013C1C`. The editing path would mark the page dirty and pass the character to TextEdit with `_TEKey` at `$013C08`. |
+| `$013FD2`, `$01392A`, `$013A68` | Closing tests and clears the page’s dirty bit. The page is clean, so the branch skips the write. `_FlushVol` and `_Close` both return zero, Finder’s desktop becomes the front window again, and the disk image is byte-for-byte unchanged. |
+
+**What would closing an edited page try to write?** The
+[Note Pad acceptance](../../../tests/machines/68000/mac-128k-note-pad.ts)
+replays page two from a separate checkpoint. It clears just the accessory’s
+private read-only byte in RAM. The drive and the File Manager still report
+a protected disk. Now `hello` appears on the page. Closing reaches
+`$014042` (`_Write`) with file reference `$005C`, a count of 256 and a
+position of `$0100` from the beginning of the file. The buffer starts
+with `68 65 6C 6C 6F` and the remaining 251 bytes are zero. On disk
+this page would start at image offset `$35D00`. The same ROM protection
+test returns −44 at `$014044` before the Sony driver receives a write.
+The original page on disk still contains 256 zero bytes.
+
 ## Reproducing the boot
 
 Run the [boot acceptance](../../../tests/machines/68000/mac-128k.test.ts)
@@ -553,3 +602,5 @@ MAC128_ROM=media/mac-128k/mac128.rom MAC128_DISK=media/mac-128k/system1.img npm 
 
 [hardware]: https://mirrors.apple2.org.za/www.bitsavers.org/pdf/apple/mac/Inside_Macintosh_Hardware_198502.pdf
 [globals]: https://mirrors.apple2.org.za/www.bitsavers.org/pdf/apple/mac/a_ux/aux_2.0/030-0787-A_AUX_Toolbox_Macintosh_ROM_Interface_1990.pdf
+
+[drive-signals]: https://mirrors.apple2.org.za/www.bitsavers.org/pdf/apple/disk/sony/699-0285-A_400K_Disk_Dec84.pdf#page=19
