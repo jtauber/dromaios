@@ -4,9 +4,9 @@ import { create68000Mac128k } from "../../generated/68000/mac-128k.ts";
 export type Mac128k = ReturnType<typeof create68000Mac128k>;
 
 /** Construct fresh devices so the reset vector fetch sees the ROM overlay. */
-export function powerOnMac128k(firmware: RomImage, disk?: Uint8Array) {
+export function powerOnMac128k(firmware: RomImage, disk?: Uint8Array, { writable = false } = {}) {
   const machine = create68000Mac128k({ firmware });
-  if (disk) machine.iwm.mount(disk);
+  if (disk) machine.iwm.mount(disk, { writable });
   const reset = machine.cpu.reset();
   return { machine, reset };
 }

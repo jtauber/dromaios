@@ -1,7 +1,7 @@
 import { MacIwm, type MacIwmSnapshot } from "../../../components/devices/generated/mac-iwm.ts";
 import type { MacVia } from "../../../components/devices/generated/mac-via.ts";
 import { Sony400k, type Sony400kSnapshot } from "../../../components/devices/generated/sony-400k.ts";
-import { Mac400kDisk } from "../../../components/devices/mac-400k-disk.ts";
+import { Mac400kDisk, macSectorSpan } from "../../../components/devices/mac-400k-disk.ts";
 import type { Ram } from "../../../components/memory/ram.ts";
 import { checkUnsigned } from "../../../components/validation.ts";
 import { checkMachineSnapshot } from "../../snapshot.ts";
@@ -30,6 +30,9 @@ interface FloppyState {
   readonly controller: MacIwmSnapshot;
   readonly drive: Sony400kSnapshot;
   readonly disk: readonly number[] | null;
+  readonly writable?: boolean;
+  readonly tags?: readonly number[];
+  readonly shifted?: readonly number[];
   readonly position: number;
   readonly tachPhase: number;
   readonly rpm: number;
@@ -45,6 +48,7 @@ export class MacFloppy {
   readonly #controller: MacIwm;
   readonly #drive: Sony400k;
   #disk: Mac400kDisk | null = null;
+  #shifted: number[] = [];
   #position = 0;
   #tachPhase = 0;
   #rpm = spindleRpm(0);
@@ -59,10 +63,18 @@ export class MacFloppy {
       this.#drive = new Sony400k();
       return;
     }
-    checkMachineSnapshot(state, ["controller", "drive", "disk", "position", "tachPhase", "rpm", "line", "linePhase", "widths"]);
+    const { writable = false, tags, shifted = [], ...original } = state;
+    checkMachineSnapshot(original, ["controller", "drive", "disk", "position", "tachPhase", "rpm", "line", "linePhase", "widths"]);
     this.#controller = new MacIwm(state.controller);
     this.#drive = new Sony400k(state.drive);
-    if (state.disk !== null) this.#disk = new Mac400kDisk(state.disk);
+    if (state.disk !== null) this.#disk = new Mac400kDisk(state.disk, { writable, tags });
+    else if (writable !== false || tags !== undefined) throw new TypeError("Disk write state requires a mounted disk.");
+    if (!Array.isArray(shifted) || shifted.length > macSectorSpan + 1
+      || (shifted.length && !(writable && this.#controller.writeGate() && this.#drive.spinning() && this.#controller.phases() === 4))) {
+      throw new TypeError("Invalid pending Macintosh write field.");
+    }
+    for (const byte of shifted) checkUnsigned("Macintosh write byte", byte, 255);
+    this.#shifted = [...shifted];
     checkUnsigned("Disk position", state.position, this.#disk ? this.#disk.trackLength(this.#drive.cylinder()) - 1 : 0);
     checkUnsigned("Tachometer phase", state.tachPhase, viaHz - 1);
     checkUnsigned("Spindle RPM", state.rpm, spindleRpm(10 * 63));
@@ -80,24 +92,30 @@ export class MacFloppy {
   }
 
   snapshot(): FloppyState {
+    const tags = this.#disk?.snapshotTags();
     return { controller: this.#controller.snapshot(), drive: this.#drive.snapshot(), disk: this.#disk?.snapshot() ?? null,
+      ...(this.#disk?.writable && { writable: true }), ...(tags && { tags }),
+      ...(this.#shifted.length && { shifted: [...this.#shifted] }),
       position: this.#position, tachPhase: this.#tachPhase, rpm: this.#rpm, line: this.#line,
       linePhase: this.#linePhase, widths: this.#widths };
   }
 
-  mount(bytes: Uint8Array): void {
-    this.#disk = new Mac400kDisk(bytes);
+  mount(bytes: Uint8Array, { writable = false } = {}): void {
+    this.#disk = new Mac400kDisk(bytes, { writable });
+    this.#shifted = [];
     this.#position = 0;
     this.#drive.reset();
   }
 
   eject(): void {
     this.#disk = null;
+    this.#shifted = [];
     this.#position = 0;
     this.#drive.reset();
   }
 
   reset(): void {
+    this.#shifted = [];
     this.#controller.reset();
     this.#drive.reset();
   }
@@ -123,8 +141,28 @@ export class MacFloppy {
     } else if (strobe && !this.#controller.strobe() && !sel) {
       const track = this.#drive.cylinder();
       this.#drive.command(this.#controller.phases(), this.#disk !== null);
-      if (this.#drive.cylinder() !== track) this.#position = 0;
+      if (this.#drive.cylinder() !== track) {
+        this.#shifted = [];
+        this.#position = 0;
+      }
     }
+    if (this.#shifted.length) {
+      if (!this.#lowerHead(sel)) this.#shifted = [];
+      else if (!this.#controller.writeGate()) {
+        const track = this.#drive.cylinder(), length = this.#disk!.trackLength(track);
+        const start = (length + this.#position - this.#shifted.length) % length;
+        this.#disk!.writeDataField(track, start, this.#shifted);
+        this.#shifted = [];
+      }
+    }
+  }
+
+  #lowerHead(sel: boolean): boolean {
+    return this.#drive.spinning() && !sel && this.#controller.phases() === 4;
+  }
+
+  #advanceByte(track: number): void {
+    this.#position = (this.#position + 1) % this.#disk!.trackLength(track);
   }
 
   read(address: number): number {
@@ -134,23 +172,29 @@ export class MacFloppy {
     this.#updateDrive(strobe, sel);
     if (this.#controller.statusSelected()) {
       const sense = this.#controller.internalDrive()
-        ? this.#drive.sense(this.#controller.phases(), sel, this.#disk !== null, this.#tachPhase < viaHz / 2)
+        ? this.#drive.sense(this.#controller.phases(), sel, this.#disk !== null, this.#disk?.writable ?? false, this.#tachPhase < viaHz / 2)
         : Boolean(status & 0x20); // Enabled external connector floats high.
       return status | (sense ? 0x80 : 0);
     }
-    if (this.#disk && this.#drive.spinning() && !sel && this.#controller.phases() === 4 && this.#controller.dataSelected()) {
+    if (this.#disk && this.#lowerHead(sel) && this.#controller.dataSelected()) {
       const track = this.#drive.cylinder();
       const byte = this.#disk.read(track, this.#position);
-      this.#position = (this.#position + 1) % this.#disk.trackLength(track);
+      this.#advanceByte(track);
       return byte;
     }
-    return 0;
+    return status;
   }
 
   write(address: number, value: number): void {
     checkUnsigned("Floppy register", address, this.size - 1);
     const strobe = this.#controller.strobe();
     this.#controller.write(address & 15, value);
-    this.#updateDrive(strobe, address >= 16);
+    const sel = address >= 16;
+    this.#updateDrive(strobe, sel);
+    if (this.#disk && this.#controller.writeDataSelected() && this.#lowerHead(sel)) {
+      // Retain one extra byte to distinguish an oversized burst from a full sector.
+      if (this.#disk.writable && this.#shifted.length <= macSectorSpan) this.#shifted.push(value);
+      this.#advanceByte(this.#drive.cylinder());
+    }
   }
 }

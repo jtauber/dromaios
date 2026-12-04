@@ -5,7 +5,7 @@ Machine. An access changes a control line according to its **address**.
 Software then reads or writes the register selected by the new Q6/Q7 levels.
 During startup the ROM turns the motor off, programs the five mode bits and
 reads them back. The Sony driver subsequently uses the same addresses to select a drive,
-command its head and spindle, sample sense and read disk bytes. This
+command its head and spindle, sample sense and transfer disk bytes. This
 chapter describes the controller side of those transactions. [Apple's Macintosh Hardware, “The Disk Interface”][hardware]
 
 ```device
@@ -67,14 +67,15 @@ action selectLines "Even switches clear and odd switches set their line" (addres
   }
 }
 
-source readSwitch "Status carries the drive enable and five mode bits" (address: 8): 8 {
+source readSwitch "Read status or the ready write handshake" (address: 8): 8 {
   perform selectLines(address)
   q6 = latch Q6
   q7 = latch Q7
   motor = latch MOTOR
   mode = register MODE
   status = or(select(motor, u8($20), u8(0)), mode)
-  return select(and(q6, not(q7)), status, u8(0))
+  handshake: flag = and(q7, not(q6))
+  return select(handshake, u8($C0), select(and(q6, not(q7)), status, u8(0)))
 }
 
 source writeSwitch "Q6 and Q7 high with the drive disabled select mode" (address: 8, byte: 8): flag {
@@ -110,6 +111,18 @@ source statusSelected "The sense input appears in status bit 7" : flag {
   return and(q6, not(q7))
 }
 
+source writeGate "Q7 enables writing on the selected internal drive" : flag {
+  enabled = source internalDrive()
+  q7 = latch Q7
+  return and(enabled, q7)
+}
+
+source writeDataSelected "Q6 high selects the write-data register while writing" : flag {
+  writing = source writeGate()
+  q6 = latch Q6
+  return and(writing, q6)
+}
+
 source dataSelected "Q6 and Q7 low select the data register" : flag {
   q6 = latch Q6
   q7 = latch Q7
@@ -125,6 +138,8 @@ interface MacIwm {
   view phases
   view strobe
   view statusSelected
+  view writeGate
+  view writeDataSelected
   view dataSelected
   read * readSwitch
   write * writeSwitch
@@ -137,4 +152,13 @@ A separate command starts the Sony spindle. The
 The board combines the selected sense bit with IWM status, and connects the
 data register to the selected head. An empty drive supplies no data bytes.
 
+With the internal drive enabled, raising Q7 opens the write gate. Q6 high
+selects the data register for a CPU write. Q6 low selects the handshake
+register for a CPU read. The Sony driver polls bit 7 for room for another
+byte and checks bit 6 for an underrun at the end of the field. This
+byte-level model accepts each byte immediately and returns `$C0` on
+handshake reads. It models neither shift-register delays nor timing
+underruns. Lowering Q7 ends the burst. [Apple IWM specification, register set][iwm]
+
+[iwm]: https://mirrors.apple2.org.za/ftp.apple.asimov.net/documentation/hardware/storage/disks/Apple%202%20IWM%20Spec%201982.pdf#page=15
 [hardware]: https://mirrors.apple2.org.za/www.bitsavers.org/pdf/apple/mac/Inside_Macintosh_Hardware_198502.pdf

@@ -590,6 +590,36 @@ this page would start at image offset `$35D00`. The same ROM protection
 test returns −44 at `$014044` before the Sony driver receives a write.
 The original page on disk still contains 256 zero bytes.
 
+## Writing one sector through the Sony driver
+
+The first two 256-byte pages of Note Pad File share logical block 430,
+at image offsets `$35C00–$35DFF`. On the 400K Sony drive this is track
+38, sector 2. That track has ten sectors. The 2:1 interleave places
+sector 2 in physical slot 4, counting from zero.
+
+The [native sector acceptance](../../../tests/machines/68000/mac-128k-sector-write.test.ts)
+mounts a writable copy of `system1.img` before power-on. When the original
+ROM has read the boot blocks and branches to `$01008A`, the test supplies
+a small caller in guest RAM. It issues a synchronous `_Write` and `_Read`
+to drive 1, driver reference −5. Both parameter blocks request 512 bytes
+from the beginning of block 430. The source at `$011000` contains a known
+pattern, and the destination at `$011400` starts filled with `$CC`.
+
+| Guest PC | What crosses the bus |
+| --- | --- |
+| `$010090` | `_Write` enters the ROM through the line-A vector. The driver seeks the track and reads its address fields until it finds sector 2. |
+| `$4023E6` | With Q6 high, the first store of `$FF` to `$DFFFFF` raises Q7 and starts writing just past the address epilogue. |
+| `$4023F2`, `$4023F6` | A read at `$DFF9FF` lowers Q6 to check the write handshake. A store at `$DFFBFF` raises Q6 to send the next byte. Across the whole burst the ROM makes 716 ready checks after the first store. The stream begins `FF 3F CF F3 FC FF D5 AA AD 9A`. The final `9A` is the GCR code for sector 2. |
+| `$4024EE`, `$402504` | The ROM emits `DE AA FF FF` and lowers Q7. The 717-byte burst contains the twelve tags, the 512 payload bytes and their checksum. The mounted image replaces one sector. At `$010092` the guest sees zero in D0 and `ioResult`, with `ioActCount` equal to 512. |
+| `$010098` | `_Read` requests the same block into the second buffer. The ROM decodes the disk stream again. Its stores at `$402236`, `$40224A` and `$402266` fill `$011400–$0115FF`. Every byte matches the source. |
+
+Restoring a checkpoint after the 360th write byte resumes the partial field
+and reproduces the finished disk and CPU state. Repeating the guest calls
+with the default protected mount returns −44 for the write, transfers zero
+bytes and reads the original sector. The native write test compares all
+409,600 bytes of the writable copy against the original with just block
+430 replaced.
+
 ## Reproducing the boot
 
 Run the [boot acceptance](../../../tests/machines/68000/mac-128k.test.ts)

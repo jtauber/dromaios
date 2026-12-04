@@ -12,8 +12,8 @@ With SEL low, the falling edge of LSTRB latches CA2 into the command selected
 by CA1:CA0. Zero starts the motor or steps the head. A zero direction moves
 toward track 79. The physical head stays on its track when the drive is
 disabled. The model completes a step immediately and leaves settling delays
-to the ROM's timer. It accepts read-only media. Writing and the timed eject
-solenoid are outside this profile.
+to the ROM's timer. Mounted images default to write-protected. The native
+board can also mount a writable copy. Timed ejection remains outside this profile.
 
 ```device
 device "sony-400k"
@@ -75,12 +75,13 @@ source spinning "The motor is running" : flag {
 
 SEL chooses a bank of eight inputs and CA2:CA0 selects the input within that bank.
 A connected drive reports active-low disk-in-place and track-zero signals.
-Write protection is asserted. STEP reads high once a step has completed,
+With SEL high and CA2:CA0 = 001, the active-low write-protect sense line
+is low for a protected disk and high for a writable copy. STEP reads high once a step has completed,
 and the single-sided and drive-installed signals read low. The board
 supplies TACH and the disk bytes separately.
 
 ```device
-source sense "Multiplex the drive signals onto the read line" (phases: 8, sel: flag, inserted: flag, tach: flag): flag {
+source sense "Multiplex the drive signals onto the read line" (phases: 8, sel: flag, inserted: flag, writable: flag, tach: flag): flag {
   outward = latch OUTWARD
   running = latch SPINNING
   track = register TRACK
@@ -91,10 +92,11 @@ source sense "Multiplex the drive signals onto the read line" (phases: 8, sel: f
   low: flag = or(or(direction, stepDone), or(motorOff, released))
 
   empty: flag = and(equal(phases, u8(0)), not(inserted))
+  writeEnabled: flag = and(equal(phases, u8(1)), writable)
   awayFromZero: flag = and(equal(phases, u8(2)), not(zero(track)))
   pulse: flag = and(equal(phases, u8(3)), and(running, tach))
   unusedHigh: flag = or(equal(phases, u8(5)), equal(phases, u8(6)))
-  high: flag = or(or(empty, awayFromZero), or(pulse, unusedHigh))
+  high: flag = or(writeEnabled, or(or(empty, awayFromZero), or(pulse, unusedHigh)))
   return or(and(sel, high), and(not(sel), low))
 }
 
@@ -130,11 +132,29 @@ track 79. Each reconstructed address field carries the track, sector, side
 and format plus their XOR check byte. Each data field carries the sector
 number, twelve tag bytes, 512 payload bytes and a three-byte running
 checksum. A raw sector image omits tags, so this profile supplies twelve
-zeros. The Sony driver decodes the six-and-two disk bytes and compares
+zeros when mounting a raw image. The Sony driver decodes the six-and-two disk bytes and compares
 the checksums itself. Each lower-head data read consumes the next ready byte.
 The model represents synchronization gaps with ready sync bytes, advances
 the stream on reads and starts at the beginning of a track after a seek.
 It does not simulate bit-cell timing or flux transitions. [Disk encoding](../mac-400k-disk.ts) ·
 [Apple drive specification, section 5][drive]
+
+## What the head writes
+
+The Sony driver finds a sector by reading its address field. With the lower
+head still on that sector it switches the IWM to write mode. The stream
+starts with sync and `D5 AA AD`, followed by the translated sector number.
+Groups of four GCR bytes carry three original bytes, with their three high
+pairs packed into the first code. The rolling checksum also changes how
+the next group decodes. The last group holds two bytes. Four checksum
+codes and the `DE AA` epilogue complete the field.
+
+When the write gate closes, the sector-image model checks the physical
+slot, sector number, GCR codes, checksum and epilogue before replacing
+one block. An interrupted or damaged field leaves the previous block in
+place. The twelve tags survive subsequent reads and checkpoints with the
+mounted medium. Only the 512 payload bytes belong to the raw image.
+Formatting a track and recording damaged magnetic fields are outside this
+sector-image model. [Sector encoder and decoder](../mac-400k-disk.ts)
 
 [drive]: https://mirrors.apple2.org.za/www.bitsavers.org/pdf/apple/disk/sony/699-0285-A_400K_Disk_Dec84.pdf
