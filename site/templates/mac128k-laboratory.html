@@ -24,7 +24,7 @@
   <div hidden data-workspace-panels>
     <section class="lab-tool lab-tool-screen" data-workspace-panel="screen" data-panel-title="Macintosh 128K" data-panel-detail="512 × 342">
       <div class="lab-panel-body"><div class="lab-display-area">
-        <p data-screen-notice>Load the Macintosh ROM and System Disk, then choose Run.</p>
+        <p data-screen-notice>Load the Macintosh ROM and insert a startup disk, then choose Run.</p>
         <canvas width="512" height="342" data-screen hidden tabindex="0" aria-label="Macintosh display, mouse and keyboard"></canvas>
       </div><div class="basic-controls"><button data-command aria-pressed="false" title="Hold or release the Macintosh Command key">Command</button></div></div>
     </section>
@@ -51,7 +51,7 @@
       <h2>Internal 400 KiB drive</h2>
       <div class="basic-controls"><button data-load-disk disabled>Insert disk</button><input data-disk-file type="file" hidden><button data-eject disabled>Eject</button><span data-disk-name></span></div>
       <div class="basic-controls"><span data-disk-mode></span><button data-disk-copy disabled>Make writable copy</button><button data-disk-export disabled>Export disk</button></div>
-      <p class="lab-hint">Insert a raw 400 KiB image. To keep edits, close the document in Finder, pause, then export the disk or save a checkpoint.</p>
+      <p class="lab-hint">Insert a raw 400 KiB image. Choose Make writable copy before booting to let the Macintosh write to the disk. Pause and export the disk to keep saved files. <a href="{{ calc_url(mac_url) }}#drawing-a-pencil-stroke-in-macpaint">MacPaint walkthrough</a></p>
       <p class="basic-message" data-message role="status"></p>
     </section>
     <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="session" data-session data-panel-title="Checkpoints">

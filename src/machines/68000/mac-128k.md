@@ -746,6 +746,38 @@ and reports **181K available**. The [Trash acceptance](../../../tests/machines/6
 checks each released link, the directory write, and the cold-booted original’s
 4,608 data bytes and 137,728 resource bytes against the original System Disk.
 
+## Drawing a pencil stroke in MacPaint
+
+The January 1984 **Write/Paint** disk boots its own copy of Finder and includes
+MacPaint 1.0. In the Finder 1.0 archive, the Disk Copy image is named
+`Write:Paint.image`. Its raw sector data starts at byte 84. Copy the next 409,600 bytes to
+`write-paint.img` for the laboratory. The SHA-256 of that raw image is
+`3e84410645da6251d2a96f1f76bc170b40015a95cbd277f84b5f62393ad400c0`.
+[Early Macintosh disk archive](https://earlymacintosh.org/disk_images.html)
+
+1. Load `mac128.rom`, insert `write-paint.img`, and choose **Make writable
+   copy**, **Fresh power-on**, then **Run**.
+2. Double-click **Write/Paint**, then **MacPaint**, the second icon in the
+   top row. While the title reads **MacPaint by Bill Atkinson**, the program
+   is still starting. It creates two scratch files, **Paint1** and **Paint2**.
+   Wait until the window says **untitled** and the **Goodies** menu appears.
+3. Click the pencil at screen **(54, 105)**, just to the right of the brush.
+   Drag horizontally from screen **(144, 112)** to **(160, 112)**. Release
+   the button and move the pointer off the paper to see both ends of the line.
+
+The paper on screen starts at **(80, 48)** and shows 416 × 240 pixels. The
+stroke therefore runs from **(64, 64)** to **(80, 64)** within the visible
+canvas. MacPaint’s working bitmap has its own origin at page **(80, 120)**.
+The same stroke runs from **(144, 184)** to **(160, 184)** on the page.
+
+Each row of the working bitmap occupies 52 bytes. On this boot the pencil
+changes three bytes at `$01473E` from `00 00 00` to `FF FF 80`. In screen
+memory the same three bytes appear at `$01C312`. Each set bit is one black
+pixel, giving 17 in all. The [pencil acceptance](../../../tests/machines/68000/mac-128k-macpaint.test.ts)
+checks the whole visible canvas and its working bitmap before and after the
+drag. Set `MAC128_ROM` and `MAC128_MACPAINT_DISK` to the ROM and raw Write/Paint
+image to include it in the 68000 tests.
+
 ## Reproducing the boot
 
 Run the [boot acceptance](../../../tests/machines/68000/mac-128k.test.ts)
