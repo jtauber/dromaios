@@ -15,6 +15,8 @@ import { mountWorkspaceControls } from "./workspace/controls.js";
 import { createInstructionDebugger } from "./instruction-debugger.js";
 import { expand68000Names } from "./68000-disassembly.js";
 import { macDisassembly, macRegisters } from "./mac128k-inspector-view.js";
+import { describeMacPixelChange, watchMacPixel } from "./mac128k-pixel.js";
+import { createMacPixelInspector } from "./mac128k-pixel-view.js";
 import { macStorage, macStopMatches, type MacLabStop } from "./mac128k-inspection.js";
 import { hex } from "./hex.js";
 import { macLayout, macWorkspaceKey, migrateMacWorkspace } from "./mac128k-workspace.js";
@@ -44,7 +46,9 @@ function mount(root: HTMLElement): void {
   let loading = true, lastDraw = -Infinity, captured: number | null = null;
   const debug = createInstructionDebugger(), stops: MacLabStop[] = JSON.parse(at("mac-stops").textContent!);
   const showRegisters = macRegisters(at("register-panel"));
-  const showCode = macDisassembly(at("code-panel"), expand68000Names(JSON.parse(at("mac-opcodes").textContent!)), stops);
+  const names = expand68000Names(JSON.parse(at("mac-opcodes").textContent!));
+  const showCode = macDisassembly(at("code-panel"), names, stops);
+  const raster = at("raster");
   const chooseStop = at<HTMLSelectElement>("rom-stop"), runTo = button("run-to");
   const selectedStop = () => stops[chooseStop.selectedIndex]!;
   chooseStop.onchange = () => { at("stop-description").textContent = selectedStop().description; };
@@ -53,15 +57,31 @@ function mount(root: HTMLElement): void {
   let latest: ReturnType<Mac128kSession["step"]> | undefined;
   const currentCpu = () => latest?.after ?? session.board!.cpu.snapshot();
   const location = () => macStorage(session.board!, currentCpu().physicalPc);
+  let pixelWatch: ReturnType<typeof watchMacPixel> | undefined;
   const execution = createExecutionController({
-    step() { latest = session.step(); debug.observeBoundary(); return latest; },
+    step() {
+      latest = session.step(); debug.observeBoundary();
+      const change = pixelWatch?.observe();
+      if (change) {
+        debug.event(location(), describeMacPixelChange(change, latest, names));
+        pixelWatch = undefined;
+      }
+      return latest;
+    },
     canStep: () => !!session.board, pauseBeforeStep: () => debug.beforeStep(location),
     batchSize: 10_000, batchTimeMs: 16,
     schedule(callback, ms) { const id = window.setTimeout(callback, ms); return () => clearTimeout(id); },
     onChange: refresh,
   });
   execution.setDelay(1);
-  function resetTools(): void { forgetHostKeys(); execution.reset(); debug.reset(); latest = undefined; }
+  const pixels = createMacPixelInspector(root, (x, y) => {
+    pixelWatch = watchMacPixel(session.board!, x, y);
+    debug.run(location()); execution.run(); canvas.focus({ preventScroll: true });
+  });
+  function resetTools(): void {
+    forgetHostKeys(); execution.reset(); debug.reset();
+    latest = undefined; pixelWatch = undefined;
+  }
   function remember(action: () => void): void {
     try { action(); } catch { message.textContent = "The loaded media is available for this visit. Browser storage is unavailable."; }
   }
@@ -92,12 +112,14 @@ function mount(root: HTMLElement): void {
     checkpoints.refresh(paused && !!session.board, paused);
     status.textContent = execution.error ?? (running ? "Running" : session.board ? "Paused" : "Waiting for ROM");
     if (running && debug.request === "target") status.textContent = `Running to ${selectedStop().label}…`;
+    if (running && pixelWatch) status.textContent = `Waiting for pixel (${pixelWatch.x},${pixelWatch.y}) to change…`;
     const stop = debug.stop;
     if (stop?.kind === "target") {
       const name = stops.find(entry => entry.address === stop.location.address)!.label;
       status.textContent = `Stopped at ${name} · $${hex(stop.location.address, 6)}`;
     }
     if (debug.stop?.kind === "limit") status.textContent = "Stop not reached within 20 million boundaries.";
+    if (stop?.kind === "event") status.textContent = stop.detail!;
     if (!running) release();
     command.disabled = !session.board || loading || checkpoints.busy;
     showCommand();
@@ -105,7 +127,8 @@ function mount(root: HTMLElement): void {
     diskName.textContent = session.disk?.name ?? "Drive empty";
     diskMode.textContent = session.disk ? (session.disk.medium.writable ? "Writable copy" : "Write-protected") : "";
     notice.hidden = !!session.board;
-    canvas.hidden = !session.board;
+    raster.hidden = !session.board;
+    pixels.refresh(paused ? session.board : undefined, !step.disabled);
     if (session.board && (!running || performance.now() - lastDraw >= 40)) {
       const cpu = execution.error ? session.board.cpu.snapshot() : currentCpu();
       showRegisters(cpu, execution.error ? undefined : latest?.before);
@@ -125,7 +148,7 @@ function mount(root: HTMLElement): void {
     debug.runTo(location(), target.address, target.space, { limit: 20_000_000, when: () => macStopMatches(session.board!, target) });
     execution.run(); canvas.focus({ preventScroll: true });
   };
-  pause.onclick = () => { release(); debug.pause(location()); execution.stop(); };
+  pause.onclick = () => { release(); pixelWatch = undefined; debug.pause(location()); execution.stop(); };
   power.onclick = () => { resetTools(); session.powerOn(); message.textContent = ""; refresh(); };
   eject.onclick = () => { session.eject(); remember(() => diskStore.forget()); refresh(); };
   copyDisk.onclick = () => {

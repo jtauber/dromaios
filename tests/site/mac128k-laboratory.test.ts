@@ -3,6 +3,8 @@ import { test } from "node:test";
 import { create68000Mac128k } from "../../src/machines/generated/68000/mac-128k.js";
 import { restoreMac128k } from "../../src/machines/68000/mac-128k/checkpoint.js";
 import { Mac400kDisk } from "../../src/components/devices/mac-400k-disk.js";
+import { inspectMacPixel, renderMac128kScreen } from "../../src/machines/68000/mac-128k/board.js";
+import { watchMacPixel } from "../../site/interactive/mac128k-pixel.js";
 import { advanceMacPointer, checkPointer, idlePointer, queueMacButton } from "../../site/interactive/mac128k-pointer.js";
 import { readMacDisk } from "../../site/interactive/mac128k-session.js";
 import { localMediaStorage } from "../../site/interactive/rom-storage.js";
@@ -10,6 +12,26 @@ import { macWorkspaceKey, migrateMacWorkspace } from "../../site/interactive/mac
 import { decodeWorkspaceState, encodeWorkspaceState } from "../../site/interactive/workspace/state.js";
 import { groups } from "../../site/interactive/workspace/layout.js";
 import { memoryStorage } from "../helpers/browser-storage.js";
+
+test("the pixel stop follows the visible bit across adjacent writes, RAM mirrors and VIA screen selection", () => {
+  const board = create68000Mac128k({ firmware: null });
+  const watch = watchMacPixel(board, 144, 112);
+  const white = { address: 0x1c312, byte: 0, bit: 7, colour: "white" };
+  assert.deepEqual(inspectMacPixel(board, 144, 112), white);
+  assert.equal(inspectMacPixel(board, 511, 341).address, 0x1fc7f);
+  assert.throws(() => inspectMacPixel(board, 512, 0), RangeError);
+  board.memory.write(0x61c312, 0x01); // RAM mirror during the ROM overlay. Only bit 0 changes.
+  assert.equal(watch.observe(), undefined);
+  board.memory.write(0x61c312, 0xc1);
+  const black = { ...white, byte: 0xc1, colour: "black" };
+  assert.deepEqual(watch.observe(), { x: 144, y: 112, before: { ...white, byte: 1 }, after: black });
+  assert.equal(renderMac128kScreen(board)[112 * 512 + 144], 0);
+  board.via.write(1, 0x00); board.via.write(3, 0x40); // Drive PA6 low to select the alternate screen.
+  assert.deepEqual(watch.observe(), { x: 144, y: 112, before: black, after: { ...white, address: 0x14312 } });
+  assert.equal(renderMac128kScreen(board)[112 * 512 + 144], 255);
+  board.ram.write(0x1c312, 0);
+  assert.equal(watch.observe(), undefined, "a write to the hidden screen runs through");
+});
 
 test("rapid double-click edges survive a checkpoint between guest samples", () => {
   const board = create68000Mac128k({ firmware: null }), pointer = idlePointer();

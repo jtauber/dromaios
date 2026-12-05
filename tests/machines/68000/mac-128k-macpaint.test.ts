@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { renderMac128kScreen } from "../../../src/machines/68000/mac-128k/board.js";
-import type { Mac128kSession } from "../../../site/interactive/mac128k-session.js";
+import { Mac128kSession } from "../../../site/interactive/mac128k-session.js";
+import { queueMacButton } from "../../../site/interactive/mac128k-pointer.js";
+import { watchMacPixel } from "../../../site/interactive/mac128k-pixel.js";
 import { advance, bootToFinder, click, drag, reach } from "./mac-128k-lab.js";
 import { nameAt, readFork } from "./mac-128k-mfs.js";
 import { macSession, originalFirmware, sha256 } from "./mac-128k-session.js";
@@ -114,12 +116,32 @@ test("Finder launches MacPaint and a pencil drag changes exactly 17 pixels on th
   const expectedBits = Buffer.alloc(stride * height);
   assert.deepEqual(paperOnScreen(lab), expectedScreen);
   assert.deepEqual(bytes(base, expectedBits.length), expectedBits);
+  const blank = lab.capture();
 
   drag(lab, 144, 112, 160, 112);
   expectedScreen.fill(0, 64 * width + 64, 64 * width + 81);
   assert.deepEqual(paperOnScreen(lab), expectedScreen, "inclusive pencil endpoints and every surrounding pixel");
   expectedBits.set([0xff, 0xff, 0x80], 64 * stride + 8);
   assert.deepEqual(bytes(base, expectedBits.length), expectedBits, "the same stroke in MacPaint's working bitmap");
+
+  await t.test("the selected dot stops on MacPaint's framebuffer writer when the blank canvas is restored", () => {
+    const replay = new Mac128kSession();
+    replay.rom = lab.rom!;
+    replay.restore(blank);
+    const watch = watchMacPixel(replay.board!, 144, 112);
+    queueMacButton(replay.pointer, { x: 144, y: 112 }, true);
+    for (let i = 0; i < 400_000; i++) {
+      const record = replay.step(), change = watch.observe();
+      if (!change) continue;
+      assert.deepEqual(change.before, { address: 0x1c312, bit: 7, byte: 0, colour: "white" });
+      assert.deepEqual(change.after, { address: 0x1c312, bit: 7, byte: 0x80, colour: "black" });
+      assert.deepEqual(record.instruction, { address: 0xa9e4, bytes: [0x48, 0xd1, 0x7c, 0xff] });
+      assert.ok(record.accesses.some(a => a.kind === "write" && a.address === 0x1c312 && a.value === 0x80));
+      assert.equal(record.after.pc, 0xa9e8, "stopped after the complete MOVEM.L");
+      return;
+    }
+    assert.fail("The replay did not light the selected pixel");
+  });
 
   await t.test("Pencil Test contains the stroke in its MFS data fork and opens from Finder after a cold boot", () => {
     const exported = savePencilTest(lab);

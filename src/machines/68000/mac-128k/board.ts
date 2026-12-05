@@ -1,5 +1,6 @@
 import type { RomImage } from "../../rom-image.ts";
 import { create68000Mac128k } from "../../generated/68000/mac-128k.ts";
+import { checkUnsigned } from "../../../components/validation.ts";
 
 export type Mac128k = ReturnType<typeof create68000Mac128k>;
 
@@ -33,10 +34,21 @@ export function stepMac128k(machine: Mac128k) {
   return machine.cpu.step();
 }
 
+const screenWidth = 512, screenHeight = 342;
+
+/** The display reads physical RAM, including while the CPU sees the startup ROM overlay. */
+export function inspectMacPixel(machine: Mac128k, x: number, y: number) {
+  checkUnsigned("Macintosh screen column", x, screenWidth - 1);
+  checkUnsigned("Macintosh screen row", y, screenHeight - 1);
+  const address = machine.via.screenBase() + y * (screenWidth / 8) + (x >> 3);
+  const byte = machine.ram.read(address), bit = 7 - (x & 7);
+  return { address, byte, bit, colour: byte & (1 << bit) ? "black" : "white" };
+}
+
 /** Decode the selected physical screen RAM into one luminance byte per dot. */
 export function renderMac128kScreen(machine: Mac128k): Uint8Array {
   const base = machine.via.screenBase();
-  const pixels = new Uint8Array(512 * 342);
+  const pixels = new Uint8Array(screenWidth * screenHeight);
   for (let offset = 0; offset < pixels.length / 8; offset++) {
     const byte = machine.ram.read(base + offset);
     for (let bit = 0; bit < 8; bit++) pixels[offset * 8 + bit] = byte & (0x80 >> bit) ? 0 : 255;

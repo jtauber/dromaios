@@ -28,6 +28,7 @@ test("68000 operand presentation follows EA, branch, mask, and displacement enco
   assert.equal(decode(0x1038, 0x16d).assembly, "MOVE.B $016D.W,D0");
   assert.equal(decode(0x23fc, 0x0123, 0xabcd, 0x0040, 0xcafe).assembly, "MOVE.L #$0123ABCD,$0040CAFE.L");
   assert.equal(decode(0x48e7, 0xa040).assembly, "MOVEM.L D0/D2/A1,-(A7)");
+  assert.equal(decode(0x48d1, 0x7cff).assembly, "MOVEM.L D0-D7/A2-A6,(A1)");
   assert.equal(decode(0x4cba, 0x0102, 0xfffc).assembly, "MOVEM.W -4(PC),D1/A0");
   assert.equal(decode(0x4eb0, 0x98fc).assembly, "JSR -4(A0,A1.L)");
   assert.equal(decode(0x6100, 0xfffa).assembly, "BSR.W $3FFFFC");

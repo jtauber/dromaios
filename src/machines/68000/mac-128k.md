@@ -778,6 +778,33 @@ checks the whole visible canvas and its working bitmap before and after the
 drag. Set `MAC128_ROM` and `MAC128_MACPAINT_DISK` to the ROM and raw Write/Paint
 image to include it in the 68000 tests.
 
+### Catching the instruction that lights the first dot
+
+Select the pencil in the **untitled** window, move the pointer off the paper,
+pause, and save a checkpoint named **Blank canvas**. Run and draw the
+horizontal stroke described above. Move the pointer off the paper again
+and pause. The Macintosh draws its pointer into screen RAM, so its movement
+can also change the dot under inspection.
+
+1. Choose **Inspect pixel** and click the left end of the stroke. Use the
+   arrow keys to select screen **(144,112)** precisely. The readout shows
+   **RAM $01C312 = $FF · bit 7 · black**. Each row occupies 64 bytes, so
+   the address is the main screen base `$01A700` plus 112 rows and 18 bytes.
+2. Restore **Blank canvas**. The inspector keeps the selected coordinates
+   and reads the restored RAM. Now the byte is `$00` and the dot is white.
+3. Choose **Run until this pixel changes** and start the same pencil drag
+   at **(144,112)**. The Mac accepts the mouse press. Execution stops just
+   after **`$00A9E4  MOVEM.L D0-D7/A2-A6,(A1)`**. The byte at `$01C312`
+   changed from **`$00` to `$80`**, lighting the leftmost dot. Disassembly
+   shows the completed store and the next PC, `$00A9E8`.
+
+QuickDraw has already set the bit in MacPaint’s working bitmap at `$01473E`.
+The 13 registers hold 52 bytes, one complete row of the painted window.
+The store starts at A1 (`$01C30A`). D0 and D1 supply the first eight bytes,
+so `$01C312` receives the high byte of D2 (`$80000000`). Once the whole
+drag has run, seven more bits in the same screen byte are black.
+The stop tests only the selected bit after each instruction or interrupt.
+
 ## Saving and reopening Pencil Test
 
 With the stroke on screen, choose **File → Save**, type `Pencil Test`, and

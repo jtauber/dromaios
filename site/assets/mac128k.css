@@ -1,13 +1,18 @@
 [data-mac-laboratory] .lab-tool-screen .lab-panel-body { grid-template-rows: minmax(0, 1fr) auto; }
+.mac-raster {
+  position: relative;
+  width: min(100cqw, calc(100cqh * 512 / 342));
+  overflow: hidden;
+}
 [data-mac-laboratory] canvas {
   display: block;
-  width: min(100cqw, calc(100cqh * 512 / 342));
+  width: 100%;
   height: auto;
   image-rendering: pixelated;
   touch-action: none;
   user-select: none;
 }
-[data-mac-laboratory] canvas[hidden] { display: none; }
+.mac-raster canvas.is-inspecting { cursor: crosshair; }
 [data-mac-laboratory] .lab-tool-registers .lab-registers {
   grid-template-columns: repeat(auto-fit, minmax(12ch, 1fr));
   font-size: 16px;

@@ -1,7 +1,7 @@
 import type { Cpu68000Snapshot } from "../../src/components/cpus/generated/68000-cpu.js";
 import { sourceReaders } from "../../src/components/cpus/generated/68000-state.js";
 import type { Mac128k, stepMac128k } from "../../src/machines/68000/mac-128k/board.js";
-import { decode68000 } from "./68000-disassembly.js";
+import { decode68000, decodeCaptured68000 } from "./68000-disassembly.js";
 import { readMacStorage, macQueuedEvent, macStopMatches, macWindowList, type MacLabStop } from "./mac128k-inspection.js";
 import { hex } from "./hex.js";
 import { registerFields } from "./register-fields.js";
@@ -37,10 +37,7 @@ export function macDisassembly(panel: HTMLElement, names: readonly (string | nul
   }
   return (board: Mac128k, cpu: Cpu68000Snapshot, records: readonly ReturnType<typeof stepMac128k>[]) => {
     const history = records.flatMap(record => record.instruction ? [record.instruction] : []).slice(-3);
-    const rows = history.map(({ address, bytes }) => {
-      const row = decode68000(a => bytes[(a - address) >>> 0], address, names);
-      return render(board, { ...row, bytes }, "executed");
-    });
+    const rows = history.map(instruction => render(board, decodeCaptured68000(instruction, names), "executed"));
     const read = (a: number) => readMacStorage(board, a);
     for (let i = 0, address = cpu.pc; i < 7; i++) {
       const row = decode68000(read, address, names);

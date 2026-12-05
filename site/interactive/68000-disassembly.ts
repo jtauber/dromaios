@@ -2,6 +2,7 @@ import { hex } from "./hex.js";
 import type { DisassemblyRow } from "./disassembly.js";
 
 type Read = (address: number) => number | undefined;
+type CapturedInstruction = { readonly address: number; readonly bytes: readonly number[] };
 export type MacOpcodeRun = readonly [number, string | null];
 
 export function expand68000Names(runs: readonly MacOpcodeRun[]): readonly (string | null)[] {
@@ -12,6 +13,11 @@ export function expand68000Names(runs: readonly MacOpcodeRun[]): readonly (strin
 
 const signed = (n: number, bits: 8 | 16) => (n << (32 - bits)) >> (32 - bits);
 const dollar = (n: number, digits: number) => "$" + hex(n, digits);
+
+export function decodeCaptured68000({ address, bytes }: CapturedInstruction, names: readonly (string | null)[]): DisassemblyRow {
+  const row = decode68000(a => bytes[(a - address) >>> 0], address, names);
+  return { ...row, bytes };
+}
 
 /** The chapter selects the instruction and its operand forms. Consume extension words in bus order. */
 export function decode68000(read: Read, address: number, names: readonly (string | null)[]): DisassemblyRow {
@@ -94,9 +100,13 @@ export function decode68000(read: Read, address: number, names: readonly (string
       }
       case "list": {
         const registers: string[] = [];
+        const selected = (i: number) => mask & (1 << (mode === 4 ? 15 - i : i));
+        const register = (i: number) => (i < 8 ? "D" : "A") + (i % 8);
         for (let i = 0; i < 16; i++) {
-          const bit = mode === 4 ? 15 - i : i;
-          if (mask & (1 << bit)) registers.push((i < 8 ? "D" : "A") + (i % 8));
+          if (!selected(i)) continue;
+          const first = i;
+          while (i % 8 !== 7 && selected(i + 1)) i++;
+          registers.push(first === i ? register(i) : `${register(first)}-${register(i)}`);
         }
         return registers.join("/") || "#0";
       }
