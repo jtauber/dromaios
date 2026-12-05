@@ -1,4 +1,6 @@
-import type { Mac128k } from "../../src/machines/68000/mac-128k/board.js";
+import type { Mac128k, stepMac128k } from "../../src/machines/68000/mac-128k/board.js";
+import { decodeCaptured68000 } from "./68000-disassembly.js";
+import { hex } from "./hex.js";
 import type { DebugLocation } from "./instruction-debugger.js";
 
 export interface MacLabStop {
@@ -7,6 +9,12 @@ export interface MacLabStop {
   readonly instruction: readonly number[];
   readonly label: string;
   readonly description: string;
+}
+
+export function macBoundaryText(record: ReturnType<typeof stepMac128k>, names: readonly (string | null)[]): string {
+  const operation = record.instruction ? decodeCaptured68000(record.instruction, names).assembly
+    : "level" in record ? `Level ${record.level} interrupt entry` : "Exception entry";
+  return `$${hex(record.before.physicalPc, 6)} ${operation}`;
 }
 
 /** Only RAM and ROM are safe to inspect. In particular, reading the SCC can reset its register pointer. */

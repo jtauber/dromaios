@@ -17,9 +17,9 @@ export function captureMemory(read: (address: number) => number | undefined, siz
   return image;
 }
 
-export function parseMemoryAddress(text: string, maximum = 0xffff): number {
+export function parseMemoryAddress(text: string, maximum = 0xffff, digits = maximum.toString(16).length): number {
   const value = text.trim().replace(/^\$|^0x/i, "");
-  if (!/^[0-9a-f]+$/i.test(value) || value.length > maximum.toString(16).length || parseInt(value, 16) > maximum) {
+  if (!/^[0-9a-f]+$/i.test(value) || value.length > digits || parseInt(value, 16) > maximum) {
     throw new RangeError("Enter a hexadecimal address from 0 to " + maximum.toString(16).toUpperCase() + ".");
   }
   return parseInt(value, 16);

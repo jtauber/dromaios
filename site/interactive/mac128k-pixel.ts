@@ -1,5 +1,5 @@
 import { inspectMacPixel, type Mac128k, type stepMac128k } from "../../src/machines/68000/mac-128k/board.js";
-import { decodeCaptured68000 } from "./68000-disassembly.js";
+import { macBoundaryText } from "./mac128k-inspection.js";
 import { hex } from "./hex.js";
 
 type Sample = ReturnType<typeof inspectMacPixel>;
@@ -20,10 +20,8 @@ export function watchMacPixel(board: Mac128k, x: number, y: number) {
 
 export function describeMacPixelChange({ x, y, before, after }: PixelChange, record: ReturnType<typeof stepMac128k>,
   names: readonly (string | null)[]): string {
-  const writer = record.instruction ? decodeCaptured68000(record.instruction, names).assembly
-    : "level" in record ? `Level ${record.level} interrupt entry` : "Exception entry";
   const storage = before.address === after.address
     ? `RAM $${hex(after.address, 6)} · $${hex(before.byte, 2)} → $${hex(after.byte, 2)}`
     : `Screen switched from $${hex(before.address, 6)} ($${hex(before.byte, 2)}) to $${hex(after.address, 6)} ($${hex(after.byte, 2)})`;
-  return `Pixel (${x},${y}) · ${before.colour} → ${after.colour} · ${storage} · bit ${after.bit} · $${hex(record.before.physicalPc, 6)} ${writer}`;
+  return `Pixel (${x},${y}) · ${before.colour} → ${after.colour} · ${storage} · bit ${after.bit} · ${macBoundaryText(record, names)}`;
 }

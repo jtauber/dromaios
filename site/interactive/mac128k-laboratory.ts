@@ -17,7 +17,9 @@ import { expand68000Names } from "./68000-disassembly.js";
 import { macDisassembly, macRegisters } from "./mac128k-inspector-view.js";
 import { describeMacPixelChange, watchMacPixel } from "./mac128k-pixel.js";
 import { createMacPixelInspector } from "./mac128k-pixel-view.js";
-import { macStorage, macStopMatches, type MacLabStop } from "./mac128k-inspection.js";
+import { createMacMemoryView } from "./mac128k-memory-view.js";
+import { createRamWriteCapture } from "./ram-write-capture.js";
+import { macBoundaryText, macStorage, macStopMatches, type MacLabStop } from "./mac128k-inspection.js";
 import { hex } from "./hex.js";
 import { macLayout, macWorkspaceKey, migrateMacWorkspace } from "./mac128k-workspace.js";
 
@@ -57,15 +59,24 @@ function mount(root: HTMLElement): void {
   let latest: ReturnType<Mac128kSession["step"]> | undefined;
   const currentCpu = () => latest?.after ?? session.board!.cpu.snapshot();
   const location = () => macStorage(session.board!, currentCpu().physicalPc);
+  const writes = createRamWriteCapture(() => session.board!.ram);
+  const memory = createMacMemoryView(at("mac-memory"), writes.watch);
+  const advance = () => session.step();
   let pixelWatch: ReturnType<typeof watchMacPixel> | undefined;
   const execution = createExecutionController({
     step() {
-      latest = session.step(); debug.observeBoundary();
+      const captured = writes.armed ? writes.capture(advance) : undefined;
+      latest = captured?.record ?? advance();
+      debug.observeBoundary();
       const change = pixelWatch?.observe();
-      if (change) {
-        debug.event(location(), describeMacPixelChange(change, latest, names));
+      const pixelDetail = change && describeMacPixelChange(change, latest, names);
+      const write = captured?.write;
+      if (write) {
+        const detail = `RAM $${hex(write.address, 6)} · $${hex(write.before, 2)} → $${hex(write.after, 2)} · ${macBoundaryText(latest, names)}`;
+        memory.showHit(detail);
+        debug.watchpoint(location(), pixelDetail ? `${detail} · ${pixelDetail}` : detail);
         pixelWatch = undefined;
-      }
+      } else if (pixelDetail) { debug.event(location(), pixelDetail); pixelWatch = undefined; }
       return latest;
     },
     canStep: () => !!session.board, pauseBeforeStep: () => debug.beforeStep(location),
@@ -77,7 +88,7 @@ function mount(root: HTMLElement): void {
   const pixels = createMacPixelInspector(root, (x, y) => {
     pixelWatch = watchMacPixel(session.board!, x, y);
     debug.run(location()); execution.run(); canvas.focus({ preventScroll: true });
-  });
+  }, address => { workspace.show("memory"); memory.browse(address); });
   function resetTools(): void {
     forgetHostKeys(); execution.reset(); debug.reset();
     latest = undefined; pixelWatch = undefined;
@@ -119,7 +130,7 @@ function mount(root: HTMLElement): void {
       status.textContent = `Stopped at ${name} · $${hex(stop.location.address, 6)}`;
     }
     if (debug.stop?.kind === "limit") status.textContent = "Stop not reached within 20 million boundaries.";
-    if (stop?.kind === "event") status.textContent = stop.detail!;
+    if (stop?.kind === "event" || stop?.kind === "watchpoint") status.textContent = stop.detail!;
     if (!running) release();
     command.disabled = !session.board || loading || checkpoints.busy;
     showCommand();
@@ -129,8 +140,10 @@ function mount(root: HTMLElement): void {
     notice.hidden = !!session.board;
     raster.hidden = !session.board;
     pixels.refresh(paused ? session.board : undefined, !step.disabled);
-    if (session.board && (!running || performance.now() - lastDraw >= 40)) {
-      const cpu = execution.error ? session.board.cpu.snapshot() : currentCpu();
+    const draw = session.board && (!running || performance.now() - lastDraw >= 40);
+    const cpu = draw ? (execution.error ? session.board!.cpu.snapshot() : currentCpu()) : undefined;
+    memory.refresh(paused ? session.board : undefined, execution.error ? -1 : execution.steps, cpu?.physicalPc);
+    if (session.board && cpu) {
       showRegisters(cpu, execution.error ? undefined : latest?.before);
       showCode(session.board, cpu, execution.records);
       const pixels = renderMac128kScreen(session.board);
@@ -214,6 +227,7 @@ function mount(root: HTMLElement): void {
 
   const panels = [...root.querySelectorAll<HTMLElement>("[data-workspace-panel]")].map(content => ({
     content, id: content.dataset.workspacePanel!, title: content.dataset.panelTitle!, detail: content.dataset.panelDetail,
+    ...(content.dataset.workspacePanel === "memory" && { controls: memory.controls }),
   }));
   const layoutStatus = document.createElement("span");
   layoutStatus.setAttribute("role", "status"); layoutStatus.className = "workspace-status";

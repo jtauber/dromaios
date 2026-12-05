@@ -2,12 +2,14 @@ import { inspectMacPixel, type Mac128k } from "../../src/machines/68000/mac-128k
 import { rasterPixelAt } from "./raster-pixel.js";
 import { hex } from "./hex.js";
 
-export function createMacPixelInspector(root: HTMLElement, run: (x: number, y: number) => void) {
+export function createMacPixelInspector(root: HTMLElement, run: (x: number, y: number) => void, browse: (address: number) => void) {
   const canvas = root.querySelector<HTMLCanvasElement>("[data-screen]")!;
   const marker = root.querySelector<HTMLElement>("[data-pixel-marker]")!;
   const toggle = root.querySelector<HTMLButtonElement>("[data-screen-inspect]")!;
   const until = root.querySelector<HTMLButtonElement>("[data-pixel-until]")!;
   const readout = root.querySelector<HTMLOutputElement>("[data-pixel-readout]")!;
+  const address = document.createElement("button");
+  address.type = "button"; address.className = "lab-memory-link";
   let enabled = false, paused: Mac128k | undefined, runnable = false;
   let x = canvas.width >> 1, y = canvas.height >> 1;
 
@@ -22,9 +24,12 @@ export function createMacPixelInspector(root: HTMLElement, run: (x: number, y: n
     if (!enabled) return;
     if (!paused) { readout.textContent = `Selected pixel (${x},${y})`; return; }
     const dot = inspectMacPixel(paused, x, y);
+    address.textContent = `$${hex(dot.address, 6)}`;
+    address.title = `Show ${address.textContent} in Memory`;
+    address.onclick = () => browse(dot.address);
     marker.style.left = `${100 * (x + 0.5) / canvas.width}%`;
     marker.style.top = `${100 * (y + 0.5) / canvas.height}%`;
-    readout.textContent = `(${x},${y}) · RAM $${hex(dot.address, 6)} = $${hex(dot.byte, 2)} · bit ${dot.bit} · ${dot.colour}`;
+    readout.replaceChildren(`(${x},${y}) · RAM `, address, ` = $${hex(dot.byte, 2)} · bit ${dot.bit} · ${dot.colour}`);
   }
   toggle.onclick = () => { enabled = !enabled; render(); canvas.focus({ preventScroll: true }); };
   until.onclick = () => { if (enabled && paused && runnable) run(x, y); };

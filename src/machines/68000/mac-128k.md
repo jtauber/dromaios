@@ -798,12 +798,31 @@ can also change the dot under inspection.
    changed from **`$00` to `$80`**, lighting the leftmost dot. Disassembly
    shows the completed store and the next PC, `$00A9E8`.
 
-QuickDraw has already set the bit in MacPaint’s working bitmap at `$01473E`.
-The 13 registers hold 52 bytes, one complete row of the painted window.
-The store starts at A1 (`$01C30A`). D0 and D1 supply the first eight bytes,
-so `$01C312` receives the high byte of D2 (`$80000000`). Once the whole
-drag has run, seven more bits in the same screen byte are black.
-The stop tests only the selected bit after each instruction or interrupt.
+### Following the bit from QuickDraw to the screen
+
+The address in **Inspect pixel** opens **Memory** at the selected screen
+byte. Memory shows the 128 KiB physical RAM bank, including during the ROM
+overlay. **Watch writes** stops after a CPU instruction or interrupt entry
+stores to the selected byte through any RAM mirror. Storing the same value
+also stops. One byte can be watched at a time. Select its address and toggle
+**Watch writes** again to clear it.
+
+1. Click **$01C312** in the pixel readout. In the Memory header enter
+   **$01473E**, press Return and choose **Watch writes**. Restore **Blank
+   canvas**. Both bytes now hold `$00`, the dot is white, and the watch is still armed.
+2. Choose **Run** and press the pencil at **(144,112)**. The first stop is
+   QuickDraw’s **`$406DAA  OR.W D6,(A4)`** in ROM. A4 points to `$01473E`.
+   The low word of D6 is `$8000`, so the store sets bit 7 of the first
+   byte, **`$00 → $80`**. The screen readout still shows a white dot.
+3. Choose **Run until this pixel changes** to follow the *same* pencil
+   press. At the stop, Disassembly shows two consecutive instructions.
+   **`$00A9E0  MOVEM.L (A0),D0-D7/A2-A6`** read one 52-byte row from
+   A0 (`$014736`). D0 and D1 took the first eight bytes. D2 took the
+   next four, `80 00 00 00` at `$01473E`, giving **D2 = `$80000000`**.
+   **`$00A9E4  MOVEM.L D0-D7/A2-A6,(A1)`** copied that row to the
+   screen starting at A1 (`$01C30A`). The high byte of D2 landed eight
+   bytes later at **`$01C312`**. The pixel readout now shows bit 7 set
+   and the dot black.
 
 ## Saving and reopening Pencil Test
 

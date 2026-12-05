@@ -10,22 +10,26 @@ export const macLayout: WorkspaceLayout = { root: { kind: "split", id: "mac-colu
     ] } },
   ] } },
   { weight: .45, node: { kind: "split", id: "mac-debugger", axis: "vertical", items: [
-    { weight: .43, node: group("registers") }, { weight: .57, node: group("code") },
+    { weight: .26, node: group("registers") }, { weight: .43, node: group("code") },
+    { weight: .31, node: group("memory") },
   ] } },
 ] } };
 
-export const macWorkspaceKey = "dromaios:workspace:mac128k:2";
+export const macWorkspaceKey = "dromaios:workspace:mac128k:3";
 
-/** Retain the user's original panels and add the two CPU inspectors once. */
+/** Keep the existing layout and add each generation of inspectors once. */
 export function migrateMacWorkspace(storage: Pick<Storage, "getItem" | "setItem">): void {
   if (storage.getItem(macWorkspaceKey) !== null) return;
-  const previous = storage.getItem("dromaios:workspace:mac128k:1");
+  const withCpu = storage.getItem("dromaios:workspace:mac128k:2");
+  const previous = withCpu ?? storage.getItem("dromaios:workspace:mac128k:1");
   if (previous === null) return;
-  let layout = decodeWorkspaceState(previous, ["screen", "execution", "media", "session"]);
+  let layout = decodeWorkspaceState(previous, ["screen", "execution", "media", "session", "registers", "code"]);
   const anchor = panelGroup(layout, "screen") ?? groups(layout)[0];
-  if (anchor) {
+  if (withCpu === null && anchor) {
     layout = movePanel(layout, "registers", { group: anchor.id, side: "right" });
     layout = movePanel(layout, "code", { group: panelGroup(layout, "registers")!.id, side: "below" });
   }
+  const debuggerGroup = panelGroup(layout, "code") ?? anchor;
+  if (debuggerGroup) layout = movePanel(layout, "memory", { group: debuggerGroup.id, side: "below" });
   storage.setItem(macWorkspaceKey, encodeWorkspaceState(layout));
 }

@@ -5,6 +5,7 @@ import { checkUnsigned } from "../../src/components/validation.js";
 const hex = (value: number, width = 4) => value.toString(16).toUpperCase().padStart(width, "0");
 interface MemoryInspectorOptions {
   readonly size?: number;
+  readonly addressDigits?: number;
   readonly initialAddress?: number;
   readonly parseAddress?: (text: string) => number;
   readonly selectOnClick?: boolean;
@@ -13,9 +14,9 @@ interface MemoryInspectorOptions {
 
 /** A scrolling storage inspector. Its controls and repainting use detached observations. */
 export function createMemoryInspector(panel: HTMLElement, storageKey: string, moved: () => void = () => {}, options: MemoryInspectorOptions = {}) {
-  const size = options.size ?? 0x10000, digits = (size - 1).toString(16).length;
+  const size = options.size ?? 0x10000, digits = options.addressDigits ?? (size - 1).toString(16).length;
   const addressText = (value: number) => hex(value, digits);
-  const parseAddress = options.parseAddress ?? (text => parseMemoryAddress(text, size - 1));
+  const parseAddress = options.parseAddress ?? (text => parseMemoryAddress(text, size - 1, digits));
   const scroller = panel.querySelector<HTMLElement>("[data-memory-scroll]")!;
   const space = panel.querySelector<HTMLElement>("[data-memory-space]")!;
   const output = panel.querySelector<HTMLElement>("[data-memory-output]")!;
@@ -117,8 +118,8 @@ export function createMemoryInspector(panel: HTMLElement, storageKey: string, mo
     if (resized && height > 0) position(); else draw();
   }).observe(scroller);
   // Captured images are immutable observations, shared by tools with independent histories.
-  function refreshImage(captured: Int16Array, pc: number, pointers: Readonly<Record<string, number>> = {}): void {
-    observed = { ...pointers, pc };
+  function refreshImage(captured: Int16Array, pc: number | undefined, pointers: Readonly<Record<string, number>> = {}): void {
+    observed = pc === undefined ? pointers : { ...pointers, pc };
     const first = !initialized;
     previous = image; image = captured; changed.clear();
     if (initialized) for (let i = 0; i < image.length; i++) {
@@ -139,7 +140,7 @@ export function createMemoryInspector(panel: HTMLElement, storageKey: string, mo
     browse,
     applyAddress(): number | undefined { return input.value === addressText(address) ? address : browseInput(); },
     reset(): void { initialized = false; changed.clear(); },
-    refresh(read: (address: number) => number | undefined, pc: number, pointers: Readonly<Record<string, number>> = {}): void {
+    refresh(read: (address: number) => number | undefined, pc: number | undefined, pointers: Readonly<Record<string, number>> = {}): void {
       refreshImage(captureMemory(read, size), pc, pointers);
     },
     refreshImage,

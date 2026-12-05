@@ -91,6 +91,7 @@
 .lab-memory-address { display: flex; margin: 0; }
 .laboratory-page .lab-memory-address input { width: 54px; padding: 2px 4px; font: 12px/1.4 var(--mono); }
 .lab-tool-memory .lab-panel-body { height: 100%; display: flex; flex-direction: column; gap: 8px; }
+.lab-tool-memory .basic-controls :is([data-memory-watch-reads], [data-memory-watch-writes])[aria-pressed=true] { color: #ffcf66; border-color: #ffcf66; }
 .lab-memory-scroll { flex: 1; min-height: 0; overflow: auto; scrollbar-color: #435674 #18253b; }
 .lab-memory-space { position: relative; min-width: 100%; }
 .lab-memory-space pre { position: absolute; left: 0; min-width: 100%; width: max-content; }

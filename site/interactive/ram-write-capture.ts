@@ -13,6 +13,7 @@ export function createRamWriteCapture(current: () => Ram) {
     }) ?? (() => {});
   }
   return {
+    get armed() { return watched.size > 0; },
     watch(addresses: Iterable<number>): void { watched = new Set(addresses); connect(); },
     capture<T>(step: () => T): { readonly record: T; readonly write?: RamWrite } {
       connect(); active = {};

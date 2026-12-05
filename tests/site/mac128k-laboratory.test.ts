@@ -5,6 +5,8 @@ import { restoreMac128k } from "../../src/machines/68000/mac-128k/checkpoint.js"
 import { Mac400kDisk } from "../../src/components/devices/mac-400k-disk.js";
 import { inspectMacPixel, renderMac128kScreen } from "../../src/machines/68000/mac-128k/board.js";
 import { watchMacPixel } from "../../site/interactive/mac128k-pixel.js";
+import { createRamWriteCapture } from "../../site/interactive/ram-write-capture.js";
+import { parseMemoryAddress } from "../../site/interactive/memory-window.js";
 import { advanceMacPointer, checkPointer, idlePointer, queueMacButton } from "../../site/interactive/mac128k-pointer.js";
 import { readMacDisk } from "../../site/interactive/mac128k-session.js";
 import { localMediaStorage } from "../../site/interactive/rom-storage.js";
@@ -12,6 +14,24 @@ import { macWorkspaceKey, migrateMacWorkspace } from "../../site/interactive/mac
 import { decodeWorkspaceState, encodeWorkspaceState } from "../../site/interactive/workspace/state.js";
 import { groups } from "../../site/interactive/workspace/layout.js";
 import { memoryStorage } from "../helpers/browser-storage.js";
+
+test("the Macintosh RAM watch follows the physical byte through the overlay and its mirrors", () => {
+  const board = create68000Mac128k({ firmware: null });
+  const address = parseMemoryAddress("$01473E", board.ram.size - 1, 6);
+  assert.throws(() => parseMemoryAddress("$020000", board.ram.size - 1, 6), RangeError);
+  const capture = createRamWriteCapture(() => board.ram);
+  capture.watch([address]);
+  const store = (bus: number) => capture.capture(() => board.memory.write(bus, 0x80)).write;
+  assert.equal(store(address), undefined, "discarded by the ROM overlay");
+  assert.deepEqual(store(0x600000 + address), { address, before: 0, after: 0x80 });
+  board.via.write(1, 0); board.via.write(3, 0x10); // Drive PA4 low to remove the overlay.
+  assert.equal(store(0x600000 + address), undefined);
+  assert.equal(store(address + 1), undefined);
+  assert.deepEqual(store(0x20000 + address), { address, before: 0x80, after: 0x80 });
+  capture.watch([]);
+  assert.equal(capture.armed, false);
+  assert.equal(store(address), undefined);
+});
 
 test("the pixel stop follows the visible bit across adjacent writes, RAM mirrors and VIA screen selection", () => {
   const board = create68000Mac128k({ firmware: null });
@@ -70,19 +90,25 @@ test("the browser remembers every byte of a 400 KiB disk and rechecks the size o
   await assert.rejects(files.restore(), /400 KiB/);
 });
 
-test("an existing Macintosh workspace gains both inspectors without reopening hidden panels", () => {
+test("an existing Macintosh workspace gains its new inspectors without reopening hidden panels", () => {
   const storage = memoryStorage();
   storage.setItem("dromaios:workspace:mac128k:1", encodeWorkspaceState({
     root: { kind: "tabs", id: "my-tabs", active: "session", panels: ["screen", "session"], collapsed: true },
   }));
   migrateMacWorkspace(storage);
-  const updated = decodeWorkspaceState(storage.getItem(macWorkspaceKey)!, ["screen", "session", "execution", "media", "registers", "code"]);
+  const ids = ["screen", "session", "execution", "media", "registers", "code", "memory"];
+  const updated = decodeWorkspaceState(storage.getItem(macWorkspaceKey)!, ids);
   const panels = groups(updated);
-  assert.deepEqual(panels.flatMap(group => group.panels).sort(), ["code", "registers", "screen", "session"]);
+  assert.deepEqual(panels.flatMap(group => group.panels).sort(), ["code", "memory", "registers", "screen", "session"]);
   assert.deepEqual(panels.find(group => group.id === "my-tabs"), {
     kind: "tabs", id: "my-tabs", active: "session", panels: ["screen", "session"], collapsed: true,
   });
   const hidden = encodeWorkspaceState({ root: null });
   storage.setItem(macWorkspaceKey, hidden); migrateMacWorkspace(storage);
   assert.equal(storage.getItem(macWorkspaceKey), hidden);
+  const withCpu = memoryStorage();
+  withCpu.setItem("dromaios:workspace:mac128k:2", encodeWorkspaceState({ root: panels.find(group => group.id === "my-tabs")! }));
+  migrateMacWorkspace(withCpu);
+  assert.deepEqual(groups(decodeWorkspaceState(withCpu.getItem(macWorkspaceKey)!, ids))
+    .flatMap(group => group.panels).sort(), ["memory", "screen", "session"]);
 });
