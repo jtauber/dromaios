@@ -2,15 +2,92 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { renderMac128kScreen } from "../../../src/machines/68000/mac-128k/board.js";
+import type { Mac128kSession } from "../../../site/interactive/mac128k-session.js";
 import { advance, bootToFinder, click, drag, reach } from "./mac-128k-lab.js";
-import { nameAt } from "./mac-128k-mfs.js";
+import { nameAt, readFork } from "./mac-128k-mfs.js";
 import { macSession, originalFirmware, sha256 } from "./mac-128k-session.js";
 
 const diskPath = process.env.MAC128_MACPAINT_DISK;
+const width = 416, height = 240;
+
+function paperOnScreen(lab: Mac128kSession) {
+  lab.pointer.target = { x: 72, y: 24 }; // Park the software cursor outside the paper.
+  advance(lab, 600_000);
+  const frame = renderMac128kScreen(lab.board!);
+  return Buffer.concat(Array.from({ length: height }, (_, y) => {
+    const start = (48 + y) * 512 + 80;
+    return frame.subarray(start, start + width);
+  }));
+}
+
+function frontWindowTitle(lab: Mac128kSession) {
+  const { long, pascalString } = macSession(lab.board!);
+  const window = long(0x9d6), titleHandle = long(window + 134);
+  return pascalString(long(titleHandle));
+}
+
+function savePencilTest(lab: Mac128kSession) {
+  drag(lab, 52, 9, 62, 75); // File → Save.
+  advance(lab, 1_200_000);
+  const { via } = lab.board!;
+  // M0110 switch codes for “P”, “encil ”, “T”, “est”.
+  for (const [shift, keys] of [[true, [0x47]], [false, [0x1d, 0x5b, 0x11, 0x45, 0x4b, 0x63]],
+    [true, [0x23]], [false, [0x1d, 0x03, 0x23]]] as const) {
+    via.setKey(0x71, shift);
+    advance(lab, 70_000);
+    for (const code of keys) {
+      via.setKey(code, true); advance(lab, 35_000);
+      via.setKey(code, false); advance(lab, 65_000);
+    }
+  }
+  click(lab, 171, 184); // Save button.
+  const { long, pascalString } = macSession(lab.board!);
+  const create = reach(lab, 0xac2e);
+  assert.equal(pascalString(long(create.a0 + 18) & 0xffffff), "Pencil Test"); // _Create parameter block.
+  reach(lab, 0xaf4a, 10_000_000);
+  assert.equal(frontWindowTitle(lab), "Pencil Test");
+  drag(lab, 52, 9, 62, 155); // File → Quit releases MacPaint's scratch files.
+  reach(lab, 0x6570, 15_000_000);
+  assert.equal(pascalString(0x910), "Finder");
+  return Buffer.from(lab.board!.iwm.exportImage());
+}
+
+/** Unpack each 576-pixel row independently, as specified by Apple's Technical Note PT24. */
+function checkSavedPage(image: Buffer) {
+  const entry = 0xac0; // Active entry in directory sector 5 after MacPaint quits.
+  assert.equal(image[entry]! & 0x80, 0x80);
+  assert.equal(nameAt(image, entry), "Pencil Test");
+  assert.equal(image.toString("ascii", entry + 2, entry + 10), "PNTGMPNT");
+  const { blocks, bytes } = readFork(image, entry, "data");
+  assert.deepEqual(blocks, [353, 354]);
+  assert.equal(bytes.length, 2048);
+  assert.equal(bytes.readUInt32BE(0), 2); // Pattern header version.
+  let input = 512;
+  for (let y = 0; y < 720; y++) {
+    const row = Buffer.alloc(72);
+    let output = 0;
+    while (output < row.length) {
+      const control = bytes.readInt8(input++);
+      if (control === -128) continue;
+      const count = control < 0 ? 1 - control : 1 + control;
+      assert.ok(output + count <= row.length, `PackBits crosses the end of row ${y}`);
+      if (control < 0) row.fill(bytes.readUInt8(input++), output, output + count);
+      else {
+        assert.equal(bytes.copy(row, output, input, input + count), count);
+        input += count;
+      }
+      output += count;
+    }
+    const expected = Buffer.alloc(72);
+    if (y === 184) expected.set([0xff, 0xff, 0x80], 18); // Page x = 144 through 160.
+    assert.deepEqual(row, expected, `page row ${y}`);
+  }
+  assert.equal(input, 1958); // The last 90 bytes of the data fork follow the packed picture.
+}
 
 test("Finder launches MacPaint and a pencil drag changes exactly 17 pixels on the page and screen", {
   skip: !(process.env.MAC128_ROM && diskPath) && "Set MAC128_ROM and MAC128_MACPAINT_DISK to the original ROM and Write/Paint image.",
-}, async () => {
+}, async t => {
   const image = readFileSync(diskPath!);
   assert.equal(sha256(image), "3e84410645da6251d2a96f1f76bc170b40015a95cbd277f84b5f62393ad400c0");
   assert.equal(nameAt(image, 0x8ae), "MacPaint");
@@ -29,28 +106,31 @@ test("Finder launches MacPaint and a pencil drag changes exactly 17 pixels on th
   click(lab, 54, 105); // Pencil, right of the paintbrush.
   advance(lab, 600_000);
 
-  const width = 416, height = 240;
   const bitmap = 0x16af6; // QuickDraw BitMap for the visible part of the page on this boot.
   const base = long(bitmap), stride = word(bitmap + 4);
   assert.deepEqual([stride, ...[6, 8, 10, 12].map(offset => word(bitmap + offset))],
     [52, 120, 80, 360, 496], "rowBytes and page bounds (top, left, bottom, right)");
-  function paperOnScreen() {
-    lab.pointer.target = { x: 72, y: 24 }; // Keep the software cursor outside the paper in both samples.
-    advance(lab, 600_000);
-    const frame = renderMac128kScreen(board);
-    return Buffer.concat(Array.from({ length: height }, (_, y) => {
-      const start = (48 + y) * 512 + 80;
-      return frame.subarray(start, start + width);
-    }));
-  }
   const expectedScreen = Buffer.alloc(width * height, 255);
   const expectedBits = Buffer.alloc(stride * height);
-  assert.deepEqual(paperOnScreen(), expectedScreen);
+  assert.deepEqual(paperOnScreen(lab), expectedScreen);
   assert.deepEqual(bytes(base, expectedBits.length), expectedBits);
 
   drag(lab, 144, 112, 160, 112);
   expectedScreen.fill(0, 64 * width + 64, 64 * width + 81);
-  assert.deepEqual(paperOnScreen(), expectedScreen, "inclusive pencil endpoints and every surrounding pixel");
+  assert.deepEqual(paperOnScreen(lab), expectedScreen, "inclusive pencil endpoints and every surrounding pixel");
   expectedBits.set([0xff, 0xff, 0x80], 64 * stride + 8);
   assert.deepEqual(bytes(base, expectedBits.length), expectedBits, "the same stroke in MacPaint's working bitmap");
+
+  await t.test("Pencil Test contains the stroke in its MFS data fork and opens from Finder after a cold boot", () => {
+    const exported = savePencilTest(lab);
+    checkSavedPage(exported);
+    const fresh = bootToFinder(lab.rom!.image, "pencil-test.img", exported, { writable: true });
+    advance(fresh, 1_400_000);
+    assert.equal(frontWindowTitle(fresh), "Write/Paint");
+    click(fresh, 301, 87, 2); // Double-click the document, fifth icon in the top row.
+    reach(fresh, 0xaf4a, 30_000_000);
+    assert.equal(macSession(fresh.board!).pascalString(0x910), "MacPaint");
+    assert.equal(frontWindowTitle(fresh), "Pencil Test");
+    assert.deepEqual(paperOnScreen(fresh), expectedScreen, "the reopened canvas matches all 416 × 240 pixels");
+  });
 });

@@ -778,6 +778,37 @@ checks the whole visible canvas and its working bitmap before and after the
 drag. Set `MAC128_ROM` and `MAC128_MACPAINT_DISK` to the ROM and raw Write/Paint
 image to include it in the 68000 tests.
 
+## Saving and reopening Pencil Test
+
+With the stroke on screen, choose **File → Save**, type `Pencil Test`, and
+click **Save**. When the document title changes to **Pencil Test**, choose
+**File → Quit**. Finder shows the drawing as the fifth icon in the top row
+of **Write/Paint**. Pause the laboratory and choose **Export disk**.
+
+In this export the drawing is file 16. Its MFS directory entry at `$0AC0`
+has type `PNTG` and creator `MPNT`, the signature that associates it with
+MacPaint. The resource fork is empty. The 2,048-byte data fork occupies
+allocation blocks 353 and 354, or disk sectors 718 through 721.
+
+The first 512 bytes hold the MacPaint header. Then come 720 separately
+packed rows, each expanding to 72 bytes for a full page width of 576 pixels.
+On row 184, fork offset `$0370` (image offset `$59F70`) holds
+`EF 00  02 FF FF 80  CE 00`. These three PackBits runs produce 18 zero
+bytes, the three literal bytes `FF FF 80`, and another 51 zero bytes.
+Bit 7 is the leftmost pixel in each byte. That places the first black pixel
+at x = 144 and the last at x = 160. Every other row decodes entirely to
+white. The packed picture ends at fork offset `$07A6` (exclusive), leaving
+90 trailing bytes outside the picture. [Apple’s MacPaint document format](https://leopard-adc.pepas.com/technotes/pt/pt_24.html)
+
+Insert the exported image, choose **Make writable copy** for MacPaint’s
+scratch files, then **Fresh power-on** and **Run**. When Finder restores
+the disk window, double-click **Pencil Test** at screen **(301, 87)**.
+MacPaint opens the named document. Move the pointer off the paper. The
+17-pixel stroke is back on visible canvas row 64, starting at x = 64.
+The [round-trip acceptance](../../../tests/machines/68000/mac-128k-macpaint.test.ts)
+checks the entire page in the exported data fork and compares all 416 × 240
+visible pixels after the fresh boot.
+
 ## Reproducing the boot
 
 Run the [boot acceptance](../../../tests/machines/68000/mac-128k.test.ts)
