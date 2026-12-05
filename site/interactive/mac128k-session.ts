@@ -23,21 +23,23 @@ export interface MacCheckpoint {
 
 export class Mac128kSession {
   rom?: RomFile;
-  disk?: MacDisk;
+  disk?: { readonly name: string; readonly medium: Mac400kDisk };
   board?: Mac128k;
   pointer = idlePointer();
   #phase = 0;
 
   powerOn(): void {
     if (!this.rom) throw new Error("Load the Macintosh ROM first.");
-    this.board = powerOnMac128k(this.rom.image, this.disk?.bytes).machine;
+    this.board = powerOnMac128k(this.rom.image).machine;
+    if (this.disk) this.board.iwm.insert(this.disk.medium);
     this.#phase = 0;
     this.pointer = idlePointer();
   }
 
   mount(disk: MacDisk): void {
-    this.board?.iwm.mount(disk.bytes);
-    this.disk = disk;
+    const medium = new Mac400kDisk(disk.bytes);
+    this.board?.iwm.insert(medium);
+    this.disk = { name: disk.name, medium };
   }
 
   eject(): void {
@@ -71,7 +73,7 @@ export class Mac128kSession {
       throw new TypeError("Invalid checkpoint disk name.");
     }
     const board = restoreMac128k(this.rom.image, state.hardware);
-    this.disk = bytes ? { name: state.diskName!, bytes: Uint8Array.from(bytes) } : undefined;
+    this.disk = board.iwm.disk ? { name: state.diskName!, medium: board.iwm.disk } : undefined;
     this.board = board;
     this.pointer = structuredClone(state.pointer);
     this.#phase = state.framePhase;

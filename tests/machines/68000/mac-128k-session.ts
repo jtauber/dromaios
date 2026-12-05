@@ -8,8 +8,12 @@ import { RomImage } from "../../../src/machines/rom-image.js";
 export const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 type Step = ReturnType<typeof stepMac128k>;
 
+export function originalFirmware() {
+  return RomImage.verify(readFileSync(process.env.MAC128_ROM!), romImages.firmware, async bytes => sha256(bytes));
+}
+
 export async function boot(disk?: Uint8Array, { writable = false } = {}) {
-  const firmware = await RomImage.verify(readFileSync(process.env.MAC128_ROM!), romImages.firmware, async bytes => sha256(bytes));
+  const firmware = await originalFirmware();
   const { machine } = powerOnMac128k(firmware, disk, { writable });
   const session = macSession(machine);
   session.until(0x4004e8);

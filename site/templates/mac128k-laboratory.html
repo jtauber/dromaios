@@ -50,7 +50,8 @@
       <div class="basic-controls"><button data-load-rom disabled>Load ROM</button><input data-rom-file type="file" hidden><span data-rom-name></span></div>
       <h2>Internal 400 KiB drive</h2>
       <div class="basic-controls"><button data-load-disk disabled>Insert disk</button><input data-disk-file type="file" hidden><button data-eject disabled>Eject</button><span data-disk-name></span></div>
-      <p class="lab-hint">Local files are remembered in this browser. The drive reads raw 400 KiB images.</p>
+      <div class="basic-controls"><span data-disk-mode></span><button data-disk-copy disabled>Make writable copy</button><button data-disk-export disabled>Export disk</button></div>
+      <p class="lab-hint">Insert a raw 400 KiB image. To keep edits, close the document in Finder, pause, then export the disk or save a checkpoint.</p>
       <p class="basic-message" data-message role="status"></p>
     </section>
     <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="session" data-session data-panel-title="Checkpoints">

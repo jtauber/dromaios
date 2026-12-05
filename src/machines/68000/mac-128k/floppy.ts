@@ -101,10 +101,22 @@ export class MacFloppy {
   }
 
   mount(bytes: Uint8Array, { writable = false } = {}): void {
-    this.#disk = new Mac400kDisk(bytes, { writable });
+    this.insert(new Mac400kDisk(bytes, { writable }));
+  }
+
+  get disk(): Mac400kDisk | null { return this.#disk; }
+
+  insert(disk: Mac400kDisk): void {
+    this.#disk = disk;
     this.#shifted = [];
     this.#position = 0;
     this.#drive.reset();
+  }
+
+  /** Export committed payload bytes in raw block order. The mounted copy retains its own storage. */
+  exportImage(): Uint8Array<ArrayBuffer> {
+    if (!this.#disk) throw new Error("No disk in the Macintosh drive.");
+    return this.#disk.exportImage();
   }
 
   eject(): void {

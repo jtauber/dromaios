@@ -57,7 +57,12 @@ test("the IWM commits a complete field when Q7 drops and discards a field interr
   }
   assert.equal(drive.snapshot().disk, before);
   drive.read(14); // Drop Q7.
-  assert.deepEqual(Buffer.from(drive.snapshot().disk!).subarray(0, 512), payload);
+  const exported = drive.exportImage();
+  assert.deepEqual(Buffer.from(exported.subarray(0, 512)), payload);
+  exported.fill(0);
+  assert.deepEqual(Buffer.from(drive.exportImage().subarray(0, 512)), payload);
+  drive.eject();
+  assert.throws(() => drive.exportImage(), /No disk/);
 });
 
 test("the ROM Sony driver writes block 430 through the IWM and reads all 512 bytes back", systemMedia, async () => {

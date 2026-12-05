@@ -13,8 +13,8 @@ function advance(lab: Mac128kSession, count: number, observe?: (record: Step) =>
   }
 }
 
-function reach(lab: Mac128kSession, pc: number) {
-  for (let i = 0; i < 5_000_000; i++) {
+export function reach(lab: Mac128kSession, pc: number, limit = 5_000_000) {
+  for (let i = 0; i < limit; i++) {
     const record = lab.step();
     if (record.after.pc === pc) return record.after;
   }
@@ -35,8 +35,8 @@ function click(lab: Mac128kSession, x: number, y: number) {
   queueMacButton(lab.pointer, { x, y }, false);
 }
 
-function openNotePad(lab: Mac128kSession, disk: Buffer) {
-  const { word, long, pascalString } = macSession(lab.board!);
+export function openNotePad(lab: Mac128kSession, disk: Buffer, writable: boolean) {
+  const { word, long, bytes, pascalString } = macSession(lab.board!);
   const desktop = long(0x9d6);
 
   advance(lab, 400_000);
@@ -64,29 +64,43 @@ function openNotePad(lab: Mac128kSession, disk: Buffer) {
     [disk.readUInt32BE(entry + 18), disk.readUInt16BE(entry + 22), disk.readUInt32BE(entry + 24)]);
   const start = word(vcb + 36) * 512 + (word(fcb + 6) - 2) * long(vcb + 28);
   assert.equal(start, 0x35c00);
-  assert.deepEqual(disk.subarray(start + 256, start + 512), Buffer.alloc(256));
 
   const setEOF = reach(lab, driver + 0x6e);
   assert.deepEqual([word(setEOF.pc), word(pb + 24), long(pb + 28), long(fcb + 8)], [0xa012, ref, 2048, 2048]);
   const check = reach(lab, 0x403ed2);
-  assert.deepEqual([check.a2, word(vcb + 18), check.d0 | 0], [vcb, 0x00c0, -44]);
-  assert.equal(lab.step().after.flags.n, true);
-  assert.equal(lab.step().after.pc, 0x403eda);
-  assert.equal(reach(lab, driver + 0x70).d0 | 0, -44);
-  assert.equal(word(pb + 16), 0xffd4);
-  const readOnly = reach(lab, driver + 0x86).a1 + 9;
-  lab.step();
-  assert.equal(lab.board!.ram.read(readOnly), 1);
-  advance(lab, 1_500_000);
+  assert.deepEqual([check.a2, word(vcb + 18) & 0x80, check.d0 | 0], [vcb, writable ? 0 : 0x80, -44]);
+  assert.equal(lab.step().after.flags.n, !writable);
+  assert.equal(lab.step().after.pc, writable ? 0x403ed8 : 0x403eda);
+  assert.equal(reach(lab, driver + 0x70).d0 | 0, writable ? 0 : -44);
+  assert.equal(word(pb + 16), writable ? 0 : 0xffd4);
+  const readOnly = (long(setEOF.a3) & 0xffffff) + 9;
+  if (!writable) {
+    assert.equal(reach(lab, driver + 0x86).a1 + 9, readOnly);
+    lab.step();
+  }
+  // Read each page through its 256-byte guest parameter block and allow TextEdit to draw it.
+  function readPage(offset: number) {
+    const read = reach(lab, driver + 0x634), pb = read.a0;
+    const dest = long(pb + 32) & 0xffffff;
+    assert.deepEqual([word(read.pc), word(pb + 24), long(pb + 46), long(pb + 36)], [0xa002, ref, offset, 256]);
+    assert.equal(reach(lab, driver + 0x636).d0, 0);
+    assert.deepEqual([word(pb + 16), long(pb + 40)], [0, 256]);
+    assert.deepEqual(bytes(dest, 256), disk.subarray(start + offset, start + offset + 256));
+    advance(lab, 500_000);
+  }
+  readPage(0);
+  assert.equal(sha256(pageTextPixels(lab)), "9df51e70245bdd9726bb0af58d2c5764bcb0f67709d221ace2bf4f1de1350598",
+    "the first line of page one is visible");
+  assert.equal(lab.board!.ram.read(readOnly), writable ? 0 : 1);
   assert.notEqual(long(0x9d6), desktop);
-  click(lab, 115, 279); // Page two is empty.
-  advance(lab, 750_000);
+  click(lab, 115, 279); // Turn the folded corner.
+  readPage(256);
   click(lab, 177, 111);
   advance(lab, 200_000);
-  return { driver, ref, readOnly, desktop };
+  return { driver, ref, readOnly, desktop, start, cache: long(vcb + 84) };
 }
 
-function typeHello(lab: Mac128kSession, driver: number, editable: boolean) {
+export function typeHello(lab: Mac128kSession, driver: number, editable: boolean) {
   const board = lab.board!;
   const { word, long } = macSession(board);
   const keys: number[] = [];
@@ -109,30 +123,46 @@ function typeHello(lab: Mac128kSession, driver: number, editable: boolean) {
   }
   assert.equal(String.fromCharCode(...keys), "hello");
   assert.deepEqual([beeps, edits], editable ? [0, 5] : [5, 0]);
-  const screen = renderMac128kScreen(board);
+  checkPageTwo(lab, editable);
+}
+
+function pageTextPixels(lab: Mac128kSession) {
+  const screen = renderMac128kScreen(lab.board!);
   // Crop the five glyphs independently of the mouse pointer and blinking caret.
-  const letters = Buffer.concat(Array.from({ length: 8 }, (_, y) => {
+  return Buffer.concat(Array.from({ length: 8 }, (_, y) => {
     const start = (82 + y) * 512 + 110;
     return screen.subarray(start, start + 28);
   }));
-  if (editable) assert.equal(sha256(letters), "48d7fd8b425b330169e73aabc3c3779a195b993ab7f75d90fe09e77eed6031d0");
+}
+
+export function checkPageTwo(lab: Mac128kSession, hasHello: boolean) {
+  const letters = pageTextPixels(lab);
+  if (hasHello) assert.equal(sha256(letters), "48d7fd8b425b330169e73aabc3c3779a195b993ab7f75d90fe09e77eed6031d0");
   else assert.ok(letters.every(pixel => pixel === 255));
 }
 
-function closeNotePad(lab: Mac128kSession, pad: ReturnType<typeof openNotePad>, edited: boolean) {
+export function clickCloseBox(lab: Mac128kSession) { click(lab, 113, 60); }
+
+export function checkPageWrite(lab: Mac128kSession, pad: ReturnType<typeof openNotePad>, pc: number, pb: number) {
   const { word, long, bytes } = macSession(lab.board!);
+  assert.deepEqual([pc, word(pb + 24), word(pb + 44), long(pb + 46), long(pb + 36)],
+    [pad.driver + 0x7d4, pad.ref, 1, 256, 256]); // fsFromStart, second page.
+  const page = Buffer.alloc(256);
+  page.write("hello");
+  assert.deepEqual(bytes(long(pb + 32) & 0xffffff, 256), page);
+  return page;
+}
+
+function closeNotePad(lab: Mac128kSession, pad: ReturnType<typeof openNotePad>, edited: boolean) {
+  const { word, long } = macSession(lab.board!);
   const { driver, ref, desktop } = pad;
-  click(lab, 113, 60); // The window's close box.
+  clickCloseBox(lab);
   const calls: string[] = [];
   advance(lab, 1_200_000, ({ before, instruction }) => {
     const pc = before.pc, a0 = before.a0;
     if (instruction?.bytes[1] === 3 && (instruction.bytes[0] === 0xa0 || instruction.bytes[0] === 0xa4)) {
       calls.push("write");
-      assert.deepEqual([pc, word(a0 + 24), word(a0 + 44), long(a0 + 46), long(a0 + 36)],
-        [driver + 0x7d4, ref, 1, 256, 256]); // fsFromStart, second page.
-      const page = Buffer.alloc(256);
-      page.write("hello");
-      assert.deepEqual(bytes(long(a0 + 32) & 0xffffff, 256), page);
+      checkPageWrite(lab, pad, pc, a0);
     }
     if (pc === driver + 0x7d6) {
       assert.deepEqual([before.d0 | 0, word(a0 + 16)], [-44, 0xffd4]);
@@ -153,7 +183,8 @@ export function verifyNotePad(session: BootSession, disk: Buffer) {
   lab.rom = { name: "mac128.rom", image: session.firmware };
   lab.restore({ version: 1, hardware: session.machine.snapshot(), diskName: "system1.img",
     framePhase: session.phase(), pointer: idlePointer() });
-  const pad = openNotePad(lab, disk);
+  const pad = openNotePad(lab, disk, false);
+  assert.deepEqual(disk.subarray(pad.start + 256, pad.start + 512), Buffer.alloc(256));
   const pageTwo = lab.capture();
   for (const editable of [false, true]) {
     lab.restore(pageTwo);

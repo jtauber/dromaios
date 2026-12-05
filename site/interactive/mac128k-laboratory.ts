@@ -3,6 +3,7 @@ import { renderMac128kScreen } from "../../src/machines/68000/mac-128k/board.js"
 import { romImages } from "../../src/machines/generated/68000/mac-128k.js";
 import { readRomFile } from "./rom-file.js";
 import { localMediaStorage, packLocalFile } from "./rom-storage.js";
+import { downloadDiskImage } from "./disk-download.js";
 import { Mac128kSession, readMacDisk, type MacCheckpoint } from "./mac128k-session.js";
 import { bindMacKeyboard, commandKey } from "./mac128k-keyboard.js";
 import { queueMacButton } from "./mac128k-pointer.js";
@@ -69,13 +70,14 @@ function mount(root: HTMLElement): void {
     restore(state) {
       session.restore(state); resetTools();
       const disk = session.disk;
-      remember(() => disk ? diskStore.remember(packLocalFile(disk.name, disk.bytes)) : diskStore.forget());
+      remember(() => disk ? diskStore.remember(packLocalFile(disk.name, disk.medium.exportImage())) : diskStore.forget());
     },
     refresh,
   });
   const run = button("run"), pause = button("pause"), power = button("power"), eject = button("eject");
   const loadRom = button("load-rom"), loadDisk = button("load-disk");
-  const romName = at("rom-name"), diskName = at("disk-name");
+  const copyDisk = button("disk-copy"), exportDisk = button("disk-export");
+  const romName = at("rom-name"), diskName = at("disk-name"), diskMode = at("disk-mode");
   function refresh(): void {
     const running = execution.running, paused = !running && !loading && !checkpoints.busy;
     run.disabled = !paused || !session.board || !!execution.error;
@@ -85,6 +87,8 @@ function mount(root: HTMLElement): void {
     power.disabled = !paused || !session.rom;
     loadRom.disabled = loadDisk.disabled = !paused;
     eject.disabled = !paused || !session.disk;
+    copyDisk.disabled = eject.disabled || !!session.disk?.medium.writable;
+    exportDisk.disabled = !paused || !session.disk?.medium.writable;
     checkpoints.refresh(paused && !!session.board, paused);
     status.textContent = execution.error ?? (running ? "Running" : session.board ? "Paused" : "Waiting for ROM");
     if (running && debug.request === "target") status.textContent = `Running to ${selectedStop().label}…`;
@@ -99,6 +103,7 @@ function mount(root: HTMLElement): void {
     showCommand();
     romName.textContent = session.rom?.name ?? "No ROM loaded";
     diskName.textContent = session.disk?.name ?? "Drive empty";
+    diskMode.textContent = session.disk ? (session.disk.medium.writable ? "Writable copy" : "Write-protected") : "";
     notice.hidden = !!session.board;
     canvas.hidden = !session.board;
     if (session.board && (!running || performance.now() - lastDraw >= 40)) {
@@ -123,6 +128,16 @@ function mount(root: HTMLElement): void {
   pause.onclick = () => { release(); debug.pause(location()); execution.stop(); };
   power.onclick = () => { resetTools(); session.powerOn(); message.textContent = ""; refresh(); };
   eject.onclick = () => { session.eject(); remember(() => diskStore.forget()); refresh(); };
+  copyDisk.onclick = () => {
+    session.disk!.medium.enableWrites();
+    message.textContent = "Choose Fresh power-on to boot with writing enabled.";
+    refresh();
+  };
+  exportDisk.onclick = () => {
+    const { name, medium } = session.disk!;
+    const filename = downloadDiskImage(name, ".img", medium.exportImage());
+    message.textContent = `Exported ${filename}.`;
+  };
 
   function loader<T>(control: HTMLButtonElement, input: HTMLInputElement,
     store: { prepare(file: File): Promise<{ media: T; stored: string }>; remember(stored: string): void }, install: (media: T) => void): void {

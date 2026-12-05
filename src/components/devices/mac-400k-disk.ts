@@ -75,7 +75,7 @@ function decodeData(field: readonly number[], start: number): Uint8Array | undef
 /** Owned raw sectors and their circular encoded tracks. Tags written by the guest travel with the mounted disk. */
 export class Mac400kDisk {
   static readonly size = 800 * sectorBytes;
-  readonly writable: boolean;
+  #writable: boolean;
   readonly #bytes: Uint8Array;
   #tags?: Uint8Array;
   readonly #tracks = new Map<number, Uint8Array>();
@@ -87,7 +87,7 @@ export class Mac400kDisk {
     }
     if (!(bytes instanceof Uint8Array)) for (const byte of bytes) checkUnsigned("Disk byte", byte, 255);
     if (typeof writable !== "boolean") throw new TypeError("Disk write permission must be Boolean.");
-    this.writable = writable;
+    this.#writable = writable;
     if (tags !== undefined) {
       if (!writable || !Array.isArray(tags) || tags.length !== 800 * tagBytes) throw new RangeError("Invalid Macintosh disk tags.");
       for (const byte of tags) checkUnsigned("Disk tag byte", byte, 255);
@@ -97,6 +97,13 @@ export class Mac400kDisk {
   }
 
   snapshot(): readonly number[] { return this.#snapshot ??= Object.freeze(Array.from(this.#bytes)); }
+
+  get writable(): boolean { return this.#writable; }
+
+  /** Release write protection on the disk's owned copy of the input bytes. */
+  enableWrites(): void { this.#writable = true; }
+
+  exportImage(): Uint8Array<ArrayBuffer> { return this.#bytes.slice(); }
 
   snapshotTags(): readonly number[] | undefined { return this.#tags && Array.from(this.#tags); }
 

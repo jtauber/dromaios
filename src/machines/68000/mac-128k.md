@@ -620,6 +620,40 @@ bytes and reads the original sector. The native write test compares all
 409,600 bytes of the writable copy against the original with just block
 430 replaced.
 
+## Saving a Note Pad page across a fresh boot
+
+In the laboratory’s Media panel, insert `system1.img`, choose **Make writable copy**,
+then **Fresh power-on** and **Run**. The ROM samples write protection when it mounts
+the volume. Open Note Pad from the Apple menu and turn to page two.
+This time `_SetEOF` succeeds and the accessory leaves
+editing enabled. Type `hello` and click the close box. Note Pad sees one
+256-byte page to save. The Sony drive can write only whole 512-byte sectors.
+The File Manager bridges the two sizes using the sector it just read.
+
+| Guest PC on the writable boot | What happens when the window closes |
+| --- | --- |
+| `$0140E6` | Note Pad calls `_Write` with file reference `$005C`, position `$0100` from the start, and 256 bytes at `$00E1AE`. The first five are `68 65 6C 6C 6F` and the rest are zero. The accessory loaded at `$013912` on this boot. The same instruction was at `$014042` on the protected boot. |
+| `$0140E8` | The call returns zero with `ioActCount = 256` and the file position advanced to `$0200`. Block 430 is in the volume’s sector buffer at `$00122C`. Its first half still holds page one. Its second half holds the edited page. The mounted image still contains a blank page two. |
+| `$0139CE`, `$40467A` | Note Pad calls `_FlushVol`. The File Manager issues a 512-byte asynchronous `_Write` to Sony driver −5 with that same buffer and disk offset `$35C00`. The driver selects track 38, sector 2. At `$402504` it lowers the IWM write gate and the new page appears at image offset `$35D00`. |
+| `$0139D0`, `$013B0E` | The flush also writes directory block 4. Both `_FlushVol` and `_Close` return zero and Finder regains the desktop. |
+
+The [save and reopen acceptance](../../../tests/machines/68000/mac-128k-note-pad-save.test.ts)
+compares the entire exported image with its source. The five letters appear
+at `$35D00–$35D04`. The other four changed bytes, `$091A–$091D`, hold the
+MFS modification date of **Note Pad File**, which the guest sets to zero
+on this boot. All 256 bytes of page one survive.
+
+A second Macintosh starts from reset with just the ROM and this exported
+400 KiB image mounted read-only. Opening Note Pad reads the original
+first page. Turning its folded corner reads file position `$0100` into a
+new buffer and draws `hello` on screen.
+
+To repeat the check in the laboratory, wait for the Note Pad window to close,
+pause, and choose **Export disk**. Insert the downloaded `system1-saved.img`
+and choose **Fresh power-on**. Open Note Pad and turn to page two again.
+A checkpoint also remembers the disk’s write permission, sector tags and
+any write still in progress. The raw export contains the committed sector payloads.
+
 ## Reproducing the boot
 
 Run the [boot acceptance](../../../tests/machines/68000/mac-128k.test.ts)
