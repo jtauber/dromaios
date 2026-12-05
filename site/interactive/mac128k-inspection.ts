@@ -18,16 +18,16 @@ export function macBoundaryText(record: ReturnType<typeof stepMac128k>, names: r
 }
 
 /** Only RAM and ROM are safe to inspect. In particular, reading the SCC can reset its register pointer. */
-export function macStorage(board: Mac128k, pc: number): DebugLocation {
+export function macStorage(pc: number, overlay: boolean): DebugLocation {
   const address = pc & 0xffffff;
-  if (address < 0x400000) return { address, space: board.via.overlay() ? "rom" : "ram" };
+  if (address < 0x400000) return { address, space: overlay ? "rom" : "ram" };
   if (address < 0x500000) return { address, space: "rom" };
-  if (address >= 0x600000 && address < 0x800000 && board.via.overlay()) return { address, space: "ram" };
+  if (address >= 0x600000 && address < 0x800000 && overlay) return { address, space: "ram" };
   return { address, space: "unavailable" };
 }
 
 export function readMacStorage(board: Mac128k, pc: number): number | undefined {
-  const { address, space } = macStorage(board, pc);
+  const { address, space } = macStorage(pc, board.via.overlay());
   if (space === "ram") return board.ram.read(address % board.ram.size);
   if (space === "rom" && board.firmware.loaded) {
     const value = board.firmware.read(address % board.firmware.size);
@@ -39,7 +39,7 @@ export function readMacStorage(board: Mac128k, pc: number): number | undefined {
 const finderName = [6, 0x46, 0x69, 0x6e, 0x64, 0x65, 0x72]; // Pascal string at CurApName.
 
 export function macStopMatches(board: Mac128k, stop: MacLabStop, bytes?: readonly (number | undefined)[]): boolean {
-  if (macStorage(board, stop.address).space !== stop.space) return false;
+  if (macStorage(stop.address, board.via.overlay()).space !== stop.space) return false;
   if (stop.space === "ram" && !finderName.every((byte, i) => board.ram.read(0x910 + i) === byte)) return false;
   if (bytes) return stop.instruction.length === bytes.length && stop.instruction.every((byte, i) => byte === bytes[i]);
   return stop.instruction.every((byte, i) => readMacStorage(board, stop.address + i) === byte);

@@ -828,6 +828,17 @@ same button again to clear it.
    at **`$01C312`**, the high byte of D2 changes **`$00 → $80`**.
    Bit 7 is set, the dot is black, and the next PC is `$00A9E8`.
 
+To replay just the read, choose **Stop on this access** beside the
+`$00A9E0` read in Memory. The saved stop matches that instruction in RAM
+reading physical byte `$01473E`, whatever value the byte holds. Turn off
+both **Watch reads** and **Watch writes** at `$01473E`, then restore
+**Blank canvas**. Choose **Run** and press the pencil once at **(144,112)**.
+QuickDraw sets the bit in the working bitmap and runs through. MacPaint’s
+`MOVEM.L` is the first stop. D2 holds **`$80000000`**, the next PC is
+**`$00A9E4`**, and the screen byte is still **`$00`**, white. You can
+disable or remove the saved stop under **Instruction access stops**.
+These stops also survive a page reload.
+
 ## Saving and reopening Pencil Test
 
 With the stroke on screen, choose **File → Save**, type `Pencil Test`, and

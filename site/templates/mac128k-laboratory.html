@@ -61,8 +61,16 @@
         <div class="basic-controls"><button type="button" data-memory-watch-reads disabled aria-pressed="false" title="Stop after the CPU reads the selected RAM byte as data">Watch reads</button>
           <button type="button" data-memory-watch-writes disabled aria-pressed="false" title="Stop after a store to the selected physical RAM byte">Watch writes</button>
           <span class="lab-hint" data-memory-watch-address></span></div>
-        <p class="basic-readout" data-memory-read-hit role="status" hidden></p>
-        <p class="basic-readout" data-memory-write-hit role="status" hidden></p>
+        {% for kind in ["read", "write"] %}
+        <div class="basic-controls" data-memory-{{ kind }}-row hidden>
+          <span class="basic-readout" data-memory-{{ kind }}-hit role="status"></span>
+          <button type="button" data-memory-stop-{{ kind }}>Stop on this access</button>
+        </div>
+        {% endfor %}
+        <details data-access-stops>
+          <summary>Instruction access stops<span data-event-count></span></summary>
+          <div data-event-rows></div><p data-event-status class="lab-hint" role="status"></p>
+        </details>
         <p class="lab-hint">Physical RAM $000000–$01FFFF · updates when paused</p>
       </div>
     </section>

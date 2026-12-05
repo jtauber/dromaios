@@ -30,13 +30,37 @@ test("the read watch distinguishes operand reads from fetches and resolves RAM a
   const watches = createMacMemoryWatches(() => board);
   watches.toggle("read", 0x102);
   const step = () => watches.capture(onRead => board.cpu.step(onRead));
-  const mirror = { address: 0x102, busAddress: 0x620102, value: 0xaa };
+  const mirror = { kind: "read", address: 0x102, busAddress: 0x620102, value: 0xaa };
   assert.equal(step().read, undefined);
   assert.deepEqual(step().read, mirror);
   assert.equal(step().read, undefined);
   assert.deepEqual(step().read, { ...mirror, busAddress: 0x600102 });
-  assert.deepEqual(step().read, mirror);
+  const last = step();
+  assert.deepEqual(last.read, mirror);
+  assert.deepEqual(last.caller, { space: "ram", address: 0x600110 }, "capture the mapping before the store drops the overlay");
   assert.equal(board.via.overlay(), false);
+});
+
+test("saved Macintosh access stops select the caller and any byte of a multi-byte transfer", () => {
+  const initial = create68000Mac128k({ firmware: null }).snapshot();
+  const board = restoreMac128k(null, { ...initial, cpu: { ...initial.cpu, pc: 0x600100, a0: 0x63473e, a1: 0x600200, d0: 0xabcd } });
+  [0x30, 0x80, 0x32, 0x90].forEach((value, i) => board.ram.write(0x100 + i, value)); // MOVE.W D0,(A0); MOVE.W (A0),(A1)
+  const watches = createMacMemoryWatches(() => board), stops = watches.accessStops;
+  const store = { caller: { space: "ram", address: 0x600100 }, address: 0x1473f, kind: "write" as const, enabled: true };
+  const load = { ...store, caller: { space: "ram", address: 0x600102 }, kind: "read" as const };
+  const points = [store, load, { ...store, caller: load.caller, address: 0x201 },
+    { ...load, caller: { ...load.caller, space: "rom" }, address: 0x1473e }];
+  stops.set(stops.decode(JSON.stringify(points)));
+  assert.equal(stops.describe(store), "$600100 (ram) · WRITE $01473F");
+  for (const invalid of [{ ...store, address: 0x20000 }, { ...store, caller: { space: "ram", address: 0x1000000 } }]) {
+    assert.deepEqual(stops.decode(JSON.stringify([invalid])), []);
+  }
+  watches.toggle("write", 0x1473e); // A broad watch hits the first byte. The saved stop identifies the second.
+  const step = () => watches.capture(onRead => board.cpu.step(onRead));
+  assert.deepEqual(step().write, { kind: "write", address: 0x1473f, before: 0, value: 0xcd });
+  const copy = step();
+  assert.deepEqual(copy.read, { kind: "read", address: 0x1473f, busAddress: 0x63473f, value: 0xcd });
+  assert.deepEqual(copy.write, { kind: "write", address: 0x201, before: 0, value: 0xcd });
 });
 
 test("a vertical blank can hit a RAM vector read and a stack write on the same boundary", () => {
@@ -47,12 +71,18 @@ test("a vertical blank can hit a RAM vector read and a stack write on the same b
   board.via.write(14, 0x82); board.via.verticalBlank();
   const watches = createMacMemoryWatches(() => board);
   watches.toggle("read", 0x66); watches.toggle("write", 0xffe);
-  const { record, read, write } = watches.capture(onRead => stepMac128k(board, onRead));
+  const before = board.snapshot();
+  const { record, caller, read, write } = watches.capture(onRead => stepMac128k(board, onRead));
+  assert.equal(caller, undefined, "an interrupt has no instruction to save");
   assert.equal(record.outcome, "accepted");
   assert.equal(record.instruction, null);
   assert.equal(record.after.pc, 0x4200);
-  assert.deepEqual(read, { address: 0x66, busAddress: 0x66, value: 0x42 });
-  assert.deepEqual(write, { address: 0xffe, before: 0, after: 2 });
+  assert.deepEqual(read, { kind: "read", address: 0x66, busAddress: 0x66, value: 0x42 });
+  assert.deepEqual(write, { kind: "write", address: 0xffe, before: 0, value: 2 });
+  const replay = restoreMac128k(null, before);
+  const specific = createMacMemoryWatches(() => replay);
+  specific.accessStops.set([{ caller: { address: 0x200, space: "ram" }, kind: "read", address: 0x66, enabled: true }]);
+  assert.equal(specific.capture(onRead => stepMac128k(replay, onRead)).read, undefined);
 });
 
 test("the Macintosh RAM watch follows the physical byte through the overlay and its mirrors", () => {

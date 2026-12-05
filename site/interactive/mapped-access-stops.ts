@@ -9,12 +9,12 @@ function key({ caller, kind, address, expectedValue }: AccessCondition): string 
   return `${caller.space}:${caller.address}:${kind}:${address}:${expectedValue ?? "*"}`;
 }
 
-export function mappedLocationText(caller: DebugLocation): string {
-  return `$${hex(caller.address)} (${caller.space})`;
+export function mappedLocationText(caller: DebugLocation, digits = 4): string {
+  return `$${hex(caller.address, digits)} (${caller.space})`;
 }
 
-export function describeMappedAccess({ caller, kind, address, expectedValue }: AccessCondition): string {
-  return `${mappedLocationText(caller)} · ${kind.toUpperCase()} $${hex(address)}`
+export function describeMappedAccess({ caller, kind, address, expectedValue }: AccessCondition, digits = 4): string {
+  return `${mappedLocationText(caller, digits)} · ${kind.toUpperCase()} $${hex(address, digits)}`
     + (expectedValue === undefined ? "" : ` = $${hex(expectedValue, 2)}`);
 }
 
@@ -26,15 +26,16 @@ export function accessStopHistoryActions(add: (condition: AccessCondition) => vo
   };
 }
 
-/** Instruction-qualified stops for 16-bit machines. Each adapter supplies its observed mappings and transfer kinds. */
-export function createMappedAccessStops(spaces: readonly string[], kinds: readonly BusAccess["kind"][]) {
+/** Caller addresses belong to the CPU's bus. Transfer addresses belong to the storage being watched. */
+export function createMappedAccessStops(spaces: readonly string[], kinds: readonly BusAccess["kind"][],
+  { maxCaller = 0xffff, maxAddress = 0xffff, digits = 4 } = {}) {
   let points: readonly AccessStop[] = [];
   function validate(values: readonly AccessStop[]): readonly AccessStop[] {
     if (!Array.isArray(values) || values.length > 64) throw new RangeError("Keep at most 64 access stops.");
-    const word = (value: number) => Number.isInteger(value) && value >= 0 && value <= 0xffff;
+    const inRange = (value: number, max: number) => Number.isInteger(value) && value >= 0 && value <= max;
     const seen = new Set<string>();
     return values.map(({ caller, address, kind, enabled, expectedValue }) => {
-      if (!caller || !word(caller.address) || !spaces.includes(caller.space) || !word(address)
+      if (!caller || !inRange(caller.address, maxCaller) || !spaces.includes(caller.space) || !inRange(address, maxAddress)
         || !kinds.includes(kind) || typeof enabled !== "boolean") throw new Error("Invalid instruction access stop.");
       if (expectedValue !== undefined && (!Number.isInteger(expectedValue) || expectedValue < 0 || expectedValue > 0xff))
         throw new RangeError("An access stop value must be a byte.");
@@ -46,7 +47,7 @@ export function createMappedAccessStops(spaces: readonly string[], kinds: readon
     });
   }
   return {
-    key, describe: describeMappedAccess,
+    key, describe: (condition: AccessCondition) => describeMappedAccess(condition, digits),
     values: () => points,
     set(values: readonly AccessStop[]): void { points = validate(values); },
     decode(saved: string | null): readonly AccessStop[] {

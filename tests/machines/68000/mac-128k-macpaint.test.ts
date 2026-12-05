@@ -146,14 +146,14 @@ test("Finder launches MacPaint and a pencil drag changes exactly 17 pixels on th
     }
 
     const writer = runToWatch("write");
-    assert.deepEqual(writer.write, { address: source, before: 0, after: 0x80 });
+    assert.deepEqual(writer.write, { kind: "write", address: source, before: 0, value: 0x80 });
     assert.deepEqual(writer.record.instruction, { address: 0x406daa, bytes: [0x8d, 0x54] }); // OR.W D6,(A4)
     assert.equal(writer.record.before.a4, source);
     assert.equal(writer.record.before.d6 & 0xffff, 0x8000);
 
     watches.toggle("read", source);
     const reader = runToWatch("read");
-    assert.deepEqual(reader.read, { address: source, busAddress: source, value: 0x80 });
+    assert.deepEqual(reader.read, { kind: "read", address: source, busAddress: source, value: 0x80 });
     assert.deepEqual(reader.record.instruction, { address: 0xa9e0, bytes: [0x4c, 0xd0, 0x7c, 0xff] });
     assert.equal(reader.record.before.a0 + 8, source);
     const loaded: number[] = [];
@@ -174,6 +174,32 @@ test("Finder launches MacPaint and a pencil drag changes exactly 17 pixels on th
       before: { address: 0x1c312, bit: 7, byte: 0, colour: "white" },
       after: { address: 0x1c312, bit: 7, byte: 0x80, colour: "black" },
     });
+
+    assert.deepEqual(reader.caller, { address: 0x00a9e0, space: "ram" });
+    watches.accessStops.set([{ caller: reader.caller!, kind: reader.read!.kind, address: reader.read!.address, enabled: true }]);
+    watches.toggle("read", source); watches.toggle("write", source);
+    replay.restore(blank);
+    queueMacButton(replay.pointer, { x: 144, y: 112 }, true);
+    let sawQuickDraw = false;
+    for (let i = 0; ; i++) {
+      assert.ok(i < 400_000, "one press must reach the saved read stop");
+      const hit = watches.capture(onRead => replay.step(onRead));
+      if (hit.record.instruction?.address === 0x406daa && hit.record.before.a4 === source) {
+        sawQuickDraw = true;
+        assert.equal(replay.board!.ram.read(source), 0x80);
+        assert.equal(hit.read, undefined);
+      }
+      assert.equal(hit.write, undefined);
+      if (!hit.read) continue;
+      assert.ok(sawQuickDraw);
+      assert.deepEqual(hit.caller, reader.caller);
+      assert.deepEqual(hit.read, reader.read);
+      assert.equal(hit.record.after.d2, 0x80000000);
+      assert.equal(hit.record.after.pc, 0xa9e4);
+      assert.equal(replay.board!.ram.read(0x1c312), 0);
+      assert.equal(renderMac128kScreen(replay.board!)[112 * 512 + 144], 255);
+      break;
+    }
   });
 
   await t.test("Pencil Test contains the stroke in its MFS data fork and opens from Finder after a cold boot", () => {
