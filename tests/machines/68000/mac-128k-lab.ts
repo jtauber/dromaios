@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { renderMac128kScreen } from "../../../src/machines/68000/mac-128k/board.js";
+import { sha256 } from "./mac-128k-session.js";
 import type { RomImage } from "../../../src/machines/rom-image.js";
 import { Mac128kSession } from "../../../site/interactive/mac128k-session.js";
 import { queueMacButton } from "../../../site/interactive/mac128k-pointer.js";
@@ -25,6 +27,21 @@ export function click(lab: Mac128kSession, x: number, y: number, count = 1) {
     queueMacButton(lab.pointer, { x, y }, true);
     queueMacButton(lab.pointer, { x, y }, false);
   }
+}
+
+export function drag(lab: Mac128kSession, x: number, y: number, toX: number, toY: number) {
+  queueMacButton(lab.pointer, { x, y }, true);
+  advance(lab, 400_000);
+  lab.pointer.target = { x: toX, y: toY };
+  advance(lab, 550_000);
+  queueMacButton(lab.pointer, lab.pointer.target, false);
+  advance(lab, 800_000);
+}
+
+export function screenRegion(lab: Mac128kSession, x: number, y: number, width: number, height: number) {
+  const pixels = renderMac128kScreen(lab.board!);
+  return sha256(Buffer.concat(Array.from({ length: height }, (_, row) =>
+    pixels.subarray((y + row) * 512 + x, (y + row) * 512 + x + width))));
 }
 
 export function bootToFinder(firmware: RomImage, name: string, disk: Buffer, { writable = false } = {}) {

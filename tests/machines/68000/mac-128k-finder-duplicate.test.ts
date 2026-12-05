@@ -1,52 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { renderMac128kScreen } from "../../../src/machines/68000/mac-128k/board.js";
-import { queueMacButton } from "../../../site/interactive/mac128k-pointer.js";
+import { allocationMap, copyEntry, nameAt, readFork, sourceEntry, volumeCounts } from "./mac-128k-mfs.js";
+import { verifyFinderTrash } from "./mac-128k-finder-trash.js";
 import type { Mac128kSession } from "../../../site/interactive/mac128k-session.js";
-import { advance, bootToFinder, click, reach } from "./mac-128k-lab.js";
-import { macSession, originalFirmware, sha256, systemDisk, systemMedia } from "./mac-128k-session.js";
-
-const sourceEntry = 0x83a, copyEntry = 0x9b0; // Both entries fit in directory sector 4.
-const mdb = 2 * 512;
-
-function nameAt(image: Buffer, entry: number) {
-  return image.subarray(entry + 51, entry + 51 + image[entry + 50]!).toString("latin1");
-}
-
-// File count, next file number and free allocation blocks in the master directory block.
-function volumeCounts(disk: Buffer) {
-  return [disk.readUInt16BE(mdb + 12), disk.readUInt32BE(mdb + 30), disk.readUInt16BE(mdb + 34)];
-}
-
-/** Follow the packed 12-bit MFS links on the exported medium, independently of the guest File Manager. */
-function readFork(image: Buffer, entry: number, fork: "data" | "resource") {
-  const descriptor = entry + (fork === "data" ? 22 : 32);
-  const length = image.readUInt32BE(descriptor + 2), allocated = image.readUInt32BE(descriptor + 6);
-  const blockSize = image.readUInt32BE(mdb + 20), firstSector = image.readUInt16BE(mdb + 28);
-  const allocationCount = image.readUInt16BE(mdb + 18);
-  const blocks: number[] = [], parts: Buffer[] = [];
-  let block = image.readUInt16BE(descriptor);
-  while (block !== 1) { // 1 terminates an allocated chain. Both forks of System are nonempty.
-    assert.ok(block >= 2 && block < allocationCount + 2 && !blocks.includes(block), `Invalid MFS link ${block}`);
-    blocks.push(block);
-    const index = block - 2, start = firstSector * 512 + index * blockSize;
-    parts.push(image.subarray(start, start + blockSize));
-    const pair = image.readUInt16BE(mdb + 64 + Math.floor(3 * index / 2));
-    block = index % 2 ? pair & 0xfff : pair >>> 4;
-  }
-  assert.equal(allocated, blocks.length * blockSize);
-  assert.ok(length <= allocated);
-  return { blocks, bytes: Buffer.concat(parts).subarray(0, length) };
-}
-
-function drag(lab: Mac128kSession, x: number, y: number, toX: number, toY: number) {
-  queueMacButton(lab.pointer, { x, y }, true);
-  advance(lab, 400_000);
-  lab.pointer.target = { x: toX, y: toY };
-  advance(lab, 550_000);
-  queueMacButton(lab.pointer, lab.pointer.target, false);
-  advance(lab, 800_000);
-}
+import { advance, bootToFinder, click, drag, reach, screenRegion } from "./mac-128k-lab.js";
+import { macSession, originalFirmware, systemDisk, systemMedia } from "./mac-128k-session.js";
 
 function duplicateSystem(lab: Mac128kSession, image: Buffer) {
   advance(lab, 400_000);
@@ -93,13 +51,13 @@ function duplicateSystem(lab: Mac128kSession, image: Buffer) {
   const flushed = Buffer.from(lab.board!.iwm.exportImage());
   assert.deepEqual(volumeCounts(flushed), [8, 9, 37]);
   assert.equal(flushed.readUInt16BE(copyEntry + 32), 224);
-  assert.deepEqual(flushed.subarray(mdb + 64, mdb + 64 + map.length), map);
+  assert.deepEqual(allocationMap(flushed), map);
   assert.equal(reach(lab, 0xd0bc).d0, 0); // Finder has also flushed its desktop information.
   reach(lab, 0x6570);
 }
 
 test("Finder duplicates both System forks into new MFS blocks and shows both files after a cold boot of the export",
-  systemMedia, async () => {
+  systemMedia, async t => {
     const image = systemDisk(), firmware = await originalFirmware();
     const lab = bootToFinder(firmware, "system1.img", image, { writable: true });
     duplicateSystem(lab, image);
@@ -111,19 +69,14 @@ test("Finder duplicates both System forks into new MFS blocks and shows both fil
       assert.deepEqual([exported[entry]! & 0x80, nameAt(exported, entry), exported.readUInt32BE(entry + 18),
         exported.toString("ascii", entry + 2, entry + 10)], [0x80, name, number, "ZSYSMACS"]);
     }
-    const fresh = bootToFinder(firmware, "system1-finder-duplicate.img", exported);
+    const fresh = bootToFinder(firmware, "system1-finder-duplicate.img", exported, { writable: true });
     advance(fresh, 1_000_000);
     // Finder restores the two open windows. Enlarge System Folder to expose the second row of icons.
-    drag(fresh, 413, 171, 485, 298);
+    drag(fresh, 413, 171, 413, 268);
     advance(fresh, 400_000);
-    const pixels = renderMac128kScreen(fresh.board!);
-    function label(x: number, y: number, width: number, height: number) {
-      return sha256(Buffer.concat(Array.from({ length: height }, (_, row) =>
-        pixels.subarray((y + row) * 512 + x, (y + row) * 512 + x + width))));
-    }
-    assert.equal(label(29, 146, 40, 13), "0c64ddac91f0549d7025be9df678a185fb176795b1886e5017d3222c04e2ebac", "System");
-    assert.equal(label(12, 211, 77, 11), "4aac17f05cb7b8843831dfd6218a40af37204a08bcd79cafc738ff8945c90027", "Copy of System");
-    assert.equal(label(14, 84, 52, 13), "156b1e3373ea77a52eac9052dabb71666c06b4d46205c9269605109261e97a10", "7 items");
+    assert.equal(screenRegion(fresh, 29, 146, 40, 13), "0c64ddac91f0549d7025be9df678a185fb176795b1886e5017d3222c04e2ebac", "System");
+    assert.equal(screenRegion(fresh, 12, 211, 77, 11), "4aac17f05cb7b8843831dfd6218a40af37204a08bcd79cafc738ff8945c90027", "Copy of System");
+    assert.equal(screenRegion(fresh, 14, 84, 52, 13), "156b1e3373ea77a52eac9052dabb71666c06b4d46205c9269605109261e97a10", "7 items");
 
     const mounted = Buffer.from(fresh.board!.iwm.exportImage());
     assert.deepEqual(mounted, exported);
@@ -138,5 +91,7 @@ test("Finder duplicates both System forks into new MFS blocks and shows both fil
         assert.deepEqual(bytes, expected);
       }
     }
+    await t.test("Empty Trash releases the copy’s blocks and the original System survives a fresh boot", () =>
+      verifyFinderTrash(fresh, exported, image));
     assert.deepEqual(image, systemDisk());
   });

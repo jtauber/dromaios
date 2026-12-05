@@ -452,6 +452,10 @@ an interrupt or exception entry if one is due.
 | Create the file copy | Finder RAM | `$00CB68` | `A0 08` | Finder calls `_Create`. A0 points to the parameter block. Its name pointer at +18 identifies the new file. |
 | Flush the copied file | Finder RAM | `$00CB42` | `A0 13` | Finder has copied both forks. The File Manager still holds the new allocation map in RAM. This `_FlushVol` writes it to System Disk. |
 | Finish the desktop flush | Finder RAM | `$00D0BC` | `61 00 F8 C6` | Finder has returned from `_FlushVol` after updating its desktop information. D0 is zero on success. Export the disk here. |
+| Delete the trashed file | Finder RAM | `$00D724` | `A0 09` | Empty Trash calls `_Delete`. The parameter block at A0 identifies the file by name (+18) and volume (+22). |
+| Store an allocation link | ROM | `$404B1A` | `25 86 00 00` | During deletion D3.W is the allocation block being freed. Step the longword store to clear its packed 12-bit link in the RAM map. |
+| Return from file deletion | Finder RAM | `$00D726` | `3D 40 00 0E` | D0 holds the File Manager result. The ROM has updated its allocation map and cached directory sector in RAM. |
+| Finish the Trash flush | Finder RAM | `$00D09A` | `28 54` | The Sony driver has written the directory and allocation map. D0 is zero on success. Export the disk at this stop. |
 
 The Disassembly panel reads the queue tail from guest RAM. Run to the first
 pair of stops again and the release appears as kind 2 (mouseUp).
@@ -706,6 +710,41 @@ Enlarge it to see both names.
 The [duplicate-file acceptance](../../../tests/machines/68000/mac-128k-finder-duplicate.test.ts)
 checks the rendered labels and follows all four allocation chains on the
 newly booted disk, comparing each fork byte for byte with the original image.
+
+## When does the Trash free the blocks?
+
+Insert the preceding walkthrough’s exported disk, choose **Make writable copy**,
+and boot it. Drag the bottom-right corner of System Folder down far enough
+to see **Copy of System**. Leave the Trash icon visible. Drag the copy to the
+Trash, then double-click the Trash. Its window shows **Copy of System** and
+**1 item**. System Folder now shows **6 items**, and available space still
+reads **37K**. Close the Trash window. At this point an export matches the
+starting image byte for byte. File 8 still owns blocks 219–223 and 224–358.
+
+1. Pause and run to **Delete the trashed file**. Choose **Special → Empty
+   Trash**. At `$00D724` Finder passes `_Delete` the name **Copy of System**
+   and volume reference `$FFFF`.
+2. Run to **Store an allocation link**. On the first visit D3.W is `$00DB`
+   (block 219). At `$1578` the ROM changes `00 10 DC 0D` to `00 10 00 0D`.
+   The link to block 220 is now zero, the MFS code for free.
+   The surrounding bits belong to other blocks. The store runs five times
+   for the data fork and 135 times for the resource fork.
+3. Run to **Return from file deletion**. D0 is zero. The volume control block
+   in RAM reports seven files and 177 free blocks. The File Manager has cleared
+   the copy’s directory entry at `$13DC` in its sector buffer. The buffer’s
+   sector word is `$8004`, marking sector 4 for writing. The mounted image
+   still has an active entry at `$09B0` and only 37 free blocks.
+4. Run to **Finish the Trash flush**. Finder’s `_FlushVol` at `$00D098`
+   sent three 512-byte writes to the Sony driver. It wrote directory sector 4
+   first, then sectors 2 and 3 with the volume header and allocation map. The next
+   file number remains 9. The 140 released blocks keep their old payload
+   bytes until MFS allocates and writes them again.
+
+Choose **Export disk**, insert the download, and use **Fresh power-on** and
+**Run**. Finder restores System Folder with six items, including **System**,
+and reports **181K available**. The [Trash acceptance](../../../tests/machines/68000/mac-128k-finder-trash.ts)
+checks each released link, the directory write, and the cold-booted original’s
+4,608 data bytes and 137,728 resource bytes against the original System Disk.
 
 ## Reproducing the boot
 
