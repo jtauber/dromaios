@@ -1,25 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { RomImage } from "../../../src/machines/rom-image.js";
-import { Mac128kSession } from "../../../site/interactive/mac128k-session.js";
-import { checkPageTwo, checkPageWrite, clickCloseBox, openNotePad, reach, typeHello } from "./mac-128k-note-pad.js";
+import { bootToFinder, reach } from "./mac-128k-lab.js";
+import { checkPageTwo, checkPageWrite, clickCloseBox, openNotePad, typeHello } from "./mac-128k-note-pad.js";
 import { macSession, originalFirmware, systemDisk, systemMedia } from "./mac-128k-session.js";
-
-function coldBoot(firmware: RomImage, disk: Buffer, writable: boolean) {
-  const lab = new Mac128kSession();
-  lab.rom = { name: "mac128.rom", image: firmware };
-  lab.mount({ name: writable ? "system1.img" : "system1-saved.img", bytes: disk });
-  if (writable) lab.disk!.medium.enableWrites();
-  lab.powerOn();
-  reach(lab, 0xe2ae, 20_000_000); // Finder draws its menu bar.
-  reach(lab, 0x6570, 12_000_000); // First return from GetNextEvent.
-  return lab;
-}
 
 test("Note Pad saves page two through the File Manager and displays it from the exported disk on a fresh Macintosh",
   systemMedia, async () => {
     const disk = systemDisk(), firmware = await originalFirmware();
-    const lab = coldBoot(firmware, disk, true);
+    const lab = bootToFinder(firmware, "system1.img", disk, { writable: true });
     const { word, long, bytes } = macSession(lab.board!);
     const pad = openNotePad(lab, disk, true);
     const { driver, start, cache } = pad;
@@ -78,7 +66,7 @@ test("Note Pad saves page two through the File Manager and displays it from the 
     assert.deepEqual(lab.board!.iwm.disk?.snapshotTags(), saved.hardware.iwm.tags);
     assert.deepEqual(Buffer.from(lab.board!.iwm.exportImage()), exported);
 
-    const fresh = coldBoot(firmware, exported, false);
+    const fresh = bootToFinder(firmware, "system1-saved.img", exported);
     openNotePad(fresh, exported, false); // Reads both pages from the newly mounted image.
     checkPageTwo(fresh, true);
   });

@@ -3,23 +3,9 @@ import { renderMac128kScreen } from "../../../src/machines/68000/mac-128k/board.
 import { idlePointer, queueMacButton } from "../../../site/interactive/mac128k-pointer.js";
 import { Mac128kSession } from "../../../site/interactive/mac128k-session.js";
 import { macSession, sha256, type BootSession } from "./mac-128k-session.js";
+import { advance, click, reach } from "./mac-128k-lab.js";
 
 type Step = ReturnType<Mac128kSession["step"]>;
-
-function advance(lab: Mac128kSession, count: number, observe?: (record: Step) => void) {
-  for (let i = 0; i < count; i++) {
-    const record = lab.step();
-    observe?.(record);
-  }
-}
-
-export function reach(lab: Mac128kSession, pc: number, limit = 5_000_000) {
-  for (let i = 0; i < limit; i++) {
-    const record = lab.step();
-    if (record.after.pc === pc) return record.after;
-  }
-  assert.fail(`Note Pad did not reach $${pc.toString(16)}`);
-}
 
 function findFileInfo(lab: Mac128kSession, long: (at: number) => number, name: (at: number) => string) {
   for (let i = 0; i < 5_000_000; i++) {
@@ -28,11 +14,6 @@ function findFileInfo(lab: Mac128kSession, long: (at: number) => number, name: (
       && name(long(before.a0 + 18) & 0xffffff) === "Note Pad File") return before;
   }
   assert.fail("The accessory did not look up Note Pad File");
-}
-
-function click(lab: Mac128kSession, x: number, y: number) {
-  queueMacButton(lab.pointer, { x, y }, true);
-  queueMacButton(lab.pointer, { x, y }, false);
 }
 
 export function openNotePad(lab: Mac128kSession, disk: Buffer, writable: boolean) {

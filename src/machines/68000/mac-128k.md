@@ -449,6 +449,9 @@ an interrupt or exception entry if one is due.
 | Read keyboard menu choice | Finder RAM | `$006896` | `2D 5F FF FA` | Stack (A7) shows the menu and item returned by MenuKey. On the original disk Command-I gives $00020003 (File, Get Info) and Command-O gives zero. |
 | Read drive write protection | ROM | `$401874` | `5A F1 10 02` | During the first boot read, the Sony driver has sampled /WRTPRT. D0.B is $3F. Step the SPL to record $FF for a protected disk. |
 | Check volume write protection | ROM | `$403ED2` | `4A 2A 00 13` | The File Manager tests bit 7 of the byte at A2+19. Step the test and the BMI. A set bit returns the hardware write-protection error already in D0 (−44). |
+| Create the file copy | Finder RAM | `$00CB68` | `A0 08` | Finder calls `_Create`. A0 points to the parameter block. Its name pointer at +18 identifies the new file. |
+| Flush the copied file | Finder RAM | `$00CB42` | `A0 13` | Finder has copied both forks. The File Manager still holds the new allocation map in RAM. This `_FlushVol` writes it to System Disk. |
+| Finish the desktop flush | Finder RAM | `$00D0BC` | `61 00 F8 C6` | Finder has returned from `_FlushVol` after updating its desktop information. D0 is zero on success. Export the disk here. |
 
 The Disassembly panel reads the queue tail from guest RAM. Run to the first
 pair of stops again and the release appears as kind 2 (mouseUp).
@@ -653,6 +656,56 @@ pause, and choose **Export disk**. Insert the downloaded `system1-saved.img`
 and choose **Fresh power-on**. Open Note Pad and turn to page two again.
 A checkpoint also remembers the disk’s write permission, sector tags and
 any write still in progress. The raw export contains the committed sector payloads.
+
+## Duplicating System in Finder
+
+Boot a writable copy of the original System Disk. Double-click **System Disk**,
+then **System Folder**. Drag the folder’s title bar up so its contents are in
+view. Select **System** and choose **File → Duplicate** (Command-D). Finder
+names the seventh item **Copy of System**. Enlarge the window with the
+bottom-right size box to see the second row of icons.
+
+System gives the copy operation two different jobs. Its data fork is
+4,608 bytes. Its resource fork is 137,728 bytes and includes the resources
+the Macintosh used during startup. Finder copies both through the ROM File
+Manager, using a buffer small enough to fit in the 128K machine.
+
+| Finder instruction | What to follow |
+| --- | --- |
+| `$00CB68` · `_Create` | Finder has read the source data fork. Its parameter block now names **Copy of System**. The call returns zero. The new MFS directory entry receives file number 8. |
+| `$00CBD4` · `_Write` | Finder writes all 4,608 data bytes in one call. The Sony drive writes logical sectors 450–458. At this point the master directory block on disk still reports seven files. |
+| `$00CB7C` · `_OpenRF` | Finder opens the resource fork of **System**, then that of **Copy of System**. It returns to the same `_Write` instruction ten times with 13,312 bytes and once with the final 4,608. |
+| `$00CB42`, `$00D0BA` · `_FlushVol` | Finder flushes the file copy, then its desktop information. The exported volume records eight files, next file number 9, and 37 free allocation blocks, down from 177. |
+
+Just before the first flush, the on-disk entry already names **Copy of System**
+and points to data block 219, but its resource-fork pointer is still zero.
+In RAM the volume control block at `$11BC` already counts eight files and
+holds a pointer to the 587-byte allocation map at `$1434`. When the flush
+returns at `$00CB44`, that map matches the bytes in disk sectors 2 and 3,
+and the directory entry points to resource block 224.
+
+Both directory entries are in logical sector 4. **System** is file 2 at
+image offset `$083A`. **Copy of System** is file 8 at `$09B0`. Both have
+type `ZSYS` and creator `MACS`. Each entry gives the first allocation
+block and length of each fork. To find the subsequent blocks, follow the
+packed 12-bit links starting at image offset `$0440`. A link of 1 ends the
+chain. On this 400 KiB image each allocation block spans two 512-byte sectors.
+
+| Fork | Logical bytes | System allocation chain | Copy of System allocation chain |
+| --- | ---: | --- | --- |
+| Data | 4,608 | 7 through 11 | 219 through 223 |
+| Resource | 137,728 | 12 through 146 | 224 through 358 |
+
+To replay the sequence, pause with **System** selected, run to **Create the
+file copy**, and press Command-D. From that stop, run to **Flush the copied
+file**, then **Finish the desktop flush**. If the long copy reaches the
+laboratory’s instruction limit, choose **Run to stop** again to continue.
+At the last stop choose **Export disk**. Insert the download and choose
+**Fresh power-on**, then **Run**. Finder restores the seven-item System Folder.
+Enlarge it to see both names.
+The [duplicate-file acceptance](../../../tests/machines/68000/mac-128k-finder-duplicate.test.ts)
+checks the rendered labels and follows all four allocation chains on the
+newly booted disk, comparing each fork byte for byte with the original image.
 
 ## Reproducing the boot
 
