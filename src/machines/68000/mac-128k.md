@@ -804,8 +804,11 @@ The address in **Inspect pixel** opens **Memory** at the selected screen
 byte. Memory shows the 128 KiB physical RAM bank, including during the ROM
 overlay. **Watch writes** stops after a CPU instruction or interrupt entry
 stores to the selected byte through any RAM mirror. Storing the same value
-also stops. One byte can be watched at a time. Select its address and toggle
-**Watch writes** again to clear it.
+also stops. **Watch reads** follows CPU data reads, including PC-relative
+operands, stack bytes and exception vectors. Fetching an opcode or extension
+word runs through. You can watch one byte for reads and one for writes.
+Each watch survives checkpoint restore. Select its address and toggle the
+same button again to clear it.
 
 1. Click **$01C312** in the pixel readout. In the Memory header enter
    **$01473E**, press Return and choose **Watch writes**. Restore **Blank
@@ -814,15 +817,16 @@ also stops. One byte can be watched at a time. Select its address and toggle
    QuickDraw’s **`$406DAA  OR.W D6,(A4)`** in ROM. A4 points to `$01473E`.
    The low word of D6 is `$8000`, so the store sets bit 7 of the first
    byte, **`$00 → $80`**. The screen readout still shows a white dot.
-3. Choose **Run until this pixel changes** to follow the *same* pencil
-   press. At the stop, Disassembly shows two consecutive instructions.
-   **`$00A9E0  MOVEM.L (A0),D0-D7/A2-A6`** read one 52-byte row from
-   A0 (`$014736`). D0 and D1 took the first eight bytes. D2 took the
-   next four, `80 00 00 00` at `$01473E`, giving **D2 = `$80000000`**.
-   **`$00A9E4  MOVEM.L D0-D7/A2-A6,(A1)`** copied that row to the
-   screen starting at A1 (`$01C30A`). The high byte of D2 landed eight
-   bytes later at **`$01C312`**. The pixel readout now shows bit 7 set
-   and the dot black.
+3. Keep **$01473E** selected, choose **Watch reads**, then **Run**. The same
+   pencil press now stops just after **`$00A9E0  MOVEM.L (A0),D0-D7/A2-A6`**.
+   MacPaint read one 52-byte row from A0 (`$014736`). D0 and D1 took the
+   first eight bytes. D2 took the next four, `80 00 00 00` at `$01473E`.
+   Registers shows **D2 = `$80000000`**. The next PC is `$00A9E4`, and
+   Inspect pixel still shows **`$01C312 = $00`**, white.
+4. Choose **Step** once. **`$00A9E4  MOVEM.L D0-D7/A2-A6,(A1)`** copies
+   that row to the screen starting at A1 (`$01C30A`). Eight bytes later,
+   at **`$01C312`**, the high byte of D2 changes **`$00 → $80`**.
+   Bit 7 is set, the dot is black, and the next PC is `$00A9E8`.
 
 ## Saving and reopening Pencil Test
 

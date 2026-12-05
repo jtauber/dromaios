@@ -5,6 +5,9 @@ import type { MemoryAccess, RecordedMemory } from "./memory-access.ts";
 import type { WordMemory, WordMemoryFault } from "./word-execution.ts";
 import type { WordBusFault } from "./word-events.ts";
 
+/** A completed CPU data read, including PC-relative operands and exception vectors. */
+export type DataReadObserver = (physicalAddress: number, value: number) => void;
+
 // Only explicit connection results create this private unwinding signal. Host throws propagate.
 class BusFault implements WordMemoryFault {
   constructor(readonly operation: WordMemoryFault["operation"], readonly address: number, readonly programSpace: boolean) {}
@@ -20,7 +23,7 @@ export function busFaultRecord(error: unknown): Omit<WordBusFault, "programSpace
 /** Logical faults retain their address space; completed transfers record projected bus addresses. */
 export function wordMemory(connection: MemoryConnection, physicalBits: number, logicalBits: number) {
   const physicalMask = 2 ** physicalBits - 1, logicalMask = 2 ** logicalBits - 1;
-  return (onAccess?: (access: MemoryAccess) => void): RecordedMemory & WordMemory => {
+  return (onAccess?: (access: MemoryAccess) => void, onDataRead?: DataReadObserver): RecordedMemory & WordMemory => {
     const failed = Symbol("failed memory transfer");
     const { accesses, readByte, writeByte } = recordMemory({
       read: address => {
@@ -35,6 +38,11 @@ export function wordMemory(connection: MemoryConnection, physicalBits: number, l
         if (result !== undefined) throw new TypeError("A successful memory write must return nothing.");
       },
     }, onAccess);
+    const readData = onDataRead ? (physical: number) => {
+      const value = readByte(physical);
+      onDataRead(physical, value);
+      return value;
+    } : readByte;
     const transfer = <T>(address: number, operation: WordMemoryFault["operation"], programSpace: boolean, run: (physical: number) => T): T => {
       try { return run((address & physicalMask) >>> 0); }
       catch (error) {
@@ -45,8 +53,8 @@ export function wordMemory(connection: MemoryConnection, physicalBits: number, l
     return {
       accesses,
       fetchByte: address => transfer(address, "fetch", true, readByte),
-      readProgramByte: address => transfer(address, "read", true, readByte),
-      readByte: address => transfer(address, "read", false, readByte),
+      readProgramByte: address => transfer(address, "read", true, readData),
+      readByte: address => transfer(address, "read", false, readData),
       writeByte: (address, value) => transfer(address, "write", false, physical => writeByte(physical, value)),
     };
   };

@@ -1,6 +1,7 @@
 import type { RomImage } from "../../rom-image.ts";
 import { create68000Mac128k } from "../../generated/68000/mac-128k.ts";
 import { checkUnsigned } from "../../../components/validation.ts";
+import type { DataReadObserver } from "../../../components/cpus/word-memory.ts";
 
 export type Mac128k = ReturnType<typeof create68000Mac128k>;
 
@@ -22,16 +23,16 @@ export function moveMac128kMouse(machine: Mac128k, direction: "left" | "right" |
 }
 
 /** Sample interrupt requests at an instruction boundary, highest priority first. */
-export function stepMac128k(machine: Mac128k) {
+export function stepMac128k(machine: Mac128k, onDataRead?: DataReadObserver) {
   machine.via.tickTimer2();
   machine.via.tickShift();
   machine.iwm.advance(machine.ram, machine.via);
   const level = machine.scc.irq() ? 2 : machine.via.irq() ? 1 : 0;
   if (level) {
-    const entry = machine.cpu.interrupt(level, () => "autovector");
+    const entry = machine.cpu.interrupt(level, () => "autovector", onDataRead);
     if (entry.outcome !== "ignored") return entry;
   }
-  return machine.cpu.step();
+  return machine.cpu.step(onDataRead);
 }
 
 const screenWidth = 512, screenHeight = 342;

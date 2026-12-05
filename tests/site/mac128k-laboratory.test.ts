@@ -3,9 +3,10 @@ import { test } from "node:test";
 import { create68000Mac128k } from "../../src/machines/generated/68000/mac-128k.js";
 import { restoreMac128k } from "../../src/machines/68000/mac-128k/checkpoint.js";
 import { Mac400kDisk } from "../../src/components/devices/mac-400k-disk.js";
-import { inspectMacPixel, renderMac128kScreen } from "../../src/machines/68000/mac-128k/board.js";
+import { inspectMacPixel, renderMac128kScreen, stepMac128k } from "../../src/machines/68000/mac-128k/board.js";
 import { watchMacPixel } from "../../site/interactive/mac128k-pixel.js";
 import { createRamWriteCapture } from "../../site/interactive/ram-write-capture.js";
+import { createMacMemoryWatches } from "../../site/interactive/mac128k-memory-watches.js";
 import { parseMemoryAddress } from "../../site/interactive/memory-window.js";
 import { advanceMacPointer, checkPointer, idlePointer, queueMacButton } from "../../site/interactive/mac128k-pointer.js";
 import { readMacDisk } from "../../site/interactive/mac128k-session.js";
@@ -14,6 +15,45 @@ import { macWorkspaceKey, migrateMacWorkspace } from "../../site/interactive/mac
 import { decodeWorkspaceState, encodeWorkspaceState } from "../../site/interactive/workspace/state.js";
 import { groups } from "../../site/interactive/workspace/layout.js";
 import { memoryStorage } from "../helpers/browser-storage.js";
+
+test("the read watch distinguishes operand reads from fetches and resolves RAM at the time of the transfer", () => {
+  const initial = create68000Mac128k({ firmware: null }).snapshot();
+  const board = restoreMac128k(null, { ...initial, cpu: { ...initial.cpu, pc: 0x600100, a0: 0x620102 } });
+  board.via.write(1, 0x10); board.via.write(3, 0x10); // Drive the ROM overlay high.
+  [
+    0x30, 0x3c, 0xaa, 0x55,             // MOVE.W #$AA55,D0 (fetch the watched byte).
+    0x11, 0xd0, 0x03, 0x00,             // MOVE.B (A0),$0300.W (read before fetching the destination extension).
+    0x10, 0x38, 0x01, 0x02,             // MOVE.B $0102.W,D0 (same offset in ROM).
+    0x10, 0x3a, 0xff, 0xf4,             // MOVE.B -12(PC),D0 (read the immediate again, as data).
+    0x13, 0xd0, 0x00, 0xef, 0xff, 0xfe, // MOVE.B (A0),$EFFFFE.L (the store switches out the overlay).
+  ].forEach((value, i) => board.ram.write(0x100 + i, value));
+  const watches = createMacMemoryWatches(() => board);
+  watches.toggle("read", 0x102);
+  const step = () => watches.capture(onRead => board.cpu.step(onRead));
+  const mirror = { address: 0x102, busAddress: 0x620102, value: 0xaa };
+  assert.equal(step().read, undefined);
+  assert.deepEqual(step().read, mirror);
+  assert.equal(step().read, undefined);
+  assert.deepEqual(step().read, { ...mirror, busAddress: 0x600102 });
+  assert.deepEqual(step().read, mirror);
+  assert.equal(board.via.overlay(), false);
+});
+
+test("a vertical blank can hit a RAM vector read and a stack write on the same boundary", () => {
+  const initial = create68000Mac128k({ firmware: null }).snapshot();
+  const board = restoreMac128k(null, { ...initial, cpu: { ...initial.cpu, pc: 0x200, ssp: 0x1000, interruptMask: 0 } });
+  board.via.write(1, 0); board.via.write(3, 0x10);
+  board.ram.write(0x66, 0x42); // Level 1 autovector at $64 points to $004200.
+  board.via.write(14, 0x82); board.via.verticalBlank();
+  const watches = createMacMemoryWatches(() => board);
+  watches.toggle("read", 0x66); watches.toggle("write", 0xffe);
+  const { record, read, write } = watches.capture(onRead => stepMac128k(board, onRead));
+  assert.equal(record.outcome, "accepted");
+  assert.equal(record.instruction, null);
+  assert.equal(record.after.pc, 0x4200);
+  assert.deepEqual(read, { address: 0x66, busAddress: 0x66, value: 0x42 });
+  assert.deepEqual(write, { address: 0xffe, before: 0, after: 2 });
+});
 
 test("the Macintosh RAM watch follows the physical byte through the overlay and its mirrors", () => {
   const board = create68000Mac128k({ firmware: null });

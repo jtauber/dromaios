@@ -18,7 +18,8 @@ import { macDisassembly, macRegisters } from "./mac128k-inspector-view.js";
 import { describeMacPixelChange, watchMacPixel } from "./mac128k-pixel.js";
 import { createMacPixelInspector } from "./mac128k-pixel-view.js";
 import { createMacMemoryView } from "./mac128k-memory-view.js";
-import { createRamWriteCapture } from "./ram-write-capture.js";
+import { createMacMemoryWatches } from "./mac128k-memory-watches.js";
+import type { DataReadObserver } from "../../src/components/cpus/word-memory.js";
 import { macBoundaryText, macStorage, macStopMatches, type MacLabStop } from "./mac128k-inspection.js";
 import { hex } from "./hex.js";
 import { macLayout, macWorkspaceKey, migrateMacWorkspace } from "./mac128k-workspace.js";
@@ -59,22 +60,30 @@ function mount(root: HTMLElement): void {
   let latest: ReturnType<Mac128kSession["step"]> | undefined;
   const currentCpu = () => latest?.after ?? session.board!.cpu.snapshot();
   const location = () => macStorage(session.board!, currentCpu().physicalPc);
-  const writes = createRamWriteCapture(() => session.board!.ram);
-  const memory = createMacMemoryView(at("mac-memory"), writes.watch);
-  const advance = () => session.step();
+  const watches = createMacMemoryWatches(() => session.board!);
+  const memory = createMacMemoryView(at("mac-memory"), watches);
+  const advance = (onRead?: DataReadObserver) => session.step(onRead);
   let pixelWatch: ReturnType<typeof watchMacPixel> | undefined;
   const execution = createExecutionController({
     step() {
-      const captured = writes.armed ? writes.capture(advance) : undefined;
-      latest = captured?.record ?? advance();
+      const { record, read, write } = watches.capture(advance);
+      latest = record;
       debug.observeBoundary();
       const change = pixelWatch?.observe();
       const pixelDetail = change && describeMacPixelChange(change, latest, names);
-      const write = captured?.write;
-      if (write) {
-        const detail = `RAM $${hex(write.address, 6)} · $${hex(write.before, 2)} → $${hex(write.after, 2)} · ${macBoundaryText(latest, names)}`;
-        memory.showHit(detail);
-        debug.watchpoint(location(), pixelDetail ? `${detail} · ${pixelDetail}` : detail);
+      if (read || write) {
+        const operation = macBoundaryText(record, names), details: string[] = [];
+        if (read) {
+          const mirror = read.busAddress === read.address ? "" : ` via $${hex(read.busAddress, 6)}`;
+          const detail = `Read RAM $${hex(read.address, 6)}${mirror} = $${hex(read.value, 2)}`;
+          memory.showHit("read", `${detail} · ${operation}`); details.push(detail);
+        }
+        if (write) {
+          const detail = `RAM $${hex(write.address, 6)} · $${hex(write.before, 2)} → $${hex(write.after, 2)}`;
+          memory.showHit("write", `${detail} · ${operation}`); details.push(detail);
+        }
+        details.push(pixelDetail ?? operation);
+        debug.watchpoint(location(), details.join(" · "));
         pixelWatch = undefined;
       } else if (pixelDetail) { debug.event(location(), pixelDetail); pixelWatch = undefined; }
       return latest;

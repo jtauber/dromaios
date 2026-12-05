@@ -3,6 +3,7 @@ import { Mac400kDisk } from "../../src/components/devices/mac-400k-disk.js";
 import { powerOnMac128k, stepMac128k, type Mac128k } from "../../src/machines/68000/mac-128k/board.js";
 import { restoreMac128k } from "../../src/machines/68000/mac-128k/checkpoint.js";
 import type { RomFile } from "./rom-file.js";
+import type { DataReadObserver } from "../../src/components/cpus/word-memory.js";
 import { advanceMacPointer, checkPointer, idlePointer, type MacPointerState } from "./mac128k-pointer.js";
 
 interface MacDisk { readonly name: string; readonly bytes: Uint8Array }
@@ -47,12 +48,12 @@ export class Mac128kSession {
     this.disk = undefined;
   }
 
-  step() {
+  step(onDataRead?: DataReadObserver) {
     const board = this.board!;
     this.#phase = (this.#phase + 1) % 10_000;
     if (this.pointer.target || this.pointer.edges.length) advanceMacPointer(board, this.pointer, this.#phase);
     if (!this.#phase) board.via.verticalBlank();
-    const record = stepMac128k(board);
+    const record = stepMac128k(board, onDataRead);
     if (record.outcome === "halted") throw new Error(`The 68000 halted at $${record.after.pc.toString(16).toUpperCase()}.`);
     return record;
   }

@@ -58,8 +58,10 @@
         <div class="lab-memory-scroll" data-memory-scroll tabindex="0" role="region" aria-label="Macintosh RAM">
           <div class="lab-memory-space" data-memory-space><pre data-memory-output></pre></div>
         </div>
-        <div class="basic-controls"><button type="button" data-memory-watch-writes disabled aria-pressed="false" title="Stop after a store to the selected physical RAM byte">Watch writes</button>
+        <div class="basic-controls"><button type="button" data-memory-watch-reads disabled aria-pressed="false" title="Stop after the CPU reads the selected RAM byte as data">Watch reads</button>
+          <button type="button" data-memory-watch-writes disabled aria-pressed="false" title="Stop after a store to the selected physical RAM byte">Watch writes</button>
           <span class="lab-hint" data-memory-watch-address></span></div>
+        <p class="basic-readout" data-memory-read-hit role="status" hidden></p>
         <p class="basic-readout" data-memory-write-hit role="status" hidden></p>
         <p class="lab-hint">Physical RAM $000000–$01FFFF · updates when paused</p>
       </div>

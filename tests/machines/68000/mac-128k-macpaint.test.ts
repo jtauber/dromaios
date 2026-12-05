@@ -5,7 +5,7 @@ import { renderMac128kScreen } from "../../../src/machines/68000/mac-128k/board.
 import { Mac128kSession } from "../../../site/interactive/mac128k-session.js";
 import { queueMacButton } from "../../../site/interactive/mac128k-pointer.js";
 import { watchMacPixel } from "../../../site/interactive/mac128k-pixel.js";
-import { createRamWriteCapture } from "../../../site/interactive/ram-write-capture.js";
+import { createMacMemoryWatches, type MacWatchMode } from "../../../site/interactive/mac128k-memory-watches.js";
 import { advance, bootToFinder, click, drag, reach } from "./mac-128k-lab.js";
 import { nameAt, readFork } from "./mac-128k-mfs.js";
 import { macSession, originalFirmware, sha256 } from "./mac-128k-session.js";
@@ -129,48 +129,51 @@ test("Finder launches MacPaint and a pencil drag changes exactly 17 pixels on th
     const replay = new Mac128kSession();
     replay.rom = lab.rom!;
     replay.powerOn();
-    const writes = createRamWriteCapture(() => replay.board!.ram);
+    const watches = createMacMemoryWatches(() => replay.board!);
     const source = base + 64 * stride + 8;
     assert.equal(source, 0x1473e);
-    writes.watch([source]);
+    watches.toggle("write", source);
     replay.restore(blank);
-    const watch = watchMacPixel(replay.board!, 144, 112);
+    const pixel = watchMacPixel(replay.board!, 144, 112);
     queueMacButton(replay.pointer, { x: 144, y: 112 }, true);
-    const step = () => replay.step();
-    const trace: number[] = [];
-    for (let i = 0; i < 400_000; i++) {
-      const { record, write } = writes.capture(step);
-      if (write) {
-        assert.deepEqual(write, { address: source, before: 0, after: 0x80 });
-        assert.deepEqual(record.instruction, { address: 0x406daa, bytes: [0x8d, 0x54] }); // OR.W D6,(A4)
-        assert.equal(record.before.a4, source);
-        assert.equal(record.before.d6 & 0xffff, 0x8000);
-        assert.equal(replay.board!.ram.read(0x1c312), 0);
-        trace.push(record.before.pc);
+    function runToWatch(mode: MacWatchMode) {
+      for (let i = 0; i < 400_000; i++) {
+        const boundary = watches.capture(onRead => replay.step(onRead));
+        assert.equal(pixel.observe(), undefined, "the selected pixel stays white until the screen store");
+        if (boundary[mode]) return boundary;
       }
-      if (record.before.pc === 0xa9e0 && record.before.a0 + 8 === source) {
-        assert.deepEqual(record.instruction?.bytes, [0x4c, 0xd0, 0x7c, 0xff]);
-        const loaded: number[] = [];
-        for (const access of record.accesses) {
-          if (access.kind === "read" && access.address >= source && access.address < source + 4) loaded.push(access.value);
-        }
-        assert.deepEqual(loaded, [0x80, 0, 0, 0]);
-        assert.equal(record.after.d2, 0x80000000);
-        trace.push(record.before.pc);
-      }
-      const change = watch.observe();
-      if (!change) continue;
-      assert.deepEqual(change.before, { address: 0x1c312, bit: 7, byte: 0, colour: "white" });
-      assert.deepEqual(change.after, { address: 0x1c312, bit: 7, byte: 0x80, colour: "black" });
-      assert.deepEqual(record.instruction, { address: 0xa9e4, bytes: [0x48, 0xd1, 0x7c, 0xff] });
-      assert.deepEqual([...trace, record.before.pc], [0x406daa, 0xa9e0, 0xa9e4]);
-      assert.equal(record.before.d2, 0x80000000);
-      assert.equal(record.before.a1 + 8, change.after.address);
-      assert.ok(record.accesses.some(a => a.kind === "write" && a.address === 0x1c312 && a.value === 0x80));
-      assert.equal(record.after.pc, 0xa9e8, "stopped after the complete MOVEM.L");
-      return;
+      assert.fail(`The pencil press did not reach the ${mode} watch`);
     }
-    assert.fail("The replay did not light the selected pixel");
+
+    const writer = runToWatch("write");
+    assert.deepEqual(writer.write, { address: source, before: 0, after: 0x80 });
+    assert.deepEqual(writer.record.instruction, { address: 0x406daa, bytes: [0x8d, 0x54] }); // OR.W D6,(A4)
+    assert.equal(writer.record.before.a4, source);
+    assert.equal(writer.record.before.d6 & 0xffff, 0x8000);
+
+    watches.toggle("read", source);
+    const reader = runToWatch("read");
+    assert.deepEqual(reader.read, { address: source, busAddress: source, value: 0x80 });
+    assert.deepEqual(reader.record.instruction, { address: 0xa9e0, bytes: [0x4c, 0xd0, 0x7c, 0xff] });
+    assert.equal(reader.record.before.a0 + 8, source);
+    const loaded: number[] = [];
+    for (const access of reader.record.accesses) {
+      if (access.kind === "read" && access.address >= source && access.address < source + 4) loaded.push(access.value);
+    }
+    assert.deepEqual(loaded, [0x80, 0, 0, 0]);
+    assert.equal(reader.record.after.d2, 0x80000000);
+    assert.equal(reader.record.after.pc, 0xa9e4);
+    assert.equal(replay.board!.ram.read(0x1c312), 0);
+
+    const store = replay.step();
+    assert.deepEqual(store.instruction, { address: 0xa9e4, bytes: [0x48, 0xd1, 0x7c, 0xff] });
+    assert.equal(store.before.a1 + 8, 0x1c312);
+    assert.ok(store.accesses.some(a => a.kind === "write" && a.address === 0x1c312 && a.value === 0x80));
+    assert.equal(store.after.pc, 0xa9e8);
+    assert.deepEqual(pixel.observe(), { x: 144, y: 112,
+      before: { address: 0x1c312, bit: 7, byte: 0, colour: "white" },
+      after: { address: 0x1c312, bit: 7, byte: 0x80, colour: "black" },
+    });
   });
 
   await t.test("Pencil Test contains the stroke in its MFS data fork and opens from Finder after a cold boot", () => {

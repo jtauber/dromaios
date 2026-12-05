@@ -17,7 +17,7 @@ import { createEvents } from "./${module}-events.ts";
 import { createExecution } from "./${module}-execution.ts";
 import { reset } from "./${module}-reset.ts";
 import { sourceReaders } from "./${module}-state.ts";
-import { wordMemory, busFaultFromError, busFaultRecord } from "../word-memory.ts";
+import { wordMemory, busFaultFromError, busFaultRecord, type DataReadObserver } from "../word-memory.ts";
 import { wordRuntime } from "../word-runtime.ts";
 import type { WordAccess, WordInterruptAccess, WordInterruptVector } from "../word-runtime.ts";
 import type { DeviceResetContext } from "../word-execution.ts";
@@ -134,9 +134,9 @@ export class ${name} {
     return { ...state${snapshot.values.length ? ", " + snapshot.values.join(", ") : ""} };
   }
   reset(): ${name}ResetRecord { return this.#execution.reset(); }
-  step(): ${name}StepRecord { return this.#execution.step(); }
-  interrupt(level: ${name}InterruptLevel, acknowledge: () => ${name}InterruptVector): ${name}InterruptRecord {
-    return this.#execution.interrupt(level, acknowledge);
+  step(onDataRead?: DataReadObserver): ${name}StepRecord { return this.#execution.step(onDataRead); }
+  interrupt(level: ${name}InterruptLevel, acknowledge: () => ${name}InterruptVector, onDataRead?: DataReadObserver): ${name}InterruptRecord {
+    return this.#execution.interrupt(level, acknowledge, onDataRead);
   }
 }
 `;
