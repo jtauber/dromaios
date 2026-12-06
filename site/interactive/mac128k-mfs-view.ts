@@ -2,7 +2,7 @@ import type { Mac400kDisk } from "../../src/components/devices/mac-400k-disk.js"
 import { hex } from "./hex.js";
 import { inspectMfs } from "./mfs.js";
 import { createResourceBrowser } from "./mac-resource-view.js";
-import type { MacStack } from "./mac-resources.js";
+import type { MacResourceLocation, MacStack } from "./mac-resources.js";
 
 export function createMacMfsView(panel: HTMLElement, stack: () => MacStack | undefined, browseRam: (address: number) => void) {
   const at = <T extends HTMLElement>(name: string) => panel.querySelector<T>(`[data-mfs-${name}]`)!;
@@ -71,7 +71,7 @@ export function createMacMfsView(panel: HTMLElement, stack: () => MacStack | und
   offset.oninput = () => { rangeLength = undefined; showRange(); };
   count.onchange = showRange;
 
-  return (medium: Mac400kDisk | undefined, running: boolean, ramAvailable: boolean, step: number): void => {
+  function refresh(medium: Mac400kDisk | undefined, running: boolean, ramAvailable: boolean, step: number): void {
     if (panel.hidden) return;
     resources.refreshRam(ramAvailable, step);
     fields.disabled = running || !medium || !volume?.files.length;
@@ -96,5 +96,18 @@ export function createMacMfsView(panel: HTMLElement, stack: () => MacStack | und
       showFork(sameFile);
     }
     status.textContent = volumeStatus;
-  };
+  }
+  function browseResource(target: MacResourceLocation): void {
+    const index = volume?.files.findIndex(entry => entry.name === target.file) ?? -1;
+    if (index >= 0) {
+      file.selectedIndex = index; fork.value = "resource"; offset.value = "$0000";
+      showFork(false);
+      if (resources.browse(target.type, target.id, target.offset)) {
+        status.textContent = volumeStatus;
+        return;
+      }
+    }
+    status.textContent = `Cannot locate ${target.file} / ${target.type} ${target.id} +$${hex(target.offset, 4)} on the mounted disk.`;
+  }
+  return { refresh, browseResource };
 }

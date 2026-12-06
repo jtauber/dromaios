@@ -20,28 +20,35 @@ MACHINES = {
 
 
 def mac_lab_stops(source):
-    """Each walkthrough table supplies the instruction and its optional application and RAM pointer."""
+    """Walkthrough tables identify stops by their instruction and link to optional disk resources."""
     header = "| Laboratory stop | Code | Address | Instruction bytes | When | What to inspect |"
     stops = []
-    for table in source.split(header + "\n")[1:]:
-        rows = table.split("\n\n", 1)[0].splitlines()
-        if len(rows) < 2 or rows[0] != "| --- | --- | --- | --- | --- | --- |":
+    for table in source.split(header)[1:]:
+        extension, *rows = table.split("\n\n", 1)[0].splitlines()
+        has_resource = extension == " Disk bytes |"
+        columns = 7 if has_resource else 6
+        if extension not in ("", " Disk bytes |") or len(rows) < 2 or rows[0] != "| --- " * columns + "|":
             raise ValueError("A Macintosh laboratory stop table needs headings and at least one stop.")
         for row in rows[1:]:
-            stop = mac_lab_stop(row)
-            if any(other["address"] == stop["address"] or other["label"] == stop["label"] for other in stops):
-                raise ValueError(f"Macintosh laboratory stops need distinct names and addresses: {row}")
+            stop = mac_lab_stop(row, has_resource)
+            for other in stops:
+                if other["label"] == stop["label"]:
+                    raise ValueError(f"Macintosh laboratory stops need distinct names: {row}")
+                # At the same PC, at least one inspected byte must distinguish the two stops.
+                if other["address"] == stop["address"] and all(a == b for a, b in zip(other["instruction"], stop["instruction"])):
+                    raise ValueError(f"Macintosh laboratory stops need distinct instruction signatures: {row}")
             stops.append(stop)
     if not stops:
         raise ValueError("The Macintosh walkthrough needs a stop.")
     return stops
 
 
-def mac_lab_stop(row):
-    match = re.fullmatch(r"\| ([^|]+) \| (ROM|RAM) \| `\$([0-9A-F]{6})` \| `([0-9A-F ]+)` \| ([^|]+) \| ([^|]+) \|", row)
+def mac_lab_stop(row, has_resource=False):
+    fields = r"\| ([^|]+) \| (ROM|RAM) \| `\$([0-9A-F]{6})` \| `([0-9A-F ]+)` \| ([^|]+) \| ([^|]+) \|"
+    match = re.fullmatch(fields + (r" ([^|]+) \|" if has_resource else ""), row)
     if not match:
         raise ValueError(f"Invalid Macintosh laboratory stop: {row}")
-    label, code, pc, encoded, when, description = match.groups()
+    label, code, pc, encoded, when, description, *resource = match.groups()
     address = int(pc, 16)
     if not re.fullmatch(r"[0-9A-F]{2}(?: [0-9A-F]{2}){1,9}", encoded):
         raise ValueError(f"A Macintosh stop needs complete instruction words: {row}")
@@ -53,6 +60,12 @@ def mac_lab_stop(row):
         raise ValueError(f"Macintosh stop outside aligned {code}: {row}")
     stop = dict(label=label, address=address, space=code.lower(), instruction=instruction,
                 description=description.replace("`", ""))
+    if resource:
+        target = re.fullmatch(r"(.+?) / `([ -~]{4}) (-?\d+) \+\$([0-9A-F]{1,6})`", resource[0])
+        if not target or not -32768 <= int(target[3]) <= 32767:
+            raise ValueError(f"Invalid Macintosh disk resource: {resource[0]}")
+        file, kind, resource_id, offset = target.groups()
+        stop["resource"] = dict(file=file, type=kind, id=int(resource_id), offset=int(offset, 16))
     if when != "—":
         condition = re.fullmatch(r"([A-Za-z][A-Za-z0-9 ]{0,30})(?:, `(A[0-7]) = \$([0-9A-F]{6})`)?", when)
         if not condition:

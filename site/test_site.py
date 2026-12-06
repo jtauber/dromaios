@@ -49,10 +49,19 @@ class PublishingTests(unittest.TestCase):
         for label, space, pc, opcode, app in [
             ("Return from startup GetResource", "ram", 0x010270, [0x2E, 0x17], None),
             ("Return from Finder CODE lookup", "rom", 0x404BB6, [0x20, 0x5F], "Finder"),
+            ("Push the Finder segment ID", "ram", 0x01A562, [0x3F, 0x3C, 0, 1], "Finder"),
+            ("Jump into Finder CODE 1", "ram", 0x01A562, [0x4E, 0xF9, 0, 0, 0x4E, 0x48], "Finder"),
         ]:
             stop = stops[label]
             self.assertEqual((stop["space"], stop["address"], stop["instruction"], stop.get("application")),
                              (space, pc, opcode, app))
+        for label, resource_id, offset in [("Push the Finder segment ID", 0, 16), ("Jump into Finder CODE 1", 1, 4)]:
+            self.assertEqual(stops[label]["resource"], dict(file="Finder", type="CODE", id=resource_id, offset=offset))
+        for ambiguous in ("3F 3C 00 01", "3F 3C"):
+            with self.assertRaisesRegex(ValueError, "distinct"):
+                mac_lab_stops(chapter.replace("| `4E F9 00 00 4E 48` |", f"| `{ambiguous}` |"))
+        with self.assertRaisesRegex(ValueError, "disk resource"):
+            mac_lab_stops(chapter.replace("Finder / `CODE 1 +$0004`", "Finder / `CODE 1 +oops`"))
         for label, space, pc, register, target in [
             ("Set the pencil bit", "rom", 0x406DAA, "a4", 0x01473E),
             ("Load the bitmap row", "ram", 0x00A9E0, "a0", 0x014736),

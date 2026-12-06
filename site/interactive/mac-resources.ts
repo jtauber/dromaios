@@ -1,3 +1,11 @@
+/** A location within a named file's resource payload on the mounted MFS volume. */
+export interface MacResourceLocation {
+  readonly file: string;
+  readonly type: string;
+  readonly id: number;
+  readonly offset: number;
+}
+
 /** Classic Macintosh resource map. Offsets exposed to the inspector are relative to the logical fork. */
 export interface MacResource {
   readonly referenceOffset: number;

@@ -56,14 +56,18 @@ function mount(root: HTMLElement): void {
   const raster = at("raster");
   const chooseStop = at<HTMLSelectElement>("rom-stop"), runTo = button("run-to");
   const selectedStop = () => stops[chooseStop.selectedIndex]!;
+  let runTarget = selectedStop();
+  const resourceLink = button("stop-resource");
   function browseRam(address: number): void { workspace.show("memory"); memory.browse(address); }
   function showStopDescription(): void {
-    const { description, pointer } = selectedStop();
+    const { description, pointer, resource } = selectedStop();
     const output = at("stop-description");
     output.replaceChildren(memoryAddressText(description, browseRam, /\bRAM \$(0[01][0-9A-F]{4})\b/g));
     if (pointer && pointer.address < 0x20000) {
       output.append(" ", memoryLink(pointer.address, browseRam, `${pointer.register.toUpperCase()} → $${hex(pointer.address, 6)}`));
     }
+    resourceLink.hidden = !resource;
+    if (resource) resourceLink.textContent = `${resource.file} / ${resource.type} ${resource.id} +$${hex(resource.offset, 4)}`;
   }
   chooseStop.onchange = showStopDescription;
   showStopDescription();
@@ -73,10 +77,14 @@ function mount(root: HTMLElement): void {
   const location = () => macStorage(currentCpu().physicalPc, session.board!.via.overlay());
   const watches = createMacMemoryWatches(() => session.board!);
   const memory = createMacMemoryView(at("mac-memory"), watches);
-  const showFiles = createMacMfsView(at("mac-mfs"), () => {
+  const files = createMacMfsView(at("mac-mfs"), () => {
     const board = session.board;
     if (board && !execution.running && !board.via.overlay()) return { ram: board.ram, address: currentCpu().a7 & 0xffffff };
   }, browseRam);
+  resourceLink.onclick = () => {
+    const resource = selectedStop().resource;
+    if (resource) { workspace.show("mfs"); files.browseResource(resource); }
+  };
   const advance = (onRead?: DataReadObserver) => session.step(onRead);
   let pixelWatch: ReturnType<typeof watchMacPixel> | undefined;
   const execution = createExecutionController({
@@ -140,6 +148,7 @@ function mount(root: HTMLElement): void {
     run.disabled = !paused || !session.board || !!execution.error;
     step.disabled = runTo.disabled = run.disabled;
     chooseStop.disabled = !paused;
+    resourceLink.disabled = !paused || !session.disk;
     pause.disabled = !running;
     power.disabled = !paused || !session.rom;
     loadRom.disabled = loadDisk.disabled = !paused;
@@ -149,12 +158,11 @@ function mount(root: HTMLElement): void {
     exportDisk.disabled = !paused || !session.disk?.medium.writable;
     checkpoints.refresh(paused && !!session.board, paused);
     status.textContent = execution.error ?? (running ? "Running" : session.board ? "Paused" : "Waiting for ROM");
-    if (running && debug.request === "target") status.textContent = `Running to ${selectedStop().label}…`;
+    if (running && debug.request === "target") status.textContent = `Running to ${runTarget.label}…`;
     if (running && pixelWatch) status.textContent = `Waiting for pixel (${pixelWatch.x},${pixelWatch.y}) to change…`;
     const stop = debug.stop;
     if (stop?.kind === "target") {
-      const name = stops.find(entry => entry.address === stop.location.address)!.label;
-      status.textContent = `Stopped at ${name} · $${hex(stop.location.address, 6)}`;
+      status.textContent = `Stopped at ${runTarget.label} · $${hex(stop.location.address, 6)}`;
     }
     if (debug.stop?.kind === "limit") status.textContent = "Stop not reached within 20 million boundaries.";
     if (stop?.kind === "event" || stop?.kind === "watchpoint") status.textContent = stop.detail!;
@@ -164,7 +172,7 @@ function mount(root: HTMLElement): void {
     romName.textContent = session.rom?.name ?? "No ROM loaded";
     diskName.textContent = session.disk?.name ?? "Drive empty";
     diskMode.textContent = session.disk ? (session.disk.medium.writable ? "Writable copy" : "Write-protected") : "";
-    showFiles(session.disk?.medium, running, paused && !!session.board && !session.board.via.overlay(), execution.steps);
+    files.refresh(session.disk?.medium, running, paused && !!session.board && !session.board.via.overlay(), execution.steps);
     notice.hidden = !!session.board;
     raster.hidden = !session.board;
     pixels.refresh(paused ? session.board : undefined, !step.disabled);
@@ -185,9 +193,9 @@ function mount(root: HTMLElement): void {
   run.onclick = () => { debug.run(location()); execution.run(); canvas.focus({ preventScroll: true }); };
   step.onclick = () => { debug.run(location()); execution.step(); };
   runTo.onclick = () => {
-    const target = selectedStop();
-    debug.runTo(location(), target.address, target.space, { limit: 20_000_000,
-      when: () => macStopMatches(session.board!, target, { cpu: currentCpu() }) });
+    runTarget = selectedStop();
+    debug.runTo(location(), runTarget.address, runTarget.space, { limit: 20_000_000,
+      when: () => macStopMatches(session.board!, runTarget, { cpu: currentCpu() }) });
     execution.run(); canvas.focus({ preventScroll: true });
   };
   pause.onclick = () => { release(); pixelWatch = undefined; debug.pause(location()); execution.stop(); };

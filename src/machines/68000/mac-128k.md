@@ -376,11 +376,20 @@ and **1** to see the two payloads above. The same map also lists **2**
 (710 bytes at image `$27534`) and **3** (32,298 bytes at `$277FE`).
 From the first System `INIT` return, run to **Return from Finder CODE
 lookup**. Select **CODE 0** and choose **Compare stack handle** to compare
-the 432 jump-table bytes before the launcher consumes the result.
+all 432 bytes before the launcher consumes the result. Save a checkpoint
+here as **Finder before the jump table**.
 
-| Laboratory stop | Code | Address | Instruction bytes | When | What to inspect |
-| --- | --- | --- | --- | --- | --- |
-| Return from Finder CODE lookup | ROM | `$404BB6` | `20 5F` | Finder | On launch, the stack holds the handle for CODE 0. Compare it with the selected resource before stepping the MOVEA.L (A7)+,A0. |
+| Laboratory stop | Code | Address | Instruction bytes | When | What to inspect | Disk bytes |
+| --- | --- | --- | --- | --- | --- | --- |
+| Return from Finder CODE lookup | ROM | `$404BB6` | `20 5F` | Finder | On launch, the stack holds the handle for CODE 0. Compare it with the selected resource before stepping the MOVEA.L (A7)+,A0. | Finder / `CODE 0 +$0000` |
+| Push the Finder segment ID | RAM | `$01A562` | `3F 3C 00 01` | Finder | Compare the eight-byte entry at RAM $01A560 with CODE 0 on disk. The PC is two bytes into the entry. MOVE.W pushes segment ID 1, then _LoadSeg patches the table. | Finder / `CODE 0 +$0010` |
+| Jump into Finder CODE 1 | RAM | `$01A562` | `4E F9 00 00 4E 48` | Finder | Read the patched entry at RAM $01A560. Compare its destination at RAM $004E48 with CODE 1 on disk, then step the JMP. | Finder / `CODE 1 +$0004` |
+
+From the checkpoint, run to **Push the Finder segment ID** and then **Jump
+into Finder CODE 1**. Open the same Memory link at each stop to see what
+changed. To replay the patch in one run, restore that checkpoint and run
+straight to **Jump into Finder CODE 1**. The first visit passes through
+because the entry still contains the push instruction.
 
 1. **Execute the first jump-table entry.** At `$404D0C`, `JSR (A3)`
    enters the table two bytes past its start. The first Finder-supplied

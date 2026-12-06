@@ -51,6 +51,14 @@ export function createResourceBrowser(panel: HTMLElement, browseFork: (offset: n
     } catch (error) { result.textContent = (error as Error).message; }
   };
   return {
+    browse(code: string, resourceId: number, offset: number): boolean {
+      const resource = types.get(code)?.resources.get(resourceId);
+      if (!resource || offset < 0 || offset >= resource.payload.length) return false;
+      type.value = code;
+      chooseType(String(resourceId)); chooseId(false);
+      browseFork(resource.payloadOffset + offset, resource.payload.length - offset);
+      return true;
+    },
     load(read: (() => Uint8Array) | undefined, preserve: boolean): void {
       const oldType = type.value, oldId = id.value;
       panel.hidden = !read;

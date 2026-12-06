@@ -3,6 +3,7 @@ import type { Cpu68000Snapshot } from "../../src/components/cpus/generated/68000
 import { decodeCaptured68000 } from "./68000-disassembly.js";
 import { hex } from "./hex.js";
 import type { DebugLocation } from "./instruction-debugger.js";
+import type { MacResourceLocation } from "./mac-resources.js";
 
 export interface MacLabStop {
   readonly address: number;
@@ -10,6 +11,7 @@ export interface MacLabStop {
   readonly instruction: readonly number[];
   readonly application?: string;
   readonly pointer?: { readonly register: `a${0 | 1 | 2 | 3 | 4 | 5 | 6 | 7}`; readonly address: number };
+  readonly resource?: MacResourceLocation;
   readonly label: string;
   readonly description: string;
 }
