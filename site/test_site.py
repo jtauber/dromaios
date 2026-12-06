@@ -46,6 +46,13 @@ class PublishingTests(unittest.TestCase):
         stops = {stop["label"]: stop for stop in mac_lab_stops(chapter)}
         self.assertNotIn("application", stops["Post mouse event"])
         self.assertEqual(stops["Count the click"]["application"], "Finder")
+        for label, space, pc, opcode, app in [
+            ("Return from startup GetResource", "ram", 0x010270, [0x2E, 0x17], None),
+            ("Return from Finder CODE lookup", "rom", 0x404BB6, [0x20, 0x5F], "Finder"),
+        ]:
+            stop = stops[label]
+            self.assertEqual((stop["space"], stop["address"], stop["instruction"], stop.get("application")),
+                             (space, pc, opcode, app))
         for label, space, pc, register, target in [
             ("Set the pencil bit", "rom", 0x406DAA, "a4", 0x01473E),
             ("Load the bitmap row", "ram", 0x00A9E0, "a0", 0x014736),

@@ -73,7 +73,10 @@ function mount(root: HTMLElement): void {
   const location = () => macStorage(currentCpu().physicalPc, session.board!.via.overlay());
   const watches = createMacMemoryWatches(() => session.board!);
   const memory = createMacMemoryView(at("mac-memory"), watches);
-  const showFiles = createMacMfsView(at("mac-mfs"));
+  const showFiles = createMacMfsView(at("mac-mfs"), () => {
+    const board = session.board;
+    if (board && !execution.running && !board.via.overlay()) return { ram: board.ram, address: currentCpu().a7 & 0xffffff };
+  }, browseRam);
   const advance = (onRead?: DataReadObserver) => session.step(onRead);
   let pixelWatch: ReturnType<typeof watchMacPixel> | undefined;
   const execution = createExecutionController({
@@ -161,7 +164,7 @@ function mount(root: HTMLElement): void {
     romName.textContent = session.rom?.name ?? "No ROM loaded";
     diskName.textContent = session.disk?.name ?? "Drive empty";
     diskMode.textContent = session.disk ? (session.disk.medium.writable ? "Writable copy" : "Write-protected") : "";
-    showFiles(session.disk?.medium, running);
+    showFiles(session.disk?.medium, running, paused && !!session.board && !session.board.via.overlay(), execution.steps);
     notice.hidden = !!session.board;
     raster.hidden = !session.board;
     pixels.refresh(paused ? session.board : undefined, !step.disabled);

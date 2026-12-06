@@ -89,13 +89,29 @@
     </section>
     <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="mfs" data-mac-mfs data-panel-title="MFS disk">
       <p class="lab-hint" data-mfs-status role="status"></p>
-      <fieldset class="basic-controls" aria-label="Inspect file bytes" data-mfs-fields disabled>
-        <label>File <select data-mfs-file></select></label>
-        <label>Fork <select data-mfs-fork><option value="data">Data</option><option value="resource">Resource</option></select></label>
-        <label>Offset (hex) <input data-mfs-offset size="7" value="$0000" spellcheck="false" autocomplete="off"></label>
-        <label>Bytes <select data-mfs-count><option>8</option><option>16</option></select></label>
+      <fieldset aria-label="Inspect file bytes" data-mfs-fields disabled>
+        <div class="basic-controls">
+          <label>File <select data-mfs-file></select></label>
+          <label>Fork <select data-mfs-fork><option value="data">Data</option><option value="resource">Resource</option></select></label>
+          <label>Offset (hex) <input data-mfs-offset size="7" value="$0000" spellcheck="false" autocomplete="off"></label>
+          <label>Bytes <select data-mfs-count><option>8</option><option>16</option></select></label>
+        </div>
+        <p class="lab-hint" data-mfs-info></p>
+        <div data-mfs-resources hidden>
+          <div class="basic-controls">
+            <label>Type <select data-rsrc-type></select></label>
+            <label>ID <select data-rsrc-id></select></label>
+          </div>
+          <p class="lab-hint" data-rsrc-info role="status"></p>
+          <div data-rsrc-selection hidden>
+            <div class="basic-controls">
+              <button data-rsrc-type-entry></button><button data-rsrc-reference></button><button data-rsrc-payload></button>
+              <button data-rsrc-compare disabled title="Follow the handle at the top of the paused guest stack and compare its bytes with this resource">Compare stack handle</button>
+            </div>
+            <p class="basic-readout" data-rsrc-comparison role="status"></p>
+          </div>
+        </div>
       </fieldset>
-      <p class="lab-hint" data-mfs-info></p>
       <div class="basic-readout" data-mfs-result aria-live="polite"></div>
       <details data-mfs-chain hidden><summary>Allocation chain</summary><p class="basic-readout" data-mfs-blocks></p></details>
     </section>

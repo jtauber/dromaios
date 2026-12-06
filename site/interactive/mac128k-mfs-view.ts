@@ -1,8 +1,10 @@
 import type { Mac400kDisk } from "../../src/components/devices/mac-400k-disk.js";
 import { hex } from "./hex.js";
 import { inspectMfs } from "./mfs.js";
+import { createResourceBrowser } from "./mac-resource-view.js";
+import type { MacStack } from "./mac-resources.js";
 
-export function createMacMfsView(panel: HTMLElement) {
+export function createMacMfsView(panel: HTMLElement, stack: () => MacStack | undefined, browseRam: (address: number) => void) {
   const at = <T extends HTMLElement>(name: string) => panel.querySelector<T>(`[data-mfs-${name}]`)!;
   const file = at<HTMLSelectElement>("file"), fork = at<HTMLSelectElement>("fork");
   const offset = at<HTMLInputElement>("offset"), count = at<HTMLSelectElement>("count");
@@ -12,6 +14,10 @@ export function createMacMfsView(panel: HTMLElement) {
   let volume: ReturnType<typeof inspectMfs> | undefined;
   const emptyDrive = "Insert a Macintosh disk to inspect its files.";
   let volumeStatus = emptyDrive;
+  let rangeLength: number | undefined;
+  const resources = createResourceBrowser(at("resources"), (start, length) => {
+    offset.value = `$${hex(start, 4)}`; rangeLength = length; showRange();
+  }, stack, browseRam);
 
   function showRange(): void {
     result.replaceChildren();
@@ -23,10 +29,12 @@ export function createMacMfsView(panel: HTMLElement) {
     info.textContent = `Directory entry $${hex(entry.directoryOffset, 4)} · File ${entry.number} · Fork length ${selected.length.toLocaleString("en-US")} bytes`;
     offset.disabled = count.disabled = !selected.length;
     if (!selected.length) offset.value = "$0000";
+    if (rangeLength === 0) { result.textContent = "Empty resource payload."; return; }
     try {
       const match = /^\$?([0-9a-f]+)$/i.exec(offset.value.trim());
       if (!match) throw new Error("Enter a hexadecimal fork offset.");
-      const { blocks, spans } = volume.locate(selected, parseInt(match[1]!, 16), Number(count.value));
+      const length = Math.min(Number(count.value), rangeLength ?? Infinity);
+      const { blocks, spans } = volume.locate(selected, parseInt(match[1]!, 16), length);
       if (!spans.length) { result.textContent = "Empty fork."; return; }
       for (const span of spans) {
         const row = document.createElement("div"), data = document.createElement("code");
@@ -51,12 +59,21 @@ export function createMacMfsView(panel: HTMLElement) {
     fork.value = entry && !entry.data.length && entry.resource.length ? "resource" : "data";
     offset.value = "$0000";
   }
-  file.onchange = () => { chooseFile(); showRange(); };
-  fork.onchange = () => { offset.value = "$0000"; showRange(); };
-  offset.oninput = count.onchange = showRange;
+  function showFork(preserve: boolean): void {
+    const current = volume, entry = current?.files[file.selectedIndex];
+    resources.load(current && entry?.resource.length && fork.value === "resource"
+      ? () => current.readFork(entry.resource) : undefined, preserve);
+    rangeLength = undefined;
+    showRange();
+  }
+  file.onchange = () => { chooseFile(); showFork(false); };
+  fork.onchange = () => { offset.value = "$0000"; showFork(false); };
+  offset.oninput = () => { rangeLength = undefined; showRange(); };
+  count.onchange = showRange;
 
-  return (medium: Mac400kDisk | undefined, running: boolean): void => {
+  return (medium: Mac400kDisk | undefined, running: boolean, ramAvailable: boolean, step: number): void => {
     if (panel.hidden) return;
+    resources.refreshRam(ramAvailable, step);
     fields.disabled = running || !medium || !volume?.files.length;
     if (running) { status.textContent = "Pause to inspect the mounted disk."; return; }
     const next = medium?.snapshot(); // Stable identity until a complete sector write or a media change.
@@ -73,9 +90,10 @@ export function createMacMfsView(panel: HTMLElement) {
       for (const entry of volume?.files ?? []) file.add(new Option(entry.name, String(entry.number)));
       if (previous !== undefined) file.value = String(previous);
       if (file.selectedIndex < 0 && file.options.length) file.selectedIndex = 0;
-      if (previous === undefined || file.value !== String(previous)) chooseFile();
+      const sameFile = previous !== undefined && file.value === String(previous);
+      if (!sameFile) chooseFile();
       fields.disabled = !volume?.files.length;
-      showRange();
+      showFork(sameFile);
     }
     status.textContent = volumeStatus;
   };

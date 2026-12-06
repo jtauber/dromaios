@@ -9,6 +9,8 @@ import { boot, sha256, systemDisk, systemMedia, type BootSession } from "./mac-1
 import { verifyFinderOpenShortcut } from "./mac-128k-finder-keyboard.js";
 import { verifyNotePad } from "./mac-128k-note-pad.js";
 import { selectSystemDisk, verifyFinderMouse } from "./mac-128k-finder.js";
+import { inspectMfs } from "../../../site/interactive/mfs.js";
+import { compareStackResource, inspectMacResources } from "../../../site/interactive/mac-resources.js";
 
 test("the five Sony speed zones interleave sectors and carry the high track bit on side zero", () => {
   const image = new Uint8Array(Mac400kDisk.size);
@@ -255,6 +257,11 @@ const startupResources = [
   { imageOffset: 0x4bfa, size: 870, global: 0x02ba }, // DSAlertTab
 ] as const;
 
+function inspectedResource(disk: Buffer, file: string, type: string, id: number) {
+  const volume = inspectMfs(disk), entry = volume.files.find(entry => entry.name === file)!;
+  return inspectMacResources(volume.readFork(entry.resource)).get(type)!.resources.get(id)!;
+}
+
 function beginInitLookup({ machine, until, bytes, word }: BootSession, id: number) {
   until(0x1026e);
   const args = machine.cpu.snapshot().a7;
@@ -323,6 +330,12 @@ function loadInitResource(session: BootSession, disk: Buffer, id: number, result
   assert.equal(machine.cpu.snapshot().a7, resultSlot);
   assert.equal(long(resultSlot), handle);
   assert.equal(long(handle), 0xa0000000 + data); // Locked resource.
+  if (id === 0) {
+    const resource = inspectedResource(disk, "System", "INIT", 0);
+    assert.deepEqual(Buffer.from(resource.payload), disk.subarray(0x4904, 0x4904 + 650));
+    assert.deepEqual(compareStackResource({ ram: machine.ram, address: machine.cpu.snapshot().a7 }, resource.payload),
+      { handle: 0xb94, master: 0xa00023fe, start: 0x23fe, mismatch: -1 });
+  }
   assert.equal(step().after.d7, handle);
   until(0x10278); // _DetachResource cleared the map entry. D7 still owns the handle.
   assert.equal(long(reference + 8), 0);
@@ -466,6 +479,9 @@ function readFinderCode({ machine, until, bytes, word, long }: BootSession, disk
   assert.deepEqual([word(pb + 16), long(pb + 40)], [0, size]);
   const payload = disk.subarray(imageOffset, imageOffset + size);
   assert.deepEqual(bytes(address, size), payload);
+  const resource = inspectedResource(disk, "Finder", "CODE", id);
+  assert.equal(resource.payloadOffset, offset);
+  assert.deepEqual(Buffer.from(resource.payload), bytes(address, size));
   return { handle, address, payload };
 }
 

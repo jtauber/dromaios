@@ -255,9 +255,12 @@ for byte. Its four big-endian longs describe the layout of the fork.
 To see the disk side in the laboratory, insert `system1.img` and choose
 **Media → Inspect files**. Select **System**, **Resource**, offset `$0000`
 and **16** bytes. The header starts in allocation block 12, sector 36.
-For a second lookup, choose **8** bytes at `$212DE`. The resource map’s
-`INIT` type entry (`49 4E 49 54 00 02 06 0A`) is in allocation block 144,
-sector 301, at image offset `$25ADE`.
+Now select type **INIT**, ID **0**. Choose **Type entry** to inspect the
+eight map bytes at fork offset `$212DE` (`49 4E 49 54 00 02 06 0A`).
+**Reference** opens the ID’s twelve-byte record at `$21826`. **Payload**
+returns to the resource data at `$0104`, just after its four-byte length.
+These offsets are measured in the logical fork, so the same controls work
+when the allocation chain is fragmented. [Apple’s resource map layout](https://vintageapple.org/inside_o/pdf/Inside_Macintosh_Volume_I_1985.pdf#page=142)
 
 The Resource Manager uses this header to read the map. When `_InitResources`
 returns to the boot code at `$0101C8`, the Pascal result word on the stack
@@ -286,6 +289,18 @@ the pointer contains `$A00023FE`. The `_DetachResource` call at `$010276`
 clears the map’s handle field and the resource bit in the master pointer.
 The block stays locked, so the pointer now reads `$800023FE`. The 68000
 uses its low 24 bits to address the bus.
+
+To compare the disk and RAM yourself, keep **System → Resource → INIT → 0**
+selected. Choose **Fresh power-on** with `system1.img` mounted and run to
+**Return from startup GetResource** in Disassembly. The first hit is ID 0.
+In **MFS disk**, choose **Compare stack handle** before stepping. The
+inspector follows the result slot through the master pointer and compares
+all 650 payload bytes, including those in the next disk sector. Its RAM
+links open each address in Memory.
+
+| Laboratory stop | Code | Address | Instruction bytes | When | What to inspect |
+| --- | --- | --- | --- | --- | --- |
+| Return from startup GetResource | RAM | `$010270` | `2E 17` | — | On the first return, RAM $00FBFC holds handle $000B94. Inspect RAM $000B94 for the tagged master pointer, then RAM $0023FE for INIT 0. Step to copy the handle into D7. |
 
 | Guest PC | Transfer of control |
 | --- | --- |
@@ -355,6 +370,17 @@ read (`$40DEEC`). The first 16 bytes of `CODE` 0 give the space to
 reserve above and below A5 (`$1C0` and `$9BE`), the jump-table size
 (`$1A0`), and its offset from A5 (`$20`). The ROM sets A5 to `$01A540`.
 At `$404CEC`, `_BlockMove` copies the remaining 416 bytes to `$01A560`.
+
+In **MFS disk**, select **Finder → Resource → CODE**. Select IDs **0**
+and **1** to see the two payloads above. The same map also lists **2**
+(710 bytes at image `$27534`) and **3** (32,298 bytes at `$277FE`).
+From the first System `INIT` return, run to **Return from Finder CODE
+lookup**. Select **CODE 0** and choose **Compare stack handle** to compare
+the 432 jump-table bytes before the launcher consumes the result.
+
+| Laboratory stop | Code | Address | Instruction bytes | When | What to inspect |
+| --- | --- | --- | --- | --- | --- |
+| Return from Finder CODE lookup | ROM | `$404BB6` | `20 5F` | Finder | On launch, the stack holds the handle for CODE 0. Compare it with the selected resource before stepping the MOVEA.L (A7)+,A0. |
 
 1. **Execute the first jump-table entry.** At `$404D0C`, `JSR (A3)`
    enters the table two bytes past its start. The first Finder-supplied

@@ -91,5 +91,11 @@ export function inspectMfs(image: DiskBytes) {
     }
     return { blocks, spans };
   }
-  return { name: name(mdb + 36), files, blockSize, firstSector, locate };
+  function readFork(fork: MfsFork): Uint8Array {
+    const { spans } = locate(fork, 0, Math.max(1, fork.length));
+    const result = new Uint8Array(fork.length);
+    for (const span of spans) result.set(span.bytes, span.forkOffset);
+    return result;
+  }
+  return { name: name(mdb + 36), files, blockSize, firstSector, locate, readFork };
 }

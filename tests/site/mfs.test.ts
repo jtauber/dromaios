@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { inspectMfs } from "../../site/interactive/mfs.js";
+import { compareStackResource, inspectMacResources } from "../../site/interactive/mac-resources.js";
 
 function fragmentedDisk() {
   const disk = Buffer.alloc(800 * 512), mdb = 1024;
@@ -31,6 +32,7 @@ test("MFS follows packed links across fragmented blocks, splitting at sectors an
   assert.deepEqual(volume.locate(file.resource, 0, 8), { blocks: [], spans: [] });
   const { blocks, spans } = volume.locate(file.data, 1022, 8);
   assert.deepEqual(blocks, [5, 2]);
+  assert.deepEqual(volume.readFork(file.data).slice(1022), Uint8Array.of(0xa1, 0xa2, 0xb1, 0xb2, 0xb3, 0xb4));
   assert.deepEqual(spans, [
     { forkOffset: 1022, block: 5, sector: 13, sectorOffset: 510, imageOffset: 7166, bytes: Uint8Array.of(0xa1, 0xa2) },
     { forkOffset: 1024, block: 2, sector: 6, sectorOffset: 0, imageOffset: 3072, bytes: Uint8Array.of(0xb1, 0xb2, 0xb3, 0xb4) },
@@ -64,4 +66,55 @@ test("the System resource fork maps its header and resource map to their System 
   const init = volume.locate(file.resource, 0x212de, 8).spans[0]!;
   assert.deepEqual([init.block, init.sector, init.imageOffset], [144, 301, 0x25ade]);
   assert.equal(Buffer.from(init.bytes).toString("hex"), "494e49540002060a"); // INIT type entry in the resource map.
+  const resources = inspectMacResources(volume.readFork(file.resource)).get("INIT")!;
+  assert.deepEqual([...resources.resources.keys()], [0, 1, 2]);
+  const first = resources.resources.get(0)!;
+  assert.deepEqual([resources.typeOffset, first.referenceOffset, first.payloadOffset], [0x212de, 0x21826, 0x104]);
+  assert.deepEqual(Buffer.from(first.payload), image.subarray(0x4904, 0x4904 + 650));
+
+  const finder = volume.files.find(file => file.name === "Finder")!;
+  const code = inspectMacResources(volume.readFork(finder.resource)).get("CODE")!;
+  assert.deepEqual([...code.resources.keys()], [0, 1, 2, 3]);
+  for (const [id, imageOffset, size] of [[0, 0x26504, 432], [1, 0x266b8, 3704], [2, 0x27534, 710], [3, 0x277fe, 32298]] as const) {
+    const resource = code.resources.get(id)!;
+    assert.equal(volume.locate(finder.resource, resource.payloadOffset, 1).spans[0]!.imageOffset, imageOffset);
+    assert.deepEqual(Buffer.from(resource.payload), image.subarray(imageOffset, imageOffset + size));
+  }
+});
+
+test("resource references use signed IDs, 24-bit data offsets and bounds within each declared area", () => {
+  const data = 0x100, map = 0x10200, fork = Buffer.alloc(map + 50);
+  fork.writeUInt32BE(data, 0); fork.writeUInt32BE(map, 4);
+  fork.writeUInt32BE(0x10008, 8); fork.writeUInt32BE(50, 12);
+  fork.writeUInt16BE(28, map + 24); fork.writeUInt16BE(50, map + 26);
+  fork.write("TEST", map + 30);
+  fork.writeUInt16BE(10, map + 36); // Reference list relative to the type list at +28.
+  fork.writeInt16BE(-123, map + 38); fork.writeUInt16BE(0xffff, map + 40);
+  fork.writeUInt32BE(0x50010000, map + 42); // Attributes $50, data offset $010000.
+  fork.writeUInt32BE(4, data + 0x10000); fork.write("data", data + 0x10004);
+  const resource = inspectMacResources(fork).get("TEST")!.resources.get(-123)!;
+  assert.equal(resource.referenceOffset, map + 38);
+  assert.equal(Buffer.from(resource.payload).toString(), "data");
+  fork.writeUInt32BE(5, data + 0x10000);
+  assert.throws(() => inspectMacResources(fork), /payload/);
+  fork.writeUInt16BE(11, map + 36);
+  assert.throws(() => inspectMacResources(fork), /reference list/);
+  fork.writeUInt16BE(0xffff, map + 28);
+  assert.equal(inspectMacResources(fork).size, 0);
+});
+
+test("resource comparison follows the returned handle and reports the first differing byte or an unavailable pointer", () => {
+  const bytes = Buffer.alloc(32), ram = { size: bytes.length, read: (at: number) => bytes[at]! };
+  bytes.writeUInt32BE(8, 0); bytes.writeUInt32BE(0xa0000010, 8);
+  bytes.set([0x60, 0, 2, 0x7e], 16);
+  const stack = { ram, address: 0 }, payload = Uint8Array.of(0x60, 0, 2, 0x7e);
+  assert.deepEqual(compareStackResource(stack, payload), { handle: 8, master: 0xa0000010, start: 16, mismatch: -1 });
+  bytes[19] = 0;
+  assert.equal(compareStackResource(stack, payload).mismatch, 3);
+  bytes.writeUInt32BE(30, 8);
+  assert.throws(() => compareStackResource(stack, payload), /beyond/);
+  bytes.writeUInt32BE(0, 8);
+  assert.throws(() => compareStackResource(stack, payload), /resident/);
+  bytes.writeUInt32BE(31, 0);
+  assert.throws(() => compareStackResource(stack, payload), /aligned/);
 });
