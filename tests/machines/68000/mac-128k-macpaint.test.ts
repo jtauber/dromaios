@@ -30,6 +30,34 @@ function frontWindowTitle(lab: Mac128kSession) {
   return pascalString(long(titleHandle));
 }
 
+function traceRow184(lab: Mac128kSession) {
+  const { bytes, word, long } = macSession(lab.board!);
+  const pack = reach(lab, 0x409d5c, 5_000_000, cpu => cpu.a1 === 0x12f9a);
+  const pageRow = Buffer.alloc(72);
+  pageRow.set([0xff, 0xff, 0x80], 18);
+  assert.equal(pack.a0, 0x1296a);
+  assert.deepEqual(bytes(pack.a0, 72), pageRow);
+
+  reach(lab, 0x6202); // MacPaint resumes after PackBits.
+  const packedRow = bytes(pack.a1, 8);
+  assert.deepEqual(packedRow, Buffer.from("ef0002ffff80ce00", "hex"));
+
+  const write = reach(lab, 0xad16);
+  const pb = write.a0, buffer = long(pb + 32);
+  assert.equal(pb, 0x11d46);
+  assert.equal(buffer, 0x12c2a);
+  assert.equal(long(pb + 36), 2048); // ioReqCount
+  assert.equal(word(pb + 44), 1); // fsFromStart
+  assert.equal(long(pb + 46), 0);
+  assert.equal(buffer + 0x370, pack.a1);
+  const submitted = bytes(buffer + 0x370, 8);
+  assert.deepEqual(submitted, packedRow);
+  reach(lab, 0xad18);
+  assert.equal(word(pb + 16), 0); // ioResult
+  assert.equal(long(pb + 40), 2048); // ioActCount
+  return submitted;
+}
+
 function savePencilTest(lab: Mac128kSession) {
   drag(lab, 52, 9, 62, 75); // File → Save.
   advance(lab, 1_200_000);
@@ -48,16 +76,17 @@ function savePencilTest(lab: Mac128kSession) {
   const { long, pascalString } = macSession(lab.board!);
   const create = reach(lab, 0xac2e);
   assert.equal(pascalString(long(create.a0 + 18) & 0xffffff), "Pencil Test"); // _Create parameter block.
+  const submitted = traceRow184(lab);
   reach(lab, 0xaf4a, 10_000_000);
   assert.equal(frontWindowTitle(lab), "Pencil Test");
   drag(lab, 52, 9, 62, 155); // File → Quit releases MacPaint's scratch files.
   reach(lab, 0x6570, 15_000_000);
   assert.equal(pascalString(0x910), "Finder");
-  return Buffer.from(lab.board!.iwm.exportImage());
+  return { image: Buffer.from(lab.board!.iwm.exportImage()), submitted };
 }
 
 /** Unpack each 576-pixel row independently, as specified by Apple's Technical Note PT24. */
-function checkSavedPage(image: Buffer) {
+function checkSavedPage(image: Buffer, submitted: Buffer) {
   const entry = 0xac0; // Active entry in directory sector 5 after MacPaint quits.
   assert.equal(image[entry]! & 0x80, 0x80);
   assert.equal(nameAt(image, entry), "Pencil Test");
@@ -65,6 +94,7 @@ function checkSavedPage(image: Buffer) {
   const { blocks, bytes } = readFork(image, entry, "data");
   assert.deepEqual(blocks, [353, 354]);
   assert.equal(bytes.length, 2048);
+  assert.deepEqual(bytes.subarray(0x370, 0x378), submitted, "MFS fork bytes match the row passed to _Write");
   assert.equal(bytes.readUInt32BE(0), 2); // Pattern header version.
   let input = 512;
   for (let y = 0; y < 720; y++) {
@@ -219,8 +249,8 @@ test("Finder launches MacPaint and a pencil drag changes exactly 17 pixels on th
   });
 
   await t.test("Pencil Test contains the stroke in its MFS data fork and opens from Finder after a cold boot", () => {
-    const exported = savePencilTest(lab);
-    checkSavedPage(exported);
+    const { image: exported, submitted } = savePencilTest(lab);
+    checkSavedPage(exported, submitted);
     const fresh = bootToFinder(lab.rom!.image, "pencil-test.img", exported, { writable: true });
     advance(fresh, 1_400_000);
     assert.equal(frontWindowTitle(fresh), "Write/Paint");

@@ -873,8 +873,30 @@ tell them apart by the byte it reads.
 
 ## Saving and reopening Pencil Test
 
-With the stroke on screen, choose **File → Save**, type `Pencil Test`, and
-click **Save**. When the document title changes to **Pencil Test**, choose
+### Trace File → Save
+
+With the 17-pixel stroke on screen and a writable Write/Paint disk mounted,
+choose **File → Save** and type `Pencil Test`. Pause with the dialog still
+open. In **Disassembly**, choose **Pack row 184** and **Run to stop**, then
+click **Save** in MacPaint.
+
+| Laboratory stop | Code | Address | Instruction bytes | When | What to inspect |
+| --- | --- | --- | --- | --- | --- |
+| Pack row 184 | ROM | `$409D5C` | `10 18` | MacPaint, `A1 = $012F9A` | PackBits is about to read the first of 72 bytes from RAM $01296A through A0. The stroke starts 18 bytes into the row. A1 points to the packed destination. |
+| Write the packed row | RAM | `$00AD16` | `A0 03` | MacPaint, `A0 = $011D46` | MacPaint calls _Write. The parameter block at A0 points to the write buffer at RAM $012C2A. Open RAM $012F9A to see row 184 inside it. |
+
+At the first stop, `MOVE.B (A0)+,D0` reads the row’s first white byte.
+The preceding 184 white rows each took two packed bytes. Together with the
+512-byte header they put row 184 at fork offset `$0200 + 184 × 2 = $0370`.
+Choose **Write the packed row** and **Run to stop**. MacPaint passes the
+whole document to the File Manager in one call. In the parameter block,
+`ioBuffer` (+32) points to `$012C2A`, `ioReqCount` (+36) is 2,048, and
+`ioPosOffset` (+46) is zero from the start of the fork. Follow the row
+link in Memory and read the eight bytes at `$012C2A + $0370 = $012F9A`.
+
+### Compare the exported drawing
+
+Choose **Run**. When the document title changes to **Pencil Test**, choose
 **File → Quit**. Finder shows the drawing as the fifth icon in the top row
 of **Write/Paint**. Pause the laboratory and choose **Export disk**.
 
@@ -885,7 +907,7 @@ allocation blocks 353 and 354, or disk sectors 718 through 721.
 
 The first 512 bytes hold the MacPaint header. Then come 720 separately
 packed rows, each expanding to 72 bytes for a full page width of 576 pixels.
-On row 184, fork offset `$0370` (image offset `$59F70`) holds
+On row 184, fork offset `$0370` (image offset `$59F70`) holds the same eight bytes as the write buffer,
 `EF 00  02 FF FF 80  CE 00`. These three PackBits runs produce 18 zero
 bytes, the three literal bytes `FF FF 80`, and another 51 zero bytes.
 Bit 7 is the leftmost pixel in each byte. That places the first black pixel

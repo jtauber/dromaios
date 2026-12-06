@@ -14,10 +14,10 @@ export function advance(lab: Mac128kSession, count: number, observe?: (record: S
   }
 }
 
-export function reach(lab: Mac128kSession, pc: number, limit = 5_000_000) {
+export function reach(lab: Mac128kSession, pc: number, limit = 5_000_000, when?: (cpu: Step["after"]) => boolean) {
   for (let i = 0; i < limit; i++) {
     const record = lab.step();
-    if (record.after.pc === pc) return record.after;
+    if (record.after.pc === pc && (!when || when(record.after))) return record.after;
   }
   assert.fail(`Macintosh did not reach $${pc.toString(16)}`);
 }

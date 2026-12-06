@@ -22,7 +22,7 @@ import { createMacMemoryWatches } from "./mac128k-memory-watches.js";
 import type { DataReadObserver } from "../../src/components/cpus/word-memory.js";
 import { macBoundaryText, macStorage, macStopMatches, type MacLabStop } from "./mac128k-inspection.js";
 import { hex } from "./hex.js";
-import { memoryLink } from "./memory-link.js";
+import { memoryAddressText, memoryLink } from "./memory-link.js";
 import { macLayout, macWorkspaceKey, migrateMacWorkspace } from "./mac128k-workspace.js";
 
 for (const root of document.querySelectorAll<HTMLElement>("[data-mac-laboratory]")) mount(root);
@@ -59,7 +59,7 @@ function mount(root: HTMLElement): void {
   function showStopDescription(): void {
     const { description, pointer } = selectedStop();
     const output = at("stop-description");
-    output.textContent = description;
+    output.replaceChildren(memoryAddressText(description, browseRam, /\bRAM \$(0[01][0-9A-F]{4})\b/g));
     if (pointer && pointer.address < 0x20000) {
       output.append(" ", memoryLink(pointer.address, browseRam, `${pointer.register.toUpperCase()} → $${hex(pointer.address, 6)}`));
     }

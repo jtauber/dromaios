@@ -50,6 +50,8 @@ class PublishingTests(unittest.TestCase):
             ("Set the pencil bit", "rom", 0x406DAA, "a4", 0x01473E),
             ("Load the bitmap row", "ram", 0x00A9E0, "a0", 0x014736),
             ("Copy the row to the screen", "ram", 0x00A9E4, "a1", 0x01C30A),
+            ("Pack row 184", "rom", 0x409D5C, "a1", 0x012F9A),
+            ("Write the packed row", "ram", 0x00AD16, "a0", 0x011D46),
         ]:
             stop = stops[label]
             self.assertEqual((stop["application"], stop["space"], stop["address"]), ("MacPaint", space, pc))

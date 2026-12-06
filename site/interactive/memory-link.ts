@@ -37,10 +37,11 @@ export function memoryLink(address: number, browse: (address: number) => void, t
   return button;
 }
 
-/** Only the selected address width is navigable; byte values stay plain. */
-export function memoryAddressText(text: string, browse: (address: number) => void, digits = 4): DocumentFragment {
+/** Link addresses of the given width, or addresses explicitly marked in mixed prose. */
+export function memoryAddressText(text: string, browse: (address: number) => void, format: number | RegExp = 4): DocumentFragment {
   const fragment = document.createDocumentFragment(); let start = 0;
-  for (const match of text.matchAll(new RegExp(`\\$([0-9A-F]{${digits}})\\b`, "g"))) {
+  const addresses = typeof format === "number" ? new RegExp(`\\$([0-9A-F]{${format}})\\b`, "g") : format;
+  for (const match of text.matchAll(addresses)) {
     fragment.append(text.slice(start, match.index), memoryLink(parseInt(match[1]!, 16), browse, match[0]));
     start = match.index + match[0].length;
   }
