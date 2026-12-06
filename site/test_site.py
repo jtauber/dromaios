@@ -52,6 +52,8 @@ class PublishingTests(unittest.TestCase):
             ("Copy the row to the screen", "ram", 0x00A9E4, "a1", 0x01C30A),
             ("Pack row 184", "rom", 0x409D5C, "a1", 0x012F9A),
             ("Write the packed row", "ram", 0x00AD16, "a0", 0x011D46),
+            ("Read the packed row", "ram", 0x005F4C, "a3", 0x00DC30),
+            ("Unpack row 184", "rom", 0x409E14, "a0", 0x00DDA8),
         ]:
             stop = stops[label]
             self.assertEqual((stop["application"], stop["space"], stop["address"]), ("MacPaint", space, pc))

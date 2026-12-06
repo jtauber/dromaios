@@ -915,11 +915,30 @@ at x = 144 and the last at x = 160. Every other row decodes entirely to
 white. The packed picture ends at fork offset `$07A6` (exclusive), leaving
 90 trailing bytes outside the picture. [Apple’s MacPaint document format](https://leopard-adc.pepas.com/technotes/pt/pt_24.html)
 
+### Trace Finder reopening Pencil Test
+
 Insert the exported image, choose **Make writable copy** for MacPaint’s
 scratch files, then **Fresh power-on** and **Run**. When Finder restores
-the disk window, double-click **Pencil Test** at screen **(301, 87)**.
-MacPaint opens the named document. Move the pointer off the paper. The
-17-pixel stroke is back on visible canvas row 64, starting at x = 64.
+the Write/Paint window, pause. In **Disassembly**, choose **Read the packed
+row** and **Run to stop**. Double-click **Pencil Test** at screen **(301, 87)**
+once. Both stops follow that document open.
+
+| Laboratory stop | Code | Address | Instruction bytes | When | What to inspect |
+| --- | --- | --- | --- | --- | --- |
+| Read the packed row | RAM | `$005F4C` | `3E 1F` | MacPaint, `A3 = $00DC30` | The File Manager has filled the read buffer at RAM $00DC30. Open RAM $00DDA0 to see the eight bytes from fork offset $0370. Step to load the end-of-file result into D7.W. |
+| Unpack row 184 | ROM | `$409E14` | `20 08` | MacPaint, `A0 = $00DDA8` | UnpackBits has consumed all eight bytes. Open RAM $012A62 for the 72-byte decoded row, or RAM $012A74 for the three bytes containing the stroke. A0 and A1 point just past the input and output. |
+
+MacPaint first reads the 512-byte header. Its next `_Read` requests 12,800
+bytes starting at fork offset `$0200`. The File Manager delivers the
+remaining 1,536 bytes and returns `eofErr` (−39, `$FFD9`). MacPaint accepts
+that short read. Row 184 starts `$0370 − $0200 = $0170` bytes into this
+buffer. At `$00DC30 + $0170 = $00DDA0`, Memory shows `EF 00 02 FF FF 80 CE 00`.
+
+Choose **Unpack row 184** and **Run to stop**. The ROM has written 18 zero
+bytes, the literals `FF FF 80`, and 51 more zero bytes. A1 has advanced
+from `$012A62` to `$012AAA`. Choose **Run** and move the pointer off the
+paper. The restored stroke spans screen **(144,112)** through **(160,112)**,
+or x = 64 through 80 on visible canvas row 64.
 The [round-trip acceptance](../../../tests/machines/68000/mac-128k-macpaint.test.ts)
 checks the entire page in the exported data fork and compares all 416 × 240
 visible pixels after the fresh boot.

@@ -86,7 +86,7 @@ function savePencilTest(lab: Mac128kSession) {
 }
 
 /** Unpack each 576-pixel row independently, as specified by Apple's Technical Note PT24. */
-function checkSavedPage(image: Buffer, submitted: Buffer) {
+function readPencilTestFork(image: Buffer, submitted: Buffer) {
   const entry = 0xac0; // Active entry in directory sector 5 after MacPaint quits.
   assert.equal(image[entry]! & 0x80, 0x80);
   assert.equal(nameAt(image, entry), "Pencil Test");
@@ -117,6 +117,39 @@ function checkSavedPage(image: Buffer, submitted: Buffer) {
     assert.deepEqual(row, expected, `page row ${y}`);
   }
   assert.equal(input, 1958); // The last 90 bytes of the data fork follow the packed picture.
+  return bytes;
+}
+
+function traceReopenedRow(lab: Mac128kSession, fork: Buffer) {
+  const { bytes, word, long } = macSession(lab.board!);
+  const header = reach(lab, 0xad1a, 20_000_000); // _Read
+  assert.equal(long(header.a0 + 46), 0);
+  assert.equal(long(header.a0 + 36), 512);
+
+  const read = reach(lab, 0xad1a);
+  const pb = read.a0, start = long(pb + 46), buffer = long(pb + 32) & 0xffffff;
+  assert.equal(word(pb + 44), 1); // fsFromStart
+  assert.equal(start, 0x200);
+  assert.equal(buffer, 0xdc30);
+  assert.equal(long(pb + 36), 12_800);
+  const caller = reach(lab, 0x5f4c);
+  assert.equal(caller.a3 & 0xffffff, buffer);
+  assert.equal(word(caller.a7), 0xffd9); // eofErr from this short read.
+  const delivered = long(pb + 40);
+  assert.equal(delivered, 1536);
+  assert.deepEqual(bytes(buffer, delivered), fork.subarray(start));
+
+  const row = buffer + 0x370 - start;
+  assert.equal(row, 0xdda0);
+  assert.deepEqual(bytes(row, 8), fork.subarray(0x370, 0x378));
+  const unpack = reach(lab, 0x409e00, 1_000_000, cpu => (cpu.a0 & 0xffffff) === row);
+  assert.equal(unpack.a1, 0x12a62);
+  const done = reach(lab, 0x409e14);
+  assert.equal(done.a0 & 0xffffff, row + 8);
+  assert.equal(done.a1, unpack.a1 + 72);
+  const decoded = Buffer.alloc(72);
+  decoded.set([0xff, 0xff, 0x80], 18);
+  assert.deepEqual(bytes(unpack.a1, 72), decoded);
 }
 
 test("Finder launches MacPaint and a pencil drag changes exactly 17 pixels on the page and screen", {
@@ -250,12 +283,13 @@ test("Finder launches MacPaint and a pencil drag changes exactly 17 pixels on th
 
   await t.test("Pencil Test contains the stroke in its MFS data fork and opens from Finder after a cold boot", () => {
     const { image: exported, submitted } = savePencilTest(lab);
-    checkSavedPage(exported, submitted);
+    const fork = readPencilTestFork(exported, submitted);
     const fresh = bootToFinder(lab.rom!.image, "pencil-test.img", exported, { writable: true });
     advance(fresh, 1_400_000);
     assert.equal(frontWindowTitle(fresh), "Write/Paint");
     click(fresh, 301, 87, 2); // Double-click the document, fifth icon in the top row.
-    reach(fresh, 0xaf4a, 30_000_000);
+    traceReopenedRow(fresh, fork);
+    reach(fresh, 0xaf4a);
     assert.equal(macSession(fresh.board!).pascalString(0x910), "MacPaint");
     assert.equal(frontWindowTitle(fresh), "Pencil Test");
     assert.deepEqual(paperOnScreen(fresh), expectedScreen, "the reopened canvas matches all 416 × 240 pixels");
