@@ -828,16 +828,25 @@ same button again to clear it.
    at **`$01C312`**, the high byte of D2 changes **`$00 → $80`**.
    Bit 7 is set, the dot is black, and the next PC is `$00A9E8`.
 
-To replay just the read, choose **Stop on this access** beside the
-`$00A9E0` read in Memory. The saved stop matches that instruction in RAM
-reading physical byte `$01473E`, whatever value the byte holds. Turn off
-both **Watch reads** and **Watch writes** at `$01473E`, then restore
-**Blank canvas**. Choose **Run** and press the pencil once at **(144,112)**.
-QuickDraw sets the bit in the working bitmap and runs through. MacPaint’s
-`MOVEM.L` is the first stop. D2 holds **`$80000000`**, the next PC is
-**`$00A9E4`**, and the screen byte is still **`$00`**, white. You can
-disable or remove the saved stop under **Instruction access stops**.
-These stops also survive a page reload.
+The pencil at **(145,112)** sets bit 6 of the same byte that **(144,112)**
+uses for bit 7. Both presses reach the same `MOVEM.L` instruction. You can
+tell them apart by the byte it reads.
+
+1. Beside the `$00A9E0` read in Memory, choose **This value ($80)** and
+   **Any value**. Under **Instruction access stops**, disable the entry
+   without `= $80`. Turn off **Watch reads** and **Watch writes** at
+   `$01473E`. The two saved stops survive checkpoint restore and page reload.
+2. Restore **Blank canvas**, choose **Run**, and press at **(144,112)**.
+   QuickDraw sets the bit in the working bitmap. MacPaint stops after
+   reading `$80` at `$00A9E0`. D2 holds **`$80000000`**, the next PC is
+   **`$00A9E4`**, and the screen byte is still **`$00`**, white.
+3. Restore **Blank canvas** and select **(145,112)** in **Inspect pixel**.
+   Choose **Run until this pixel changes** and press there once. The read
+   of `$40` runs through the `$80` stop. The following store at `$00A9E4`
+   changes `$01C312` to **`$40`** and the selected dot turns black.
+4. Enable the **Any value** entry, restore **Blank canvas**, choose **Run**,
+   and press at **(145,112)** again. This time the read of `$40` stops at
+   `$00A9E0`, with **D2 = `$40000000`** and the dot still white.
 
 ## Saving and reopening Pencil Test
 

@@ -6,6 +6,7 @@ import { Mac128kSession } from "../../../site/interactive/mac128k-session.js";
 import { queueMacButton } from "../../../site/interactive/mac128k-pointer.js";
 import { watchMacPixel } from "../../../site/interactive/mac128k-pixel.js";
 import { createMacMemoryWatches, type MacWatchMode } from "../../../site/interactive/mac128k-memory-watches.js";
+import { accessStopHistoryActions } from "../../../site/interactive/mapped-access-stops.js";
 import { advance, bootToFinder, click, drag, reach } from "./mac-128k-lab.js";
 import { nameAt, readFork } from "./mac-128k-mfs.js";
 import { macSession, originalFirmware, sha256 } from "./mac-128k-session.js";
@@ -176,30 +177,45 @@ test("Finder launches MacPaint and a pencil drag changes exactly 17 pixels on th
     });
 
     assert.deepEqual(reader.caller, { address: 0x00a9e0, space: "ram" });
-    watches.accessStops.set([{ caller: reader.caller!, kind: reader.read!.kind, address: reader.read!.address, enabled: true }]);
+    const observed = { ...reader.read!, caller: reader.caller! };
+    const stops = watches.accessStops;
+    const actions = accessStopHistoryActions(point => stops.set([...stops.values(), { ...point, enabled: true }]));
     watches.toggle("read", source); watches.toggle("write", source);
-    replay.restore(blank);
-    queueMacButton(replay.pointer, { x: 144, y: 112 }, true);
-    let sawQuickDraw = false;
-    for (let i = 0; ; i++) {
-      assert.ok(i < 400_000, "one press must reach the saved read stop");
-      const hit = watches.capture(onRead => replay.step(onRead));
-      if (hit.record.instruction?.address === 0x406daa && hit.record.before.a4 === source) {
-        sawQuickDraw = true;
-        assert.equal(replay.board!.ram.read(source), 0x80);
-        assert.equal(hit.read, undefined);
+    function replayPress(x: number, byte: number, shouldStop: boolean) {
+      replay.restore(blank);
+      queueMacButton(replay.pointer, { x, y: 112 }, true);
+      let sawQuickDraw = false;
+      for (let i = 0; i < 400_000; i++) {
+        const { record, read, write, caller } = watches.capture(onRead => replay.step(onRead));
+        assert.equal(write, undefined);
+        if (record.instruction?.address === 0x406daa && record.before.a4 === source) {
+          sawQuickDraw = true;
+          assert.equal(replay.board!.ram.read(source), byte);
+        }
+        if (record.instruction?.address !== 0xa9e0 || record.before.a0 + 8 !== source) {
+          assert.equal(read, undefined);
+          continue;
+        }
+        assert.ok(sawQuickDraw);
+        assert.ok(record.accesses.some(a => a.kind === "read" && a.address === source && a.value === byte));
+        assert.deepEqual(read, shouldStop ? { ...reader.read, value: byte } : undefined);
+        if (shouldStop) assert.deepEqual(caller, reader.caller);
+        assert.equal(record.after.d2, byte * 0x1000000);
+        assert.equal(record.after.pc, 0xa9e4);
+        assert.equal(replay.board!.ram.read(0x1c312), 0);
+        assert.equal(renderMac128kScreen(replay.board!)[112 * 512 + x], 255);
+        const screenStore = watches.capture(onRead => replay.step(onRead));
+        assert.equal(screenStore.record.instruction?.address, 0xa9e4);
+        assert.equal(replay.board!.ram.read(0x1c312), byte);
+        return;
       }
-      assert.equal(hit.write, undefined);
-      if (!hit.read) continue;
-      assert.ok(sawQuickDraw);
-      assert.deepEqual(hit.caller, reader.caller);
-      assert.deepEqual(hit.read, reader.read);
-      assert.equal(hit.record.after.d2, 0x80000000);
-      assert.equal(hit.record.after.pc, 0xa9e4);
-      assert.equal(replay.board!.ram.read(0x1c312), 0);
-      assert.equal(renderMac128kScreen(replay.board!)[112 * 512 + 144], 255);
-      break;
+      assert.fail("one press must copy the selected bitmap row");
     }
+    actions.stopOnValue(observed);
+    replayPress(144, 0x80, true);
+    replayPress(145, 0x40, false);
+    actions.stopOnAccess(observed);
+    replayPress(145, 0x40, true);
   });
 
   await t.test("Pencil Test contains the stroke in its MFS data fork and opens from Finder after a cold boot", () => {

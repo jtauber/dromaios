@@ -76,11 +76,11 @@ function mount(root: HTMLElement): void {
         if (read) {
           const mirror = read.busAddress === read.address ? "" : ` via $${hex(read.busAddress, 6)}`;
           const detail = `Read RAM $${hex(read.address, 6)}${mirror} = $${hex(read.value, 2)}`;
-          memory.showHit("read", read.address, caller, `${detail} · ${operation}`); details.push(detail);
+          memory.showHit(read, caller, `${detail} · ${operation}`); details.push(detail);
         }
         if (write) {
           const detail = `RAM $${hex(write.address, 6)} · $${hex(write.before, 2)} → $${hex(write.value, 2)}`;
-          memory.showHit("write", write.address, caller, `${detail} · ${operation}`); details.push(detail);
+          memory.showHit(write, caller, `${detail} · ${operation}`); details.push(detail);
         }
         details.push(pixelDetail ?? operation);
         debug.watchpoint(location(), details.join(" · "));

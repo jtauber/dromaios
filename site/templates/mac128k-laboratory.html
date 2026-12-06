@@ -64,7 +64,11 @@
         {% for kind in ["read", "write"] %}
         <div class="basic-controls" data-memory-{{ kind }}-row hidden>
           <span class="basic-readout" data-memory-{{ kind }}-hit role="status"></span>
-          <button type="button" data-memory-stop-{{ kind }}>Stop on this access</button>
+          <div class="basic-controls" role="group" aria-label="Stop on this access" data-memory-{{ kind }}-actions>
+            Stop on this access
+            <button type="button" data-any-value>Any value</button>
+            <button type="button" data-this-value>This value</button>
+          </div>
         </div>
         {% endfor %}
         <details data-access-stops>

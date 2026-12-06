@@ -7,8 +7,8 @@ import { createRamWriteCapture } from "./ram-write-capture.js";
 
 type RamRead = { kind: "read"; address: number; busAddress: number; value: number };
 type RamStore = { kind: "write"; address: number; before: number; value: number };
-type Access = RamRead | RamStore;
-export type MacWatchMode = Access["kind"];
+export type MacRamAccess = RamRead | RamStore;
+export type MacWatchMode = MacRamAccess["kind"];
 
 /** Match the physical RAM byte at transfer time and the instruction mapping at fetch time. */
 export function createMacMemoryWatches(current: () => Mac128k) {
@@ -53,7 +53,7 @@ export function createMacMemoryWatches(current: () => Mac128k) {
       const record = writes.armed ? writes.captureEach(() => advance(onRead), observeWrite) : advance(onRead);
       if (!reads.length && !stores.length) return { record };
       const caller = record.instruction ? macStorage(record.instruction.address, overlay) : undefined;
-      const hit = <A extends Access>(transfers: readonly A[], general: number | undefined) =>
+      const hit = <A extends MacRamAccess>(transfers: readonly A[], general: number | undefined) =>
         (caller && stops.match(caller, transfers)) ?? transfers.find(access => access.address === general);
       return { record, caller, read: hit(reads, watched.read), write: hit(stores, watched.write) };
     },
