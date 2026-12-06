@@ -29,3 +29,4 @@
 [data-rsrc-menu] { max-height: 14rem; overflow: auto; }
 [data-rsrc-menu-items] { border-collapse: collapse; text-align: left; }
 [data-rsrc-menu-items] :is(th, td) { padding: .12em .85em .12em 0; }
+[data-mac-windows] td:first-child { white-space: normal; overflow-wrap: anywhere; }

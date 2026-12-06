@@ -14,7 +14,7 @@ import { createWorkspace } from "./workspace/dock.js";
 import { mountWorkspaceControls } from "./workspace/controls.js";
 import { createInstructionDebugger } from "./instruction-debugger.js";
 import { expand68000Names } from "./68000-disassembly.js";
-import { macDisassembly, macRegisters } from "./mac128k-inspector-view.js";
+import { macDisassembly, macRegisters, macWindows } from "./mac128k-inspector-view.js";
 import { describeMacPixelChange, watchMacPixel } from "./mac128k-pixel.js";
 import { createMacPixelInspector } from "./mac128k-pixel-view.js";
 import { createMacMemoryView } from "./mac128k-memory-view.js";
@@ -59,6 +59,8 @@ function mount(root: HTMLElement): void {
   let runTarget = selectedStop();
   const resourceLink = button("stop-resource");
   function browseRam(address: number): void { workspace.show("memory"); memory.browse(address); }
+  const showWindows = macWindows(at("mac-windows"), browseRam);
+  button("window-list").onclick = () => workspace.show("windows");
   function showStopDescription(): void {
     const { description, pointer, resource } = selectedStop();
     const output = at("stop-description");
@@ -173,6 +175,7 @@ function mount(root: HTMLElement): void {
     diskName.textContent = session.disk?.name ?? "Drive empty";
     diskMode.textContent = session.disk ? (session.disk.medium.writable ? "Writable copy" : "Write-protected") : "";
     files.refresh(session.disk?.medium, running, paused && !!session.board && !session.board.via.overlay(), execution.steps);
+    showWindows(session.board, running);
     notice.hidden = !!session.board;
     raster.hidden = !session.board;
     pixels.refresh(paused ? session.board : undefined, !step.disabled);

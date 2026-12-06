@@ -67,6 +67,54 @@ export function macWindowList(board: Mac128k): number | undefined {
   return board.via.overlay() ? undefined : ramLong(board, 0x9d6);
 }
 
+interface MacWindow {
+  readonly record: number;
+  readonly visible: boolean;
+  readonly handle?: number;
+  readonly titleAddress?: number;
+  readonly title?: string;
+}
+
+const macRoman = new TextDecoder("macintosh");
+const windowRecordSize = 156;
+
+/** Follow WindowList in guest order, sampling only the physical RAM backing each pointer. */
+export function inspectMacWindows(board: Mac128k): { windows: MacWindow[]; notice?: string } {
+  const windows: MacWindow[] = [], seen = new Set<number>();
+  const head = macWindowList(board);
+  if (head === undefined) return { windows, notice: "Low memory is covered by the ROM overlay." };
+  const { ram } = board;
+  function ramOffset(address: number, length: number, aligned: boolean): number | undefined {
+    if (macStorage(address, false).space !== "ram" || (aligned && address % 2 !== 0)) return undefined;
+    const offset = address % ram.size;
+    return offset + length <= ram.size ? offset : undefined;
+  }
+  const pointer = (at: number) => ramLong(board, at) & 0xffffff;
+  function readTitle(titleHandle: number) {
+    if (!titleHandle) return { title: "" };
+    const handle = ramOffset(titleHandle, 4, true);
+    if (handle === undefined) return {};
+    const address = pointer(handle);
+    const start = address ? ramOffset(address, 1, false) : undefined;
+    if (start === undefined) return { handle };
+    const length = ram.read(start);
+    if (start + 1 + length > ram.size) return { handle };
+    const bytes = Uint8Array.from({ length }, (_, i) => ram.read(start + 1 + i));
+    return { handle, titleAddress: start, title: macRoman.decode(bytes) };
+  }
+  let next = head & 0xffffff;
+  while (next !== 0) {
+    const record = ramOffset(next, windowRecordSize, true);
+    if (record === undefined) return { windows, notice: `Invalid window record at $${hex(next, 6)}.` };
+    if (seen.has(record)) return { windows, notice: `Repeated window record at $${hex(record, 6)}.` };
+    if ((windows.length + 1) * windowRecordSize > ram.size) return { windows, notice: "Window records exceed available RAM." };
+    seen.add(record);
+    windows.push({ record, visible: ram.read(record + 110) !== 0, ...readTitle(pointer(record + 134)) });
+    next = pointer(record + 144);
+  }
+  return { windows };
+}
+
 export function macQueuedEvent(board: Mac128k) {
   if (board.via.overlay()) return undefined;
   const address = ramLong(board, 0x150); // Event queue header's qTail, pointing to an EvQEl in RAM.

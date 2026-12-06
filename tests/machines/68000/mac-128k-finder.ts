@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { moveMac128kMouse, renderMac128kScreen } from "../../../src/machines/68000/mac-128k/board.js";
 import { restoreMac128k } from "../../../src/machines/68000/mac-128k/checkpoint.js";
-import { verifyFinderKeyboard } from "./mac-128k-finder-keyboard.js";
+import { verifyFinderKeyboard, verifyFrontWindow } from "./mac-128k-finder-keyboard.js";
 import { macSession, sha256, type BootSession } from "./mac-128k-session.js";
 
 type Session = ReturnType<typeof macSession>;
@@ -69,7 +69,7 @@ function traceFinder(session: Session) {
       assert.deepEqual(stores, [24, 16, 8, 0].map((shift, i) => [0x9d6 + i, next >>> shift & 255]));
       if (before.pc === 0x40bdf2) {
         assert.equal(before.a3, next);
-        assert.equal(session.long(next + 144), head, "the directory links back to the desktop");
+        assert.equal(session.long(next + 144), head, "the directory links back to the Clipboard window");
       }
       writes.push([before.pc, head, next]);
       head = next;
@@ -95,6 +95,7 @@ function openAndClose(base: Session) {
   assert.deepEqual(counts, [0x65f8, 0x65f2]);
   assert.deepEqual(actions, [[1, 0x8cd4], [2, 0x8c80]]);
   assert.deepEqual(writes, [[0x40bdf2, desktop, directory]]);
+  verifyFrontWindow(session, "System Disk");
   // Independent reference frame includes the directory title, both folders and all three header counts.
   assert.equal(screenHash(session), "70951030878113a13d9b31cb85798f27c43fafb1277bd51f8fc3fb8f52b1b3a2", "open System Disk");
 

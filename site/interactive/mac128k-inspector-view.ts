@@ -2,7 +2,8 @@ import type { Cpu68000Snapshot } from "../../src/components/cpus/generated/68000
 import { sourceReaders } from "../../src/components/cpus/generated/68000-state.js";
 import type { Mac128k, stepMac128k } from "../../src/machines/68000/mac-128k/board.js";
 import { decode68000, decodeCaptured68000 } from "./68000-disassembly.js";
-import { readMacStorage, macQueuedEvent, macStopMatches, macWindowList, type MacLabStop } from "./mac128k-inspection.js";
+import { inspectMacWindows, readMacStorage, macQueuedEvent, macStopMatches, macWindowList, type MacLabStop } from "./mac128k-inspection.js";
+import { memoryLink } from "./memory-link.js";
 import { hex } from "./hex.js";
 import { registerFields } from "./register-fields.js";
 import type { DisassemblyRow } from "./disassembly.js";
@@ -17,6 +18,36 @@ export function macRegisters(panel: HTMLElement) {
   field("IPL", state => state.interruptMask, 1);
   for (const key of ["t", "s", "x", "n", "z", "v", "c"] as const) field(key.toUpperCase(), state => +state.flags[key], 1, true);
   return show;
+}
+
+export function macWindows(panel: HTMLElement, browseRam: (address: number) => void) {
+  const table = panel.querySelector("table")!, body = table.tBodies[0]!;
+  const status = panel.querySelector<HTMLElement>("[data-windows-status]")!;
+  function addressCell(row: HTMLTableRowElement, address?: number): void {
+    const cell = row.insertCell();
+    if (address === undefined) cell.textContent = "—";
+    else cell.append(memoryLink(address, browseRam, `$${hex(address, 6)}`));
+  }
+  return (board: Mac128k | undefined, running: boolean) => {
+    if (panel.hidden) return;
+    const { windows, notice } = board && !running ? inspectMacWindows(board)
+      : { windows: [], notice: running ? "Pause to inspect windows." : "Load the Macintosh ROM to inspect windows." };
+    const message = notice ?? (windows.length ? "" : "WindowList is empty.");
+    if (status.textContent !== message) status.textContent = message;
+    status.hidden = !message;
+    table.hidden = !windows.length;
+    if (!windows.length && !body.childElementCount) return;
+    body.replaceChildren();
+    for (const window of windows) {
+      const row = body.insertRow();
+      const title = row.insertCell();
+      title.textContent = window.title === undefined ? "Title unavailable" : window.title || "Untitled";
+      if (!window.visible) title.append(" (hidden)");
+      addressCell(row, window.record);
+      addressCell(row, window.handle);
+      addressCell(row, window.titleAddress);
+    }
+  };
 }
 
 export function macDisassembly(panel: HTMLElement, names: readonly (string | null)[], stops: readonly MacLabStop[]) {
@@ -50,6 +81,7 @@ export function macDisassembly(panel: HTMLElement, names: readonly (string | nul
     stack.textContent = bytes.every(byte => byte !== undefined)
       ? `Stack (A7) $${hex(cpu.a7, 8)} → $${bytes.map(byte => hex(byte, 2)).join("")}` : "";
     const head = macWindowList(board);
+    windowList.hidden = head === undefined;
     windowList.textContent = head === undefined ? "" : `WindowList $09D6 → $${hex(head, 6)}`;
     const tail = macQueuedEvent(board);
     keyMap.textContent = head === undefined ? "" : `KeyMap $017A · Command ${board.ram.read(0x17a) & 0x80 ? "down" : "up"}`;

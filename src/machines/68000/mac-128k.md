@@ -485,7 +485,7 @@ an interrupt or exception entry if one is due.
 | Count the click | RAM | `$0065F0` | `67 06` | Finder | Step the BEQ. The first press branches to `$0065F8` to set the count to one. A second press close enough in time and position falls through to `$0065F2` to increment it. |
 | Count a second press | RAM | `$0065F2` | `52 6D FF 2A` | Finder | Arm this stop before double-clicking. Both presses reach Finder without a pause between them. The preceding BEQ has fallen through. Step to increment the count from one to two. |
 | Choose the icon action | RAM | `$008CD2` | `66 AC` | Finder | On System Disk, Step the BNE. One click continues at `$008CD4` with the desktop in front. Two clicks branch to `$008C80` on the way to opening the directory. |
-| Set the front window | ROM | `$40BDF2` | `21 CB 09 D6` | — | Compare A3 with WindowList. Step the store to put the directory window at the head of the list. Choose Run to let Finder draw its contents. |
+| Set the front window | ROM | `$40BDF2` | `21 CB 09 D6` | — | Open WindowList in Disassembly and compare the first record with A3. Step the store to put A3 at the head of the list. Resume and pause after Finder draws the window to inspect its title. |
 | Translate key transition | ROM | `$4015F2` | `74 7F` | — | D0.B holds the switch byte just read from the VIA. Command sends $6F on press and $EF on release. O sends $3F and $BF. |
 | Post key event | ROM | `$40163C` | `A0 2F` | — | For O down, A0 is 3 and D0.W is $1F6F. The ROM has translated the switch into a key code and a character. |
 | Read drive write protection | ROM | `$401874` | `5A F1 10 02` | — | During the first boot read, the Sony driver has sampled /WRTPRT. D0.B is $3F. Step the SPL to record $FF for a protected disk. |
@@ -533,7 +533,7 @@ Resume drawing. The **System Disk** window contains **System Folder** and
 **Empty Folder** and reports **2 items**, **219K in disk**, and **181K
 available**. Click its close box at (15,30). At `$40B8EE` the ROM executes
 `MOVE.L 144(A1),144(A0)` to copy the next link over the head.
-Pause to see the original desktop pointer again in Disassembly.
+Pause to see the hidden Clipboard window at the head of the list again.
 
 The [interaction test](../../../tests/machines/68000/mac-128k-finder.ts)
 saves the desktop with the disk mounted and the button down, before the
@@ -603,6 +603,29 @@ result from the Menu Manager. [Apple’s MENU resource format](https://macrewind
    D0.B is $EF. The ROM executes `BCLR.B D2,(A0)` at `$401650` and
    the Command bit at `$017A` clears. Press O on its own and Finder
    receives the same message with modifiers $0080.
+
+### Two windows from one checkpoint
+
+Single-click System Disk on the original disk, let the double-click interval
+expire, then pause and save **System Disk selected** with Command released.
+Open **Windows** from **WindowList** in Disassembly. The panel reads the list
+at `$09D6` from front to back while paused. At this checkpoint it contains
+only **Clipboard**, whose visibility byte at record offset 110 is zero.
+Follow **Record** into Memory to find the title handle at offset 134 and
+the next window at offset 144.
+**Title handle** opens the master pointer. **Title bytes** opens the Pascal
+string, starting with its length. [Apple’s WindowRecord layout](https://vintageapple.org/inside_o/pdf/Inside_Macintosh_Volume_IV_1986.pdf#page=64)
+
+1. Restore **System Disk selected**. Arm **Set the front window** and press
+   Command-I. Before the store at `$40BDF2`, the head is `$019C5E`. Step
+   once. The new first record, `$019D08`, is still hidden and links back to
+   Clipboard. Resume until Finder draws the window, then pause. Follow
+   handle `$005FDC` to read **Information about System Disk** at `$013A0A`.
+2. Restore the same checkpoint and arm the same stop. Double-click System
+   Disk at (471,45). Step the store and resume drawing. The records occupy
+   the same addresses in the same order. This time handle `$005FE4` leads to
+   **System Disk** at `$00ED46`. The directory contains **System Folder** and
+   **Empty Folder**.
 
 ## Opening and closing Note Pad
 

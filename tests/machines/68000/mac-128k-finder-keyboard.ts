@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { renderMac128kScreen } from "../../../src/machines/68000/mac-128k/board.js";
 import { restoreMac128k } from "../../../src/machines/68000/mac-128k/checkpoint.js";
 import { macSession, sha256, type BootSession } from "./mac-128k-session.js";
+import { inspectMacWindows } from "../../../site/interactive/mac128k-inspection.js";
 
 type Session = ReturnType<typeof macSession>;
 
@@ -51,14 +52,24 @@ function holdCommand(session: Session) {
 
 const directory = "70951030878113a13d9b31cb85798f27c43fafb1277bd51f8fc3fb8f52b1b3a2";
 
+export function verifyFrontWindow(session: Session, title: string) {
+  const { windows, notice } = inspectMacWindows(session.machine);
+  assert.equal(notice, undefined);
+  assert.deepEqual(windows.map(window => window.record), [0x19d08, 0x19c5e]);
+  const handle = session.long(0x19d08 + 134), titleAddress = session.long(handle) & 0xffffff;
+  assert.deepEqual(windows[0], { record: 0x19d08, visible: true, handle, titleAddress, title });
+  assert.equal(windows[1]!.title, "Clipboard");
+  assert.equal(windows[1]!.visible, false);
+  assert.equal(session.pascalString(titleAddress), title);
+}
+
 function checkWindow(session: Session, title: string) {
   session.until(0x40bdf2);
   assert.equal(session.long(0x9d6), 0x19c5e);
   session.step();
   assert.equal(session.long(0x9d6), 0x19d08);
   for (let i = 0; i < 1_100_000; i++) session.step();
-  const titleHandle = session.long(0x19d08 + 134);
-  assert.equal(session.pascalString(session.long(titleHandle) & 0xffffff), title);
+  verifyFrontWindow(session, title);
 }
 
 /** Branch three ways from a serialized checkpoint with System Disk selected and Command held. */

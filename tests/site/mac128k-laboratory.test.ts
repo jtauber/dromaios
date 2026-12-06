@@ -10,11 +10,40 @@ import { createMacMemoryWatches } from "../../site/interactive/mac128k-memory-wa
 import { parseMemoryAddress } from "../../site/interactive/memory-window.js";
 import { advanceMacPointer, checkPointer, idlePointer, queueMacButton } from "../../site/interactive/mac128k-pointer.js";
 import { readMacDisk } from "../../site/interactive/mac128k-session.js";
+import { inspectMacWindows } from "../../site/interactive/mac128k-inspection.js";
 import { localMediaStorage } from "../../site/interactive/rom-storage.js";
 import { macWorkspaceKey, migrateMacWorkspace } from "../../site/interactive/mac128k-workspace.js";
 import { decodeWorkspaceState, encodeWorkspaceState } from "../../site/interactive/workspace/state.js";
 import { groups } from "../../site/interactive/workspace/layout.js";
 import { memoryStorage } from "../helpers/browser-storage.js";
+
+test("the Windows inspector follows nextWindow and movable Pascal titles in physical RAM", () => {
+  const board = create68000Mac128k({ firmware: null });
+  const long = (at: number, value: number) => {
+    for (let i = 0; i < 4; i++) board.ram.write(at + i, value >>> (24 - 8 * i) & 255);
+  };
+  long(0x9d6, 0x3000);
+  board.ram.write(0x3000 + 110, 0xff);
+  long(0x3000 + 144, 0x2000);
+  long(0x3000 + 134, 0x480);
+  long(0x480, 0xa0000501); // Tagged master pointer to an odd, byte-aligned string.
+  [4, 67, 97, 102, 0x8e].forEach((byte, i) => board.ram.write(0x501 + i, byte));
+  assert.deepEqual(inspectMacWindows(board).windows, []); // ROM overlay.
+  board.via.write(3, 0x10); board.via.write(1, 0);
+  const before = board.snapshot();
+  const windows = [{ record: 0x3000, visible: true, handle: 0x480, titleAddress: 0x501, title: "Café" },
+    { record: 0x2000, visible: false, title: "" }];
+  assert.deepEqual(inspectMacWindows(board), { windows });
+  assert.deepEqual(board.snapshot(), before);
+  long(0x2000 + 144, 0x23000); // A RAM mirror of the first window.
+  assert.deepEqual(inspectMacWindows(board), { windows, notice: "Repeated window record at $003000." });
+  long(0x2000 + 144, 0x9ffff8); // SCC register, never a RAM record.
+  assert.match(inspectMacWindows(board).notice!, /Invalid window record/);
+  long(0x480, 0x1ffff); board.ram.write(0x1ffff, 3);
+  assert.deepEqual(inspectMacWindows(board).windows[0], { record: 0x3000, visible: true, handle: 0x480 });
+  long(0x9d6, 0);
+  assert.deepEqual(inspectMacWindows(board), { windows: [] });
+});
 
 test("the read watch distinguishes operand reads from fetches and resolves RAM at the time of the transfer", () => {
   const initial = create68000Mac128k({ firmware: null }).snapshot();
