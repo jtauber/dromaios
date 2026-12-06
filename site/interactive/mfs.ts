@@ -1,0 +1,95 @@
+/** Read-only Macintosh File System inspection. All disk offsets exclude Sony sector tags. */
+type DiskBytes = readonly number[] | Uint8Array;
+const sectorSize = 512, mdb = 2 * sectorSize;
+const macRoman = new TextDecoder("macintosh");
+
+export interface MfsFork {
+  readonly firstBlock: number;
+  readonly length: number;
+  readonly allocated: number;
+}
+interface MfsFile {
+  readonly name: string;
+  readonly number: number;
+  readonly directoryOffset: number;
+  readonly data: MfsFork;
+  readonly resource: MfsFork;
+}
+interface MfsSpan {
+  readonly forkOffset: number;
+  readonly block: number;
+  readonly sector: number;
+  readonly sectorOffset: number;
+  readonly imageOffset: number;
+  readonly bytes: Uint8Array;
+}
+export function inspectMfs(image: DiskBytes) {
+  const word = (at: number) => image[at]! * 256 + image[at + 1]!;
+  const long = (at: number) => word(at) * 65536 + word(at + 2);
+  const bytes = (at: number, length: number) => Uint8Array.from(image.slice(at, at + length));
+  const name = (at: number) => macRoman.decode(bytes(at + 1, image[at]!));
+  if (image.length < mdb + 64 || word(mdb) !== 0xd2d7) throw new Error("No MFS volume signature on this disk.");
+  const directory = word(mdb + 14) * sectorSize, directoryEnd = directory + word(mdb + 16) * sectorSize;
+  const blockCount = word(mdb + 18), blockSize = long(mdb + 20), firstSector = word(mdb + 28);
+  const mapEnd = mdb + 64 + Math.ceil(3 * blockCount / 2);
+  if (!blockCount || !blockSize || blockSize % sectorSize || directory < mapEnd || directoryEnd <= directory
+    || directoryEnd > image.length || firstSector * sectorSize < mapEnd
+    || firstSector * sectorSize + blockCount * blockSize > image.length || image[mdb + 36]! > 27) {
+    throw new Error("Invalid MFS volume geometry or name.");
+  }
+
+  const fork = (at: number): MfsFork => ({ firstBlock: word(at), length: long(at + 2), allocated: long(at + 6) });
+  const files: MfsFile[] = [];
+  for (let sector = directory; sector < directoryEnd; sector += sectorSize) {
+    const end = sector + sectorSize;
+    for (let at = sector; at < end && (image[at]! & 0x80);) {
+      // File records are word-aligned and never continue into the next directory sector.
+      if (at + 51 > end || !image[at + 50] || at + 51 + image[at + 50]! > end) {
+        throw new Error("Invalid MFS directory entry.");
+      }
+      files.push({ name: name(at + 50), number: long(at + 18), directoryOffset: at,
+        data: fork(at + 22), resource: fork(at + 32) });
+      at += (51 + image[at + 50]! + 1) & ~1;
+    }
+  }
+
+  function allocationChain(fork: MfsFork): number[] {
+    const blocks: number[] = [];
+    if (fork.firstBlock !== 0) {
+      const seen = new Set<number>();
+      let block = fork.firstBlock;
+      for (;;) {
+        if (block < 2 || block >= blockCount + 2 || seen.has(block)) throw new Error("Invalid MFS allocation chain.");
+        seen.add(block);
+        blocks.push(block);
+        const index = block - 2, pair = word(mdb + 64 + Math.floor(index * 3 / 2));
+        block = index % 2 === 0 ? pair >>> 4 : pair & 0xfff;
+        if (block === 1) break;
+      }
+    }
+    if (blocks.length * blockSize !== fork.allocated || fork.length > fork.allocated) {
+      throw new Error("Fork length and allocation chain disagree.");
+    }
+    return blocks;
+  }
+
+  function locate(fork: MfsFork, offset: number, count: number) {
+    const blocks = allocationChain(fork), spans: MfsSpan[] = [];
+    if (!Number.isSafeInteger(offset) || offset < 0 || offset >= Math.max(1, fork.length)) {
+      throw new RangeError("Offset is outside this fork.");
+    }
+    if (!Number.isSafeInteger(count) || count < 1) throw new RangeError("Choose a positive byte count.");
+    const end = Math.min(offset + count, fork.length);
+    for (let pos = offset; pos < end;) {
+      const block = blocks[Math.floor(pos / blockSize)]!;
+      const imageOffset = firstSector * sectorSize + (block - 2) * blockSize + pos % blockSize;
+      const sectorOffset = imageOffset % sectorSize;
+      const length = Math.min(end - pos, sectorSize - sectorOffset);
+      spans.push({ forkOffset: pos, block, sector: Math.floor(imageOffset / sectorSize), sectorOffset,
+        imageOffset, bytes: bytes(imageOffset, length) });
+      pos += length;
+    }
+    return { blocks, spans };
+  }
+  return { name: name(mdb + 36), files, blockSize, firstSector, locate };
+}

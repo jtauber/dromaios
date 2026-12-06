@@ -1,12 +1,12 @@
 import { groups, movePanel, panelGroup, type TabGroup, type WorkspaceLayout } from "./workspace/layout.js";
 import { decodeWorkspaceState, encodeWorkspaceState } from "./workspace/state.js";
 
-const group = (id: string): TabGroup => ({ kind: "tabs", id: "mac-" + id, active: id, panels: [id], collapsed: false });
+const group = (id: string, ...tabs: string[]): TabGroup => ({ kind: "tabs", id: "mac-" + id, active: id, panels: [id, ...tabs], collapsed: false });
 export const macLayout: WorkspaceLayout = { root: { kind: "split", id: "mac-columns", axis: "horizontal", items: [
   { weight: .55, node: { kind: "split", id: "mac-console", axis: "vertical", items: [
     { weight: .58, node: group("screen") }, { weight: .12, node: group("execution") },
     { weight: .3, node: { kind: "split", id: "mac-media-tools", axis: "horizontal", items: [
-      { weight: .5, node: group("media") }, { weight: .5, node: group("session") },
+      { weight: .5, node: group("media", "mfs") }, { weight: .5, node: group("session") },
     ] } },
   ] } },
   { weight: .45, node: { kind: "split", id: "mac-debugger", axis: "vertical", items: [

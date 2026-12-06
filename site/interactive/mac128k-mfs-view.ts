@@ -1,0 +1,82 @@
+import type { Mac400kDisk } from "../../src/components/devices/mac-400k-disk.js";
+import { hex } from "./hex.js";
+import { inspectMfs } from "./mfs.js";
+
+export function createMacMfsView(panel: HTMLElement) {
+  const at = <T extends HTMLElement>(name: string) => panel.querySelector<T>(`[data-mfs-${name}]`)!;
+  const file = at<HTMLSelectElement>("file"), fork = at<HTMLSelectElement>("fork");
+  const offset = at<HTMLInputElement>("offset"), count = at<HTMLSelectElement>("count");
+  const fields = at<HTMLFieldSetElement>("fields"), status = at("status"), info = at("info");
+  const result = at("result"), chain = at<HTMLDetailsElement>("chain");
+  let disk: Mac400kDisk | undefined, image: readonly number[] | undefined;
+  let volume: ReturnType<typeof inspectMfs> | undefined;
+  const emptyDrive = "Insert a Macintosh disk to inspect its files.";
+  let volumeStatus = emptyDrive;
+
+  function showRange(): void {
+    result.replaceChildren();
+    info.textContent = "";
+    chain.hidden = true;
+    const entry = volume?.files[file.selectedIndex];
+    if (!volume || !entry) return;
+    const selected = fork.value === "data" ? entry.data : entry.resource;
+    info.textContent = `Directory entry $${hex(entry.directoryOffset, 4)} · File ${entry.number} · Fork length ${selected.length.toLocaleString("en-US")} bytes`;
+    offset.disabled = count.disabled = !selected.length;
+    if (!selected.length) offset.value = "$0000";
+    try {
+      const match = /^\$?([0-9a-f]+)$/i.exec(offset.value.trim());
+      if (!match) throw new Error("Enter a hexadecimal fork offset.");
+      const { blocks, spans } = volume.locate(selected, parseInt(match[1]!, 16), Number(count.value));
+      if (!spans.length) { result.textContent = "Empty fork."; return; }
+      for (const span of spans) {
+        const row = document.createElement("div"), data = document.createElement("code");
+        row.className = "mac-mfs-range";
+        for (const label of [`Fork $${hex(span.forkOffset, 4)}`, `Block ${span.block}`,
+          `Sector ${span.sector} +$${hex(span.sectorOffset, 3)}`, `Image $${hex(span.imageOffset, 5)}`]) {
+          const location = document.createElement("span");
+          location.textContent = label;
+          if (row.childElementCount) row.append(" · ");
+          row.append(location);
+        }
+        data.textContent = Array.from(span.bytes, b => hex(b, 2)).join(" ");
+        row.append("\n", data); result.append(row);
+      }
+      chain.hidden = false;
+      at("blocks").textContent = blocks.join(" → ");
+    } catch (error) { result.textContent = (error as Error).message; }
+  }
+
+  function chooseFile(): void {
+    const entry = volume?.files[file.selectedIndex];
+    fork.value = entry && !entry.data.length && entry.resource.length ? "resource" : "data";
+    offset.value = "$0000";
+  }
+  file.onchange = () => { chooseFile(); showRange(); };
+  fork.onchange = () => { offset.value = "$0000"; showRange(); };
+  offset.oninput = count.onchange = showRange;
+
+  return (medium: Mac400kDisk | undefined, running: boolean): void => {
+    if (panel.hidden) return;
+    fields.disabled = running || !medium || !volume?.files.length;
+    if (running) { status.textContent = "Pause to inspect the mounted disk."; return; }
+    const next = medium?.snapshot(); // Stable identity until a complete sector write or a media change.
+    if (next !== image || medium !== disk) {
+      const previous = medium === disk ? volume?.files[file.selectedIndex]?.number : undefined;
+      disk = medium; image = next; volume = undefined;
+      file.replaceChildren(); volumeStatus = emptyDrive;
+      try {
+        if (next) {
+          volume = inspectMfs(next);
+          volumeStatus = `${volume.name} · ${volume.files.length} files · ${volume.blockSize.toLocaleString("en-US")} bytes per allocation block · Allocation starts at sector ${volume.firstSector}`;
+        }
+      } catch (error) { volumeStatus = (error as Error).message; }
+      for (const entry of volume?.files ?? []) file.add(new Option(entry.name, String(entry.number)));
+      if (previous !== undefined) file.value = String(previous);
+      if (file.selectedIndex < 0 && file.options.length) file.selectedIndex = 0;
+      if (previous === undefined || file.value !== String(previous)) chooseFile();
+      fields.disabled = !volume?.files.length;
+      showRange();
+    }
+    status.textContent = volumeStatus;
+  };
+}

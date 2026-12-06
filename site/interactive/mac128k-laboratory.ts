@@ -18,6 +18,7 @@ import { macDisassembly, macRegisters } from "./mac128k-inspector-view.js";
 import { describeMacPixelChange, watchMacPixel } from "./mac128k-pixel.js";
 import { createMacPixelInspector } from "./mac128k-pixel-view.js";
 import { createMacMemoryView } from "./mac128k-memory-view.js";
+import { createMacMfsView } from "./mac128k-mfs-view.js";
 import { createMacMemoryWatches } from "./mac128k-memory-watches.js";
 import type { DataReadObserver } from "../../src/components/cpus/word-memory.js";
 import { macBoundaryText, macStorage, macStopMatches, type MacLabStop } from "./mac128k-inspection.js";
@@ -72,6 +73,7 @@ function mount(root: HTMLElement): void {
   const location = () => macStorage(currentCpu().physicalPc, session.board!.via.overlay());
   const watches = createMacMemoryWatches(() => session.board!);
   const memory = createMacMemoryView(at("mac-memory"), watches);
+  const showFiles = createMacMfsView(at("mac-mfs"));
   const advance = (onRead?: DataReadObserver) => session.step(onRead);
   let pixelWatch: ReturnType<typeof watchMacPixel> | undefined;
   const execution = createExecutionController({
@@ -127,6 +129,8 @@ function mount(root: HTMLElement): void {
   const run = button("run"), pause = button("pause"), power = button("power"), eject = button("eject");
   const loadRom = button("load-rom"), loadDisk = button("load-disk");
   const copyDisk = button("disk-copy"), exportDisk = button("disk-export");
+  const inspectDisk = button("inspect-disk");
+  inspectDisk.onclick = () => workspace.show("mfs");
   const romName = at("rom-name"), diskName = at("disk-name"), diskMode = at("disk-mode");
   function refresh(): void {
     const running = execution.running, paused = !running && !loading && !checkpoints.busy;
@@ -137,6 +141,7 @@ function mount(root: HTMLElement): void {
     power.disabled = !paused || !session.rom;
     loadRom.disabled = loadDisk.disabled = !paused;
     eject.disabled = !paused || !session.disk;
+    inspectDisk.disabled = eject.disabled;
     copyDisk.disabled = eject.disabled || !!session.disk?.medium.writable;
     exportDisk.disabled = !paused || !session.disk?.medium.writable;
     checkpoints.refresh(paused && !!session.board, paused);
@@ -156,6 +161,7 @@ function mount(root: HTMLElement): void {
     romName.textContent = session.rom?.name ?? "No ROM loaded";
     diskName.textContent = session.disk?.name ?? "Drive empty";
     diskMode.textContent = session.disk ? (session.disk.medium.writable ? "Writable copy" : "Write-protected") : "";
+    showFiles(session.disk?.medium, running);
     notice.hidden = !!session.board;
     raster.hidden = !session.board;
     pixels.refresh(paused ? session.board : undefined, !step.disabled);

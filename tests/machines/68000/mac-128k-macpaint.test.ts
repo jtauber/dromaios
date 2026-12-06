@@ -9,6 +9,7 @@ import { createMacMemoryWatches, type MacWatchMode } from "../../../site/interac
 import { accessStopHistoryActions } from "../../../site/interactive/mapped-access-stops.js";
 import { advance, bootToFinder, click, drag, reach } from "./mac-128k-lab.js";
 import { nameAt, readFork } from "./mac-128k-mfs.js";
+import { inspectMfs } from "../../../site/interactive/mfs.js";
 import { macSession, originalFirmware, sha256 } from "./mac-128k-session.js";
 
 const diskPath = process.env.MAC128_MACPAINT_DISK;
@@ -95,6 +96,11 @@ function readPencilTestFork(image: Buffer, submitted: Buffer) {
   assert.deepEqual(blocks, [353, 354]);
   assert.equal(bytes.length, 2048);
   assert.deepEqual(bytes.subarray(0x370, 0x378), submitted, "MFS fork bytes match the row passed to _Write");
+  const volume = inspectMfs(image), file = volume.files.find(file => file.name === "Pencil Test")!;
+  const located = volume.locate(file.data, 0x370, 8);
+  assert.deepEqual(located.blocks, blocks);
+  assert.deepEqual(located.spans, [{ forkOffset: 0x370, block: 353, sector: 719, sectorOffset: 0x170,
+    imageOffset: 0x59f70, bytes: Uint8Array.from(submitted) }]);
   assert.equal(bytes.readUInt32BE(0), 2); // Pattern header version.
   let input = 512;
   for (let y = 0; y < 720; y++) {

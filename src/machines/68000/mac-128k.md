@@ -252,6 +252,13 @@ for byte. Its four big-endian longs describe the layout of the fork.
 | `$001782` | `00 02 11 00` | Resource data length is `$21100` bytes. |
 | `$001786` | `00 00 06 EA` | Resource map length is `$6EA` bytes. |
 
+To see the disk side in the laboratory, insert `system1.img` and choose
+**Media → Inspect files**. Select **System**, **Resource**, offset `$0000`
+and **16** bytes. The header starts in allocation block 12, sector 36.
+For a second lookup, choose **8** bytes at `$212DE`. The resource map’s
+`INIT` type entry (`49 4E 49 54 00 02 06 0A`) is in allocation block 144,
+sector 301, at image offset `$25ADE`.
+
 The Resource Manager uses this header to read the map. When `_InitResources`
 returns to the boot code at `$0101C8`, the Pascal result word on the stack
 at `$00FBF8` holds the same file reference, 2.
@@ -904,6 +911,15 @@ In this export the drawing is file 16. Its MFS directory entry at `$0AC0`
 has type `PNTG` and creator `MPNT`, the signature that associates it with
 MacPaint. The resource fork is empty. The 2,048-byte data fork occupies
 allocation blocks 353 and 354, or disk sectors 718 through 721.
+
+In the laboratory, insert the exported disk and choose **Media → Inspect
+files**. Select **Pencil Test**, **Data**, offset `$0370` and **8** bytes.
+Expand **Allocation chain** to see `353 → 354`. Offset `$0370` is still
+in the first 1,024-byte allocation block. Its first sector is
+`16 + (353 − 2) × 2 = 718`. The requested byte is in the second sector,
+at `719 × 512 + $170 = $59F70` in the image. The inspector reads the mounted
+disk even before power-on. After a guest write, pause to inspect the updated
+sectors. [Apple’s MFS directory and allocation map](https://vintageapple.org/inside_o/pdf/Inside_Macintosh_Volume_IV_1986.pdf#page=173)
 
 The first 512 bytes hold the MacPaint header. Then come 720 separately
 packed rows, each expanding to 72 bytes for a full page width of 576 pixels.
