@@ -705,6 +705,54 @@ close box send Finder down different paths.
    Clipboard. All 156 bytes at `$019D08` match the record before the
    close-box press, including its visibility, highlight and title handle.
 
+### Moving System Folder and uncovering the desktop
+
+Restore **Two Finder windows**. System Folder is already in front at
+`$019DB2`. Its frame extends below the screen. Drag its title bar from
+(307,258) to (211,72), a displacement of 96 pixels left and 186 up.
+While the button is down a dotted outline follows the pointer. The window
+moves on release. [Apple’s description of DragWindow](https://puyoman.net/documentation/Inside_Macintosh.pdf#page=299)
+
+| Laboratory stop | Code | Address | Instruction bytes | When | What to inspect |
+| --- | --- | --- | --- | --- | --- |
+| Enter the title-bar drag | RAM | `$00DC70` | `AD 25` | Finder | Finder calls _DragWindow. At A7+4 is a pointer to the drag limits, at +8 the vertical and horizontal press coordinates, and at +12 the window record. |
+| Move the folder after release | ROM | `$40C3FE` | `A9 1B` | Finder, `A3 = $019DB2` | The button is up. _DragWindow now calls _MoveWindow. D5 contains the displacement as two signed words, horizontal $FFA0 and vertical $FF46. |
+| Move the frame’s top edge | ROM | `$409014` | `D3 58` | Finder, `A1 = $40BFE2` | A0 points to the structure region’s top edge. Step ADD.W D1,(A0)+ to change the word from $00F9 to $003F. The following three adds move the other edges. |
+| Fill the exposed desktop | RAM | `$00CF74` | `A8 A5` | Finder | Finder calls _FillRect during the repaint. The pointer at A7 addresses the eight pattern bytes. The pointer at A7+4 addresses the fill rectangle. |
+| Redraw desktop dot (232,300) | ROM | `$407C54` | `2A C0` | Finder, `A5 = $01F21C` | Step MOVE.L D0,(A5)+. The second byte lands at RAM $01F21D. Its high bit turns (232,300) black. |
+
+1. To inspect the press, run to **Read the window part** and press the
+   title bar at (307,258). The returned WindowPtr is `$019DB2`. Step to
+   read part **4** (`inDrag`) in D6.W, then run to **Enter the title-bar
+   drag**. The stub’s stack holds the return address `$00667C`, the limit
+   rectangle pointer, the point `$01020133`, and the same WindowPtr.
+2. Restore **Two Finder windows** for the full gesture. Arm **Move the
+   folder after release** before pressing. Hold at (307,258), move to
+   (211,72), wait for the outline to catch up, then release. Pausing the
+   laboratory during tracking releases the button. At the stop the old
+   frame is still in RAM. The longword at record offset 114 is its
+   structure-region handle. Follow the handle in Memory and skip the
+   two-byte region size to reach the four bounds words.
+3. Run to **Move the frame’s top edge**. The first store changes only
+   the top word. Step four times in total to see the whole translation.
+   In top, left, bottom, right order, the frame moves from
+   **(249,105,367,518)** to **(63,9,181,422)**. The content region,
+   reached through the handle at offset 118, follows it from
+   **(268,106,365,516)** to **(82,10,179,420)**. **WindowList** at
+   `$09D6` continues to point to System Folder throughout the drag.
+4. The old folder covered (232,300). Moving it exposes the desktop there.
+   At `$40C03C` the Window Manager calls `_PaintBehind`. Run to **Fill
+   the exposed desktop**. Finder has requested pattern 16 with
+   `_GetPattern` at `$00CF6A`. Its rows are `AA 55 AA 55 AA 55 AA 55`.
+   The first fill supplies the full screen rectangle and QuickDraw clips
+   the drawing to the exposed area.
+5. Run to **Redraw desktop dot (232,300)**. Select that dot with **Inspect
+   pixel**. Row 300 begins at `$01F200`, so x = 232 selects bit 7 of
+   `$01F21D`. The dot is white. **Step** writes `$AAAAAAAA` starting at
+   `$01F21C`. The selected byte becomes `$AA`, the dot turns black, and
+   its neighbour at (233,300) stays white. A later fill with the same
+   pattern leaves the dot black.
+
 ## Opening and closing Note Pad
 
 From the Finder desktop, press and hold the Apple menu at (20,10), drag

@@ -1,23 +1,27 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { inspectMacWindows } from "../../../site/interactive/mac128k-inspection.js";
-import { queueMacButton, type MacPoint } from "../../../site/interactive/mac128k-pointer.js";
+import { queueMacButton } from "../../../site/interactive/mac128k-pointer.js";
 import type { Mac128kSession } from "../../../site/interactive/mac128k-session.js";
-import { advance, bootToFinder, click, reach } from "./mac-128k-lab.js";
+import { advance, bootToFinder, click, reach, verifyFindWindow } from "./mac-128k-lab.js";
+import { verifyFolderDrag } from "./mac-128k-finder-drag.js";
 import { macSession, originalFirmware, systemDisk, systemMedia } from "./mac-128k-session.js";
 
-test("Finder hit-tests a rear window and either cancels or completes its close from the same checkpoint", systemMedia, async () => {
+test("Finder window gestures from the same two-window checkpoint", systemMedia, async t => {
   const lab = bootToFinder(await originalFirmware(), "system1.img", systemDisk());
   advance(lab, 400_000);
   click(lab, 471, 45, 2); advance(lab, 2_000_000);
   click(lab, 46, 95, 2); advance(lab, 2_000_000);
   const checkpoint = lab.capture();
-  lab.restore(checkpoint);
-  verifyWindowGesture(lab, "outside");
-  lab.restore(checkpoint);
-  verifyWindowGesture(lab, "inside");
+  await t.test("the rear window activates and its close can be cancelled or completed", () => {
+    lab.restore(checkpoint);
+    verifyWindowGesture(lab, "outside");
+    lab.restore(checkpoint);
+    verifyWindowGesture(lab, "inside");
+  });
   lab.restore(checkpoint);
   assert.deepEqual(inspectMacWindows(lab.board!).windows.map(w => w.title), ["System Folder", "System Disk", "Clipboard"]);
+  await t.test("dragging System Folder moves its frame on release and repaints the exposed desktop", () => verifyFolderDrag(lab));
 });
 
 function verifyWindowGesture(lab: Mac128kSession, release: "inside" | "outside") {
@@ -43,20 +47,9 @@ function verifyWindowGesture(lab: Mac128kSession, release: "inside" | "outside")
     assert.equal(long(address), after);
   }
 
-  function verifyFindWindow(point: MacPoint, part: number) {
-    reach(lab, 0x6614); // This Finder mouseDown call excludes hit tests from the idle cursor task.
-    const stub = lab.step().after;
-    assert.deepEqual([stub.pc, word(stub.pc), long(stub.a7)], [0xdc7e, 0xad2c, 0x6618]);
-    const output = long(stub.a7 + 4);
-    assert.deepEqual([output, word(stub.a7 + 8), word(stub.a7 + 10)], [stub.a6 - 280, point.y, point.x]);
-    const result = reach(lab, 0x6618);
-    assert.deepEqual([long(output), word(result.a7)], [disk, part]);
-    assert.equal(lab.step().after.d6 & 0xffff, part);
-  }
-
   const rear = { x: 105, y: 114 }, box = { x: 15, y: 30 };
   click(lab, rear.x, rear.y);
-  verifyFindWindow(rear, 3); // inContent.
+  verifyFindWindow(lab, rear, disk, 3); // inContent.
   const activate = reach(lab, 0x40c262);
   assert.deepEqual([activate.a2, activate.a3, long(disk + next), long(folder + next)], [head, disk, folder, clipboard]);
   stepLongStore(head, folder, disk);
@@ -67,7 +60,7 @@ function verifyWindowGesture(lab: Mac128kSession, release: "inside" | "outside")
 
   const recordBeforePress = bytes(disk, 156);
   queueMacButton(lab.pointer, box, true);
-  verifyFindWindow(box, 6); // inGoAway.
+  verifyFindWindow(lab, box, disk, 6); // inGoAway.
   const track = reach(lab, 0xdc62); // _TrackGoAway(point and WindowPtr on the stack).
   assert.deepEqual([word(track.pc), long(track.a7), word(track.a7 + 4), word(track.a7 + 6), long(track.a7 + 8)],
     [0xad1e, 0x66ec, box.y, box.x, disk]);

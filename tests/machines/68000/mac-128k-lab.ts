@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { renderMac128kScreen } from "../../../src/machines/68000/mac-128k/board.js";
-import { sha256 } from "./mac-128k-session.js";
+import { macSession, sha256 } from "./mac-128k-session.js";
 import type { RomImage } from "../../../src/machines/rom-image.js";
 import { Mac128kSession } from "../../../site/interactive/mac128k-session.js";
-import { queueMacButton } from "../../../site/interactive/mac128k-pointer.js";
+import { queueMacButton, type MacPoint } from "../../../site/interactive/mac128k-pointer.js";
 
 type Step = ReturnType<Mac128kSession["step"]>;
 
@@ -27,6 +27,18 @@ export function click(lab: Mac128kSession, x: number, y: number, count = 1) {
     queueMacButton(lab.pointer, { x, y }, true);
     queueMacButton(lab.pointer, { x, y }, false);
   }
+}
+
+export function verifyFindWindow(lab: Mac128kSession, point: MacPoint, window: number, part: number) {
+  const { long, word } = macSession(lab.board!);
+  reach(lab, 0x6614); // This Finder mouseDown call excludes hit tests from the idle cursor task.
+  const stub = lab.step().after;
+  assert.deepEqual([stub.pc, word(stub.pc), long(stub.a7)], [0xdc7e, 0xad2c, 0x6618]);
+  const output = long(stub.a7 + 4);
+  assert.deepEqual([output, word(stub.a7 + 8), word(stub.a7 + 10)], [stub.a6 - 280, point.y, point.x]);
+  const result = reach(lab, 0x6618);
+  assert.deepEqual([long(output), word(result.a7)], [window, part]);
+  assert.equal(lab.step().after.d6 & 0xffff, part);
 }
 
 export function drag(lab: Mac128kSession, x: number, y: number, toX: number, toY: number) {
