@@ -627,6 +627,43 @@ string, starting with its length. [Apple’s WindowRecord layout](https://vintag
    **System Disk** at `$00ED46`. The directory contains **System Folder** and
    **Empty Folder**.
 
+### Bringing a rear window forward and closing it
+
+On the original System Disk, double-click the disk icon at (471,45), then
+**System Folder** at (46,95). Leave both windows where Finder puts them.
+When drawing finishes, pause and save **Two Finder windows**. Restore that
+checkpoint and open **Windows**. From front to back the list contains System
+Folder (`$019DB2`), System Disk (`$019D08`) and the hidden Clipboard
+(`$019C5E`). The disk window has room above the folder for a click at (105,114).
+
+| Laboratory stop | Code | Address | Instruction bytes | When | What to inspect |
+| --- | --- | --- | --- | --- | --- |
+| Bring a window to the front | ROM | `$40C262` | `24 8B` | Finder | A2 points to WindowList at $09D6. Step MOVE.L A3,(A2) and compare the order in Windows. A3 holds the existing window being brought forward. |
+| Close the Finder window | RAM | `$00909E` | `A9 2D` | Finder | Finder calls _CloseWindow. The longword at the top of the stack points to the hidden window that is still in the list. |
+| Unlink the disk window | ROM | `$40B8EE` | `21 69 00 90 00 90` | Finder, `A1 = $019D08` | A0 holds the preceding record. Step to copy the disk window’s next link at A1+144 over the link at A0+144. |
+| Release the window title | ROM | `$40BE22` | `A0 23` | Finder | The Window Manager calls _DisposeHandle with the closed window’s title handle in A0. |
+| Mark the window slot unused | RAM | `$00DA5C` | `22 BC FF FF FF FF` | Finder, `A1 = $019D08` | Open $019D08 in Memory. Step to write $FFFFFFFF into the first longword of the old record. |
+
+1. Select **Bring a window to the front**, choose **Run to stop**, and click
+   (105,114) once. When the store is about to execute, the ROM has already
+   detached System Disk and set its next link to System Folder. **Step**.
+   The four bytes at `$09D6` now read `00 01 9D 08`. Windows shows **System
+   Disk → System Folder → Clipboard**. Continue until the disk’s title bar
+   is active, then pause.
+2. Arm **Bring a window to the front** again and click the disk window’s
+   close box at (15,30). This time A3 holds System Folder. **Step** and the
+   order becomes **System Folder → System Disk (hidden) → Clipboard**.
+   The disk window has disappeared from view but still has its record and title.
+3. Run to **Close the Finder window**, then **Unlink the disk window**.
+   **Step** the unlink. The folder’s next link at `$019E42` changes from
+   `$019D08` to `$019C5E`, leaving just System Folder and Clipboard in
+   Windows. The head at `$09D6` still points to System Folder.
+4. Run to **Release the window title**. A0 holds `$005FE4`, the handle that
+   supplied “System Disk”. Run to **Mark the window slot unused** and step.
+   Memory still shows bytes at `$019D08`, now beginning with `FF FF FF FF`.
+   Resume and double-click the disk icon again. Finder reuses `$019D08` for
+   the visible disk window, ahead of the same folder and Clipboard records.
+
 ## Opening and closing Note Pad
 
 From the Finder desktop, press and hold the Apple menu at (20,10), drag
