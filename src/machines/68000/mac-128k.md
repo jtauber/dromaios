@@ -664,6 +664,47 @@ Folder (`$019DB2`), System Disk (`$019D08`) and the hidden Clipboard
    Resume and double-click the disk icon again. Finder reuses `$019D08` for
    the visible disk window, ahead of the same folder and Clipboard records.
 
+### How Finder decides whether to close a window
+
+Restore **Two Finder windows**. For each mouseDown, Finder passes the
+press coordinates and the address of a local WindowPtr to `_FindWindow`.
+The Window Manager writes the window pointer through that argument and
+returns a part code on the stack. The press at (105,114) and the close box
+at (15,30) belong to the same System Disk window. Its content and its
+close box send Finder down different paths.
+[Window Manager part codes in *Inside Macintosh*](https://puyoman.net/documentation/Inside_Macintosh.pdf#page=297)
+
+| Laboratory stop | Code | Address | Instruction bytes | When | What to inspect |
+| --- | --- | --- | --- | --- | --- |
+| Hit-test the mouse press | RAM | `$006614` | `4E BA 76 68` | Finder | Step into the _FindWindow stub at $00DC7E. On entry, A7+4 points to the WindowPtr output, and A7+8 holds the press point as vertical and horizontal words. |
+| Read the window part | RAM | `$006618` | `3C 1F` | Finder | Read the returned WindowPtr at RAM $019A5E (A6−280 on this boot). Step to load the part code from the stack into D6.W. |
+| Decide whether to close | RAM | `$0066EE` | `67 04` | Finder | D0.B holds the result of _TrackGoAway. Step the BEQ. A zero skips the close call. A one falls through to the JSR at $0066F0. |
+
+1. Run to **Hit-test the mouse press** and click the exposed disk window at
+   (105,114). Step into the stub, then run to **Read the window part**.
+   The WindowPtr at `$019A5E` is `$019D08`. Stepping loads **3**
+   (`inContent`) into D6.W. Run to **Bring a window to the front**, step
+   the store, and resume until System Disk’s title bar is active. Pause.
+2. Run to **Read the window part** and click the close box at (15,30),
+   releasing inside. The WindowPtr is still `$019D08`. This time D6.W
+   receives **6** (`inGoAway`). Finder passes the press point and that
+   pointer to `_TrackGoAway` at `$00DC62`. Run to **Decide whether to
+   close**. The instruction just executed, `MOVE.B (A7)+,D0`, took
+   `$01` from the stack and cleared Z. Step to `$0066F0`, then step
+   the JSR to `$00717E`. Finder has committed to closing. Continue to
+   **Close the Finder window** and **Mark the window slot unused** to
+   follow the record through its removal.
+3. Restore **Two Finder windows** and bring System Disk forward with the
+   same click at (105,114). Pause after the title bar becomes active.
+   Arm **Decide whether to close** before pressing the close box. Keep
+   the button down, move to (70,65) inside the window content, then
+   release. Let the gesture run uninterrupted because pausing the lab
+   releases the mouse. At the stop D0.B is `$00` and Z is set. Step to
+   `$0066F4`, which branches back to Finder’s event loop. **Windows**
+   still shows System Disk in front of System Folder and the hidden
+   Clipboard. All 156 bytes at `$019D08` match the record before the
+   close-box press, including its visibility, highlight and title handle.
+
 ## Opening and closing Note Pad
 
 From the Finder desktop, press and hold the Apple menu at (20,10), drag
