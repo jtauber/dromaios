@@ -22,6 +22,7 @@ import { createMacMemoryWatches } from "./mac128k-memory-watches.js";
 import type { DataReadObserver } from "../../src/components/cpus/word-memory.js";
 import { macBoundaryText, macStorage, macStopMatches, type MacLabStop } from "./mac128k-inspection.js";
 import { hex } from "./hex.js";
+import { memoryLink } from "./memory-link.js";
 import { macLayout, macWorkspaceKey, migrateMacWorkspace } from "./mac128k-workspace.js";
 
 for (const root of document.querySelectorAll<HTMLElement>("[data-mac-laboratory]")) mount(root);
@@ -54,8 +55,17 @@ function mount(root: HTMLElement): void {
   const raster = at("raster");
   const chooseStop = at<HTMLSelectElement>("rom-stop"), runTo = button("run-to");
   const selectedStop = () => stops[chooseStop.selectedIndex]!;
-  chooseStop.onchange = () => { at("stop-description").textContent = selectedStop().description; };
-  at("stop-description").textContent = selectedStop().description;
+  function browseRam(address: number): void { workspace.show("memory"); memory.browse(address); }
+  function showStopDescription(): void {
+    const { description, pointer } = selectedStop();
+    const output = at("stop-description");
+    output.textContent = description;
+    if (pointer && pointer.address < 0x20000) {
+      output.append(" ", memoryLink(pointer.address, browseRam, `${pointer.register.toUpperCase()} → $${hex(pointer.address, 6)}`));
+    }
+  }
+  chooseStop.onchange = showStopDescription;
+  showStopDescription();
   const step = button("step");
   let latest: ReturnType<Mac128kSession["step"]> | undefined;
   const currentCpu = () => latest?.after ?? session.board!.cpu.snapshot();
@@ -97,7 +107,7 @@ function mount(root: HTMLElement): void {
   const pixels = createMacPixelInspector(root, (x, y) => {
     pixelWatch = watchMacPixel(session.board!, x, y);
     debug.run(location()); execution.run(); canvas.focus({ preventScroll: true });
-  }, address => { workspace.show("memory"); memory.browse(address); });
+  }, browseRam);
   function resetTools(): void {
     forgetHostKeys(); execution.reset(); debug.reset();
     latest = undefined; pixelWatch = undefined;
@@ -167,7 +177,8 @@ function mount(root: HTMLElement): void {
   step.onclick = () => { debug.run(location()); execution.step(); };
   runTo.onclick = () => {
     const target = selectedStop();
-    debug.runTo(location(), target.address, target.space, { limit: 20_000_000, when: () => macStopMatches(session.board!, target) });
+    debug.runTo(location(), target.address, target.space, { limit: 20_000_000,
+      when: () => macStopMatches(session.board!, target, { cpu: currentCpu() }) });
     execution.run(); canvas.focus({ preventScroll: true });
   };
   pause.onclick = () => { release(); pixelWatch = undefined; debug.pause(location()); execution.stop(); };

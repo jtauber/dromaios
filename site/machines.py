@@ -20,33 +20,48 @@ MACHINES = {
 
 
 def mac_lab_stops(source):
-    """The chapter supplies both the mapped location and the bytes expected at each stop."""
-    header = "| Laboratory stop | Code | Address | Instruction bytes | What to inspect |"
-    if source.count(header) != 1:
-        raise ValueError("The Macintosh chapter must have one laboratory stop table.")
-    rows = source.split(header + "\n", 1)[1].split("\n\n", 1)[0].splitlines()[1:]
+    """Each walkthrough table supplies the instruction and its optional application and RAM pointer."""
+    header = "| Laboratory stop | Code | Address | Instruction bytes | When | What to inspect |"
     stops = []
-    for row in rows:
-        match = re.fullmatch(r"\| ([^|]+) \| (ROM|Finder RAM) \| `\$([0-9A-F]{6})` \| `([0-9A-F ]+)` \| ([^|]+) \|", row)
-        if not match:
-            raise ValueError(f"Invalid Macintosh laboratory stop: {row}")
-        label, code, pc, encoded, description = match.groups()
-        address = int(pc, 16)
-        if not re.fullmatch(r"[0-9A-F]{2}(?: [0-9A-F]{2}){1,9}", encoded):
-            raise ValueError(f"A Macintosh stop needs complete instruction words: {row}")
-        instruction = list(bytes.fromhex(encoded))
-        first, end = (0x400000, 0x410000) if code == "ROM" else (0, 0x20000)
-        if len(instruction) % 2:
-            raise ValueError(f"A Macintosh instruction must contain whole words: {row}")
-        if not first <= address <= end - len(instruction) or address % 2:
-            raise ValueError(f"Macintosh stop outside aligned {code}: {row}")
-        if any(stop["address"] == address or stop["label"] == label for stop in stops):
-            raise ValueError(f"Macintosh laboratory stops need distinct names and addresses: {row}")
-        stops.append(dict(label=label, address=address, space="rom" if code == "ROM" else "ram",
-                          instruction=instruction, description=description.replace("`", "")))
+    for table in source.split(header + "\n")[1:]:
+        rows = table.split("\n\n", 1)[0].splitlines()
+        if len(rows) < 2 or rows[0] != "| --- | --- | --- | --- | --- | --- |":
+            raise ValueError("A Macintosh laboratory stop table needs headings and at least one stop.")
+        for row in rows[1:]:
+            stop = mac_lab_stop(row)
+            if any(other["address"] == stop["address"] or other["label"] == stop["label"] for other in stops):
+                raise ValueError(f"Macintosh laboratory stops need distinct names and addresses: {row}")
+            stops.append(stop)
     if not stops:
         raise ValueError("The Macintosh walkthrough needs a stop.")
     return stops
+
+
+def mac_lab_stop(row):
+    match = re.fullmatch(r"\| ([^|]+) \| (ROM|RAM) \| `\$([0-9A-F]{6})` \| `([0-9A-F ]+)` \| ([^|]+) \| ([^|]+) \|", row)
+    if not match:
+        raise ValueError(f"Invalid Macintosh laboratory stop: {row}")
+    label, code, pc, encoded, when, description = match.groups()
+    address = int(pc, 16)
+    if not re.fullmatch(r"[0-9A-F]{2}(?: [0-9A-F]{2}){1,9}", encoded):
+        raise ValueError(f"A Macintosh stop needs complete instruction words: {row}")
+    instruction = list(bytes.fromhex(encoded))
+    first, end = (0x400000, 0x410000) if code == "ROM" else (0, 0x20000)
+    if len(instruction) % 2:
+        raise ValueError(f"A Macintosh instruction must contain whole words: {row}")
+    if not first <= address <= end - len(instruction) or address % 2:
+        raise ValueError(f"Macintosh stop outside aligned {code}: {row}")
+    stop = dict(label=label, address=address, space=code.lower(), instruction=instruction,
+                description=description.replace("`", ""))
+    if when != "—":
+        condition = re.fullmatch(r"([A-Za-z][A-Za-z0-9 ]{0,30})(?:, `(A[0-7]) = \$([0-9A-F]{6})`)?", when)
+        if not condition:
+            raise ValueError(f"Invalid Macintosh stop condition: {when}")
+        application, register, target = condition.groups()
+        stop["application"] = application
+        if register:
+            stop["pointer"] = dict(register=register.lower(), address=int(target, 16))
+    return stop
 
 
 def media_record(source):

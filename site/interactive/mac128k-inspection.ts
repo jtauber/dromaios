@@ -1,4 +1,5 @@
 import type { Mac128k, stepMac128k } from "../../src/machines/68000/mac-128k/board.js";
+import type { Cpu68000Snapshot } from "../../src/components/cpus/generated/68000-cpu.js";
 import { decodeCaptured68000 } from "./68000-disassembly.js";
 import { hex } from "./hex.js";
 import type { DebugLocation } from "./instruction-debugger.js";
@@ -7,6 +8,8 @@ export interface MacLabStop {
   readonly address: number;
   readonly space: "rom" | "ram";
   readonly instruction: readonly number[];
+  readonly application?: string;
+  readonly pointer?: { readonly register: `a${0 | 1 | 2 | 3 | 4 | 5 | 6 | 7}`; readonly address: number };
   readonly label: string;
   readonly description: string;
 }
@@ -36,11 +39,21 @@ export function readMacStorage(board: Mac128k, pc: number): number | undefined {
   return undefined;
 }
 
-const finderName = [6, 0x46, 0x69, 0x6e, 0x64, 0x65, 0x72]; // Pascal string at CurApName.
+function currentApplicationIs(board: Mac128k, name: string): boolean {
+  const curApName = 0x910;
+  if (board.via.overlay() || board.ram.read(curApName) !== name.length) return false;
+  for (let i = 0; i < name.length; i++) {
+    if (board.ram.read(curApName + 1 + i) !== name.charCodeAt(i)) return false;
+  }
+  return true;
+}
 
-export function macStopMatches(board: Mac128k, stop: MacLabStop, bytes?: readonly (number | undefined)[]): boolean {
+export function macStopMatches(board: Mac128k, stop: MacLabStop, { cpu, bytes }: {
+  readonly cpu?: Cpu68000Snapshot; readonly bytes?: readonly (number | undefined)[];
+} = {}): boolean {
   if (macStorage(stop.address, board.via.overlay()).space !== stop.space) return false;
-  if (stop.space === "ram" && !finderName.every((byte, i) => board.ram.read(0x910 + i) === byte)) return false;
+  if (stop.application && !currentApplicationIs(board, stop.application)) return false;
+  if (stop.pointer && (!cpu || (cpu[stop.pointer.register] & 0xffffff) !== stop.pointer.address)) return false;
   if (bytes) return stop.instruction.length === bytes.length && stop.instruction.every((byte, i) => byte === bytes[i]);
   return stop.instruction.every((byte, i) => readMacStorage(board, stop.address + i) === byte);
 }

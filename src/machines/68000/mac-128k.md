@@ -436,26 +436,26 @@ marks the next instruction. The three rows above it show executed instructions
 using their captured bytes. **Step** advances one 68000 boundary, including
 an interrupt or exception entry if one is due.
 
-| Laboratory stop | Code | Address | Instruction bytes | What to inspect |
-| --- | --- | --- | --- | --- |
-| Post mouse event | ROM | `$400CA2` | `A0 2F` | The ROM calls `_PostEvent`. Step once to enter the Line-A exception handler at `$401018`. |
-| Read queued event | ROM | `$400CA4` | `10 38 01 6D` | Run to this return. The event queue tail at `$0150` points to the new record. For the press at (471,45), expect kind 1 (mouseDown) at +6, the tick at +12, and vertical 45 and horizontal 471 at +16 and +18. |
-| Count the click | Finder RAM | `$0065F0` | `67 06` | Step the BEQ. The first press branches to `$0065F8` to set the count to one. A second press close enough in time and position falls through to `$0065F2` to increment it. |
-| Count a second press | Finder RAM | `$0065F2` | `52 6D FF 2A` | Arm this stop before double-clicking. Both presses reach Finder without a pause between them. The preceding BEQ has fallen through. Step to increment the count from one to two. |
-| Choose the icon action | Finder RAM | `$008CD2` | `66 AC` | On System Disk, Step the BNE. One click continues at `$008CD4` with the desktop in front. Two clicks branch to `$008C80` on the way to opening the directory. |
-| Set the front window | ROM | `$40BDF2` | `21 CB 09 D6` | Compare A3 with WindowList. Step the store to put the directory window at the head of the list. Choose Run to let Finder draw its contents. |
-| Translate key transition | ROM | `$4015F2` | `74 7F` | D0.B holds the switch byte just read from the VIA. Command sends $6F on press and $EF on release. O sends $3F and $BF. |
-| Post key event | ROM | `$40163C` | `A0 2F` | For O down, A0 is 3 and D0.W is $1F6F. The ROM has translated the switch into a key code and a character. |
-| Read keyboard menu choice | Finder RAM | `$006896` | `2D 5F FF FA` | Stack (A7) shows the menu and item returned by MenuKey. On the original disk Command-I gives $00020003 (File, Get Info) and Command-O gives zero. |
-| Read drive write protection | ROM | `$401874` | `5A F1 10 02` | During the first boot read, the Sony driver has sampled /WRTPRT. D0.B is $3F. Step the SPL to record $FF for a protected disk. |
-| Check volume write protection | ROM | `$403ED2` | `4A 2A 00 13` | The File Manager tests bit 7 of the byte at A2+19. Step the test and the BMI. A set bit returns the hardware write-protection error already in D0 (−44). |
-| Create the file copy | Finder RAM | `$00CB68` | `A0 08` | Finder calls `_Create`. A0 points to the parameter block. Its name pointer at +18 identifies the new file. |
-| Flush the copied file | Finder RAM | `$00CB42` | `A0 13` | Finder has copied both forks. The File Manager still holds the new allocation map in RAM. This `_FlushVol` writes it to System Disk. |
-| Finish the desktop flush | Finder RAM | `$00D0BC` | `61 00 F8 C6` | Finder has returned from `_FlushVol` after updating its desktop information. D0 is zero on success. Export the disk here. |
-| Delete the trashed file | Finder RAM | `$00D724` | `A0 09` | Empty Trash calls `_Delete`. The parameter block at A0 identifies the file by name (+18) and volume (+22). |
-| Store an allocation link | ROM | `$404B1A` | `25 86 00 00` | During deletion D3.W is the allocation block being freed. Step the longword store to clear its packed 12-bit link in the RAM map. |
-| Return from file deletion | Finder RAM | `$00D726` | `3D 40 00 0E` | D0 holds the File Manager result. The ROM has updated its allocation map and cached directory sector in RAM. |
-| Finish the Trash flush | Finder RAM | `$00D09A` | `28 54` | The Sony driver has written the directory and allocation map. D0 is zero on success. Export the disk at this stop. |
+| Laboratory stop | Code | Address | Instruction bytes | When | What to inspect |
+| --- | --- | --- | --- | --- | --- |
+| Post mouse event | ROM | `$400CA2` | `A0 2F` | — | The ROM calls `_PostEvent`. Step once to enter the Line-A exception handler at `$401018`. |
+| Read queued event | ROM | `$400CA4` | `10 38 01 6D` | — | Run to this return. The event queue tail at `$0150` points to the new record. For the press at (471,45), expect kind 1 (mouseDown) at +6, the tick at +12, and vertical 45 and horizontal 471 at +16 and +18. |
+| Count the click | RAM | `$0065F0` | `67 06` | Finder | Step the BEQ. The first press branches to `$0065F8` to set the count to one. A second press close enough in time and position falls through to `$0065F2` to increment it. |
+| Count a second press | RAM | `$0065F2` | `52 6D FF 2A` | Finder | Arm this stop before double-clicking. Both presses reach Finder without a pause between them. The preceding BEQ has fallen through. Step to increment the count from one to two. |
+| Choose the icon action | RAM | `$008CD2` | `66 AC` | Finder | On System Disk, Step the BNE. One click continues at `$008CD4` with the desktop in front. Two clicks branch to `$008C80` on the way to opening the directory. |
+| Set the front window | ROM | `$40BDF2` | `21 CB 09 D6` | — | Compare A3 with WindowList. Step the store to put the directory window at the head of the list. Choose Run to let Finder draw its contents. |
+| Translate key transition | ROM | `$4015F2` | `74 7F` | — | D0.B holds the switch byte just read from the VIA. Command sends $6F on press and $EF on release. O sends $3F and $BF. |
+| Post key event | ROM | `$40163C` | `A0 2F` | — | For O down, A0 is 3 and D0.W is $1F6F. The ROM has translated the switch into a key code and a character. |
+| Read keyboard menu choice | RAM | `$006896` | `2D 5F FF FA` | Finder | Stack (A7) shows the menu and item returned by MenuKey. On the original disk Command-I gives $00020003 (File, Get Info) and Command-O gives zero. |
+| Read drive write protection | ROM | `$401874` | `5A F1 10 02` | — | During the first boot read, the Sony driver has sampled /WRTPRT. D0.B is $3F. Step the SPL to record $FF for a protected disk. |
+| Check volume write protection | ROM | `$403ED2` | `4A 2A 00 13` | — | The File Manager tests bit 7 of the byte at A2+19. Step the test and the BMI. A set bit returns the hardware write-protection error already in D0 (−44). |
+| Create the file copy | RAM | `$00CB68` | `A0 08` | Finder | Finder calls `_Create`. A0 points to the parameter block. Its name pointer at +18 identifies the new file. |
+| Flush the copied file | RAM | `$00CB42` | `A0 13` | Finder | Finder has copied both forks. The File Manager still holds the new allocation map in RAM. This `_FlushVol` writes it to System Disk. |
+| Finish the desktop flush | RAM | `$00D0BC` | `61 00 F8 C6` | Finder | Finder has returned from `_FlushVol` after updating its desktop information. D0 is zero on success. Export the disk here. |
+| Delete the trashed file | RAM | `$00D724` | `A0 09` | Finder | Empty Trash calls `_Delete`. The parameter block at A0 identifies the file by name (+18) and volume (+22). |
+| Store an allocation link | ROM | `$404B1A` | `25 86 00 00` | — | During deletion D3.W is the allocation block being freed. Step the longword store to clear its packed 12-bit link in the RAM map. |
+| Return from file deletion | RAM | `$00D726` | `3D 40 00 0E` | Finder | D0 holds the File Manager result. The ROM has updated its allocation map and cached directory sector in RAM. |
+| Finish the Trash flush | RAM | `$00D09A` | `28 54` | Finder | The Sony driver has written the directory and allocation map. D0 is zero on success. Export the disk at this stop. |
 
 The Disassembly panel reads the queue tail from guest RAM. Run to the first
 pair of stops again and the release appears as kind 2 (mouseUp).
@@ -797,6 +797,29 @@ can also change the dot under inspection.
    after **`$00A9E4  MOVEM.L D0-D7/A2-A6,(A1)`**. The byte at `$01C312`
    changed from **`$00` to `$80`**, lighting the leftmost dot. Disassembly
    shows the completed store and the next PC, `$00A9E8`.
+
+### Three stops for one pencil press
+
+Restore **Blank canvas**. In **Inspect pixel**, select **(144,112)** while
+paused. In **Disassembly**, choose **Set the pencil bit** and **Run to stop**.
+Press the pencil once at **(144,112)**. The arrow marks the instruction
+about to execute.
+
+| Laboratory stop | Code | Address | Instruction bytes | When | What to inspect |
+| --- | --- | --- | --- | --- | --- |
+| Set the pencil bit | ROM | `$406DAA` | `8D 54` | MacPaint, `A4 = $01473E` | Open the A4 link in Memory. Step QuickDraw’s OR.W to change the working byte from $00 to $80. The dot on screen stays white. |
+| Load the bitmap row | RAM | `$00A9E0` | `4C D0 7C FF` | MacPaint, `A0 = $014736` | Step the MOVEM.L. The working byte is eight bytes into the row. D2 now holds $80000000 and the dot is still white. |
+| Copy the row to the screen | RAM | `$00A9E4` | `48 D1 7C FF` | MacPaint, `A1 = $01C30A` | Step the MOVEM.L. The high byte of D2 reaches screen RAM at $01C312. Bit 7 turns the dot black. |
+
+At each stop, choose **Step** to see its effect, then select the next
+stop and choose **Run to stop**. All three follow the same press. The
+screen copy immediately follows the row load, so its stop is already
+at the arrow after you step the load.
+
+The **When** column names the current application (the Pascal string
+`CurApName` at `$0910`). The address register selects the working byte
+or row for this drawing on the Write/Paint disk. The 68000 presents the
+low 24 bits of each pointer on its address bus.
 
 ### Following the bit from QuickDraw to the screen
 

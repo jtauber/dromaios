@@ -13,7 +13,7 @@ from markdown import Markdown
 from check import check_site
 from diagrams import state_diagram
 from rendering import CHAPTERS, REPOSITORY, ChapterRendering, chapter_link, github_slug
-from machines import ALTAIR, APPLE2, COCO, MACHINES, media_record, rom_container_record
+from machines import ALTAIR, APPLE2, COCO, MAC128K, MACHINES, mac_lab_stops, media_record, rom_container_record
 from lessons import BASIC_LESSONS
 from lesson_rendering import basic_lesson_catalogue, lesson_markdown
 from apple2_rom import APPLE2_ROM, rom_annotations, explorer_catalogue, dos_walkthroughs
@@ -41,6 +41,24 @@ class CpuBlocks(HTMLParser):
 
 
 class PublishingTests(unittest.TestCase):
+    def test_macintosh_walkthroughs_publish_application_and_row_conditions(self):
+        chapter = MAC128K.read_text()
+        stops = {stop["label"]: stop for stop in mac_lab_stops(chapter)}
+        self.assertNotIn("application", stops["Post mouse event"])
+        self.assertEqual(stops["Count the click"]["application"], "Finder")
+        for label, space, pc, register, target in [
+            ("Set the pencil bit", "rom", 0x406DAA, "a4", 0x01473E),
+            ("Load the bitmap row", "ram", 0x00A9E0, "a0", 0x014736),
+            ("Copy the row to the screen", "ram", 0x00A9E4, "a1", 0x01C30A),
+        ]:
+            stop = stops[label]
+            self.assertEqual((stop["application"], stop["space"], stop["address"]), ("MacPaint", space, pc))
+            self.assertEqual(stop["pointer"], {"register": register, "address": target})
+        with self.assertRaisesRegex(ValueError, "condition"):
+            mac_lab_stops(chapter.replace("MacPaint, `A4 =", "MacPaint, `A8 ="))
+        with self.assertRaisesRegex(ValueError, "distinct"):
+            mac_lab_stops(chapter.replace("| Set the pencil bit |", "| Count the click |"))
+
     def test_rom_walkthrough_owns_versioned_stops_and_uses_cpu_instruction_names(self):
         catalogue = explorer_catalogue()
         self.assertEqual(len(catalogue["instructions"]), 151)

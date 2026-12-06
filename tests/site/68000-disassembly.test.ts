@@ -62,7 +62,7 @@ test("Macintosh instruction inspection uses board storage without touching perip
 
 test("a Finder stop requires mapped RAM, the current application and the complete instruction bytes", () => {
   const board = create68000Mac128k({ firmware: null });
-  const stop: MacLabStop = { space: "ram", address: 0x65f0, instruction: [0x67, 6], label: "Count the click", description: "" };
+  const stop: MacLabStop = { space: "ram", address: 0x65f0, application: "Finder", instruction: [0x67, 6], label: "Count the click", description: "" };
   board.ram.write(stop.address, 0x67); board.ram.write(stop.address + 1, 6);
   [6, 70, 105, 110, 100, 101, 114].forEach((byte, i) => board.ram.write(0x910 + i, byte));
   assert.equal(macStopMatches(board, stop), false, "ROM overlay");
@@ -70,10 +70,26 @@ test("a Finder stop requires mapped RAM, the current application and the complet
   board.via.write(3, 0x10); board.via.write(1, 0);
   assert.equal(macStopMatches(board, stop), true);
   assert.equal(macWindowList(board), 0);
-  assert.equal(macStopMatches(board, stop, [0x67]), false, "truncated captured instruction");
+  assert.equal(macStopMatches(board, stop, { bytes: [0x67] }), false, "truncated captured instruction");
   board.ram.write(stop.address + 1, 8);
   assert.equal(macStopMatches(board, stop), false, "different displacement at the same PC");
-  assert.equal(macStopMatches(board, stop, [0x67, 6]), true, "history uses the fetched bytes");
+  assert.equal(macStopMatches(board, stop, { bytes: [0x67, 6] }), true, "history uses the fetched bytes");
   board.ram.write(0x911, 88);
-  assert.equal(macStopMatches(board, stop, [0x67, 6]), false, "another application");
+  assert.equal(macStopMatches(board, stop, { bytes: [0x67, 6] }), false, "another application");
+});
+
+test("the MacPaint stop checks the address register at the instruction boundary, including in shared ROM", () => {
+  const board = create68000Mac128k({ firmware: null });
+  const stop: MacLabStop = { space: "rom", address: 0x406daa, instruction: [0x8d, 0x54], application: "MacPaint",
+    pointer: { register: "a4", address: 0x1473e }, label: "Set the pencil bit", description: "" };
+  const bytes = stop.instruction, cpu = { ...board.cpu.snapshot(), a4: 0xab01473e };
+  board.ram.write(0x910, 8);
+  Array.from("MacPaint").forEach((letter, i) => board.ram.write(0x911 + i, letter.charCodeAt(0)));
+  assert.equal(macStopMatches(board, stop, { bytes, cpu }), false, "CurApName is hidden under the overlay");
+  board.via.write(3, 0x10); board.via.write(1, 0);
+  assert.equal(macStopMatches(board, stop, { bytes, cpu }), true, "the address bus ignores the high byte");
+  assert.equal(macStopMatches(board, stop, { bytes, cpu: { ...cpu, a4: cpu.a4 + 52 } }), false, "another bitmap row");
+  assert.equal(macStopMatches(board, stop, { bytes }), false, "forward disassembly has no register observation");
+  board.ram.write(0x911, 0x58);
+  assert.equal(macStopMatches(board, stop, { bytes, cpu }), false, "another application using the ROM routine");
 });
