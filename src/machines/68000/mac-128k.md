@@ -488,7 +488,6 @@ an interrupt or exception entry if one is due.
 | Set the front window | ROM | `$40BDF2` | `21 CB 09 D6` | — | Compare A3 with WindowList. Step the store to put the directory window at the head of the list. Choose Run to let Finder draw its contents. |
 | Translate key transition | ROM | `$4015F2` | `74 7F` | — | D0.B holds the switch byte just read from the VIA. Command sends $6F on press and $EF on release. O sends $3F and $BF. |
 | Post key event | ROM | `$40163C` | `A0 2F` | — | For O down, A0 is 3 and D0.W is $1F6F. The ROM has translated the switch into a key code and a character. |
-| Read keyboard menu choice | RAM | `$006896` | `2D 5F FF FA` | Finder | Stack (A7) shows the menu and item returned by MenuKey. On the original disk Command-I gives $00020003 (File, Get Info) and Command-O gives zero. |
 | Read drive write protection | ROM | `$401874` | `5A F1 10 02` | — | During the first boot read, the Sony driver has sampled /WRTPRT. D0.B is $3F. Step the SPL to record $FF for a protected disk. |
 | Check volume write protection | ROM | `$403ED2` | `4A 2A 00 13` | — | The File Manager tests bit 7 of the byte at A2+19. Step the test and the BMI. A set bit returns the hardware write-protection error already in D0 (−44). |
 | Create the file copy | RAM | `$00CB68` | `A0 08` | Finder | Finder calls `_Create`. A0 points to the parameter block. Its name pointer at +18 identifies the new file. |
@@ -565,6 +564,19 @@ switch and the Disassembly panel shows the ROM’s KeyMap. Restoring the
 checkpoint restores both states as well as any queued or partially shifted
 byte. Release Command and resume to see the ROM clear KeyMap.
 
+In **MFS disk**, choose **Finder → Resource → MENU → 2** to read the File
+menu as stored on disk. Its shortcuts are **Command-D** for Duplicate,
+**Command-I** for Get Info and **Command-E** for Eject. Select **Open** to
+see its `$00` shortcut byte at fork offset `$929C`, image offset `$2F69C`.
+Select **Get Info** to see `$49` (I) at image offset `$2F6B7`.
+Each item has a Pascal string followed by four bytes for the icon, keyboard
+equivalent, mark and style. Dividers count as items when interpreting the
+result from the Menu Manager. [Apple’s MENU resource format](https://macrewind.com/techpubs/mac-toolbox/the-menu-resource/)
+
+| Laboratory stop | Code | Address | Instruction bytes | When | What to inspect | Disk bytes |
+| --- | --- | --- | --- | --- | --- | --- |
+| Read keyboard menu choice | RAM | `$006896` | `2D 5F FF FA` | Finder | Stack (A7) shows the menu ID in the high word and item number in the low word. Compare the result with Finder’s File menu on disk. | Finder / `MENU 2 +$0019` |
+
 1. Choose **Translate key transition** and press Command. The VIA first
    signals the outgoing byte, then raises IFR bit 2 again for the reply.
    At `$4015C2` the ROM reads $6F from SR at `$EFF5FE`. It strips bits
@@ -579,7 +591,7 @@ byte. Release Command and resume to see the ROM clear KeyMap.
    The original System Disk leaves
    the command-key field of **File → Open** empty. MenuKey returns zero
    and the disk stays selected. Try Command-I from the same selection:
-   **File → Get Info** has an I shortcut and returns `$00020003`.
+   **File → Get Info** returns `$00020003` and opens **Information about System Disk**.
 4. To follow Command-O through **Open**, make a separate copy of the
    verified `system1.img` and set its byte at `$2F69C` from $00 to $4F
    (uppercase O). This is the command-key field of the Open item in

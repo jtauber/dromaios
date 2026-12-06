@@ -1,5 +1,6 @@
 import { hex } from "./hex.js";
-import { inspectMacResources, compareStackResource, type MacStack } from "./mac-resources.js";
+import { inspectMacResources, compareStackResource, type MacResource, type MacStack } from "./mac-resources.js";
+import { inspectMacMenu } from "./mac-menu.js";
 import { memoryLink } from "./memory-link.js";
 
 export function createResourceBrowser(panel: HTMLElement, browseFork: (offset: number, length: number) => void,
@@ -9,15 +10,42 @@ export function createResourceBrowser(panel: HTMLElement, browseFork: (offset: n
   const controls = at("selection"), compare = at<HTMLButtonElement>("compare"), result = at("comparison");
   const typeEntry = at<HTMLButtonElement>("type-entry"), reference = at<HTMLButtonElement>("reference");
   const payload = at<HTMLButtonElement>("payload");
+  const menu = at("menu"), menuTitle = at("menu-title"), menuTable = at<HTMLTableElement>("menu-items");
   let types: ReturnType<typeof inspectMacResources> = new Map();
   const selectedType = () => types.get(type.value);
   const selected = () => id.value === "" ? undefined : selectedType()?.resources.get(Number(id.value));
   let canCompare = false, previousStep = -1;
 
+  function showMenu(resource?: MacResource): void {
+    const body = menuTable.tBodies[0]!;
+    body.replaceChildren();
+    menu.hidden = !resource;
+    if (!resource) return;
+    menuTable.hidden = true;
+    try {
+      const { id, title, definition, items } = inspectMacMenu(resource.payload);
+      menuTitle.textContent = `${title === "\x14" ? "Apple" : title} · menu ${id}`;
+      if (definition !== 0) { menuTitle.append(` · custom menu definition ${definition}`); return; }
+      if (!items.length) { menuTitle.append(" · no items"); return; }
+      menuTable.hidden = false;
+      for (const [index, item] of items.entries()) {
+        const row = body.insertRow(), button = document.createElement("button");
+        button.type = "button"; button.className = "lab-memory-link";
+        button.textContent = item.name === "-" ? "Separator" : item.name;
+        button.title = `Inspect the shortcut byte for item ${index + 1}`;
+        button.onclick = () => browseFork(resource.payloadOffset + item.keyOffset, 1);
+        row.insertCell().textContent = String(index + 1);
+        row.insertCell().append(button);
+        row.insertCell().textContent = item.shortcut ? `Command-${item.shortcut}` : "—";
+      }
+    } catch (error) { menuTitle.textContent = (error as Error).message; }
+  }
+
   function chooseId(jump: boolean): void {
     result.replaceChildren();
     const resource = selected(), group = selectedType();
     controls.hidden = !resource;
+    showMenu(type.value === "MENU" ? resource : undefined);
     compare.disabled = !canCompare || !resource?.payload.length;
     if (!resource || !group) return;
     typeEntry.textContent = `Type entry $${hex(group.typeOffset, 4)}`;

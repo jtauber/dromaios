@@ -10,6 +10,7 @@ import { verifyFinderOpenShortcut } from "./mac-128k-finder-keyboard.js";
 import { verifyNotePad } from "./mac-128k-note-pad.js";
 import { selectSystemDisk, verifyFinderMouse } from "./mac-128k-finder.js";
 import { inspectMfs } from "../../../site/interactive/mfs.js";
+import { inspectMacMenu } from "../../../site/interactive/mac-menu.js";
 import { compareStackResource, inspectMacResources } from "../../../site/interactive/mac-resources.js";
 
 test("the five Sony speed zones interleave sectors and carry the high track bit on side zero", () => {
@@ -664,9 +665,19 @@ test("the Macintosh cold-boots Finder, opens System Disk, follows M0110 shortcut
 
 test("Command-O opens the selected System Disk when Finder's File menu assigns O to Open", systemMedia, async () => {
   const disk = systemDisk();
-  // MENU 2 in the verified Finder fork. The name is followed by icon, command key, mark and style.
-  assert.deepEqual([...disk.subarray(0x2f696, 0x2f69f)], [4, 79, 112, 101, 110, 0, 0, 0, 0]);
-  disk[0x2f69c] = 0x4f;
+  const volume = inspectMfs(disk), finder = volume.files.find(file => file.name === "Finder")!;
+  const resource = inspectedResource(disk, "Finder", "MENU", 2);
+  const menu = inspectMacMenu(resource.payload);
+  assert.deepEqual([menu.id, menu.title], [2, "File"]);
+  assert.deepEqual(menu.items.map(item => [item.name, item.shortcut]), [
+    ["Open", undefined], ["Duplicate", "D"], ["Get Info", "I"], ["Put Back", undefined], ["-", undefined],
+    ["Close", undefined], ["Close All", undefined], ["Print", undefined], ["-", undefined], ["Eject", "E"],
+  ]);
+  const keyByte = (index: number) => volume.locate(finder.resource, resource.payloadOffset + menu.items[index]!.keyOffset, 1).spans[0]!;
+  const open = keyByte(0), info = keyByte(2);
+  assert.deepEqual([open.imageOffset, open.bytes[0], info.imageOffset, info.bytes[0]], [0x2f69c, 0, 0x2f6b7, 0x49]);
+  disk[open.imageOffset] = 0x4f;
+  assert.equal(inspectMacMenu(inspectedResource(disk, "Finder", "MENU", 2).payload).items[0]!.shortcut, "O");
   const session = await boot(disk);
   for (const pc of [0x1016c, 0x101c6, 0x10292, 0x102d0, 0x4e9a, 0xe2ae]) session.until(pc);
   verifyFinderDesktop(session);

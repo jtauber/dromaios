@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { inspectMfs } from "../../site/interactive/mfs.js";
+import { inspectMacMenu } from "../../site/interactive/mac-menu.js";
 import { compareStackResource, inspectMacResources } from "../../site/interactive/mac-resources.js";
 
 function fragmentedDisk() {
@@ -39,6 +40,27 @@ test("MFS follows packed links across fragmented blocks, splitting at sectors an
   ]);
   assert.deepEqual(volume.locate(file.data, 511, 2).spans.map(s => [s.sector, s.sectorOffset]), [[12, 511], [13, 0]]);
   assert.throws(() => volume.locate(file.data, 1028, 8), /outside/);
+});
+
+test("a standard MENU keeps item numbers and shortcut offsets across variable-length MacRoman strings", () => {
+  const header = Buffer.alloc(14);
+  header.writeInt16BE(-7);
+  const payload = Buffer.concat([header, Buffer.from([
+    4, 67, 97, 102, 0x8e,                 // Café
+    1, 45, 0, 0, 0, 0,                   // Separator, no shortcut.
+    2, 71, 111, 1, 71, 2, 1,             // Go, Command-G.
+    1, 88, 0, 0x1b, 9, 0,                // A submenu uses the key field.
+    0,
+  ])]);
+  assert.deepEqual(inspectMacMenu(payload), { id: -7, title: "Café", definition: 0, items: [
+    { name: "-", keyOffset: 22, shortcut: undefined },
+    { name: "Go", keyOffset: 29, shortcut: "G" },
+    { name: "X", keyOffset: 35, shortcut: undefined },
+  ] });
+  for (let end = 0; end < payload.length; end++) assert.throws(() => inspectMacMenu(payload.subarray(0, end)), /MENU/);
+  payload.writeInt16BE(42, 6);
+  assert.deepEqual(inspectMacMenu(payload), { id: -7, title: "Café", definition: 42, items: [] });
+  assert.deepEqual(inspectMacMenu(Buffer.alloc(16)).items, []);
 });
 
 test("incomplete or corrupt MFS structures cannot map a fork into unrelated image bytes", () => {

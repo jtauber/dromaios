@@ -109,6 +109,13 @@
               <button data-rsrc-compare disabled title="Follow the handle at the top of the paused guest stack and compare its bytes with this resource">Compare stack handle</button>
             </div>
             <p class="basic-readout" data-rsrc-comparison role="status"></p>
+            <div data-rsrc-menu hidden>
+              <p class="basic-readout" id="mac-menu-title" data-rsrc-menu-title></p>
+              <table aria-labelledby="mac-menu-title" data-rsrc-menu-items hidden>
+                <thead><tr><th scope="col">#</th><th scope="col">Item</th><th scope="col">Shortcut</th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
           </div>
         </div>
       </fieldset>
