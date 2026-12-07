@@ -7,12 +7,38 @@ import { advance, bootToFinder, click, reach, verifyFindWindow } from "./mac-128
 import { verifyFolderDrag } from "./mac-128k-finder-drag.js";
 import { macSession, originalFirmware, systemDisk, systemMedia } from "./mac-128k-session.js";
 
-test("Finder window gestures from the same two-window checkpoint", systemMedia, async t => {
+test("Finder keyboard and mouse gestures from desktop and two-window checkpoints", systemMedia, async t => {
   const lab = bootToFinder(await originalFirmware(), "system1.img", systemDisk());
   advance(lab, 400_000);
+  const desktop = lab.capture();
+  await t.test("Command-I delivers its keyDown before Finder opens Get Info", () => {
+    click(lab, 471, 45); advance(lab, 400_000);
+    lab.board!.via.setKey(0x6f, true);
+    reach(lab, 0x40164a); lab.step(); // Command is now in the guest KeyMap.
+    lab.board!.via.setKey(0x45, true);
+    reach(lab, 0x40163e); // The ROM has posted I down.
+    lab.board!.via.setKey(0x45, false);
+    const choice = reach(lab, 0x6896), { long } = macSession(lab.board!);
+    const address = 0x19b66;
+    assert.deepEqual(lab.events.last, { address, returnPc: 0x6570, kind: 3, message: 0x2269,
+      ticks: long(address + 6), x: 471, y: 45, modifiers: 0x180 });
+    assert.equal(long(choice.a7), 0x00020003);
+    reach(lab, 0x40bdf2); advance(lab, 1_100_000);
+    assert.equal(inspectMacWindows(lab.board!).windows[0]?.title, "Information about System Disk");
+  });
+  lab.restore(desktop);
+  assert.equal(lab.events.last, undefined);
   click(lab, 471, 45, 2); advance(lab, 2_000_000);
   click(lab, 46, 95, 2); advance(lab, 2_000_000);
   const checkpoint = lab.capture();
+  await t.test("bringing System Disk forward delivers its window pointer in an update event", () => {
+    click(lab, 471, 45, 2);
+    const disk = 0x19d08, begin = reach(lab, 0xdc6a, 5_000_000, cpu => cpu.a4 === disk);
+    const event = lab.events.last;
+    assert.deepEqual([event?.kind, event?.message, event?.returnPc], [6, disk, 0x6570]);
+    assert.equal(inspectMacWindows(lab.board!).windows[0]?.record, disk);
+    assert.equal(macSession(lab.board!).long(begin.a7 + 4), disk);
+  });
   await t.test("the rear window activates and its close can be cancelled or completed", () => {
     lab.restore(checkpoint);
     verifyWindowGesture(lab, "outside");

@@ -120,10 +120,19 @@ export function inspectMacWindows(board: Mac128k): { windows: MacWindow[]; notic
   return { windows };
 }
 
+const eventKinds = ["nullEvent", "mouseDown", "mouseUp", "keyDown", "keyUp", "autoKey", "updateEvt", "diskEvt", "activateEvt"];
+export const macEventKind = (kind: number) => eventKinds[kind] ?? "event";
+
+/** Both an EventRecord and the payload of an event queue element have these 16 bytes. */
+export function macEventFields(board: Mac128k, at: number) {
+  const signedWord = (a: number) => ramWord(board, a) << 16 >> 16;
+  return { kind: ramWord(board, at), message: ramLong(board, at + 2), ticks: ramLong(board, at + 6),
+    y: signedWord(at + 10), x: signedWord(at + 12), modifiers: ramWord(board, at + 14) };
+}
+
 export function macQueuedEvent(board: Mac128k) {
   if (board.via.overlay()) return undefined;
   const address = ramLong(board, 0x150); // Event queue header's qTail, pointing to an EvQEl in RAM.
   if (!address || (address & 1) || address + 22 > board.ram.size) return undefined;
-  const coordinate = (a: number) => ramWord(board, a) << 16 >> 16;
-  return { address, kind: ramWord(board, address + 6), message: ramLong(board, address + 8), modifiers: ramWord(board, address + 20), ticks: ramLong(board, address + 12), x: coordinate(address + 18), y: coordinate(address + 16) };
+  return { address, ...macEventFields(board, address + 6) };
 }

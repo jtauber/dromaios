@@ -50,10 +50,14 @@
         <button data-run-to disabled>Run to stop</button></div>
       <p class="lab-hint"><span data-stop-description></span> <button type="button" class="lab-memory-link" data-stop-resource hidden></button></p>
       <table class="lab-code"><thead><tr><th aria-label="Execution position"></th><th>Label</th><th>Address</th><th>Bytes</th><th>Instruction</th></tr></thead><tbody></tbody></table>
-      <p class="basic-readout" data-event></p>
+      <p class="basic-readout"><span data-event></span> <button type="button" class="lab-memory-link" data-show-events>Delivered event</button></p>
       <p class="basic-readout" data-stack-top></p>
       <p class="basic-readout" data-key-map></p>
       <p class="basic-readout"><button class="lab-memory-link" data-window-list title="Inspect Macintosh windows" hidden></button></p>
+    </section>
+    <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="events" data-mac-events data-panel-title="Events">
+      <p class="basic-readout" data-event-delivery>Waiting for a delivered event.</p>
+      <table class="lab-hardware-map" hidden><caption>Last event returned by _GetNextEvent</caption><tbody></tbody></table>
     </section>
     <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="windows" data-mac-windows data-panel-title="Windows">
       <button type="button" data-current-regions>Current drawing port</button>

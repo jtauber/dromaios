@@ -501,6 +501,14 @@ an interrupt or exception entry if one is due.
 The Disassembly panel reads the queue tail from guest RAM. Run to the first
 pair of stops again and the release appears as kind 2 (mouseUp).
 
+Choose **Delivered event** in Disassembly to open **Events**. When the guest
+calls `_GetNextEvent`, the inspector follows the EventRecord pointer passed
+on the stack. On a successful return it captures the kind, message, tick,
+mouse position and modifiers. The address opens the 16 bytes in **Memory**.
+Finder reuses that buffer on its next poll. The panel retains the last
+delivered event even when an idle poll has overwritten the bytes in RAM.
+[Apple’s EventRecord layout](https://macrewind.com/techpubs/mac-toolbox/the-event-record/)
+
 ### Follow the click into Finder
 
 Restore **Finder desktop** before each trial. Select **Count the click**,
@@ -591,7 +599,9 @@ result from the Menu Manager. [Apple’s MENU resource format](https://macrewind
    The original System Disk leaves
    the command-key field of **File → Open** empty. MenuKey returns zero
    and the disk stays selected. Try Command-I from the same selection:
-   **File → Get Info** returns `$00020003` and opens **Information about System Disk**.
+   at **Read keyboard menu choice**, open **Events**. The keyDown message
+   is `$00002269` (key $22, character “i”) and modifiers are $0180.
+   **File → Get Info** returns `$00020003`. Resume to open **Information about System Disk**.
 4. To follow Command-O through **Open**, make a separate copy of the
    verified `system1.img` and set its byte at `$2F69C` from $00 to $4F
    (uppercase O). This is the command-key field of the Open item in
@@ -786,7 +796,8 @@ in the disk window’s **Update** region.
 | Finish the System Disk update | RAM | `$008100` | `2F 2E FF F6` | Finder, `A4 = $019D08` | _EndUpdate has returned. Visible once again includes the strip of window content above the old folder. |
 
 1. Restore **Before closing System Folder**, arm **Receive the close-box
-   press**, and click (16,72) once. Follow the Memory link. The record
+   press**, and click (16,72) once. Open **Events** and follow its
+   EventRecord link to RAM $019B66. The record
    starts with `00 01` (mouseDown), four zero message bytes, and the
    four-byte tick count. The last six bytes, `00 48 00 10 00 00`,
    give y = 72, x = 16 and modifiers = 0. Finder branches to its mouseDown
@@ -813,6 +824,13 @@ in the disk window’s **Update** region.
    Both dots are tinted. The ROM has restored the window’s visible region.
    With the mouse released, the next poll at `$006570` returns false
    and the record’s kind is zero (a null event).
+
+To see Finder repaint in response to an **updateEvt**, restore **Two Finder
+windows**, arm **Begin the System Disk update** and double-click the System
+Disk icon at (471,45). The disk window comes to the front. Open **Events**.
+The message is `$00019D08`, the System Disk record in **Windows**. At the
+stop, the same WindowPtr is on the stack at 4(A7), the argument Finder is
+passing to `_BeginUpdate`.
 
 ## Opening and closing Note Pad
 

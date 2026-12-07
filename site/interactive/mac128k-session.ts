@@ -5,6 +5,7 @@ import { restoreMac128k } from "../../src/machines/68000/mac-128k/checkpoint.js"
 import type { RomFile } from "./rom-file.js";
 import type { DataReadObserver } from "../../src/components/cpus/word-memory.js";
 import { advanceMacPointer, checkPointer, idlePointer, type MacPointerState } from "./mac128k-pointer.js";
+import { MacEventDelivery } from "./mac128k-events.js";
 
 interface MacDisk { readonly name: string; readonly bytes: Uint8Array }
 export async function readMacDisk(file: Pick<File, "name" | "size" | "arrayBuffer">): Promise<MacDisk> {
@@ -27,6 +28,7 @@ export class Mac128kSession {
   disk?: { readonly name: string; readonly medium: Mac400kDisk };
   board?: Mac128k;
   pointer = idlePointer();
+  events = new MacEventDelivery();
   #phase = 0;
 
   powerOn(): void {
@@ -35,6 +37,7 @@ export class Mac128kSession {
     if (this.disk) this.board.iwm.insert(this.disk.medium);
     this.#phase = 0;
     this.pointer = idlePointer();
+    this.events = new MacEventDelivery();
   }
 
   mount(disk: MacDisk): void {
@@ -55,6 +58,7 @@ export class Mac128kSession {
     if (!this.#phase) board.via.verticalBlank();
     const record = stepMac128k(board, onDataRead);
     if (record.outcome === "halted") throw new Error(`The 68000 halted at $${record.after.pc.toString(16).toUpperCase()}.`);
+    this.events.observe(board, record);
     return record;
   }
 
@@ -78,5 +82,6 @@ export class Mac128kSession {
     this.board = board;
     this.pointer = structuredClone(state.pointer);
     this.#phase = state.framePhase;
+    this.events = new MacEventDelivery();
   }
 }

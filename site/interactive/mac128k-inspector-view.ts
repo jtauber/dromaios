@@ -2,7 +2,7 @@ import type { Cpu68000Snapshot } from "../../src/components/cpus/generated/68000
 import { sourceReaders } from "../../src/components/cpus/generated/68000-state.js";
 import type { Mac128k, stepMac128k } from "../../src/machines/68000/mac-128k/board.js";
 import { decode68000, decodeCaptured68000 } from "./68000-disassembly.js";
-import { inspectMacWindows, readMacStorage, macQueuedEvent, macStopMatches, macWindowList, type MacLabStop } from "./mac128k-inspection.js";
+import { inspectMacWindows, macEventKind, readMacStorage, macQueuedEvent, macStopMatches, macWindowList, type MacLabStop } from "./mac128k-inspection.js";
 import { memoryLink } from "./memory-link.js";
 import { hex } from "./hex.js";
 import { registerFields } from "./register-fields.js";
@@ -93,8 +93,7 @@ export function macDisassembly(panel: HTMLElement, names: readonly (string | nul
     windowList.textContent = head === undefined ? "" : `WindowList $09D6 → $${hex(head, 6)}`;
     const tail = macQueuedEvent(board);
     keyMap.textContent = head === undefined ? "" : `KeyMap $017A · Command ${board.ram.read(0x17a) & 0x80 ? "down" : "up"}`;
-    const kind = tail && (["", "mouseDown", "mouseUp", "keyDown", "keyUp", "autoKey"][tail.kind] || "event");
-    event.textContent = tail ? `Event queue tail $${hex(tail.address, 6)} · ${kind} ($${hex(tail.kind, 4)}) · (${tail.x},${tail.y}) · tick ${tail.ticks}` : "Event queue empty or unavailable";
+    event.textContent = tail ? `Event queue tail $${hex(tail.address, 6)} · ${macEventKind(tail.kind)} ($${hex(tail.kind, 4)}) · (${tail.x},${tail.y}) · tick ${tail.ticks}` : "Event queue empty or unavailable";
     if (tail && tail.kind >= 3 && tail.kind <= 5) event.textContent += ` · message $${hex(tail.message, 8)} · modifiers $${hex(tail.modifiers, 4)}`;
   };
 }

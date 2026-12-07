@@ -15,6 +15,7 @@ import { mountWorkspaceControls } from "./workspace/controls.js";
 import { createInstructionDebugger } from "./instruction-debugger.js";
 import { expand68000Names } from "./68000-disassembly.js";
 import { macDisassembly, macRegisters, macWindows } from "./mac128k-inspector-view.js";
+import { macEventView } from "./mac128k-event-view.js";
 import { describeMacPixelChange, watchMacPixel } from "./mac128k-pixel.js";
 import { createMacPixelInspector } from "./mac128k-pixel-view.js";
 import { createMacRegionView } from "./mac128k-region-view.js";
@@ -60,6 +61,8 @@ function mount(root: HTMLElement): void {
   let runTarget = selectedStop();
   const resourceLink = button("stop-resource");
   function browseRam(address: number): void { workspace.show("memory"); memory.browse(address); }
+  const showEvent = macEventView(at("mac-events"), browseRam);
+  button("show-events").onclick = () => workspace.show("events");
   const regions = createMacRegionView(at("mac-regions"), at("region-overlay"), button("region-clear"), browseRam, (x, y) => pixels.select(x, y));
   const showWindows = macWindows(at("mac-windows"), browseRam, record => {
     regions.select(record); workspace.show("regions"); refreshRegions();
@@ -183,6 +186,7 @@ function mount(root: HTMLElement): void {
     diskMode.textContent = session.disk ? (session.disk.medium.writable ? "Writable copy" : "Write-protected") : "";
     files.refresh(session.disk?.medium, running, paused && !!session.board && !session.board.via.overlay(), execution.steps);
     showWindows(session.board, running);
+    showEvent(session.events.last);
     refreshRegions();
     notice.hidden = !!session.board;
     raster.hidden = !session.board;

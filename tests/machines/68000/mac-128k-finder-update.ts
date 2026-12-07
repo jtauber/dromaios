@@ -26,6 +26,8 @@ export function verifyDiskWindowUpdate(lab: Mac128kSession) {
   assert.deepEqual([word(event), long(event + 2), word(event + 10), word(event + 12), word(event + 14)], [1, 0, 72, 16, 0]);
   assert.ok(long(event + 6) > 0 && long(event + 6) <= long(0x16a), "press time in guest ticks");
   const delivered = bytes(event, 16);
+  assert.deepEqual(lab.events.last, { address: event, returnPc: 0x6570, kind: 1, message: 0,
+    ticks: long(event + 6), x: 16, y: 72, modifiers: 0 });
 
   // Follow each change to the region while Finder is still servicing that mouseDown.
   // An incomplete complex region has no membership until QuickDraw finishes copying it.
@@ -79,6 +81,10 @@ export function verifyDiskWindowUpdate(lab: Mac128kSession) {
   assert.deepEqual(dots("Visible"), [true, false]);
   reachDisk(0x8100);
   assert.deepEqual(dots("Visible"), [true, true]);
+  // The ROM consumed the matching release through its own inline _GetNextEvent.
+  const release = lab.events.last;
+  assert.deepEqual([release?.returnPc, release?.kind, release?.x, release?.y], [0x40b75a, 2, 16, 72]);
   const idle = reach(lab, 0x6570);
   assert.deepEqual([board.ram.read(idle.a7), word(idle.a6 - 16)], [0, 0], "the next poll after repaint returns a null event");
+  assert.equal(lab.events.last, release);
 }
