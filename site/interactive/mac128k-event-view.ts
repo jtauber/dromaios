@@ -2,6 +2,8 @@ import { hex } from "./hex.js";
 import type { MacDeliveredEvent } from "./mac128k-events.js";
 import { macEventKind } from "./mac128k-inspection.js";
 import { memoryLink } from "./memory-link.js";
+import { createEventStopList } from "./event-stop-list.js";
+import { macEventCondition, type createMacEventStops } from "./mac128k-event-stops.js";
 
 function messageText({ kind, message }: MacDeliveredEvent): string {
   const raw = `$${hex(message, 8)}`;
@@ -20,16 +22,32 @@ function modifierText({ kind, modifiers }: MacDeliveredEvent): string {
   return `$${hex(modifiers, 4)} · ${labels.join(", ")}`;
 }
 
-export function macEventView(panel: HTMLElement, browseRam: (address: number) => void) {
+export function macEventView(panel: HTMLElement, browseRam: (address: number) => void, stops: ReturnType<typeof createMacEventStops>) {
   const status = panel.querySelector<HTMLElement>("[data-event-delivery]")!;
   const table = panel.querySelector("table")!, body = table.tBodies[0]!;
+  const actions = panel.querySelector<HTMLElement>("[data-event-actions]")!;
+  const add = actions.querySelector("button")!, windowLabel = actions.querySelector("label")!;
+  const onlyThisWindow = windowLabel.querySelector("input")!, pointer = windowLabel.querySelector("span")!;
+  const details = panel.querySelector<HTMLDetailsElement>("[data-delivery-stops]")!;
+  const list = createEventStopList(details, { ...stops, storageKey: "dromaios:debugger:mac128k:events:1" });
   let rendered: MacDeliveredEvent | undefined;
-  return (event: MacDeliveredEvent | undefined) => {
-    if (panel.hidden || rendered === event) return;
+  add.onclick = () => {
+    if (!rendered) return;
+    details.open = true;
+    try { list.add(macEventCondition(rendered, onlyThisWindow.checked)); }
+    catch (error) { details.querySelector<HTMLElement>("[data-event-status]")!.textContent = (error as Error).message; }
+  };
+  return (event: MacDeliveredEvent | undefined, paused: boolean) => {
+    if (panel.hidden) return;
+    add.disabled = onlyThisWindow.disabled = !paused;
+    if (rendered === event) return;
     rendered = event;
     body.replaceChildren();
-    table.hidden = !event;
+    actions.hidden = table.hidden = !event;
     if (!event) { status.textContent = "Waiting for a delivered event."; return; }
+    const { windowPointer } = macEventCondition(event, true);
+    windowLabel.hidden = windowPointer === undefined;
+    pointer.textContent = windowPointer === undefined ? "" : `($${hex(windowPointer, 6)})`;
     status.replaceChildren("EventRecord ", memoryLink(event.address, browseRam, `$${hex(event.address, 6)}`),
       ` · returned to $${hex(event.returnPc, 6)}`);
     const fields = [

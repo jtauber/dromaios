@@ -832,6 +832,16 @@ The message is `$00019D08`, the System Disk record in **Windows**. At the
 stop, the same WindowPtr is on the stack at 4(A7), the argument Finder is
 passing to `_BeginUpdate`.
 
+To catch that delivery yourself, choose **Stop on this event** in **Events**
+with **Only this window ($019D08)** checked. Restore **Two Finder windows**,
+choose **Run** and double-click System Disk again. The mouse and activation
+events pass through. Execution pauses at `$006570`, just after
+`_GetNextEvent` returns to Finder. Follow the EventRecord link to RAM
+`$019B66`: the first six bytes are `00 06 00 01 9D 08` (kind and WindowPtr).
+Run to **Begin the System Disk update** to find that pointer at 4(A7).
+Clear **Only this window** before adding a stop to match that event kind for
+any window. The **Event stops** list lets you disable or remove either stop.
+
 ## Opening and closing Note Pad
 
 From the Finder desktop, press and hold the Apple menu at (20,10), drag

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { MacEventDelivery } from "../../site/interactive/mac128k-events.js";
+import { createMacEventStops, macEventCondition } from "../../site/interactive/mac128k-event-stops.js";
 import { create68000Mac128k } from "../../src/machines/generated/68000/mac-128k.js";
 
 test("delivered events require a matching caller, a true result and a complete record in guest RAM", () => {
@@ -33,5 +34,31 @@ test("delivered events require a matching caller, a true result and a complete r
     call(0xa970); back(0x458, 0x1006);
     assert.equal(events.last, captured);
     assert.deepEqual(board.snapshot(), before);
+  }
+});
+
+test("event stops distinguish new deliveries, event kinds and optional window pointers", () => {
+  const stops = createMacEventStops();
+  const disk = { kind: 6, message: 0x19d08, address: 0x19b66, returnPc: 0x6570, ticks: 20, x: 471, y: 45, modifiers: 0x80 };
+  const folder = { ...disk, message: 0x19db2 }, key = { ...disk, kind: 3, message: 0x2269 };
+  const exact = { ...macEventCondition(disk, true), enabled: true };
+  const anyWindow = { ...macEventCondition(disk, false), enabled: true };
+  assert.deepEqual(macEventCondition(key, true), { kind: 3 });
+  assert.deepEqual(macEventCondition({ ...folder, kind: 8 }, true), { kind: 8, windowPointer: folder.message });
+  stops.set(stops.decode(JSON.stringify([exact, { ...anyWindow, enabled: false }])));
+  assert.equal(stops.hit(undefined, undefined), undefined);
+  assert.equal(stops.hit(undefined, folder), undefined);
+  assert.equal(stops.hit(folder, { ...disk, kind: 8 }), undefined);
+  assert.equal(stops.hit(folder, key), undefined);
+  assert.equal(stops.hit(disk, disk), undefined, "an idle poll retains the same capture");
+  assert.match(stops.hit(disk, { ...disk })!, /updateEvt · window \$019D08.*\$006570/);
+  assert.ok(stops.hit(undefined, { ...disk, message: 0xab019d08 }), "a pointer tag leaves the window address unchanged");
+  stops.set([anyWindow]);
+  assert.ok(stops.hit(disk, folder));
+  stops.set([{ ...anyWindow, enabled: false }]);
+  assert.equal(stops.hit(undefined, disk), undefined);
+  for (const invalid of [[exact, exact], [{ ...exact, kind: 3 }], [{ ...exact, windowPointer: 0x1000000 }],
+    [{ kind: 0, enabled: true }], [{ kind: 1, enabled: 1 }], null]) {
+    assert.deepEqual(stops.decode(JSON.stringify(invalid)), []);
   }
 });

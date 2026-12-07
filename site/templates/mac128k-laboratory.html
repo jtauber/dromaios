@@ -58,6 +58,14 @@
     <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="events" data-mac-events data-panel-title="Events">
       <p class="basic-readout" data-event-delivery>Waiting for a delivered event.</p>
       <table class="lab-hardware-map" hidden><caption>Last event returned by _GetNextEvent</caption><tbody></tbody></table>
+      <div class="basic-controls" data-event-actions hidden>
+        <button type="button" data-stop-on-event>Stop on this event</button>
+        <label data-event-window hidden><input type="checkbox" checked> Only this window <span></span></label>
+      </div>
+      <details data-delivery-stops>
+        <summary>Event stops<span data-event-count></span></summary>
+        <div data-event-rows></div><p data-event-status class="lab-hint" role="status"></p>
+      </details>
     </section>
     <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="windows" data-mac-windows data-panel-title="Windows">
       <button type="button" data-current-regions>Current drawing port</button>

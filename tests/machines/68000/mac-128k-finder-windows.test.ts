@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { inspectMacWindows } from "../../../site/interactive/mac128k-inspection.js";
+import { createMacEventStops, macEventCondition } from "../../../site/interactive/mac128k-event-stops.js";
 import { queueMacButton } from "../../../site/interactive/mac128k-pointer.js";
 import type { Mac128kSession } from "../../../site/interactive/mac128k-session.js";
 import { advance, bootToFinder, click, reach, verifyFindWindow } from "./mac-128k-lab.js";
@@ -31,13 +32,34 @@ test("Finder keyboard and mouse gestures from desktop and two-window checkpoints
   click(lab, 471, 45, 2); advance(lab, 2_000_000);
   click(lab, 46, 95, 2); advance(lab, 2_000_000);
   const checkpoint = lab.capture();
-  await t.test("bringing System Disk forward delivers its window pointer in an update event", () => {
+  await t.test("a saved System Disk update stop catches delivery before Finder calls _BeginUpdate", () => {
     click(lab, 471, 45, 2);
-    const disk = 0x19d08, begin = reach(lab, 0xdc6a, 5_000_000, cpu => cpu.a4 === disk);
+    const disk = 0x19d08;
+    reach(lab, 0xdc6a, 5_000_000, cpu => cpu.a4 === disk);
     const event = lab.events.last;
-    assert.deepEqual([event?.kind, event?.message, event?.returnPc], [6, disk, 0x6570]);
+    assert.ok(event && event.kind === 6 && event.message === disk);
+    const stops = createMacEventStops();
+    stops.set([{ ...macEventCondition(event, true), enabled: true }]);
+    lab.restore(checkpoint);
+    click(lab, 471, 45, 2);
+    const passed = new Set<number>();
+    let hit: string | undefined;
+    for (let i = 0; i < 5_000_000 && !hit; i++) {
+      const previous = lab.events.last;
+      const { after } = lab.step();
+      assert.notEqual(after.pc, 0xdc6a, "_BeginUpdate must follow delivery");
+      const current = lab.events.last;
+      hit = stops.hit(previous, current);
+      if (!hit && current && current !== previous) passed.add(current.kind);
+    }
+    assert.equal(hit, "Delivered updateEvt · window $019D08 · _GetNextEvent returned to $006570");
+    assert.deepEqual(passed, new Set([1, 2, 8]), "mouse and activation events ran through");
+    const board = lab.board!, cpu = board.cpu.snapshot(), { word, long } = macSession(board);
+    assert.equal(cpu.physicalPc, 0x6570);
+    assert.deepEqual([board.ram.read(cpu.a7), word(0x19b66), long(0x19b68)], [1, 6, disk]);
+    const begin = reach(lab, 0xdc6a, 5_000_000, state => state.a4 === disk);
     assert.equal(inspectMacWindows(lab.board!).windows[0]?.record, disk);
-    assert.equal(macSession(lab.board!).long(begin.a7 + 4), disk);
+    assert.equal(long(begin.a7 + 4), disk);
   });
   await t.test("the rear window activates and its close can be cancelled or completed", () => {
     lab.restore(checkpoint);
