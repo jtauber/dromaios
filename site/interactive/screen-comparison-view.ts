@@ -5,6 +5,23 @@ type InspectTarget = { x: number; y: number; label: string };
 type LocateTarget = (x: number, y: number) => InspectTarget | undefined;
 const nativeDot: LocateTarget = (x, y) => ({ x, y, label: `(${x},${y})` });
 
+export function changedDotAt({ after, changed }: ScreenComparison, rect: Pick<DOMRect, "left" | "top" | "width" | "height">,
+  clientX: number, clientY: number): number {
+  const { width, height } = after;
+  const point = rasterPixelAt(rect, clientX, clientY, width, height);
+  if (!point) return -1;
+  const exact = changed.indexOf(point.y * width + point.x);
+  if (exact >= 0 || (rect.width >= width && rect.height >= height)) return exact;
+
+  // A click reports a CSS pixel. On a reduced map its footprint can cover several native dots.
+  const right = Math.ceil((clientX + 1 - rect.left) * width / rect.width);
+  const bottom = Math.ceil((clientY + 1 - rect.top) * height / rect.height);
+  return changed.findIndex(dot => {
+    const x = dot % width, y = Math.floor(dot / width);
+    return x >= point.x && x < right && y >= point.y && y < bottom;
+  });
+}
+
 export function createScreenComparisonView(panel: HTMLElement, inspectPixel: (x: number, y: number) => void) {
   const view = panel.querySelector<HTMLElement>("[data-screen-comparison]")!;
   const status = panel.querySelector<HTMLElement>("[data-screen-comparison-status]")!;
@@ -37,9 +54,8 @@ export function createScreenComparisonView(panel: HTMLElement, inspectPixel: (x:
   const open = () => { if (target) inspectPixel(target.x, target.y); };
   inspect.onclick = open;
   canvas.onclick = event => {
-    const point = rasterPixelAt(canvas.getBoundingClientRect(), event.clientX, event.clientY, canvas.width, canvas.height);
-    if (!point || !capture) return;
-    const index = capture.changed.indexOf(point.y * canvas.width + point.x);
+    if (!capture) return;
+    const index = changedDotAt(capture, canvas.getBoundingClientRect(), event.clientX, event.clientY);
     if (index >= 0) { select(index); open(); }
   };
   function clear(): void { capture = undefined; target = undefined; view.hidden = true; status.textContent = ""; }

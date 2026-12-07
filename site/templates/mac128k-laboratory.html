@@ -158,8 +158,9 @@
       <details data-mfs-chain hidden><summary>Allocation chain</summary><p class="basic-readout" data-mfs-blocks></p></details>
     </section>
     <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="session" data-session data-panel-title="Checkpoints">
-      {% include "checkpoint-controls.html" %}
-      <p class="lab-hint">Pause at the Finder desktop to save the disk, screen and input state together.</p>
+      {% with compare_checkpoints=true %}{% include "checkpoint-controls.html" %}{% endwith %}
+      <p class="lab-hint">Pause to compare the screen with a saved checkpoint. Select a highlighted dot to inspect it.</p>
+      {% include "screen-comparison.html" %}
     </section>
   </div>
 </main>

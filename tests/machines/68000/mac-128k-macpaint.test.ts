@@ -5,6 +5,7 @@ import { renderMac128kScreen } from "../../../src/machines/68000/mac-128k/board.
 import { Mac128kSession } from "../../../site/interactive/mac128k-session.js";
 import { queueMacButton } from "../../../site/interactive/mac128k-pointer.js";
 import { watchMacPixel } from "../../../site/interactive/mac128k-pixel.js";
+import { compareMacScreens } from "../../../site/interactive/mac128k-screen-comparison.js";
 import { createMacMemoryWatches, type MacWatchMode } from "../../../site/interactive/mac128k-memory-watches.js";
 import { accessStopHistoryActions } from "../../../site/interactive/mapped-access-stops.js";
 import { advance, bootToFinder, click, drag, reach } from "./mac-128k-lab.js";
@@ -192,6 +193,8 @@ test("Finder launches MacPaint and a pencil drag changes exactly 17 pixels on th
   drag(lab, 144, 112, 160, 112);
   expectedScreen.fill(0, 64 * width + 64, 64 * width + 81);
   assert.deepEqual(paperOnScreen(lab), expectedScreen, "inclusive pencil endpoints and every surrounding pixel");
+  const comparison = compareMacScreens(blank.hardware, board);
+  assert.deepEqual(comparison.changed, Array.from({ length: 17 }, (_, i) => 112 * 512 + 144 + i));
   expectedBits.set([0xff, 0xff, 0x80], 64 * stride + 8);
   assert.deepEqual(bytes(base, expectedBits.length), expectedBits, "the same stroke in MacPaint's working bitmap");
 
@@ -204,7 +207,8 @@ test("Finder launches MacPaint and a pencil drag changes exactly 17 pixels on th
     assert.equal(source, 0x1473e);
     watches.toggle("write", source);
     replay.restore(blank);
-    const pixel = watchMacPixel(replay.board!, 144, 112);
+    const dot = comparison.changed[0]!, { width } = comparison.after;
+    const pixel = watchMacPixel(replay.board!, dot % width, Math.floor(dot / width));
     queueMacButton(replay.pointer, { x: 144, y: 112 }, true);
     function runToWatch(mode: MacWatchMode) {
       for (let i = 0; i < 400_000; i++) {

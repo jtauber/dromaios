@@ -10,6 +10,8 @@ import { queueMacButton } from "./mac128k-pointer.js";
 import { createExecutionController } from "./execution-controller.js";
 import { compressCheckpoint, expandCheckpoint, namedCheckpoints } from "./checkpoint-storage.js";
 import { createCheckpointView } from "./checkpoint-view.js";
+import { createScreenComparisonView } from "./screen-comparison-view.js";
+import { compareMacScreens } from "./mac128k-screen-comparison.js";
 import { createWorkspace } from "./workspace/dock.js";
 import { mountWorkspaceControls } from "./workspace/controls.js";
 import { createInstructionDebugger } from "./instruction-debugger.js";
@@ -142,13 +144,27 @@ function mount(root: HTMLElement): void {
     regions.refresh(session.board, execution.running || loading || checkpoints.busy, pixels.point);
   }
   function resetTools(): void {
-    forgetHostKeys(); execution.reset(); debug.reset();
+    forgetHostKeys(); execution.reset(); debug.reset(); comparison.clear();
     latest = undefined; pixelWatch = undefined;
   }
   function remember(action: () => void): void {
     try { action(); } catch { message.textContent = "The loaded media is available for this visit. Browser storage is unavailable."; }
   }
-  const checkpoints = createCheckpointView(at("session"), saves, {
+  const sessionPanel = at("session");
+  const comparison = createScreenComparisonView(sessionPanel, (x, y) => {
+    if (execution.running || loading || checkpoints.busy) { at("saved").textContent = "Pause to inspect this dot."; return; }
+    workspace.show("screen"); pixels.inspect(x, y);
+  });
+  const checkpoints = createCheckpointView(sessionPanel, saves, {
+    comparison: {
+      clear: comparison.clear,
+      show(name, saved) {
+        comparison.show(`“${name}” → $${hex(currentCpu().physicalPc, 6)}`, () => {
+          if (saved.version !== 1) throw new Error("Unknown Macintosh checkpoint version.");
+          return compareMacScreens(saved.hardware, session.board!);
+        });
+      },
+    },
     capture: () => session.capture(),
     restore(state) {
       session.restore(state); resetTools();

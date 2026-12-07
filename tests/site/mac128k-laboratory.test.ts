@@ -5,6 +5,9 @@ import { restoreMac128k } from "../../src/machines/68000/mac-128k/checkpoint.js"
 import { Mac400kDisk } from "../../src/components/devices/mac-400k-disk.js";
 import { inspectMacPixel, renderMac128kScreen, stepMac128k } from "../../src/machines/68000/mac-128k/board.js";
 import { watchMacPixel } from "../../site/interactive/mac128k-pixel.js";
+import { compareMacScreens } from "../../site/interactive/mac128k-screen-comparison.js";
+import { pixelColour } from "../../site/interactive/screen-comparison.js";
+import { changedDotAt } from "../../site/interactive/screen-comparison-view.js";
 import { createRamWriteCapture } from "../../site/interactive/ram-write-capture.js";
 import { createMacMemoryWatches } from "../../site/interactive/mac128k-memory-watches.js";
 import { parseMemoryAddress } from "../../site/interactive/memory-window.js";
@@ -150,6 +153,34 @@ test("the pixel stop follows the visible bit across adjacent writes, RAM mirrors
   assert.equal(renderMac128kScreen(board)[112 * 512 + 144], 255);
   board.ram.write(0x1c312, 0);
   assert.equal(watch.observe(), undefined, "a write to the hidden screen runs through");
+});
+
+test("checkpoint screen comparison follows each VIA's selected page through the ROM overlay", () => {
+  const board = create68000Mac128k({ firmware: null });
+  board.ram.write(0x1a700, 0x80);
+  const saved = board.snapshot();
+  board.ram.write(0x12700 + 342 * 64 - 1, 0x01);
+  assert.deepEqual(compareMacScreens(saved, board).changed, [], "the alternate screen is still hidden");
+  board.via.write(1, 0x00); board.via.write(3, 0x40); // Drive PA6 low, leaving the ROM overlay on.
+  const live = board.snapshot();
+  const { before, after, changed } = compareMacScreens(saved, board);
+  const last = 512 * 342 - 1;
+  assert.deepEqual(changed, [0, last]);
+  assert.deepEqual(changed.map(i => [pixelColour(before, i), pixelColour(after, i)]), [[0, 0xffffff], [0xffffff, 0]]);
+  assert.deepEqual(board.snapshot(), live);
+  board.ram.write(0x12700, 0xff);
+  assert.equal(pixelColour(after, 0), 0xffffff, "the comparison retains the paused frame");
+  assert.throws(() => compareMacScreens({ ...saved, ram: [] }, board), /RAM snapshot/);
+});
+
+test("clicking a reduced comparison map can select a single lit dot within a browser pixel", () => {
+  const board = create68000Mac128k({ firmware: null }), saved = board.snapshot();
+  board.ram.write(0x1c312, 0x80); // (144,112)
+  const comparison = compareMacScreens(saved, board);
+  const rect = { left: 0.5, top: 0.5, width: 256, height: 171 };
+  assert.equal(changedDotAt(comparison, rect, 72, 56), 0);
+  assert.equal(changedDotAt(comparison, rect, 73, 56), -1);
+  assert.equal(changedDotAt(comparison, rect, 72, 55), -1);
 });
 
 test("rapid double-click edges survive a checkpoint between guest samples", () => {

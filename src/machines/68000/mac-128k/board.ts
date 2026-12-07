@@ -35,7 +35,8 @@ export function stepMac128k(machine: Mac128k, onDataRead?: DataReadObserver) {
   return machine.cpu.step(onDataRead);
 }
 
-const screenWidth = 512, screenHeight = 342;
+export const macScreenSize = { width: 512, height: 342 } as const;
+const { width: screenWidth, height: screenHeight } = macScreenSize;
 
 /** The display reads physical RAM, including while the CPU sees the startup ROM overlay. */
 export function inspectMacPixel(machine: Mac128k, x: number, y: number) {
@@ -47,7 +48,7 @@ export function inspectMacPixel(machine: Mac128k, x: number, y: number) {
 }
 
 /** Decode the selected physical screen RAM into one luminance byte per dot. */
-export function renderMac128kScreen(machine: Mac128k): Uint8Array {
+export function renderMac128kScreen(machine: Pick<Mac128k, "ram" | "via">): Uint8Array {
   const base = machine.via.screenBase();
   const pixels = new Uint8Array(screenWidth * screenHeight);
   for (let offset = 0; offset < pixels.length / 8; offset++) {

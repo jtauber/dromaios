@@ -33,10 +33,11 @@ export function createMacPixelInspector(root: HTMLElement, run: (x: number, y: n
   }
   toggle.onclick = () => { enabled = !enabled; render(); canvas.focus({ preventScroll: true }); };
   until.onclick = () => { if (enabled && paused && runnable) run(x, y); };
+  function select(column: number, row: number): void { x = column; y = row; render(); onSelect(); }
   canvas.addEventListener("pointerdown", event => {
     if (!enabled || !paused || !event.isPrimary || event.button !== 0) return;
     const dot = rasterPixelAt(canvas.getBoundingClientRect(), event.clientX, event.clientY, canvas.width, canvas.height);
-    if (dot) { x = dot.x; y = dot.y; render(); onSelect(); canvas.focus({ preventScroll: true }); }
+    if (dot) { select(dot.x, dot.y); canvas.focus({ preventScroll: true }); }
   });
   canvas.addEventListener("keydown", event => {
     if (!enabled || !paused) return;
@@ -53,7 +54,8 @@ export function createMacPixelInspector(root: HTMLElement, run: (x: number, y: n
   }, true);
   return {
     get point() { return { x, y }; },
-    select(column: number, row: number) { x = column; y = row; render(); onSelect(); },
+    select,
+    inspect(column: number, row: number) { enabled = true; select(column, row); },
     refresh(board: Mac128k | undefined, canRun: boolean) {
       if (!board && !paused && runnable === canRun) return;
       paused = board; runnable = canRun; render();

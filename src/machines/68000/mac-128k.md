@@ -1072,14 +1072,16 @@ image to include it in the 68000 tests.
 
 ### Catching the instruction that lights the first dot
 
-Select the pencil in the **untitled** window, move the pointer off the paper,
-pause, and save a checkpoint named **Blank canvas**. Run and draw the
-horizontal stroke described above. Move the pointer off the paper again
-and pause. The Macintosh draws its pointer into screen RAM, so its movement
-can also change the dot under inspection.
+Select the pencil in the blank **untitled** window, park the pointer off
+the paper at (72,24), pause, and save **Blank canvas**. Run and draw from
+(144,112) to (160,112). Release the button, return the pointer to the same
+parking spot, let it settle, and pause. The Macintosh draws its cursor
+into screen RAM, so leaving it elsewhere also changes the screen comparison.
 
-1. Choose **Inspect pixel** and click the left end of the stroke. Use the
-   arrow keys to select screen **(144,112)** precisely. The readout shows
+1. In **Checkpoints**, select **Blank canvas** and choose **Compare with
+   current state**. The map highlights the 17 dots of the stroke. The first
+   dot changed from white (`#FFFFFF`) to black (`#000000`).
+   Choose **Inspect (144,112)** to open the left end of the stroke. The readout shows
    **RAM $01C312 = $FF · bit 7 · black**. Each row occupies 64 bytes, so
    the address is the main screen base `$01A700` plus 112 rows and 18 bytes.
 2. Restore **Blank canvas**. The inspector keeps the selected coordinates
