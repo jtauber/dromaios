@@ -67,13 +67,19 @@ def mac_lab_stop(row, has_resource=False):
         file, kind, resource_id, offset = target.groups()
         stop["resource"] = dict(file=file, type=kind, id=int(resource_id), offset=int(offset, 16))
     if when != "—":
-        condition = re.fullmatch(r"([A-Za-z][A-Za-z0-9 ]{0,30})(?:, `(A[0-7]) = \$([0-9A-F]{6})`)?", when)
-        if not condition:
+        application, separator, guard = when.partition(", ")
+        if not re.fullmatch(r"[A-Za-z][A-Za-z0-9 ]{0,30}", application):
             raise ValueError(f"Invalid Macintosh stop condition: {when}")
-        application, register, target = condition.groups()
         stop["application"] = application
-        if register:
-            stop["pointer"] = dict(register=register.lower(), address=int(target, 16))
+        if separator:
+            pointer = re.fullmatch(r"`(A[0-7]) = \$([0-9A-F]{6})`", guard)
+            word = re.fullmatch(r"`RAM word \$([0-9A-F]{6}) = \$([0-9A-F]{4})`", guard)
+            if pointer:
+                stop["pointer"] = dict(register=pointer[1].lower(), address=int(pointer[2], 16))
+            elif word and int(word[1], 16) in range(0, 0x20000, 2):
+                stop["ramWord"] = dict(address=int(word[1], 16), value=int(word[2], 16))
+            else:
+                raise ValueError(f"Invalid Macintosh stop condition: {when}")
     return stop
 
 

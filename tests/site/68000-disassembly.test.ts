@@ -78,6 +78,19 @@ test("a Finder stop requires mapped RAM, the current application and the complet
   assert.equal(macStopMatches(board, stop, { bytes: [0x67, 6] }), false, "another application");
 });
 
+test("the Finder event return checks the complete big-endian event kind in physical RAM", () => {
+  const board = create68000Mac128k({ firmware: null });
+  board.via.write(3, 0x10); board.via.write(1, 0);
+  const stop: MacLabStop = { space: "ram", address: 0x6570, instruction: [0x1e, 0x1f],
+    ramWord: { address: 0x19b66, value: 1 }, label: "Receive the close-box press", description: "" };
+  const bytes = stop.instruction;
+  assert.equal(macStopMatches(board, stop, { bytes }), false, "null event");
+  board.ram.write(0x19b67, 1);
+  assert.equal(macStopMatches(board, stop, { bytes }), true, "mouseDown");
+  board.ram.write(0x19b66, 1);
+  assert.equal(macStopMatches(board, stop, { bytes }), false, "the high byte also participates");
+});
+
 test("the MacPaint stop checks the address register at the instruction boundary, including in shared ROM", () => {
   const board = create68000Mac128k({ firmware: null });
   const stop: MacLabStop = { space: "rom", address: 0x406daa, instruction: [0x8d, 0x54], application: "MacPaint",

@@ -57,6 +57,10 @@ class PublishingTests(unittest.TestCase):
                              (space, pc, opcode, app))
         for label, resource_id, offset in [("Push the Finder segment ID", 0, 16), ("Jump into Finder CODE 1", 1, 4)]:
             self.assertEqual(stops[label]["resource"], dict(file="Finder", type="CODE", id=resource_id, offset=offset))
+        self.assertEqual(stops["Receive the close-box press"]["ramWord"], dict(address=0x19B66, value=1))
+        for address in ("019B67", "020000"):
+            with self.assertRaisesRegex(ValueError, "condition"):
+                mac_lab_stops(chapter.replace("RAM word $019B66", f"RAM word ${address}"))
         for ambiguous in ("3F 3C 00 01", "3F 3C"):
             with self.assertRaisesRegex(ValueError, "distinct"):
                 mac_lab_stops(chapter.replace("| `4E F9 00 00 4E 48` |", f"| `{ambiguous}` |"))

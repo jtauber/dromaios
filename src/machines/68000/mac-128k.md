@@ -771,25 +771,48 @@ moves on release. [Apple’s description of DragWindow](https://puyoman.net/docu
 ### Watching Finder repaint System Disk
 
 Resume until System Folder has finished drawing in its new position, then
-pause. Its close box is now at (16,72). Closing the folder uncovers the
+pause and save **Before closing System Folder**. Its close box is now at
+(16,72). Closing the folder uncovers the
 System Disk window beneath it. The Window Manager records what needs painting
 in the disk window’s **Update** region.
 
 | Laboratory stop | Code | Address | Instruction bytes | When | What to inspect |
 | --- | --- | --- | --- | --- | --- |
+| Receive the close-box press | RAM | `$006570` | `1E 1F` | Finder, `RAM word $019B66 = $0001` | _GetNextEvent has returned a mouseDown. Open RAM $019B66 for the 16-byte EventRecord at A6−16. The result byte at (A7) is true. |
+| Mark System Disk for repaint | ROM | `$408F82` | `22 D8` | Finder, `A1 = $010E3C` | Step the last MOVE.L (A0)+,(A1)+ of the 44-byte region copy. It writes the two $7FFF terminators. The Update region at RAM $010E14 now includes (46,95). |
+| Dispatch the System Disk redraw | RAM | `$00C224` | `4E BA BD F2` | Finder, `A3 = $019D08` | Finder tested System Disk’s Update handle with _EmptyRgn. The region has work to do. Step JSR to enter the drawing routine at $008018 with the WindowPtr on the stack. |
 | Begin the System Disk update | RAM | `$00DC6A` | `AD 22` | Finder, `A4 = $019D08` | Finder calls _BeginUpdate for System Disk. Show its Update region to see the area waiting for repaint. |
 | Draw the System Disk update | RAM | `$00805C` | `41 EE FF EE` | Finder, `A4 = $019D08` | _BeginUpdate has returned. Update is empty and Visible limits Finder’s drawing to the part that needs repainting. |
 | Finish the System Disk update | RAM | `$008100` | `2F 2E FF F6` | Finder, `A4 = $019D08` | _EndUpdate has returned. Visible once again includes the strip of window content above the old folder. |
 
-1. Arm **Begin the System Disk update** and click the folder’s close box.
+1. Restore **Before closing System Folder**, arm **Receive the close-box
+   press**, and click (16,72) once. Follow the Memory link. The record
+   starts with `00 01` (mouseDown), four zero message bytes, and the
+   four-byte tick count. The last six bytes, `00 48 00 10 00 00`,
+   give y = 72, x = 16 and modifiers = 0. Finder branches to its mouseDown
+   handler at `$0065C4`.
+2. Run to **Mark System Disk for repaint**. The first longword of the
+   copy changed the region header from 10 bytes to 44. The final
+   longword completes its shape. Step once and inspect System Disk’s
+   **Update** region. Its first bounds are **(63,9,181,422)**, the
+   folder’s former frame. The ROM expands the region later in the close.
+3. Run to **Dispatch the System Disk redraw**. Finder is still handling
+   the click. It walks WindowList from `$09D6`, takes the Update handle
+   at offset 122 of each eligible window, and calls `_EmptyRgn` at
+   `$00C21C`. For System Disk the result is false. Finder pushes
+   WindowPtr `$019D08` and calls `$008018` directly.
+   [QuickDraw region traps in *Macintosh Revealed*](https://vintageapple.org/macprogramming/pdf/Macintosh_Revealed_2nd_Edition_Volume_One_1987.pdf#page=194).
+4. Run to **Begin the System Disk update**.
    In **Windows**, open **Regions** for **System Disk** and show **Update**.
    The tint covers (46,95), which the folder had obscured. It leaves
    (46,50) clear in the strip that was already visible.
-2. Run to **Draw the System Disk update**. The tint disappears because
+5. Run to **Draw the System Disk update**. The tint disappears because
    the update region is now empty. Show **Visible**. It includes (46,95)
    and excludes (46,50) while Finder draws.
-3. Leave **Visible** on and run to **Finish the System Disk update**.
+6. Leave **Visible** on and run to **Finish the System Disk update**.
    Both dots are tinted. The ROM has restored the window’s visible region.
+   With the mouse released, the next poll at `$006570` returns false
+   and the record’s kind is zero (a null event).
 
 ## Opening and closing Note Pad
 
