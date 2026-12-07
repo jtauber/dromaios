@@ -6,7 +6,7 @@ export const macLayout: WorkspaceLayout = { root: { kind: "split", id: "mac-colu
   { weight: .55, node: { kind: "split", id: "mac-console", axis: "vertical", items: [
     { weight: .58, node: group("screen") }, { weight: .12, node: group("execution") },
     { weight: .3, node: { kind: "split", id: "mac-media-tools", axis: "horizontal", items: [
-      { weight: .5, node: group("media", "mfs", "windows") }, { weight: .5, node: group("session") },
+      { weight: .5, node: group("media", "mfs", "windows", "regions") }, { weight: .5, node: group("session") },
     ] } },
   ] } },
   { weight: .45, node: { kind: "split", id: "mac-debugger", axis: "vertical", items: [

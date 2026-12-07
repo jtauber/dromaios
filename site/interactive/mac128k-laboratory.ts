@@ -17,6 +17,7 @@ import { expand68000Names } from "./68000-disassembly.js";
 import { macDisassembly, macRegisters, macWindows } from "./mac128k-inspector-view.js";
 import { describeMacPixelChange, watchMacPixel } from "./mac128k-pixel.js";
 import { createMacPixelInspector } from "./mac128k-pixel-view.js";
+import { createMacRegionView } from "./mac128k-region-view.js";
 import { createMacMemoryView } from "./mac128k-memory-view.js";
 import { createMacMfsView } from "./mac128k-mfs-view.js";
 import { createMacMemoryWatches } from "./mac128k-memory-watches.js";
@@ -59,7 +60,10 @@ function mount(root: HTMLElement): void {
   let runTarget = selectedStop();
   const resourceLink = button("stop-resource");
   function browseRam(address: number): void { workspace.show("memory"); memory.browse(address); }
-  const showWindows = macWindows(at("mac-windows"), browseRam);
+  const regions = createMacRegionView(at("mac-regions"), browseRam, (x, y) => pixels.select(x, y));
+  const showWindows = macWindows(at("mac-windows"), browseRam, record => {
+    regions.select(record); workspace.show("regions"); refreshRegions();
+  });
   button("window-list").onclick = () => workspace.show("windows");
   function showStopDescription(): void {
     const { description, pointer, resource } = selectedStop();
@@ -122,7 +126,10 @@ function mount(root: HTMLElement): void {
   const pixels = createMacPixelInspector(root, (x, y) => {
     pixelWatch = watchMacPixel(session.board!, x, y);
     debug.run(location()); execution.run(); canvas.focus({ preventScroll: true });
-  }, browseRam);
+  }, browseRam, refreshRegions);
+  function refreshRegions(): void {
+    regions.refresh(session.board, execution.running || loading || checkpoints.busy, pixels.point);
+  }
   function resetTools(): void {
     forgetHostKeys(); execution.reset(); debug.reset();
     latest = undefined; pixelWatch = undefined;
@@ -176,6 +183,7 @@ function mount(root: HTMLElement): void {
     diskMode.textContent = session.disk ? (session.disk.medium.writable ? "Writable copy" : "Write-protected") : "";
     files.refresh(session.disk?.medium, running, paused && !!session.board && !session.board.via.overlay(), execution.steps);
     showWindows(session.board, running);
+    refreshRegions();
     notice.hidden = !!session.board;
     raster.hidden = !session.board;
     pixels.refresh(paused ? session.board : undefined, !step.disabled);

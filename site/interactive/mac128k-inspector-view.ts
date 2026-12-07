@@ -20,9 +20,11 @@ export function macRegisters(panel: HTMLElement) {
   return show;
 }
 
-export function macWindows(panel: HTMLElement, browseRam: (address: number) => void) {
+export function macWindows(panel: HTMLElement, browseRam: (address: number) => void, openRegions: (record?: number) => void) {
   const table = panel.querySelector("table")!, body = table.tBodies[0]!;
   const status = panel.querySelector<HTMLElement>("[data-windows-status]")!;
+  const current = panel.querySelector<HTMLButtonElement>("[data-current-regions]")!;
+  current.onclick = () => openRegions();
   function addressCell(row: HTMLTableRowElement, address?: number): void {
     const cell = row.insertCell();
     if (address === undefined) cell.textContent = "—";
@@ -30,6 +32,7 @@ export function macWindows(panel: HTMLElement, browseRam: (address: number) => v
   }
   return (board: Mac128k | undefined, running: boolean) => {
     if (panel.hidden) return;
+    current.disabled = !board || running;
     const { windows, notice } = board && !running ? inspectMacWindows(board)
       : { windows: [], notice: running ? "Pause to inspect windows." : "Load the Macintosh ROM to inspect windows." };
     const message = notice ?? (windows.length ? "" : "WindowList is empty.");
@@ -46,6 +49,10 @@ export function macWindows(panel: HTMLElement, browseRam: (address: number) => v
       addressCell(row, window.record);
       addressCell(row, window.handle);
       addressCell(row, window.titleAddress);
+      const regions = document.createElement("button");
+      regions.type = "button"; regions.className = "lab-memory-link"; regions.textContent = "Regions";
+      regions.onclick = () => openRegions(window.record);
+      row.insertCell().append(regions);
     }
   };
 }

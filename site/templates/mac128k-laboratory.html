@@ -54,10 +54,23 @@
       <p class="basic-readout"><button class="lab-memory-link" data-window-list title="Inspect Macintosh windows" hidden></button></p>
     </section>
     <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="windows" data-mac-windows data-panel-title="Windows">
+      <button type="button" data-current-regions>Current drawing port</button>
       <p class="lab-hint" data-windows-status role="status"></p>
       <table class="lab-hardware-map" hidden>
         <caption>Front to back</caption>
-        <thead><tr><th scope="col">Title</th><th scope="col">Record</th><th scope="col">Title handle</th><th scope="col">Title bytes</th></tr></thead>
+        <thead><tr><th scope="col">Title</th><th scope="col">Record</th><th scope="col">Title handle</th><th scope="col">Title bytes</th><th scope="col">Regions</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </section>
+    <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="regions" data-mac-regions data-panel-title="QuickDraw Regions">
+      <div class="basic-controls">
+        <label>Screen x <input data-region-x type="number" min="0" max="511" step="1"></label>
+        <label>y <input data-region-y type="number" min="0" max="341" step="1"></label>
+        <button type="button" data-region-current hidden>Current drawing port</button>
+      </div>
+      <p class="basic-readout" data-region-status role="status"></p>
+      <table class="lab-hardware-map" hidden>
+        <thead><tr><th scope="col">Shape</th><th scope="col">Bounds (top, left, bottom, right)</th><th scope="col">Dot</th><th scope="col">Memory</th></tr></thead>
         <tbody></tbody>
       </table>
     </section>

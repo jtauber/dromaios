@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { inspectMacRegions } from "../../../site/interactive/mac128k-regions.js";
 import { queueMacButton } from "../../../site/interactive/mac128k-pointer.js";
 import type { Mac128kSession } from "../../../site/interactive/mac128k-session.js";
 import { inspectMacPixel, renderMac128kScreen } from "../../../src/machines/68000/mac-128k/board.js";
@@ -66,6 +67,22 @@ export function verifyFolderDrag(lab: Mac128kSession) {
   const fill = reach(lab, 0xcf74);
   assert.deepEqual(bytes(pointer(fill.a7), 8), Buffer.from("aa55aa55aa55aa55", "hex"));
   assert.deepEqual(rect(pointer(fill.a7 + 4)), [0, 0, 342, 512]);
+  const exposed = inspectMacRegions(board, undefined, { x: 232, y: 300 });
+  assert.equal(exposed.port, 0x5cc4);
+  assert.equal(exposed.fill, true);
+  assert.equal(exposed.inside, true);
+  assert.deepEqual(exposed.rows.find(row => row.name === "Clip"), {
+    name: "Clip", coordinates: "port", address: 0x1267a, size: 60, bounds: [249, 105, 342, 512], inside: true,
+  });
+  const covered = { x: 232, y: 100 };
+  const underFolder = inspectMacRegions(board, undefined, covered);
+  assert.equal(underFolder.inside, false);
+  assert.deepEqual(underFolder.rows.filter(row => row.inside === false).map(row => row.name), ["Clip"]);
+  assert.equal(inspectMacRegions(board, folder, covered).rows.find(row => row.name === "Content")?.inside, true);
+  assert.equal(inspectMacRegions(board, undefined, { x: 511, y: 341 }).inside, false);
+  assert.equal(inspectMacRegions(board, undefined, { x: 500, y: 341 }).inside, true);
+  const coveredPixel = inspectMacPixel(board, covered.x, covered.y);
+  assert.equal(coveredPixel.byte, 0);
   const writer = reach(lab, 0x407c54, 100_000, cpu => cpu.a5 === 0x1f21c);
   assert.equal(writer.d0, 0xaaaaaaaa);
   assert.equal(pixel().byte, 0);
@@ -73,6 +90,8 @@ export function verifyFolderDrag(lab: Mac128kSession) {
   assert.deepEqual(store.accesses.flatMap(a => a.kind === "write" ? [[a.address, a.value]] : []),
     [0x1f21c, 0x1f21d, 0x1f21e, 0x1f21f].map(address => [address, 0xaa]));
   assert.deepEqual(pixel(), { address: 0x1f21d, byte: 0xaa, bit: 7, colour: "black" });
+  reach(lab, 0xcf76); // After the first _FillRect, the covered byte is still white.
+  assert.deepEqual(inspectMacPixel(board, covered.x, covered.y), coveredPixel);
   reach(lab, 0x667c); // _DragWindow has returned to Finder.
   reach(lab, 0x6570); // Back in the event loop.
   stopObserving();

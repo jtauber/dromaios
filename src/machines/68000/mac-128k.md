@@ -744,8 +744,19 @@ moves on release. [Apple’s description of DragWindow](https://puyoman.net/docu
    At `$40C03C` the Window Manager calls `_PaintBehind`. Run to **Fill
    the exposed desktop**. Finder has requested pattern 16 with
    `_GetPattern` at `$00CF6A`. Its rows are `AA 55 AA 55 AA 55 AA 55`.
-   The first fill supplies the full screen rectangle and QuickDraw clips
-   the drawing to the exposed area.
+   In **Windows → Current drawing port**, compare the fill rectangle with
+   the Window Manager's **Clip** region. The rectangle and the visible
+   region cover the screen. The 60-byte clip at `$01267A` has bounds
+   **(249,105,342,512)** in top, left, bottom, right order. Click its
+   Memory link to see the size, bounds and edge changes that describe
+   its shape.
+
+   Select **(232,300)** in QuickDraw Regions. The fill includes that dot.
+   At **(232,100)** the rectangle still includes the dot, but the clip
+   excludes it. In **Windows**, open **Regions** on the **System Folder**
+   row. Its **Content** region includes (232,100) after the move. For a
+   point inside the clip's bounds but outside its shape, return to
+   **Current drawing port** and try **(511,341)** at the rounded corner.
 5. Run to **Redraw desktop dot (232,300)**. Select that dot with **Inspect
    pixel**. Row 300 begins at `$01F200`, so x = 232 selects bit 7 of
    `$01F21D`. The dot is white. **Step** writes `$AAAAAAAA` starting at

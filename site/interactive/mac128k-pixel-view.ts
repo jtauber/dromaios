@@ -2,7 +2,7 @@ import { inspectMacPixel, type Mac128k } from "../../src/machines/68000/mac-128k
 import { rasterPixelAt } from "./raster-pixel.js";
 import { hex } from "./hex.js";
 
-export function createMacPixelInspector(root: HTMLElement, run: (x: number, y: number) => void, browse: (address: number) => void) {
+export function createMacPixelInspector(root: HTMLElement, run: (x: number, y: number) => void, browse: (address: number) => void, onSelect: () => void) {
   const canvas = root.querySelector<HTMLCanvasElement>("[data-screen]")!;
   const marker = root.querySelector<HTMLElement>("[data-pixel-marker]")!;
   const toggle = root.querySelector<HTMLButtonElement>("[data-screen-inspect]")!;
@@ -36,7 +36,7 @@ export function createMacPixelInspector(root: HTMLElement, run: (x: number, y: n
   canvas.addEventListener("pointerdown", event => {
     if (!enabled || !paused || !event.isPrimary || event.button !== 0) return;
     const dot = rasterPixelAt(canvas.getBoundingClientRect(), event.clientX, event.clientY, canvas.width, canvas.height);
-    if (dot) { x = dot.x; y = dot.y; render(); canvas.focus({ preventScroll: true }); }
+    if (dot) { x = dot.x; y = dot.y; render(); onSelect(); canvas.focus({ preventScroll: true }); }
   });
   canvas.addEventListener("keydown", event => {
     if (!enabled || !paused) return;
@@ -49,9 +49,11 @@ export function createMacPixelInspector(root: HTMLElement, run: (x: number, y: n
       case "Escape": enabled = false; break;
       default: return;
     }
-    event.preventDefault(); render();
+    event.preventDefault(); render(); onSelect();
   }, true);
   return {
+    get point() { return { x, y }; },
+    select(column: number, row: number) { x = column; y = row; render(); onSelect(); },
     refresh(board: Mac128k | undefined, canRun: boolean) {
       if (!board && !paused && runnable === canRun) return;
       paused = board; runnable = canRun; render();

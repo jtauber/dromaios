@@ -60,8 +60,16 @@ export function macStopMatches(board: Mac128k, stop: MacLabStop, { cpu, bytes }:
   return stop.instruction.every((byte, i) => readMacStorage(board, stop.address + i) === byte);
 }
 
-const ramWord = (board: Mac128k, a: number) => board.ram.read(a) * 256 + board.ram.read(a + 1);
+export const ramWord = (board: Mac128k, a: number) => board.ram.read(a) * 256 + board.ram.read(a + 1);
 const ramLong = (board: Mac128k, a: number) => ramWord(board, a) * 65536 + ramWord(board, a + 2);
+export const ramPointer = (board: Mac128k, at: number) => ramLong(board, at) & 0xffffff;
+
+/** Validate a whole object before inspecting the physical RAM behind its logical address. */
+export function macRamOffset(board: Mac128k, address: number, length: number, aligned = true): number | undefined {
+  if (macStorage(address, board.via.overlay()).space !== "ram" || (aligned && address % 2 !== 0)) return undefined;
+  const offset = (address & 0xffffff) % board.ram.size;
+  return offset + length <= board.ram.size ? offset : undefined;
+}
 
 export function macWindowList(board: Mac128k): number | undefined {
   return board.via.overlay() ? undefined : ramLong(board, 0x9d6);
@@ -84,18 +92,13 @@ export function inspectMacWindows(board: Mac128k): { windows: MacWindow[]; notic
   const head = macWindowList(board);
   if (head === undefined) return { windows, notice: "Low memory is covered by the ROM overlay." };
   const { ram } = board;
-  function ramOffset(address: number, length: number, aligned: boolean): number | undefined {
-    if (macStorage(address, false).space !== "ram" || (aligned && address % 2 !== 0)) return undefined;
-    const offset = address % ram.size;
-    return offset + length <= ram.size ? offset : undefined;
-  }
-  const pointer = (at: number) => ramLong(board, at) & 0xffffff;
+  const pointer = (at: number) => ramPointer(board, at);
   function readTitle(titleHandle: number) {
     if (!titleHandle) return { title: "" };
-    const handle = ramOffset(titleHandle, 4, true);
+    const handle = macRamOffset(board, titleHandle, 4);
     if (handle === undefined) return {};
     const address = pointer(handle);
-    const start = address ? ramOffset(address, 1, false) : undefined;
+    const start = address ? macRamOffset(board, address, 1, false) : undefined;
     if (start === undefined) return { handle };
     const length = ram.read(start);
     if (start + 1 + length > ram.size) return { handle };
@@ -104,7 +107,7 @@ export function inspectMacWindows(board: Mac128k): { windows: MacWindow[]; notic
   }
   let next = head & 0xffffff;
   while (next !== 0) {
-    const record = ramOffset(next, windowRecordSize, true);
+    const record = macRamOffset(board, next, windowRecordSize);
     if (record === undefined) return { windows, notice: `Invalid window record at $${hex(next, 6)}.` };
     if (seen.has(record)) return { windows, notice: `Repeated window record at $${hex(record, 6)}.` };
     if ((windows.length + 1) * windowRecordSize > ram.size) return { windows, notice: "Window records exceed available RAM." };
