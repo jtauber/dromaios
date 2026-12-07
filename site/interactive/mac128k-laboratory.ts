@@ -60,7 +60,7 @@ function mount(root: HTMLElement): void {
   let runTarget = selectedStop();
   const resourceLink = button("stop-resource");
   function browseRam(address: number): void { workspace.show("memory"); memory.browse(address); }
-  const regions = createMacRegionView(at("mac-regions"), browseRam, (x, y) => pixels.select(x, y));
+  const regions = createMacRegionView(at("mac-regions"), at("region-overlay"), button("region-clear"), browseRam, (x, y) => pixels.select(x, y));
   const showWindows = macWindows(at("mac-windows"), browseRam, record => {
     regions.select(record); workspace.show("regions"); refreshRegions();
   });

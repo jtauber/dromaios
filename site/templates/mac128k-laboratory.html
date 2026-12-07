@@ -27,12 +27,14 @@
         <p data-screen-notice>Load the Macintosh ROM and insert a startup disk, then choose Run.</p>
         <div class="mac-raster" data-raster hidden>
           <canvas width="512" height="342" data-screen tabindex="0" aria-label="Macintosh display, mouse and keyboard"></canvas>
+          <canvas width="512" height="342" data-region-overlay aria-hidden="true" hidden></canvas>
           <span class="lab-pixel-marker" data-pixel-marker hidden aria-hidden="true"></span>
         </div>
       </div><div class="lab-display-footer">
         <div class="basic-controls"><button data-command aria-pressed="false" title="Hold or release the Macintosh Command key">Command</button>
           <button data-screen-inspect disabled aria-pressed="false" title="While paused, click a dot or use the arrow keys to select it.">Inspect pixel</button>
-          <button data-pixel-until hidden>Run until this pixel changes</button></div>
+          <button data-pixel-until hidden>Run until this pixel changes</button>
+          <button type="button" data-region-clear hidden></button></div>
         <output class="basic-readout" data-pixel-readout hidden></output>
       </div></div>
     </section>
@@ -70,7 +72,7 @@
       </div>
       <p class="basic-readout" data-region-status role="status"></p>
       <table class="lab-hardware-map" hidden>
-        <thead><tr><th scope="col">Shape</th><th scope="col">Bounds (top, left, bottom, right)</th><th scope="col">Dot</th><th scope="col">Memory</th></tr></thead>
+        <thead><tr><th scope="col">Shape</th><th scope="col">Bounds (top, left, bottom, right)</th><th scope="col">Dot</th><th scope="col">Memory</th><th scope="col">Show on screen</th></tr></thead>
         <tbody></tbody>
       </table>
     </section>

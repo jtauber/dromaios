@@ -3,7 +3,7 @@ import { inspectMacRegions } from "../../../site/interactive/mac128k-regions.js"
 import { queueMacButton } from "../../../site/interactive/mac128k-pointer.js";
 import type { Mac128kSession } from "../../../site/interactive/mac128k-session.js";
 import { inspectMacPixel, renderMac128kScreen } from "../../../src/machines/68000/mac-128k/board.js";
-import { advance, reach, verifyFindWindow } from "./mac-128k-lab.js";
+import { advance, click, reach, verifyFindWindow } from "./mac-128k-lab.js";
 import { macSession } from "./mac-128k-session.js";
 
 export function verifyFolderDrag(lab: Mac128kSession) {
@@ -73,6 +73,8 @@ export function verifyFolderDrag(lab: Mac128kSession) {
   assert.equal(exposed.inside, true);
   assert.deepEqual(exposed.rows.find(row => row.name === "Clip"), {
     name: "Clip", coordinates: "port", address: 0x1267a, size: 60, bounds: [249, 105, 342, 512], inside: true,
+    screenInversions: [[249, 105, 342, 512], [337, 511, 342, 512], [339, 510, 342, 511],
+      [340, 509, 342, 510], [341, 507, 342, 509]],
   });
   const covered = { x: 232, y: 100 };
   const underFolder = inspectMacRegions(board, undefined, covered);
@@ -99,4 +101,27 @@ export function verifyFolderDrag(lab: Mac128kSession) {
   assert.deepEqual(rect(regionBounds(114)), [63, 9, 181, 422]);
   const screen = renderMac128kScreen(board);
   assert.deepEqual([...screen.subarray(300 * 512 + 232, 300 * 512 + 234)], [0, 255]);
+  verifyDiskWindowUpdate(lab);
+}
+
+function verifyDiskWindowUpdate(lab: Mac128kSession) {
+  const board = lab.board!, disk = 0x19d08, { word, long } = macSession(board);
+  const reachDisk = (pc: number) => reach(lab, pc, 5_000_000, cpu => cpu.a4 === disk);
+  const dots = (shape: string) => [95, 50].map(y =>
+    inspectMacRegions(board, disk, { x: 46, y }).rows.find(row => row.name === shape)?.inside);
+  advance(lab, 200_000);
+  assert.deepEqual(dots("Visible"), [false, true], "System Folder covers the first dot");
+  click(lab, 16, 72);
+  const begin = reachDisk(0xdc6a);
+  assert.deepEqual([word(begin.pc), long(begin.a7), long(begin.a7 + 4)], [0xad22, 0x805c, disk]);
+  assert.deepEqual(dots("Update"), [true, false]);
+  assert.deepEqual(dots("Visible"), [true, true]);
+  reachDisk(0x805c);
+  assert.deepEqual(dots("Update"), [false, false]);
+  assert.deepEqual(dots("Visible"), [true, false]);
+  const end = reachDisk(0xdc6c);
+  assert.deepEqual([word(end.pc), long(end.a7), long(end.a7 + 4)], [0xad23, 0x8100, disk]);
+  assert.deepEqual(dots("Visible"), [true, false]);
+  reachDisk(0x8100);
+  assert.deepEqual(dots("Visible"), [true, true]);
 }

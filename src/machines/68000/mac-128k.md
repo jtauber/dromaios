@@ -751,18 +751,45 @@ moves on release. [Apple’s description of DragWindow](https://puyoman.net/docu
    Memory link to see the size, bounds and edge changes that describe
    its shape.
 
-   Select **(232,300)** in QuickDraw Regions. The fill includes that dot.
+   Choose **Show on screen** beside **Clip**. The tint follows the
+   region’s edges. Select **(232,300)** in QuickDraw Regions. The tint
+   covers this exposed dot, and **Inspect pixel** still reads it as white
+   before the store.
    At **(232,100)** the rectangle still includes the dot, but the clip
    excludes it. In **Windows**, open **Regions** on the **System Folder**
-   row. Its **Content** region includes (232,100) after the move. For a
-   point inside the clip's bounds but outside its shape, return to
-   **Current drawing port** and try **(511,341)** at the rounded corner.
+   row. Show its **Content** region to see (232,100) inside the moved
+   folder. For a point inside the clip's bounds but outside its shape, return to
+   **Current drawing port**, show **Clip** again, and try **(511,341)**
+   at the rounded corner. The overlay leaves that dot clear.
 5. Run to **Redraw desktop dot (232,300)**. Select that dot with **Inspect
    pixel**. Row 300 begins at `$01F200`, so x = 232 selects bit 7 of
    `$01F21D`. The dot is white. **Step** writes `$AAAAAAAA` starting at
    `$01F21C`. The selected byte becomes `$AA`, the dot turns black, and
    its neighbour at (233,300) stays white. A later fill with the same
    pattern leaves the dot black.
+
+### Watching Finder repaint System Disk
+
+Resume until System Folder has finished drawing in its new position, then
+pause. Its close box is now at (16,72). Closing the folder uncovers the
+System Disk window beneath it. The Window Manager records what needs painting
+in the disk window’s **Update** region.
+
+| Laboratory stop | Code | Address | Instruction bytes | When | What to inspect |
+| --- | --- | --- | --- | --- | --- |
+| Begin the System Disk update | RAM | `$00DC6A` | `AD 22` | Finder, `A4 = $019D08` | Finder calls _BeginUpdate for System Disk. Show its Update region to see the area waiting for repaint. |
+| Draw the System Disk update | RAM | `$00805C` | `41 EE FF EE` | Finder, `A4 = $019D08` | _BeginUpdate has returned. Update is empty and Visible limits Finder’s drawing to the part that needs repainting. |
+| Finish the System Disk update | RAM | `$008100` | `2F 2E FF F6` | Finder, `A4 = $019D08` | _EndUpdate has returned. Visible once again includes the strip of window content above the old folder. |
+
+1. Arm **Begin the System Disk update** and click the folder’s close box.
+   In **Windows**, open **Regions** for **System Disk** and show **Update**.
+   The tint covers (46,95), which the folder had obscured. It leaves
+   (46,50) clear in the strip that was already visible.
+2. Run to **Draw the System Disk update**. The tint disappears because
+   the update region is now empty. Show **Visible**. It includes (46,95)
+   and excludes (46,50) while Finder draws.
+3. Leave **Visible** on and run to **Finish the System Disk update**.
+   Both dots are tinted. The ROM has restored the window’s visible region.
 
 ## Opening and closing Note Pad
 

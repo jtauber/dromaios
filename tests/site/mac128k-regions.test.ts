@@ -30,6 +30,8 @@ test("QuickDraw converts screen to port coordinates and decodes differential edg
   const end = 0x7fff;
   // A 12 × 6 rectangle with a 4 × 2 hole. The bitmap origin is (-20,-10).
   words(clip, 44, -3, -6, 3, 6, -3, -6, 6, end, -1, -2, 2, end, 1, -2, 2, end, 3, -6, 6, end, end);
+  assert.deepEqual(inspect(0, 0).rows.find(row => row.name === "Clip")?.screenInversions,
+    [[7, 14, 13, 26], [9, 18, 13, 22], [11, 18, 13, 22]], "screen-space inversions reopen the band below the hole");
   const before = board.snapshot();
   for (let y = -4; y <= 3; y++) {
     for (let x = -7; x <= 6; x++) {
@@ -45,8 +47,10 @@ test("QuickDraw converts screen to port coordinates and decodes differential edg
   assert.equal(inspect(20, 10).inside, false);
   words(0x5100, 10, 0, 0, 0, 0);
   assert.equal(inspect(20, 10).inside, false, "empty rectangle");
+  assert.deepEqual(inspect(20, 10).rows.find(row => row.name === "Clip")?.screenInversions, []);
   pointer(port + 2, 0x6000);
   assert.equal(inspect(19, 9).inside, undefined, "offscreen coordinates cannot identify a screen dot");
+  assert.equal(inspect(19, 9).rows.find(row => row.name === "Visible")?.screenInversions, undefined);
 });
 
 test("incomplete or malformed QuickDraw shapes and non-RAM handles have unknown membership", () => {
@@ -61,7 +65,9 @@ test("incomplete or malformed QuickDraw shapes and non-RAM handles have unknown 
   ];
   for (const values of malformed) {
     words(clip, ...values);
-    assert.equal(inspect(20, 10).inside, undefined);
+    const result = inspect(20, 10);
+    assert.equal(result.inside, undefined);
+    assert.equal(result.rows.find(row => row.name === "Clip")?.screenInversions, undefined);
   }
   for (const bad of [0, 0x400000, 0x9ffff8, 0x1fffe, clip + 1]) {
     pointer(port + 28, bad);

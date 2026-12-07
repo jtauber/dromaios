@@ -12,6 +12,7 @@
   touch-action: none;
   user-select: none;
 }
+.mac-raster [data-region-overlay] { position: absolute; inset: 0; pointer-events: none; opacity: .48; }
 .mac-raster canvas.is-inspecting { cursor: crosshair; }
 [data-mac-laboratory] .lab-tool-registers .lab-registers {
   grid-template-columns: repeat(auto-fit, minmax(12ch, 1fr));
@@ -30,4 +31,4 @@
 [data-rsrc-menu-items] { border-collapse: collapse; text-align: left; }
 [data-rsrc-menu-items] :is(th, td) { padding: .12em .85em .12em 0; }
 [data-mac-windows] td:first-child { white-space: normal; overflow-wrap: anywhere; }
-[data-mac-regions] input { width: 7ch; }
+[data-mac-regions] input[type=number] { width: 7ch; }
