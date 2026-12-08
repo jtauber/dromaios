@@ -29,6 +29,20 @@ export function click(lab: Mac128kSession, x: number, y: number, count = 1) {
   }
 }
 
+/** Give the M0110 time to report each press and release between changes of Shift. */
+export function typeMacKeys(lab: Mac128kSession, groups: readonly (readonly [boolean, readonly number[]])[]) {
+  const { via } = lab.board!;
+  for (const [shift, keys] of groups) {
+    via.setKey(0x71, shift);
+    advance(lab, 70_000);
+    for (const code of keys) {
+      via.setKey(code, true); advance(lab, 35_000);
+      via.setKey(code, false); advance(lab, 65_000);
+    }
+  }
+  via.setKey(0x71, false);
+}
+
 export function verifyFindWindow(lab: Mac128kSession, point: MacPoint, window: number, part: number) {
   const { long, word } = macSession(lab.board!);
   reach(lab, 0x6614); // This Finder mouseDown call excludes hit tests from the idle cursor task.

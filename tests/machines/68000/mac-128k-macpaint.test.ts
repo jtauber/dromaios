@@ -8,7 +8,7 @@ import { watchMacPixel } from "../../../site/interactive/mac128k-pixel.js";
 import { compareMacScreens } from "../../../site/interactive/mac128k-screen-comparison.js";
 import { createMacMemoryWatches, type MacWatchMode } from "../../../site/interactive/mac128k-memory-watches.js";
 import { accessStopHistoryActions } from "../../../site/interactive/mapped-access-stops.js";
-import { advance, bootToFinder, click, drag, reach } from "./mac-128k-lab.js";
+import { advance, bootToFinder, click, drag, reach, typeMacKeys } from "./mac-128k-lab.js";
 import { nameAt, readFork } from "./mac-128k-mfs.js";
 import { inspectMfs } from "../../../site/interactive/mfs.js";
 import { macSession, originalFirmware, sha256 } from "./mac-128k-session.js";
@@ -63,17 +63,9 @@ function traceRow184(lab: Mac128kSession) {
 function savePencilTest(lab: Mac128kSession) {
   drag(lab, 52, 9, 62, 75); // File → Save.
   advance(lab, 1_200_000);
-  const { via } = lab.board!;
   // M0110 switch codes for “P”, “encil ”, “T”, “est”.
-  for (const [shift, keys] of [[true, [0x47]], [false, [0x1d, 0x5b, 0x11, 0x45, 0x4b, 0x63]],
-    [true, [0x23]], [false, [0x1d, 0x03, 0x23]]] as const) {
-    via.setKey(0x71, shift);
-    advance(lab, 70_000);
-    for (const code of keys) {
-      via.setKey(code, true); advance(lab, 35_000);
-      via.setKey(code, false); advance(lab, 65_000);
-    }
-  }
+  typeMacKeys(lab, [[true, [0x47]], [false, [0x1d, 0x5b, 0x11, 0x45, 0x4b, 0x63]],
+    [true, [0x23]], [false, [0x1d, 0x03, 0x23]]]);
   click(lab, 171, 184); // Save button.
   const { long, pascalString } = macSession(lab.board!);
   const create = reach(lab, 0xac2e);

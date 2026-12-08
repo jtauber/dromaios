@@ -1270,6 +1270,44 @@ The [round-trip acceptance](../../../tests/machines/68000/mac-128k-macpaint.test
 checks the entire page in the exported data fork and compares all 416 × 240
 visible pixels after the fresh boot.
 
+## Revising Sample Memo in MacWrite
+
+The [Write/Paint disk](#drawing-a-pencil-stroke-in-macpaint) also contains
+MacWrite and a formatted letter, **Sample Memo**. Its Finder type is
+`WORD` and its creator is `MACA`. Double-clicking the document opens it
+in MacWrite. The first page is dated July 16, 1984, from Elizabeth to
+Robert, with the subject “Finance Meeting Agenda.”
+
+1. Load `mac128.rom`, insert the original `write-paint.img`, and choose
+   **Make writable copy**, **Fresh power-on**, then **Run**.
+   Double-click **Write/Paint**, then **Sample Memo**, the fourth icon on
+   the top row at (237,87). Wait for the text to appear.
+2. Double-click **Robert** on the **To** line at (111,179) and type
+   `Robin`. The selection covers just the recipient’s name. The sender,
+   subject, and line breaks below it stay in place.
+3. Choose **File → Save As…**. The filename **Sample Memo** is already
+   selected. Type `Revised Memo`, keep **Entire Document** selected, and
+   click **Save**. When the window title reads **Revised Memo**, choose
+   **File → Quit**. Wait until Finder shows both memos, then pause and
+   choose **Export disk**.
+4. Insert the exported image, choose **Make writable copy**, and use
+   **Fresh power-on** and **Run**. Pause when Finder shows both documents
+   and save a checkpoint. Run and double-click **Revised Memo** at
+   (301,87) to see **Robin**. Restore that Finder checkpoint, run, and
+   double-click **Sample Memo** at (237,87) to see **Robert**.
+
+To find the edit on disk, choose **Inspect files**, select either memo’s
+**Data** fork, set **Offset (hex)** to `028B`, and leave **Bytes** at 8.
+The first six bytes in the original are `52 6F 62 65 72 74` (“Robert”). The copy starts with
+`52 6F 62 69 6E 0D` (“Robin” and the paragraph’s carriage return).
+Both data forks occupy 2,018 bytes. The two-byte paragraph length at
+`$027E` falls from `$0012` to `$0011`.
+
+The [MacWrite acceptance](../../../tests/machines/68000/mac-128k-macwrite.test.ts)
+compares both original forks byte for byte with the supplied disk. After
+booting the export, it checks each document against its own 490 × 236
+screen area captured before quitting, including the surrounding text and spacing.
+
 ## Reproducing the boot
 
 Run the [boot acceptance](../../../tests/machines/68000/mac-128k.test.ts)
