@@ -17,8 +17,8 @@ Choose **Run** again. Click System Disk once to select it, double-click to
 open the directory, and click the close box at the upper left of the window
 to return to the desktop. The browser feeds optical motion and button edges
 to the SCC and VIA. The ROM posts mouse events and Finder decides what to
-open. Vertical blank uses the acceptance model’s interval of 10,000 execution
-boundaries.
+open. The same scanline clock drives the speaker and the vertical-blank
+interrupt that lets the ROM sample the mouse.
 
 The browser remembers your local ROM and disk. **Fresh power-on** starts
 from reset with the mounted disk. Restoring a named checkpoint also recovers
@@ -39,6 +39,7 @@ components {
     firmware = rom 10000
     ram = ram 20000
     scc = mac-scc
+    raster = mac-raster
     via = mac-board-via
     iwm = mac-floppy
 }
@@ -143,13 +144,98 @@ at `$600000`. Flip bit 0 of the first byte in a separate snapshot and resume.
 The same ROM now takes the Sad Mac path at `$4000F4`. The boot acceptance
 runs both paths from that point.
 
-The [VIA](../../components/devices/specifications/mac-via.md) latches a
-vertical blank on CA1. The ROM polls it early in startup and later enables
-level-1 interrupts. The [board runtime](mac-128k/board.ts) samples the VIA
-between instructions and lets the 68000 take its own autovector. The boot
-test supplies one vertical-blank pulse per 10,000 execution boundaries for
-repeatability. This is an external stimulus until the board has a timed
-7.8336 MHz CPU and a raster clock.
+### One raster for display, sound and vertical blank
+
+A line lasts 352 clocks at 7.8336 MHz. Each of the 370 lines supplies one
+sound-buffer word, including the 28 lines of vertical blank. The model
+starts at visible row zero. At each line ending it fetches that row's
+speaker sample and disk-speed byte. Entering row 342 pulses the
+[VIA](../../components/devices/specifications/mac-via.md) CA1 input.
+This gives 22,254.55 samples per second and 60.15 vertical blanks per second.
+[Apple’s Macintosh Hardware, screen and sound timing][hardware]
+
+```device
+device "mac-raster"
+
+state {
+  register LINE: 16
+  register PHASE: 16
+}
+
+source clockHz "Processor clock periods per second" : 32 {
+  return u32(7833600)
+}
+source clocksPerLine "Processor clocks per horizontal scan" : 16 {
+  return u16(352)
+}
+source visibleLines "The vertical blank begins after the last visible row" : 16 {
+  return u16(342)
+}
+source frameLines "Sound continues through the blank lines" : 16 {
+  return u16(370)
+}
+source clocksPerE "One VIA E period in processor clocks" : 16 {
+  return u16(10)
+}
+source line "Current scanline" : 16 {
+  row = register LINE
+  return row
+}
+source phase "Clocks elapsed within this scanline" : 16 {
+  elapsed = register PHASE
+  return elapsed
+}
+source validState "The beam lies within the frame" : flag {
+  row = source line()
+  elapsed = source phase()
+  lines = source frameLines()
+  clocks = source clocksPerLine()
+  return and(lessThan(row, lines, unsigned), lessThan(elapsed, clocks, unsigned))
+}
+action powerOn "Begin the first visible line" {
+  LINE <- u16(0)
+  PHASE <- u16(0)
+}
+action tick "Advance one VIA E period, carrying the fraction into the next line" {
+  elapsed = source phase()
+  period = source clocksPerE()
+  clocks = source clocksPerLine()
+  total = add(elapsed, period)
+  PHASE <- total
+  when not(lessThan(total, clocks, unsigned)) {
+    PHASE <- subtract(total, clocks)
+    row = source line()
+    nextRow = add(row, u16(1))
+    lines = source frameLines()
+    LINE <- select(equal(nextRow, lines), u16(0), nextRow)
+  }
+}
+
+interface MacRaster {
+  size 1
+  initialize powerOn
+  reset powerOn
+  validate validState
+  input tick
+  view line
+  view phase
+  view clockHz
+  view clocksPerLine
+  view clocksPerE
+  view frameLines
+  view visibleLines
+}
+```
+
+The [board runtime](mac-128k/board.ts) advances one E period per execution
+boundary. It presents CA1 before the CPU samples interrupts on that boundary.
+One frame takes 13,024 E periods. The ROM polls CA1 early in startup and
+later enables level-1 interrupts. A checkpoint keeps the row and the clocks
+already spent on it, so restoring partway through a line preserves both
+the next sample and the next interrupt. The [timing test](../../../tests/machines/68000/mac-128k-sound.test.ts)
+checks this four processor clocks before vertical blank.
+This model approximates 68000 instruction duration. Pausing, drawing a
+browser frame and muting the speaker leave the raster phase alone.
 
 The ROM has already programmed the [IWM](../../components/devices/specifications/mac-iwm.md)
 when it reaches the stop. The test runs with only the ROM attached. It
@@ -945,8 +1031,8 @@ byte is an unsigned speaker sample, centred at `$80`. The lower byte
 supplies the floppy spindle-speed code. VIA PA3 selects the main buffer
 at `$01FD00` or the alternate at `$01A100`. One sample per 352 processor
 clocks at 7.8336 MHz gives 22,254.55 samples per second. The model uses
-the drive's existing scan position and advances it by one VIA clock per
-execution boundary. Its eight volume settings approximate the hardware's
+the raster declared above, so each interval between CA1 pulses contains
+exactly 370 samples. Its eight volume settings approximate the hardware's
 20 dB range with equal steps in decibels. Timer 1 square-wave sound and
 the analogue speaker response remain unmodeled. [Macintosh Hardware][hardware] · [Burrell Smith, “Macintosh System Architecture”](https://vintageapple.org/byte/pdf/198402_Byte_Magazine_Vol_09-02_Benchmarks.pdf#page=34)
 

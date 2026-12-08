@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { stepMac128k, type MacSoundObserver } from "../../../src/machines/68000/mac-128k/board.js";
 import { create68000Mac128k } from "../../../src/machines/generated/68000/mac-128k.js";
+import { restoreMac128k } from "../../../src/machines/68000/mac-128k/checkpoint.js";
 import type { MacCheckpoint } from "../../../site/interactive/mac128k-session.js";
 import { bootToFinder } from "./mac-128k-lab.js";
 import { checkPageTwo, openNotePad } from "./mac-128k-note-pad.js";
@@ -37,6 +38,35 @@ test("the speaker scans even RAM bytes on both pages, including with an empty dr
   run(13_060 - 141); // One frame plus one row, irrespective of page switches or muting.
   assert.equal(samples.length, 371);
   assert.equal(samples.at(-1), 0.5);
+});
+
+test("CA1 rises after 342 visible lines, then every 370 sound samples, including across restore", () => {
+  const board = create68000Mac128k({ firmware: null });
+  board.via.write(3, 0x10); board.via.write(15, 0); // RAM at zero, no speaker or interrupt enables.
+  board.ram.write(0, 0x60); board.ram.write(1, 0xfe);
+  function scan(machine: typeof board, periods: number) {
+    const pulses: number[][] = [];
+    let samples = 0;
+    const listen = () => { samples++; };
+    for (let i = 1; i <= periods; i++) {
+      stepMac128k(machine, undefined, listen);
+      if (machine.via.read(13) & 2) {
+        pulses.push([i, samples, machine.raster.line(), machine.raster.phase()]);
+        machine.via.write(13, 2);
+      }
+    }
+    return pulses;
+  }
+  assert.deepEqual(scan(board, 12_038), []); // Four processor clocks before the first blank.
+  const snapshot = board.snapshot(), { raster, iwm, ...devices } = snapshot;
+  assert.deepEqual(raster, { line: 341, phase: 348 });
+  const expected = [[1, 1, 342, 6], [13_025, 371, 342, 6], [26_049, 741, 342, 6]];
+  // A checkpoint from the separate-timer lab stored this same phase in the disk controller.
+  const older = { ...devices, iwm: { ...iwm, line: raster.line, linePhase: raster.phase } };
+  for (const machine of [board, restoreMac128k(null, snapshot), restoreMac128k(null, older)]) {
+    assert.deepEqual(scan(machine, 26_049), expected);
+  }
+  assert.deepEqual(board.raster.snapshot(), { line: 342, phase: 6 });
 });
 
 test("one protected Note Pad keypress plays the ROM waveform and a mid-beep restore reproduces every remaining sample",
@@ -80,7 +110,7 @@ test("one protected Note Pad keypress plays the ROM waveform and a mid-beep rest
     assert.deepEqual(firstStores, [[0x7fd00, 0xfa], [0x7fd02, 0xbd], [0x7fd04, 0x43]]);
     assert.deepEqual(diskSpeedBytes(), spindle);
     assert.ok(audible > 3700 && audible < 4400);
-    assert.ok(checkpoint && checkpoint.hardware.iwm.linePhase !== 0);
+    assert.ok(checkpoint && checkpoint.hardware.raster.phase !== 0);
     checkPageTwo(lab, false);
     const tail: number[] = [];
     lab.restore(checkpoint);

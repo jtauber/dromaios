@@ -3,7 +3,7 @@ import { generateChapterState } from "../../cpus/semantics/literate/state.ts";
 import type { DeviceChapter } from "./compile.ts";
 
 /** Bind the declared register operations to a byte-device API; hardware rules stay in the chapter. */
-export function generateDevice(chapter: DeviceChapter, stem: string) {
+export function generateDevice(chapter: DeviceChapter, stem: string, origin = `../specifications/${stem}.md`) {
   const { model, interface: api } = chapter;
   const output = [...api.writes.values()].some(binding => binding.notify);
   const state = JSON.stringify(Object.fromEntries(Object.entries(model.state).map(([name, field]) =>
@@ -34,9 +34,9 @@ export function generateDevice(chapter: DeviceChapter, stem: string) {
     state: generateChapterState(model.state, "../../cpus/state.ts"),
     effects: generateInstructions(model.name, chapter.actions, {
       state: { name: "StoredState", module: `./${stem}-state.ts` }, runtime: "../../cpus",
-      sources: { cpu: model, groups: { device: chapter.sources } }, origin: `../specifications/${stem}.md`,
+      sources: { cpu: model, groups: { device: chapter.sources } }, origin,
     }),
-    module: `// Generated from ../specifications/${stem}.md; do not edit.
+    module: `// Generated from ${origin}; do not edit.
 import type { MemoryConnection } from "../../memory/connection.ts";
 import { checkUnsigned } from "../../validation.ts";
 import { copyState, readState } from "../../cpus/state.ts";

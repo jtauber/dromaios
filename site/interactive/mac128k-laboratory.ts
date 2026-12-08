@@ -1,5 +1,5 @@
 import { Mac400kDisk } from "../../src/components/devices/mac-400k-disk.js";
-import { macSoundSampleRate } from "../../src/machines/68000/mac-128k/floppy.js";
+import { macSoundSampleRate } from "../../src/machines/68000/mac-128k/timing.js";
 import { createSampledMachineSound } from "./machine-sound-view.js";
 import { renderMac128kScreen } from "../../src/machines/68000/mac-128k/board.js";
 import { romImages } from "../../src/machines/generated/68000/mac-128k.js";

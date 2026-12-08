@@ -20,11 +20,11 @@ export async function boot(disk?: Uint8Array, { writable = false } = {}) {
   return { firmware, ...session };
 }
 
-export function macSession(machine: Mac128k, framePhase = 0) {
+export function macSession(machine: Mac128k) {
   const { ram } = machine;
-  let pc = machine.cpu.snapshot().pc, boundaries = framePhase;
+  let pc = machine.cpu.snapshot().pc, boundaries = 0;
   function step() {
-    if (++boundaries % 10_000 === 0) machine.via.verticalBlank();
+    boundaries++;
     const record = stepMac128k(machine);
     pc = record.after.pc;
     if (record.outcome === "halted") assert.fail(`Macintosh halted at $${pc.toString(16)}`);
@@ -42,8 +42,7 @@ export function macSession(machine: Mac128k, framePhase = 0) {
   const word = (address: number) => machine.memory.read(address) * 256 + machine.memory.read(address + 1);
   const long = (address: number) => word(address) * 65536 + word(address + 2);
   const pascalString = (address: number) => bytes(address + 1, ram.read(address)).toString("latin1");
-  const phase = () => boundaries % 10_000;
-  return { machine, step, until, bytes, word, long, pascalString, phase };
+  return { machine, step, until, bytes, word, long, pascalString };
 }
 
 export const systemMedia = {

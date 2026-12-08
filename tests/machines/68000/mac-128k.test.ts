@@ -79,7 +79,7 @@ test("the original Macintosh ROM passes its RAM test and draws the reference Hap
   let pc = reset.after.physicalPc, boundaries = 0;
   let iwmReads = 0, iwmWrites = 0, screenStores = 0, interrupts = 0;
   function step() {
-    if (++boundaries % 10_000 === 0) via.verticalBlank();
+    boundaries++;
     const record = stepMac128k(machine);
     pc = record.after.physicalPc;
     if (record.outcome === "halted" || boundaries > 2_000_000) assert.fail(`Boot stalled at $${pc.toString(16)}`);

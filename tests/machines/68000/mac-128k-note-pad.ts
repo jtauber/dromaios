@@ -163,7 +163,7 @@ export function verifyNotePad(session: BootSession, disk: Buffer) {
   const lab = new Mac128kSession();
   lab.rom = { name: "mac128.rom", image: session.firmware };
   lab.restore({ version: 1, hardware: session.machine.snapshot(), diskName: "system1.img",
-    framePhase: session.phase(), pointer: idlePointer() });
+    pointer: idlePointer() });
   const pad = openNotePad(lab, disk, false);
   assert.deepEqual(disk.subarray(pad.start + 256, pad.start + 512), Buffer.alloc(256));
   const pageTwo = lab.capture();

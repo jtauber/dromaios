@@ -4,7 +4,10 @@ Device chapters under `src/components/devices/specifications/` combine hardware
 explanations, modeled limitations, and executable `device` fences. The
 [MC6850 polling profile](../../src/components/devices/specifications/mc6850-polling.md)
 is the first example. Its generated public class, state schema, effects, and
-machine-wiring metadata all come from that chapter.
+machine-wiring metadata all come from that chapter. A machine chapter can
+also own one device in its `device` fences. The [Macintosh raster](../../src/machines/68000/mac-128k.md#one-raster-for-display-sound-and-vertical-blank)
+uses this form to keep board timing beside the machine wiring. Its declared
+device name supplies the generated module name.
 
 ## Language
 

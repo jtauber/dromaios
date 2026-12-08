@@ -102,8 +102,11 @@ parsing, so diagnostics retain the Markdown filename, line, column, and code
 text. Declarations can refer to earlier fences just as they can to earlier
 lines in a standalone file.
 
-Other fences, quoted or indented fences, and examples nested inside longer
-fences are not executable. An unclosed executable fence is an error at its
+A chapter may also declare a board-specific device using the
+[literate device language](../devices/literate-specifications.md). Device
+generation reads those `device` fences before the machine factory binds the
+component by name. Both parsers skip quoted or indented fences and examples
+nested inside longer fences. An unclosed executable fence is an error at its
 opening line. Every `.md` file under `src/machines/` is a machine chapter and
 must contain at least one executable fence; keep other documentation in `docs/`.
 Put complete declarations in each fence so readers and editor highlighting

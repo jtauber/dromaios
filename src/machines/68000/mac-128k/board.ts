@@ -2,6 +2,7 @@ import type { RomImage } from "../../rom-image.ts";
 import { create68000Mac128k } from "../../generated/68000/mac-128k.ts";
 import { checkUnsigned } from "../../../components/validation.ts";
 import type { DataReadObserver } from "../../../components/cpus/word-memory.ts";
+import { macVisibleLines } from "./timing.ts";
 
 export type Mac128k = ReturnType<typeof create68000Mac128k>;
 
@@ -30,15 +31,22 @@ const speakerGain = Array.from({ length: 8 }, (_, code) => 10 ** ((code - 7) / 7
 
 /** Sample interrupt requests at an instruction boundary, highest priority first. */
 export function stepMac128k(machine: Mac128k, onDataRead?: DataReadObserver, onSound?: MacSoundObserver) {
-  machine.via.tickTimer2();
-  machine.via.tickShift();
-  const address = machine.iwm.advance(machine.ram, machine.via);
-  if (onSound && address !== undefined) {
-    const enabled = machine.via.speakerEnabled();
-    const sample = enabled ? (machine.ram.read(address) - 128) / 128 * speakerGain[machine.via.speakerVolume()]! : 0;
-    onSound(sample, enabled);
+  const { raster, via, iwm, ram } = machine;
+  via.tickTimer2();
+  via.tickShift();
+  const row = raster.line();
+  raster.tick();
+  if (raster.line() !== row) {
+    const address = via.speedBuffer() + row * 2;
+    iwm.sampleSpeed(row, ram.read(address + 1));
+    if (onSound) {
+      const enabled = via.speakerEnabled();
+      onSound(enabled ? (ram.read(address) - 128) / 128 * speakerGain[via.speakerVolume()]! : 0, enabled);
+    }
+    if (raster.line() === macVisibleLines) via.verticalBlank();
   }
-  const level = machine.scc.irq() ? 2 : machine.via.irq() ? 1 : 0;
+  iwm.tick();
+  const level = machine.scc.irq() ? 2 : via.irq() ? 1 : 0;
   if (level) {
     const entry = machine.cpu.interrupt(level, () => "autovector", onDataRead);
     if (entry.outcome !== "ignored") return entry;
@@ -46,7 +54,7 @@ export function stepMac128k(machine: Mac128k, onDataRead?: DataReadObserver, onS
   return machine.cpu.step(onDataRead);
 }
 
-export const macScreenSize = { width: 512, height: 342 } as const;
+export const macScreenSize = { width: 512, height: macVisibleLines } as const;
 const { width: screenWidth, height: screenHeight } = macScreenSize;
 
 /** The display reads physical RAM, including while the CPU sees the startup ROM overlay. */

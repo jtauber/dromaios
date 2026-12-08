@@ -1,14 +1,34 @@
+import { checkUnsigned } from "../../../components/validation.ts";
 import { MacScc } from "../../../components/devices/generated/mac-scc.ts";
 import type { RomImage } from "../../rom-image.ts";
 import { create68000Mac128k, romImages } from "../../generated/68000/mac-128k.ts";
 import { MacBoardVia, type EarlierVia } from "./via.ts";
 import type { Mac128k } from "./board.ts";
+import { MacFloppy, type StartupIwm } from "./floppy.ts";
 
 type BoardSnapshot = ReturnType<Mac128k["snapshot"]>;
-type EarlierBoard = Omit<BoardSnapshot, "scc" | "via"> & { readonly via: EarlierVia; readonly scc?: BoardSnapshot["scc"] };
+type BoardDevices = Omit<BoardSnapshot, "scc" | "via" | "raster" | "iwm"> & {
+  readonly via: EarlierVia; readonly scc?: BoardSnapshot["scc"];
+};
+type EarlierBoard = BoardDevices & (
+  | Pick<BoardSnapshot, "raster" | "iwm">
+  | { readonly raster?: never; readonly iwm: StartupIwm | (BoardSnapshot["iwm"] & { readonly line: number; readonly linePhase: number }) }
+);
 
-/** Before mouse support, checkpoints recorded neither the SCC nor the optical pins. */
-export function restoreMac128k(firmware: RomImage | null, state: BoardSnapshot | EarlierBoard): Mac128k {
+/** Earlier disk checkpoints kept the scan position alongside the spindle-speed accumulator. */
+export function restoreMac128k(firmware: RomImage | null, state: EarlierBoard): Mac128k {
+  if (!state.raster) {
+    if ("line" in state.iwm && "linePhase" in state.iwm) {
+      const { line, linePhase, ...iwm } = state.iwm;
+      return restoreMac128k(firmware, { ...state, iwm, raster: { line, phase: linePhase } });
+    }
+    // The startup-only IWM predates both disk scanning and raster timing.
+    if ("mode" in state.iwm) {
+      return restoreMac128k(firmware, { ...state, iwm: new MacFloppy(state.iwm).snapshot(), raster: { line: 0, phase: 0 } });
+    }
+    throw new TypeError("Macintosh checkpoint is missing its raster position.");
+  }
+  checkUnsigned("Accumulated pulse widths", state.iwm.widths, (state.raster.line % 10) * 63);
   if (state.scc) {
     const via = new MacBoardVia(state.via).snapshot();
     return create68000Mac128k({ firmware }, { ...state, scc: state.scc, via });

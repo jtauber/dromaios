@@ -75,11 +75,8 @@ function checkWindow(session: Session, title: string) {
 /** Branch three ways from a serialized checkpoint with System Disk selected and Command held. */
 export function verifyFinderKeyboard(session: Session, firmware: BootSession["firmware"]) {
   holdCommand(session);
-  const held = JSON.stringify({ board: session.machine.snapshot(), phase: session.phase() });
-  function restoreHeld() {
-    const { board, phase } = JSON.parse(held);
-    return macSession(restoreMac128k(firmware, board), phase);
-  }
+  const held = JSON.stringify(session.machine.snapshot());
+  const restoreHeld = () => macSession(restoreMac128k(firmware, JSON.parse(held)));
   keyDown(session, 0x3f, 0x1f6f, 0x180);
   assert.equal(menuChoice(session), 0, "the original Finder assigns no shortcut to Open");
   for (let i = 0; i < 150_000; i++) session.step();

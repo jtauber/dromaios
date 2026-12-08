@@ -71,7 +71,7 @@ test("the ROM Sony driver writes block 430 through the IWM and reads all 512 byt
   const { machine, until, word, long, bytes } = session;
   const before = machine.iwm.snapshot().disk!;
   const shifted: number[] = [];
-  let midpoint: ReturnType<Mac128k["snapshot"]> | undefined, phase = 0, handshakes = 0;
+  let midpoint: ReturnType<Mac128k["snapshot"]> | undefined, handshakes = 0;
   until(entry + 8, (pc, record) => {
     for (const access of record.accesses) {
       if (access.kind === "read" && access.address === 0xdff9ff && pc >= 0x4023f2 && pc <= 0x4024ea) {
@@ -87,7 +87,6 @@ test("the ROM Sony driver writes block 430 through the IWM and reads all 512 byt
       shifted.push(access.value);
       if (shifted.length === 360) {
         midpoint = machine.snapshot();
-        phase = session.phase();
         assert.deepEqual(midpoint.iwm.shifted, shifted);
         assert.equal(midpoint.iwm.disk, before); // No complete field yet.
       }
@@ -120,7 +119,7 @@ test("the ROM Sony driver writes block 430 through the IWM and reads all 512 byt
   assert.deepEqual(bytes(destination, 512), payload);
 
   assert.ok(midpoint);
-  const replay = macSession(restoreMac128k(session.firmware, midpoint), phase);
+  const replay = macSession(restoreMac128k(session.firmware, midpoint));
   replay.until(entry + 16);
   assert.deepEqual(replay.machine.snapshot(), machine.snapshot());
 });

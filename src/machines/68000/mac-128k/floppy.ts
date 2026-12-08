@@ -1,14 +1,10 @@
 import { MacIwm, type MacIwmSnapshot } from "../../../components/devices/generated/mac-iwm.ts";
-import type { MacVia } from "../../../components/devices/generated/mac-via.ts";
 import { Sony400k, type Sony400kSnapshot } from "../../../components/devices/generated/sony-400k.ts";
 import { Mac400kDisk, macSectorSpan } from "../../../components/devices/mac-400k-disk.ts";
-import type { Ram } from "../../../components/memory/ram.ts";
 import { checkUnsigned } from "../../../components/validation.ts";
 import { checkMachineSnapshot } from "../../snapshot.ts";
+import { macViaHz } from "./timing.ts";
 
-const viaHz = 783_360;
-const clocksPerLine = 352;
-export const macSoundSampleRate = viaHz * 10 / clocksPerLine;
 // The ASG shifts this six-bit seed until its counter reaches $20.
 const pulseWidth = Array.from({ length: 64 }, (_, code) => {
   if (!code) return 0;
@@ -38,11 +34,9 @@ interface FloppyState {
   readonly position: number;
   readonly tachPhase: number;
   readonly rpm: number;
-  readonly line: number;
-  readonly linePhase: number;
   readonly widths: number;
 }
-type StartupIwm = Pick<MacIwmSnapshot, "mode" | "motor" | "q6" | "q7">;
+export type StartupIwm = Pick<MacIwmSnapshot, "mode" | "motor" | "q6" | "q7">;
 
 /** Wiring between the IWM, the internal Sony drive and the board's PWM speed output. */
 export class MacFloppy {
@@ -54,8 +48,6 @@ export class MacFloppy {
   #position = 0;
   #tachPhase = 0;
   #rpm = spindleRpm(0);
-  #line = 0;
-  #linePhase = 0;
   #widths = 0;
 
   constructor(state?: FloppyState | StartupIwm) {
@@ -66,7 +58,7 @@ export class MacFloppy {
       return;
     }
     const { writable = false, tags, shifted = [], ...original } = state;
-    checkMachineSnapshot(original, ["controller", "drive", "disk", "position", "tachPhase", "rpm", "line", "linePhase", "widths"]);
+    checkMachineSnapshot(original, ["controller", "drive", "disk", "position", "tachPhase", "rpm", "widths"]);
     this.#controller = new MacIwm(state.controller);
     this.#drive = new Sony400k(state.drive);
     if (state.disk !== null) this.#disk = new Mac400kDisk(state.disk, { writable, tags });
@@ -78,18 +70,14 @@ export class MacFloppy {
     for (const byte of shifted) checkUnsigned("Macintosh write byte", byte, 255);
     this.#shifted = [...shifted];
     checkUnsigned("Disk position", state.position, this.#disk ? this.#disk.trackLength(this.#drive.cylinder()) - 1 : 0);
-    checkUnsigned("Tachometer phase", state.tachPhase, viaHz - 1);
+    checkUnsigned("Tachometer phase", state.tachPhase, macViaHz - 1);
     checkUnsigned("Spindle RPM", state.rpm, spindleRpm(10 * 63));
     if (state.rpm < spindleRpm(0)) throw new RangeError("Invalid spindle speed.");
-    checkUnsigned("Sound buffer row", state.line, 369);
-    checkUnsigned("Scanline phase", state.linePhase, clocksPerLine - 1);
-    checkUnsigned("Accumulated pulse widths", state.widths, (state.line % 10) * 63);
+    checkUnsigned("Accumulated pulse widths", state.widths, 9 * 63);
     if (this.#drive.spinning() && (!this.#disk || !this.#controller.internalDrive())) throw new RangeError("Invalid spinning drive.");
     this.#position = state.position;
     this.#tachPhase = state.tachPhase;
     this.#rpm = state.rpm;
-    this.#line = state.line;
-    this.#linePhase = state.linePhase;
     this.#widths = state.widths;
   }
 
@@ -98,8 +86,7 @@ export class MacFloppy {
     return { controller: this.#controller.snapshot(), drive: this.#drive.snapshot(), disk: this.#disk?.snapshot() ?? null,
       ...(this.#disk?.writable && { writable: true }), ...(tags && { tags }),
       ...(this.#shifted.length && { shifted: [...this.#shifted] }),
-      position: this.#position, tachPhase: this.#tachPhase, rpm: this.#rpm, line: this.#line,
-      linePhase: this.#linePhase, widths: this.#widths };
+      position: this.#position, tachPhase: this.#tachPhase, rpm: this.#rpm, widths: this.#widths };
   }
 
   mount(bytes: Uint8Array, { writable = false } = {}): void {
@@ -134,22 +121,17 @@ export class MacFloppy {
     this.#drive.reset();
   }
 
-  /** One VIA clock. At each scanline fetch, return the address of the sound/speed word. */
-  advance(ram: Ram, via: MacVia): number | undefined {
-    let soundAddress: number | undefined;
-    this.#linePhase += 10;
-    if (this.#linePhase >= clocksPerLine) {
-      this.#linePhase -= clocksPerLine;
-      soundAddress = via.speedBuffer() + 2 * this.#line;
-      this.#widths += pulseWidth[ram.read(soundAddress + 1) & 63]!;
-      this.#line = (this.#line + 1) % 370;
-      if (this.#line % 10 === 0) {
-        this.#rpm = spindleRpm(this.#widths);
-        this.#widths = 0;
-      }
+  /** Ten successive low bytes from the raster set the spindle speed. */
+  sampleSpeed(line: number, byte: number): void {
+    this.#widths += pulseWidth[byte & 63]!;
+    if (line % 10 === 9) {
+      this.#rpm = spindleRpm(this.#widths);
+      this.#widths = 0;
     }
-    if (this.#drive.spinning()) this.#tachPhase = (this.#tachPhase + this.#rpm) % viaHz;
-    return soundAddress;
+  }
+
+  tick(): void {
+    if (this.#drive.spinning()) this.#tachPhase = (this.#tachPhase + this.#rpm) % macViaHz;
   }
 
   #updateDrive(strobe: boolean, sel: boolean): void {
@@ -189,7 +171,7 @@ export class MacFloppy {
     this.#updateDrive(strobe, sel);
     if (this.#controller.statusSelected()) {
       const sense = this.#controller.internalDrive()
-        ? this.#drive.sense(this.#controller.phases(), sel, this.#disk !== null, this.#disk?.writable ?? false, this.#tachPhase < viaHz / 2)
+        ? this.#drive.sense(this.#controller.phases(), sel, this.#disk !== null, this.#disk?.writable ?? false, this.#tachPhase < macViaHz / 2)
         : Boolean(status & 0x20); // Enabled external connector floats high.
       return status | (sense ? 0x80 : 0);
     }

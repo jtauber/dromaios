@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
 import { renderMac128kScreen } from "../../../src/machines/68000/mac-128k/board.js";
+import { restoreMac128k } from "../../../src/machines/68000/mac-128k/checkpoint.js";
 import type { RamWrite } from "../../../src/components/memory/ram.js";
 import { Mac400kDisk } from "../../../src/components/devices/mac-400k-disk.js";
 import { create68000Mac128k } from "../../../src/machines/generated/68000/mac-128k.js";
@@ -80,7 +81,7 @@ test("a Macintosh checkpoint retains disk bytes, head position, stream position 
   select(4); // Lower head.
   memory.read(reg(12));
   for (let i = 0; i < 42; i++) memory.read(reg(12));
-  for (let i = 0; i < 150; i++) iwm.advance(machine.ram, via);
+  for (let i = 0; i < 150; i++) iwm.tick();
   const saved = machine.snapshot();
   assert.equal(saved.iwm.drive.track, 1);
   assert.equal(saved.iwm.drive.spinning, true);
@@ -93,8 +94,10 @@ test("a Macintosh checkpoint retains disk bytes, head position, stream position 
   assert.equal(restored.memory.read(reg(12)), 0x96); // Sector 0.
   // The old startup-only board stored just the controller and port/CA1 latches.
   const { t2, t2_low, t2_pending, t2_armed, ...startupVia } = saved.via;
-  const older = create68000Mac128k({ firmware: null }, JSON.parse(JSON.stringify({ ...saved, via: startupVia,
-    iwm: { mode: 31, motor: false, q6: true, q7: false } })));
+  const { raster, ...beforeRaster } = saved;
+  const older = restoreMac128k(null, { ...beforeRaster, via: startupVia,
+    iwm: { mode: 31, motor: false, q6: true, q7: false } });
+  assert.deepEqual(older.raster.snapshot(), { line: 0, phase: 0 });
   assert.equal(older.iwm.read(14), 31);
   assert.equal(older.via.read(13), 0);
 });

@@ -1,3 +1,4 @@
+import { periodsSinceMacBlank } from "../../src/machines/68000/mac-128k/timing.js";
 import { checkUnsigned } from "../../src/components/validation.js";
 import { Mac400kDisk } from "../../src/components/devices/mac-400k-disk.js";
 import { powerOnMac128k, stepMac128k, type Mac128k, type MacSoundObserver } from "../../src/machines/68000/mac-128k/board.js";
@@ -19,7 +20,8 @@ export interface MacCheckpoint {
   version: 1;
   hardware: ReturnType<Mac128k["snapshot"]>;
   diskName: string | null;
-  framePhase: number;
+  /** Only early saves carried an independent VBL timer. Raster position is authoritative. */
+  framePhase?: number;
   pointer: MacPointerState;
 }
 
@@ -29,13 +31,11 @@ export class Mac128kSession {
   board?: Mac128k;
   pointer = idlePointer();
   events = new MacEventDelivery();
-  #phase = 0;
 
   powerOn(): void {
     if (!this.rom) throw new Error("Load the Macintosh ROM first.");
     this.board = powerOnMac128k(this.rom.image).machine;
     if (this.disk) this.board.iwm.insert(this.disk.medium);
-    this.#phase = 0;
     this.pointer = idlePointer();
     this.events = new MacEventDelivery();
   }
@@ -53,9 +53,7 @@ export class Mac128kSession {
 
   step(onDataRead?: DataReadObserver, onSound?: MacSoundObserver) {
     const board = this.board!;
-    this.#phase = (this.#phase + 1) % 10_000;
-    if (this.pointer.target || this.pointer.edges.length) advanceMacPointer(board, this.pointer, this.#phase);
-    if (!this.#phase) board.via.verticalBlank();
+    if (this.pointer.target || this.pointer.edges.length) advanceMacPointer(board, this.pointer, periodsSinceMacBlank(board.raster));
     const record = stepMac128k(board, onDataRead, onSound);
     if (record.outcome === "halted") throw new Error(`The 68000 halted at $${record.after.pc.toString(16).toUpperCase()}.`);
     this.events.observe(board, record);
@@ -64,24 +62,22 @@ export class Mac128kSession {
 
   capture(): MacCheckpoint {
     return { version: 1, hardware: this.board!.snapshot(), diskName: this.disk?.name ?? null,
-      framePhase: this.#phase, pointer: structuredClone(this.pointer) };
+      pointer: structuredClone(this.pointer) };
   }
 
   restore(state: MacCheckpoint): void {
     if (!this.rom) throw new Error("Load the Macintosh ROM first.");
     if (state.version !== 1) throw new TypeError("Unknown Macintosh checkpoint version.");
-    checkUnsigned("Macintosh frame phase", state.framePhase, 9999);
+    if (state.framePhase !== undefined) checkUnsigned("Legacy Macintosh frame phase", state.framePhase, 9999);
     checkPointer(state.pointer);
-    const bytes = state.hardware.iwm.disk;
-    if ((state.diskName === null) !== (bytes === null) ||
+    const board = restoreMac128k(this.rom.image, state.hardware);
+    if ((state.diskName === null) !== (board.iwm.disk === null) ||
       (state.diskName !== null && (typeof state.diskName !== "string" || state.diskName.length > 1024))) {
       throw new TypeError("Invalid checkpoint disk name.");
     }
-    const board = restoreMac128k(this.rom.image, state.hardware);
     this.disk = board.iwm.disk ? { name: state.diskName!, medium: board.iwm.disk } : undefined;
     this.board = board;
     this.pointer = structuredClone(state.pointer);
-    this.#phase = state.framePhase;
     this.events = new MacEventDelivery();
   }
 }

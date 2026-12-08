@@ -4,6 +4,8 @@ import { restoreMac128k } from "../../../src/machines/68000/mac-128k/checkpoint.
 import { verifyFinderKeyboard, verifyFrontWindow } from "./mac-128k-finder-keyboard.js";
 import { macSession, sha256, type BootSession } from "./mac-128k-session.js";
 
+import { periodsSinceMacBlank, macFramePeriods } from "../../../src/machines/68000/mac-128k/timing.js";
+
 type Session = ReturnType<typeof macSession>;
 type Direction = Parameters<typeof moveMac128kMouse>[1];
 
@@ -13,10 +15,11 @@ function advance(session: Session, boundaries: number) {
 
 function travel(session: Session, direction: Direction, counts: number) {
   // Apply counts between the VBL cursor task's read and reset intervals.
-  advance(session, (1500 - session.phase() + 10_000) % 10_000);
+  const phase = () => periodsSinceMacBlank(session.machine.raster);
+  advance(session, (1500 - phase() + macFramePeriods) % macFramePeriods);
   for (let i = 0; i < counts; i++) {
     moveMac128kMouse(session.machine, direction);
-    advance(session, session.phase() === 7500 ? 4000 : 3000);
+    advance(session, phase() === 7500 ? macFramePeriods - 6000 : 3000);
   }
   advance(session, 20_000); // Allow the vertical-blank cursor task to draw the last count.
 }
@@ -31,7 +34,7 @@ function waitForButtonEvent(session: Session, down: boolean, x: number, y: numbe
   const { long, word } = session;
   let posting = false;
   const events: number[][] = [];
-  for (let i = 0; i < 40_000; i++) {
+  for (let i = 0; i < 4 * macFramePeriods; i++) {
     const { before, after } = session.step();
     if (before.pc === 0x400ca2 && after.pc === 0x401018) posting = true;
     if (posting && after.pc === 0x400ca4) {
@@ -140,11 +143,8 @@ export function verifyFinderMouse(session: BootSession) {
   assert.deepEqual(migrated.via.snapshot(), via);
   aimAtSystemDisk(session);
   session.machine.via.setMouseButton(true); // Save before the ROM samples the first press.
-  const saved = JSON.stringify({ board: session.machine.snapshot(), framePhase: session.phase() });
-  const restore = () => {
-    const { board, framePhase } = JSON.parse(saved);
-    return macSession(restoreMac128k(session.firmware, board), framePhase);
-  };
+  const saved = JSON.stringify(session.machine.snapshot());
+  const restore = () => macSession(restoreMac128k(session.firmware, JSON.parse(saved)));
 
   const { session: single, presses, counts, actions, writes } = traceFinder(restore());
   const desktop = single.long(0x9d6), tick = waitForButtonEvent(single, true, 471, 45);
