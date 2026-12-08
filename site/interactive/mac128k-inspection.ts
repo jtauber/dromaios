@@ -63,7 +63,7 @@ export function macStopMatches(board: Mac128k, stop: MacLabStop, { cpu, bytes }:
 }
 
 export const ramWord = (board: Mac128k, a: number) => board.ram.read(a) * 256 + board.ram.read(a + 1);
-const ramLong = (board: Mac128k, a: number) => ramWord(board, a) * 65536 + ramWord(board, a + 2);
+export const ramLong = (board: Mac128k, a: number) => ramWord(board, a) * 65536 + ramWord(board, a + 2);
 export const ramPointer = (board: Mac128k, at: number) => ramLong(board, at) & 0xffffff;
 
 /** Validate a whole object before inspecting the physical RAM behind its logical address. */

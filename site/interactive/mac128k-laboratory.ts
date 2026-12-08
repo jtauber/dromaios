@@ -23,6 +23,7 @@ import { describeMacPixelChange, watchMacPixel } from "./mac128k-pixel.js";
 import { createMacPixelInspector } from "./mac128k-pixel-view.js";
 import { createMacRegionView } from "./mac128k-region-view.js";
 import { createMacMemoryView } from "./mac128k-memory-view.js";
+import { macClipboardView } from "./mac128k-clipboard-view.js";
 import { createMacMfsView } from "./mac128k-mfs-view.js";
 import { createMacMemoryWatches } from "./mac128k-memory-watches.js";
 import type { DataReadObserver } from "../../src/components/cpus/word-memory.js";
@@ -94,6 +95,9 @@ function mount(root: HTMLElement): void {
     const board = session.board;
     if (board && !execution.running && !board.via.overlay()) return { ram: board.ram, address: currentCpu().a7 & 0xffffff };
   }, browseRam);
+  const showClipboard = macClipboardView(at("mac-clipboard"), browseRam, (file, offset) => {
+    workspace.show("mfs"); files.browseData(file, offset);
+  });
   resourceLink.onclick = () => {
     const resource = selectedStop().resource;
     if (resource) { workspace.show("mfs"); files.browseResource(resource); }
@@ -209,6 +213,7 @@ function mount(root: HTMLElement): void {
     diskName.textContent = session.disk?.name ?? "Drive empty";
     diskMode.textContent = session.disk ? (session.disk.medium.writable ? "Writable copy" : "Write-protected") : "";
     files.refresh(session.disk?.medium, running, paused && !!session.board && !session.board.via.overlay(), execution.steps);
+    showClipboard(session.board, paused);
     showWindows(session.board, running);
     showEvent(session.events.last, paused);
     refreshRegions();

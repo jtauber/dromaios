@@ -1355,6 +1355,47 @@ picture in the memo. The [clipboard acceptance](../../../tests/machines/68000/ma
 compares all 184 bytes across the transfer and checks the picture and
 surrounding text after a fresh boot.
 
+### Following the public clipboard
+
+Open **Panels → Clipboard** and pause the Macintosh after each action. The
+panel follows the Scrap Manager’s record at `$0960`. Each row shows a
+four-character type, its payload length, a preview and a link to the bytes.
+A RAM link opens **Memory**. A fork link opens **MFS disk** at the payload in
+the file named by `ScrapName`. The Scrap Manager can keep the public scrap in
+memory or on disk. An application can also keep its own private copy.
+[*Inside Macintosh*, Volume I, “The Scrap Manager”](https://puyoman.net/documentation/Inside_Macintosh.pdf#page=467).
+
+1. Follow the Pencil Test selection above. After **Edit → Copy**, wait for
+   MacPaint to finish, then pause. Clipboard shows one `PICT`, **184 bytes**,
+   with a **33 × 17** frame. Follow **Fork $0008** to the start of the picture
+   in **Clipboard File**. The first ten bytes are `00 B8 00 B0 00 88 00 C1 00 A9`.
+2. Run, choose **File → Quit**, and pause when Finder finishes drawing.
+   The same row now links to RAM. Follow it to see the same picture header.
+   Leave Finder paused. The next stop catches MacWrite fetching the picture
+   as it opens, before you choose **Paste**.
+
+| Laboratory stop | Code | Address | Instruction bytes | When | What to inspect |
+| --- | --- | --- | --- | --- | --- |
+| Receive the 184-byte picture | RAM | `$006C08` | `20 1F` | MacWrite, `RAM word $0189A4 = $00B8` | _GetScrap has returned. A3 holds the destination handle at RAM $004E20. Open RAM $010334 for MacWrite’s 184-byte picture. Step to pop the byte count into D0. |
+
+To catch the handoff, arm **Receive the 184-byte picture** in Finder and
+double-click **Sample Memo**. At the stop the public `PICT` is on disk and
+MacWrite has its own copy in RAM. Resume until the memo opens. To inspect
+what MacWrite publishes, leave the memo as opened and drag across its subject
+from **(93,226)** to **(244,226)**. Choose **Edit → Copy** and pause.
+The public clipboard still contains the picture. MacWrite keeps the new
+selection private until **File → Quit**. Resume, quit, then pause in Finder.
+
+| Published type | Payload | What MacWrite supplied |
+| --- | --- | --- |
+| `TEXT` | 22 bytes at scrap offset `$0008` | The characters of “Finance Meeting Agenda”, without a carriage return. |
+| `MWRT` | 42 bytes at scrap offset `$0026` | MacWrite’s own representation. The same 22 characters begin 12 bytes into the payload. |
+
+During Quit, MacWrite calls `_PutScrap` at `$006A70` for `TEXT` and at
+`$006ACE` for `MWRT`. Each entry has an eight-byte header, bringing the
+total to 80 bytes. Follow either payload into Finder’s RAM, or inspect
+`Clipboard File` on disk at the corresponding offset.
+
 ## Reproducing the boot
 
 Run the [boot acceptance](../../../tests/machines/68000/mac-128k.test.ts)

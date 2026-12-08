@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { inspectMacClipboard, scrapPreview } from "../../../site/interactive/mac128k-clipboard.js";
 import { inspectMacWindows } from "../../../site/interactive/mac128k-inspection.js";
 import { Mac128kSession } from "../../../site/interactive/mac128k-session.js";
 import { inspectMfs } from "../../../site/interactive/mfs.js";
@@ -58,6 +59,37 @@ function checkStroke(lab: Mac128kSession) {
   }
 }
 
+function checkPublicPicture(lab: Mac128kSession, location: "memory" | "disk", picture: Buffer) {
+  const scrap = inspectMacClipboard(lab.board!);
+  assert.equal(scrap.kind, location);
+  assert.ok(scrap.kind === "memory" || scrap.kind === "disk");
+  assert.equal(scrap.entries.length, 1);
+  const [entry] = scrap.entries;
+  assert.ok(entry);
+  assert.deepEqual([entry.type, entry.offset, scrapPreview(entry)], ["PICT", 8, "33 × 17 picture"]);
+  assert.deepEqual(Buffer.from(entry.payload), picture);
+  if (scrap.kind === "disk") assert.equal(scrap.file, "Clipboard File");
+  else assert.deepEqual(macSession(lab.board!).bytes(scrap.start + entry.offset, 184), picture);
+}
+
+function copyMacWriteSubject(lab: Mac128kSession, picture: Buffer) {
+  drag(lab, 93, 226, 244, 226); // Select the subject without its paragraph mark.
+  command(lab, 0x11);
+  waitForWindow(lab, "MacWrite", "Sample Memo");
+  checkPublicPicture(lab, "disk", picture); // Copy has updated MacWrite’s private scrap.
+  drag(lab, 52, 9, 60, 139); // File → Quit publishes it.
+  waitForWindow(lab, "Finder", "Write/Paint");
+  const scrap = inspectMacClipboard(lab.board!);
+  assert.equal(scrap.kind, "memory");
+  assert.deepEqual(scrap.entries.map(e => [e.type, e.offset, e.payload.length]), [["TEXT", 8, 22], ["MWRT", 38, 42]]);
+  const [text, formatted] = scrap.entries;
+  assert.equal(scrapPreview(text!), "Finance Meeting Agenda");
+  assert.deepEqual(formatted!.payload.subarray(12, 34), text!.payload);
+  const fork = fileData(lab, "Clipboard File");
+  assert.equal(fork.length, 80);
+  assert.deepEqual(macSession(lab.board!).bytes(scrap.start, scrap.size), fork);
+}
+
 /** Start with Pencil Test open, immediately after verifying the original 17-pixel stroke. */
 export function verifyIllustratedMemo(lab: Mac128kSession) {
   const originalMemo = fileData(lab, "Sample Memo");
@@ -66,9 +98,12 @@ export function verifyIllustratedMemo(lab: Mac128kSession) {
   drag(lab, 136, 104, 168, 120);
   command(lab, 0x11); // Command-C.
   waitForWindow(lab, "MacPaint", "Pencil Test");
+  const picture = checkClipboard(fileData(lab, "Clipboard File"));
+  checkPublicPicture(lab, "disk", picture);
   drag(lab, 52, 9, 62, 155); // File → Quit.
   waitForWindow(lab, "Finder", "Write/Paint");
-  const scrap = fileData(lab, "Clipboard File"), picture = checkClipboard(scrap);
+  checkPublicPicture(lab, "memory", picture);
+  const scrap = fileData(lab, "Clipboard File");
   assert.equal(long(0x960), scrap.length);
   assert.deepEqual(bytes(long(long(0x964)) & 0xffffff, scrap.length), scrap, "Finder's scrap handle");
 
@@ -78,9 +113,17 @@ export function verifyIllustratedMemo(lab: Mac128kSession) {
   const handle = long(get.a7 + 8);
   assert.ok(handle);
   const returned = reach(lab, get.pc + 2);
+  assert.deepEqual([returned.pc, word(returned.pc), returned.a3, returned.a7],
+    [0x6c08, 0x201f, handle, 0x189a2], "MacWrite's receive-picture laboratory stop");
+  assert.deepEqual([handle, long(handle) & 0xffffff], [0x4e20, 0x10334]);
   assert.equal(long(returned.a7), picture.length);
   assert.deepEqual(bytes(long(handle) & 0xffffff, picture.length), picture);
+  checkPublicPicture(lab, "disk", picture);
   waitForWindow(lab, "MacWrite", "Sample Memo");
+  const copy = new Mac128kSession();
+  copy.rom = lab.rom!;
+  copy.restore(lab.capture());
+  copyMacWriteSubject(copy, picture);
 
   click(lab, 43, 244); advance(lab, 500_000); // Blank paragraph below the subject.
   let drewPicture = false;

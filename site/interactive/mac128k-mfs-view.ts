@@ -109,5 +109,11 @@ export function createMacMfsView(panel: HTMLElement, stack: () => MacStack | und
     }
     status.textContent = `Cannot locate ${target.file} / ${target.type} ${target.id} +$${hex(target.offset, 4)} on the mounted disk.`;
   }
-  return { refresh, browseResource };
+  function browseData(name: string, start: number): void {
+    const index = volume?.files.findIndex(entry => entry.name === name) ?? -1;
+    if (index < 0) { status.textContent = `Cannot locate ${name} on the mounted disk.`; return; }
+    file.selectedIndex = index; fork.value = "data"; offset.value = `$${hex(start, 4)}`;
+    showFork(false);
+  }
+  return { refresh, browseResource, browseData };
 }
