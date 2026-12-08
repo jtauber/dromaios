@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
+import { watchMacPixel } from "../../../site/interactive/mac128k-pixel.js";
 import { inspectMacRegions } from "../../../site/interactive/mac128k-regions.js";
-import type { Mac128kSession } from "../../../site/interactive/mac128k-session.js";
+import { compareMacScreens } from "../../../site/interactive/mac128k-screen-comparison.js";
+import { Mac128kSession, type MacCheckpoint } from "../../../site/interactive/mac128k-session.js";
+import { pixelColour } from "../../../site/interactive/screen-comparison.js";
 import { advance, click, reach } from "./mac-128k-lab.js";
 import { macSession } from "./mac-128k-session.js";
 
@@ -73,6 +76,7 @@ export function verifyDiskWindowUpdate(lab: Mac128kSession) {
   assert.deepEqual([word(begin.pc), long(begin.a7), long(begin.a7 + 4)], [0xad22, 0x805c, disk]);
   assert.deepEqual(dots("Update"), [true, false]);
   assert.deepEqual(dots("Visible"), [true, true]);
+  const beforeRepaint = lab.capture();
   reachDisk(0x805c);
   assert.deepEqual(dots("Update"), [false, false]);
   assert.deepEqual(dots("Visible"), [true, false]);
@@ -81,10 +85,61 @@ export function verifyDiskWindowUpdate(lab: Mac128kSession) {
   assert.deepEqual(dots("Visible"), [true, false]);
   reachDisk(0x8100);
   assert.deepEqual(dots("Visible"), [true, true]);
+  verifyRepaintPixels(lab, beforeRepaint);
   // The ROM consumed the matching release through its own inline _GetNextEvent.
   const release = lab.events.last;
   assert.deepEqual([release?.returnPc, release?.kind, release?.x, release?.y], [0x40b75a, 2, 16, 72]);
   const idle = reach(lab, 0x6570);
   assert.deepEqual([board.ram.read(idle.a7), word(idle.a6 - 16)], [0, 0], "the next poll after repaint returns a null event");
   assert.equal(lab.events.last, release);
+}
+
+function verifyRepaintPixels(lab: Mac128kSession, saved: MacCheckpoint) {
+  const { before, after, changed } = compareMacScreens(saved.hardware, lab.board!);
+  const replay = new Mac128kSession();
+  replay.rom = lab.rom!;
+  replay.restore(saved);
+  const board = replay.board!, width = before.width;
+  assert.equal(changed.length, 1819);
+  for (const dot of changed) {
+    const point = { x: dot % width, y: Math.floor(dot / width) };
+    const update = inspectMacRegions(board, disk, point).rows.find(row => row.name === "Update");
+    assert.equal(update?.inside, true, `changed dot (${point.x},${point.y}) outside the saved Update region`);
+    assert.deepEqual([pixelColour(before, dot), pixelColour(after, dot)], [0xffffff, 0]);
+  }
+  assert.ok(changed.includes(95 * width + 46));
+  assert.equal(pixelColour(before, 50 * width + 46), 0);
+  assert.ok(!changed.includes(50 * width + 46));
+
+  const icon = watchMacPixel(board, 46, 95);
+  assert.equal(board.ram.read(0x1bec5), 0, "the selected byte at _BeginUpdate");
+  const base = board.via.screenBase(), size = width * before.height / 8;
+  const changedDuring = new Set<number>();
+  const stop = board.ram.observeWrites(({ address, before, after }) => {
+    if (address < base || address >= base + size || before === after) return;
+    for (let x = 0; x < 8; x++) {
+      if ((before ^ after) & (0x80 >> x)) changedDuring.add((address - base) * 8 + x);
+    }
+  });
+  let hits = 0;
+  for (let i = 0; i < 1_000_000; i++) {
+    const record = replay.step(), change = icon.observe();
+    assert.equal(board.via.screenBase(), base);
+    if (change) {
+      hits++;
+      assert.deepEqual(record.instruction, { address: 0x407c10, bytes: [0xb1, 0x95] }); // EOR.L D0,(A5)
+      assert.deepEqual([record.before.d0, record.before.a5], [0x0007ffff, 0x1bec2]);
+      assert.deepEqual(change.before, { address: 0x1bec5, bit: 1, byte: 0x11, colour: "white" });
+      assert.deepEqual(change.after, { address: 0x1bec5, bit: 1, byte: 0xee, colour: "black" });
+      assert.ok(record.accesses.some(a => a.kind === "write" && a.address === 0x1bec5 && a.value === 0xee));
+    }
+    if (record.after.pc === 0x8100 && record.after.a4 === disk) break;
+  }
+  stop();
+  assert.equal(board.cpu.snapshot().pc, 0x8100, "Finder finished the System Disk repaint on replay");
+  assert.equal(hits, 1);
+  assert.equal(changedDuring.size, 2317);
+  assert.ok(changed.every(dot => changedDuring.has(dot)));
+  assert.ok(changedDuring.has(95 * width + 47) && !changed.includes(95 * width + 47), "the neighbouring bit changed back");
+  assert.ok(!changedDuring.has(50 * width + 46), "the already-visible dot stayed black throughout");
 }

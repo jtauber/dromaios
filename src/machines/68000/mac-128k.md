@@ -816,7 +816,8 @@ in the disk window’s **Update** region.
 4. Run to **Begin the System Disk update**.
    In **Windows**, open **Regions** for **System Disk** and show **Update**.
    The tint covers (46,95), which the folder had obscured. It leaves
-   (46,50) clear in the strip that was already visible.
+   (46,50) clear in the strip that was already visible. Save a checkpoint
+   named **Before System Disk repaint** here, just before `_BeginUpdate`.
 5. Run to **Draw the System Disk update**. The tint disappears because
    the update region is now empty. Show **Visible**. It includes (46,95)
    and excludes (46,50) while Finder draws.
@@ -824,6 +825,29 @@ in the disk window’s **Update** region.
    Both dots are tinted. The ROM has restored the window’s visible region.
    With the mouse released, the next poll at `$006570` returns false
    and the record’s kind is zero (a null event).
+
+While paused at **Finish the System Disk update** (`$008100`), select
+**Before System Disk repaint** in **Checkpoints** and choose **Compare with
+current state**. The saved Update region covered 56,146 dots. The comparison
+highlights 1,819 that were white at the start and black at the end. Every
+highlight is inside that region. The already-visible dot at **(46,50)**
+stayed black throughout.
+
+Select the highlighted dot at **(46,95)** on the System Folder icon.
+For precise positioning, enter X and Y in **QuickDraw Regions** after
+selecting a nearby highlight.
+**Inspect pixel** shows bit 1 of RAM `$01BEC5`, now black. Restore
+**Before System Disk repaint**. The inspector keeps the same dot, now
+white, and the byte reads `$00`. Choose **Run until this pixel changes**.
+The lab stops just after QuickDraw executes **`$407C10  EOR.L D0,(A5)`**.
+A5 points to `$01BEC2`, so the selected byte is the last of the four in the longword.
+Earlier drawing had brought it to `$11`, leaving bit 1 clear. The low
+byte of D0 (`$FF`) inverts it to `$EE`, setting bit 1 and turning the dot black.
+
+Look one dot to the right. **(47,95)** is bit 0 of the same byte. It was
+white at both ends of the repaint, but `$11` made it black and `$EE` made it white
+again. Across the whole repaint, 2,317 distinct dots changed at least once.
+The 498 that returned to their starting colour leave no highlight on the map.
 
 To see Finder repaint in response to an **updateEvt**, restore **Two Finder
 windows**, arm **Begin the System Disk update** and double-click the System
