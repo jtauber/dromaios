@@ -1,5 +1,5 @@
 import { Mac400kDisk } from "../../src/components/devices/mac-400k-disk.js";
-import { macSoundSampleRate } from "../../src/machines/68000/mac-128k/timing.js";
+import { macSoundSampleRate, macViaHz } from "../../src/machines/68000/mac-128k/timing.js";
 import { createSampledMachineSound } from "./machine-sound-view.js";
 import { renderMac128kScreen } from "../../src/machines/68000/mac-128k/board.js";
 import { romImages } from "../../src/machines/generated/68000/mac-128k.js";
@@ -10,6 +10,7 @@ import { Mac128kSession, readMacDisk, type MacCheckpoint } from "./mac128k-sessi
 import { bindMacKeyboard, commandKey } from "./mac128k-keyboard.js";
 import { queueMacButton } from "./mac128k-pointer.js";
 import { createExecutionController } from "./execution-controller.js";
+import { createExecutionSpeedControls } from "./execution-speed-controls.js";
 import { compressCheckpoint, expandCheckpoint, namedCheckpoints } from "./checkpoint-storage.js";
 import { createCheckpointView } from "./checkpoint-view.js";
 import { createScreenComparisonView } from "./screen-comparison-view.js";
@@ -143,6 +144,11 @@ function mount(root: HTMLElement): void {
     onChange: refresh,
   });
   execution.setDelay(1);
+  // The board advances one VIA E period per execution boundary. Run pacing uses elapsed periods.
+  const speed = createExecutionSpeedControls(root, {
+    unit: "VIA E periods", clock: () => ({ ticks: execution.steps, hertz: macViaHz }),
+    setPacing: execution.setPacing, changed: refresh,
+  });
   const pixels = createMacPixelInspector(root, (x, y) => {
     pixelWatch = watchMacPixel(session.board!, x, y);
     debug.run(location()); execution.run(); canvas.focus({ preventScroll: true });
@@ -188,7 +194,9 @@ function mount(root: HTMLElement): void {
   const romName = at("rom-name"), diskName = at("disk-name"), diskMode = at("disk-mode");
   function refresh(): void {
     const running = execution.running, paused = !running && !loading && !checkpoints.busy;
-    sound.refresh({ running, normal: true, unavailable: !session.board || loading || checkpoints.busy });
+    const unavailable = !session.board || loading || checkpoints.busy;
+    speed.refresh(unavailable);
+    sound.refresh({ running, normal: speed.normal, unavailable });
     run.disabled = !paused || !session.board || !!execution.error;
     step.disabled = runTo.disabled = run.disabled;
     chooseStop.disabled = !paused;

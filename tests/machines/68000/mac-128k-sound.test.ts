@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { stepMac128k, type MacSoundObserver } from "../../../src/machines/68000/mac-128k/board.js";
+import { renderMac128kScreen, stepMac128k, type MacSoundObserver } from "../../../src/machines/68000/mac-128k/board.js";
+import { macViaHz } from "../../../src/machines/68000/mac-128k/timing.js";
+import { createClockPacing } from "../../../site/interactive/clock-pacing.js";
+import { createExecutionController } from "../../../site/interactive/execution-controller.js";
 import { create68000Mac128k } from "../../../src/machines/generated/68000/mac-128k.js";
 import { restoreMac128k } from "../../../src/machines/68000/mac-128k/checkpoint.js";
 import type { MacCheckpoint } from "../../../site/interactive/mac128k-session.js";
@@ -69,16 +72,17 @@ test("CA1 rises after 342 visible lines, then every 370 sound samples, including
   assert.deepEqual(board.raster.snapshot(), { line: 342, phase: 6 });
 });
 
-test("one protected Note Pad keypress plays the ROM waveform and a mid-beep restore reproduces every remaining sample",
+test("Normal and Unlimited replay the same mid-beep checkpoint to Note Pad with identical CPU, screen and samples",
   systemMedia, async () => {
     const disk = systemDisk(), lab = bootToFinder(await originalFirmware(), "system1.img", disk);
     const { driver, readOnly } = openNotePad(lab, disk, false);
-    const { ram, via } = lab.board!, { word } = macSession(lab.board!);
+    const board = lab.board!, { ram, via } = board, { word } = macSession(board);
     assert.equal(ram.read(readOnly), 1);
     const diskSpeedBytes = () => Uint8Array.from({ length: 370 }, (_, i) => ram.read(0x1fd01 + 2 * i));
     const spindle = diskSpeedBytes();
     const pcm: number[] = [], firstStores: number[][] = [], gates: boolean[] = [];
-    let checkpoint: MacCheckpoint | undefined, split = 0, splitStep = 0, audible = 0, calls = 0, returns = 0;
+    let checkpoint: MacCheckpoint | undefined, split = 0, audible = 0, calls = 0;
+    let returned: { cpu: ReturnType<typeof board.cpu.snapshot>; screen: Uint8Array; samples: number[] } | undefined;
     const listen: MacSoundObserver = (sample, enabled) => {
       pcm.push(Math.fround(sample));
       if (enabled) audible++;
@@ -102,21 +106,42 @@ test("one protected Note Pad keypress plays the ROM waveform and a mid-beep rest
       }
       if (after.pc === 0x40025c && after.d3 === 5) {
         assert.ok(via.speakerEnabled());
-        checkpoint = lab.capture(); split = pcm.length; splitStep = i + 1;
+        checkpoint = lab.capture(); split = pcm.length;
       }
-      if (after.pc === driver + 0x3b0) returns++;
+      if (after.pc === driver + 0x3b0) {
+        assert.ok(checkpoint && !returned);
+        assert.deepEqual([after.pc, word(after.pc)], [0x013c1e, 0x4e75]);
+        returned = { cpu: board.cpu.snapshot(), screen: renderMac128kScreen(board), samples: pcm.slice(split) };
+      }
     }
-    assert.deepEqual([calls, returns, gates], [1, 1, [true, false]]);
+    assert.deepEqual([calls, gates], [1, [true, false]]);
     assert.deepEqual(firstStores, [[0x7fd00, 0xfa], [0x7fd02, 0xbd], [0x7fd04, 0x43]]);
     assert.deepEqual(diskSpeedBytes(), spindle);
     assert.ok(audible > 3700 && audible < 4400);
     assert.ok(checkpoint && checkpoint.hardware.raster.phase !== 0);
     checkPageTwo(lab, false);
-    const tail: number[] = [];
-    lab.restore(checkpoint);
-    for (let i = splitStep; i < steps; i++) lab.step(undefined, sample => tail.push(Math.fround(sample)));
-    assert.ok(tail.some(sample => sample < 0) && tail.some(sample => sample > 0));
-    assert.deepEqual(tail, pcm.slice(split));
-    assert.equal(lab.board!.via.speakerEnabled(), false);
-    assert.deepEqual(Buffer.from(lab.board!.iwm.exportImage()), disk);
+    assert.ok(returned && returned.samples.some(s => s < 0) && returned.samples.some(s => s > 0));
+    for (const normal of [true, false]) {
+      lab.restore(checkpoint);
+      const samples: number[] = [], listen = (sample: number) => { samples.push(Math.fround(sample)); };
+      let pc = lab.board!.cpu.snapshot().pc, now = 0, batch: () => void;
+      const run = createExecutionController({
+        step() { pc = lab.step(undefined, listen).after.pc; return pc; },
+        canStep: () => true, pauseBeforeStep: () => pc === 0x013c1e, batchSize: 10_000,
+        schedule(callback) { batch = callback; return () => {}; }, onChange() {},
+      });
+      if (normal) run.setPacing(createClockPacing({ ticks: () => run.steps, hertz: macViaHz, now: () => now }));
+      run.run(); batch!();
+      assert.equal(run.steps, normal ? 0 : 10_000, "only Normal waits for host time");
+      while (run.running) {
+        assert.ok(++now < 200, "Note Pad should regain control within 200 batches");
+        batch!();
+      }
+      assert.equal(run.error, undefined);
+      assert.deepEqual(lab.board!.cpu.snapshot(), returned.cpu);
+      assert.deepEqual(renderMac128kScreen(lab.board!), returned.screen);
+      assert.deepEqual(samples, returned.samples);
+      assert.equal(lab.board!.via.speakerEnabled(), false);
+      assert.deepEqual(Buffer.from(lab.board!.iwm.exportImage()), disk);
+    }
   });

@@ -20,6 +20,11 @@ to the SCC and VIA. The ROM posts mouse events and Finder decides what to
 open. The same scanline clock drives the speaker and the vertical-blank
 interrupt that lets the ROM sample the mouse.
 
+In the Execution panel, **Normal** limits Run to the chapter’s raster rate,
+about 60.15 frames per second. **Unlimited** lets the browser run ahead,
+which is useful for booting or running to a distant stop. Sound plays
+during Normal Run when enabled. Both speeds advance the same scanlines.
+
 The browser remembers your local ROM and disk. **Fresh power-on** starts
 from reset with the mounted disk. Restoring a named checkpoint also recovers
 the drive position, pending mouse input, keyboard switches, outstanding
@@ -1017,13 +1022,17 @@ the buffer at `$40020C`, then calculated the first 74 samples. At
 | Request the Note Pad beep | RAM | `$013C1C` | `A9 C8` | Finder | The protected Note Pad calls _SysBeep with a duration of ten ticks on the stack. |
 | Write a beep sample | ROM | `$400238` | `10 82` | Finder, `A0 = $07FD00` | MOVE.B D2,(A0) writes to the main sound buffer at RAM $01FD00. The ROM has driven VIA PB7 low and filled the 370 even bytes with $06. |
 | Halfway through the beep | ROM | `$40025C` | `1B 7C 00 02 1A 00` | Finder, `D3 = $00000005` | The ROM has five more passes to make through the sound buffer. Save a checkpoint here, then Run to hear the remainder. |
+| Return to Note Pad after the beep | RAM | `$013C1E` | `4E 75` | Finder | The ROM has closed the speaker gate and returned from _SysBeep. Note Pad is about to execute RTS. |
 
 Choose **Halfway through the beep** and run to the stop. D3 holds the
-remaining loop count. Save a checkpoint, choose **Run**, then restore it
-and run again. Both runs scan the same remaining samples until the ROM
-raises PB7 at `$400266` and returns to Note Pad at `$013C1E`. The page
-stays blank. To hear the whole beep in one piece, press H during Run
-without an armed stop. It lasts about 184 ms in the [original-ROM
+remaining loop count. Save a checkpoint here. Restore it, choose **Normal**,
+and run to **Return to Note Pad after the beep**. Restore the same checkpoint,
+choose **Unlimited**, and run to the same stop. The ROM raises PB7 at
+`$400266` and returns to `$013C1E` with identical registers, screen pixels,
+and scanned speaker samples. Unlimited mutes browser playback, and pausing
+clears queued audio. The page stays blank. To hear the remaining samples,
+restore the midpoint and choose **Run** in Normal. Pressing H during Normal
+Run plays the whole beep, about 184 ms in the [original-ROM
 acceptance](../../../tests/machines/68000/mac-128k-sound.test.ts).
 
 The sound circuit fetches one word for each of 370 scanlines. The upper
