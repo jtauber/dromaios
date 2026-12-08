@@ -1,4 +1,6 @@
 import { Mac400kDisk } from "../../src/components/devices/mac-400k-disk.js";
+import { macSoundSampleRate } from "../../src/machines/68000/mac-128k/floppy.js";
+import { createSampledMachineSound } from "./machine-sound-view.js";
 import { renderMac128kScreen } from "../../src/machines/68000/mac-128k/board.js";
 import { romImages } from "../../src/machines/generated/68000/mac-128k.js";
 import { readRomFile } from "./rom-file.js";
@@ -102,7 +104,8 @@ function mount(root: HTMLElement): void {
     const resource = selectedStop().resource;
     if (resource) { workspace.show("mfs"); files.browseResource(resource); }
   };
-  const advance = (onRead?: DataReadObserver) => session.step(onRead);
+  const sound = createSampledMachineSound(root, macSoundSampleRate);
+  const advance = (onRead?: DataReadObserver) => session.step(onRead, sound.observer);
   let pixelWatch: ReturnType<typeof watchMacPixel> | undefined;
   const execution = createExecutionController({
     step() {
@@ -185,6 +188,7 @@ function mount(root: HTMLElement): void {
   const romName = at("rom-name"), diskName = at("disk-name"), diskMode = at("disk-mode");
   function refresh(): void {
     const running = execution.running, paused = !running && !loading && !checkpoints.busy;
+    sound.refresh({ running, normal: true, unavailable: !session.board || loading || checkpoints.busy });
     run.disabled = !paused || !session.board || !!execution.error;
     step.disabled = runTo.disabled = run.disabled;
     chooseStop.disabled = !paused;

@@ -73,9 +73,12 @@ def mac_lab_stop(row, has_resource=False):
         stop["application"] = application
         if separator:
             pointer = re.fullmatch(r"`(A[0-7]) = \$([0-9A-F]{6})`", guard)
+            data = re.fullmatch(r"`(D[0-7]) = \$([0-9A-F]{8})`", guard)
             word = re.fullmatch(r"`RAM word \$([0-9A-F]{6}) = \$([0-9A-F]{4})`", guard)
             if pointer:
                 stop["pointer"] = dict(register=pointer[1].lower(), address=int(pointer[2], 16))
+            elif data:
+                stop["dataRegister"] = dict(register=data[1].lower(), value=int(data[2], 16))
             elif word and int(word[1], 16) in range(0, 0x20000, 2):
                 stop["ramWord"] = dict(address=int(word[1], 16), value=int(word[2], 16))
             else:

@@ -22,11 +22,22 @@ export function moveMac128kMouse(machine: Mac128k, direction: "left" | "right" |
   machine.scc.setDcd(channel, asserted);
 }
 
+/** Signed mono PCM at the horizontal scan rate. The gate distinguishes mute from a zero sample. */
+export type MacSoundObserver = (sample: number, enabled: boolean) => void;
+
+// Eight volume settings spanning approximately 20 dB.
+const speakerGain = Array.from({ length: 8 }, (_, code) => 10 ** ((code - 7) / 7));
+
 /** Sample interrupt requests at an instruction boundary, highest priority first. */
-export function stepMac128k(machine: Mac128k, onDataRead?: DataReadObserver) {
+export function stepMac128k(machine: Mac128k, onDataRead?: DataReadObserver, onSound?: MacSoundObserver) {
   machine.via.tickTimer2();
   machine.via.tickShift();
-  machine.iwm.advance(machine.ram, machine.via);
+  const address = machine.iwm.advance(machine.ram, machine.via);
+  if (onSound && address !== undefined) {
+    const enabled = machine.via.speakerEnabled();
+    const sample = enabled ? (machine.ram.read(address) - 128) / 128 * speakerGain[machine.via.speakerVolume()]! : 0;
+    onSound(sample, enabled);
+  }
   const level = machine.scc.irq() ? 2 : machine.via.irq() ? 1 : 0;
   if (level) {
     const entry = machine.cpu.interrupt(level, () => "autovector", onDataRead);

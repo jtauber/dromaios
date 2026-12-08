@@ -1,0 +1,92 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { stepMac128k, type MacSoundObserver } from "../../../src/machines/68000/mac-128k/board.js";
+import { create68000Mac128k } from "../../../src/machines/generated/68000/mac-128k.js";
+import type { MacCheckpoint } from "../../../site/interactive/mac128k-session.js";
+import { bootToFinder } from "./mac-128k-lab.js";
+import { checkPageTwo, openNotePad } from "./mac-128k-note-pad.js";
+import { macSession, originalFirmware, systemDisk, systemMedia } from "./mac-128k-session.js";
+
+test("the speaker scans even RAM bytes on both pages, including with an empty drive", () => {
+  const board = create68000Mac128k({ firmware: null });
+  const { via, ram } = board;
+  via.write(3, 0x1f); // Drive the overlay, sound page and volume pins.
+  via.write(15, 0x0f); // RAM at zero, main sound page, full volume.
+  ram.write(0, 0x60); ram.write(1, 0xfe); // BRA.S to itself.
+  const samples: number[] = [];
+  function run(steps: number): void {
+    for (let i = 0; i < steps; i++) stepMac128k(board, undefined, value => samples.push(value));
+  }
+  run(35);
+  assert.deepEqual(samples, []);
+  run(1); // The first scan crosses 352 master clocks; PB7 is still an input.
+  assert.deepEqual(samples, [0]);
+  via.write(2, 0x80);
+  ram.write(0x1fd02, 0xff); ram.write(0x1fd03, 0x11);
+  run(35);
+  assert.equal(samples.at(-1), 127 / 128);
+  via.write(15, 0); // Alternate buffer, lowest gain.
+  ram.write(0x1a104, 0); ram.write(0x1a105, 0xfe);
+  run(35);
+  assert.equal(samples.at(-1), -0.1);
+  via.write(0, 0x80);
+  run(35);
+  assert.equal(samples.at(-1), 0);
+  via.write(0, 0); via.write(15, 7);
+  ram.write(0x1a100, 0xc0);
+  run(13_060 - 141); // One frame plus one row, irrespective of page switches or muting.
+  assert.equal(samples.length, 371);
+  assert.equal(samples.at(-1), 0.5);
+});
+
+test("one protected Note Pad keypress plays the ROM waveform and a mid-beep restore reproduces every remaining sample",
+  systemMedia, async () => {
+    const disk = systemDisk(), lab = bootToFinder(await originalFirmware(), "system1.img", disk);
+    const { driver, readOnly } = openNotePad(lab, disk, false);
+    const { ram, via } = lab.board!, { word } = macSession(lab.board!);
+    assert.equal(ram.read(readOnly), 1);
+    const diskSpeedBytes = () => Uint8Array.from({ length: 370 }, (_, i) => ram.read(0x1fd01 + 2 * i));
+    const spindle = diskSpeedBytes();
+    const pcm: number[] = [], firstStores: number[][] = [], gates: boolean[] = [];
+    let checkpoint: MacCheckpoint | undefined, split = 0, splitStep = 0, audible = 0, calls = 0, returns = 0;
+    const listen: MacSoundObserver = (sample, enabled) => {
+      pcm.push(Math.fround(sample));
+      if (enabled) audible++;
+      else assert.equal(sample, 0);
+    };
+    via.setKey(9, true); // H on the M0110.
+    const steps = 165_000;
+    for (let i = 0; i < steps; i++) {
+      if (i === 25_000) via.setKey(9, false);
+      const { before, after, accesses } = lab.step(undefined, listen);
+      if (before.pc === driver + 0x3ae) {
+        assert.deepEqual([word(before.pc), word(before.a7)], [0xa9c8, 10]);
+        calls++;
+      }
+      if (before.pc === 0x4001f4 || before.pc === 0x400266) gates.push(via.speakerEnabled());
+      if (before.pc === 0x400238 && firstStores.length < 3) {
+        const write = accesses.find(access => access.kind === "write");
+        assert.ok(write?.kind === "write");
+        firstStores.push([write.address, write.value]);
+        assert.equal(ram.read(write.address & 0x1ffff), write.value);
+      }
+      if (after.pc === 0x40025c && after.d3 === 5) {
+        assert.ok(via.speakerEnabled());
+        checkpoint = lab.capture(); split = pcm.length; splitStep = i + 1;
+      }
+      if (after.pc === driver + 0x3b0) returns++;
+    }
+    assert.deepEqual([calls, returns, gates], [1, 1, [true, false]]);
+    assert.deepEqual(firstStores, [[0x7fd00, 0xfa], [0x7fd02, 0xbd], [0x7fd04, 0x43]]);
+    assert.deepEqual(diskSpeedBytes(), spindle);
+    assert.ok(audible > 3700 && audible < 4400);
+    assert.ok(checkpoint && checkpoint.hardware.iwm.linePhase !== 0);
+    checkPageTwo(lab, false);
+    const tail: number[] = [];
+    lab.restore(checkpoint);
+    for (let i = splitStep; i < steps; i++) lab.step(undefined, sample => tail.push(Math.fround(sample)));
+    assert.ok(tail.some(sample => sample < 0) && tail.some(sample => sample > 0));
+    assert.deepEqual(tail, pcm.slice(split));
+    assert.equal(lab.board!.via.speakerEnabled(), false);
+    assert.deepEqual(Buffer.from(lab.board!.iwm.exportImage()), disk);
+  });

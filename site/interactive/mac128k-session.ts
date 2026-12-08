@@ -1,6 +1,6 @@
 import { checkUnsigned } from "../../src/components/validation.js";
 import { Mac400kDisk } from "../../src/components/devices/mac-400k-disk.js";
-import { powerOnMac128k, stepMac128k, type Mac128k } from "../../src/machines/68000/mac-128k/board.js";
+import { powerOnMac128k, stepMac128k, type Mac128k, type MacSoundObserver } from "../../src/machines/68000/mac-128k/board.js";
 import { restoreMac128k } from "../../src/machines/68000/mac-128k/checkpoint.js";
 import type { RomFile } from "./rom-file.js";
 import type { DataReadObserver } from "../../src/components/cpus/word-memory.js";
@@ -51,12 +51,12 @@ export class Mac128kSession {
     this.disk = undefined;
   }
 
-  step(onDataRead?: DataReadObserver) {
+  step(onDataRead?: DataReadObserver, onSound?: MacSoundObserver) {
     const board = this.board!;
     this.#phase = (this.#phase + 1) % 10_000;
     if (this.pointer.target || this.pointer.edges.length) advanceMacPointer(board, this.pointer, this.#phase);
     if (!this.#phase) board.via.verticalBlank();
-    const record = stepMac128k(board, onDataRead);
+    const record = stepMac128k(board, onDataRead, onSound);
     if (record.outcome === "halted") throw new Error(`The 68000 halted at $${record.after.pc.toString(16).toUpperCase()}.`);
     this.events.observe(board, record);
     return record;

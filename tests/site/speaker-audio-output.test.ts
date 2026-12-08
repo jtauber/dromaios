@@ -8,7 +8,7 @@ test("audio buffers stay contiguous, bounded and cancellable, with modest gain a
   const filter = { type: "", frequency: { value: 0 }, connect() {} };
   const volume = { gain: { value: 0 }, connect() {} };
   const context = {
-    sampleRate: 1000, currentTime: 10, destination: {},
+    sampleRate: 48000, currentTime: 10, destination: {},
     createBiquadFilter: () => filter, createGain: () => volume,
     createBuffer(channels: number, length: number, rate: number) {
       assert.equal(channels, 1); assert.equal(rate, 1000);
@@ -22,7 +22,7 @@ test("audio buffers stay contiguous, bounded and cancellable, with modest gain a
         disconnect() { state.disconnected = true; }, set onended(callback: () => void) { state.onended = callback; } };
     },
   };
-  const output = createSpeakerAudioOutput(context as unknown as AudioContext);
+  const output = createSpeakerAudioOutput(context as unknown as AudioContext, 1000);
   output.play(new Float32Array(50)); output.play(new Float32Array(20));
   assert.equal(sources[0]!.start, 10.02); assert.equal(sources[1]!.start, 10.07);
   assert.equal(volume.gain.value, 0.12); assert.equal(filter.type, "highpass"); assert.equal(filter.frequency.value, 80);

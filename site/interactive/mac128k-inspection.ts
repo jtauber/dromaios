@@ -11,6 +11,7 @@ export interface MacLabStop {
   readonly instruction: readonly number[];
   readonly application?: string;
   readonly pointer?: { readonly register: `a${0 | 1 | 2 | 3 | 4 | 5 | 6 | 7}`; readonly address: number };
+  readonly dataRegister?: { readonly register: `d${0 | 1 | 2 | 3 | 4 | 5 | 6 | 7}`; readonly value: number };
   readonly ramWord?: { readonly address: number; readonly value: number };
   readonly resource?: MacResourceLocation;
   readonly label: string;
@@ -57,6 +58,7 @@ export function macStopMatches(board: Mac128k, stop: MacLabStop, { cpu, bytes }:
   if (macStorage(stop.address, board.via.overlay()).space !== stop.space) return false;
   if (stop.application && !currentApplicationIs(board, stop.application)) return false;
   if (stop.pointer && (!cpu || (cpu[stop.pointer.register] & 0xffffff) !== stop.pointer.address)) return false;
+  if (stop.dataRegister && cpu?.[stop.dataRegister.register] !== stop.dataRegister.value) return false;
   if (stop.ramWord && ramWord(board, stop.ramWord.address) !== stop.ramWord.value) return false;
   if (bytes) return stop.instruction.length === bytes.length && stop.instruction.every((byte, i) => byte === bytes[i]);
   return stop.instruction.every((byte, i) => readMacStorage(board, stop.address + i) === byte);

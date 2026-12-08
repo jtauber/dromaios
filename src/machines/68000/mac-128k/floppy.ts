@@ -7,6 +7,8 @@ import { checkUnsigned } from "../../../components/validation.ts";
 import { checkMachineSnapshot } from "../../snapshot.ts";
 
 const viaHz = 783_360;
+const clocksPerLine = 352;
+export const macSoundSampleRate = viaHz * 10 / clocksPerLine;
 // The ASG shifts this six-bit seed until its counter reaches $20.
 const pulseWidth = Array.from({ length: 64 }, (_, code) => {
   if (!code) return 0;
@@ -80,7 +82,7 @@ export class MacFloppy {
     checkUnsigned("Spindle RPM", state.rpm, spindleRpm(10 * 63));
     if (state.rpm < spindleRpm(0)) throw new RangeError("Invalid spindle speed.");
     checkUnsigned("Sound buffer row", state.line, 369);
-    checkUnsigned("Scanline phase", state.linePhase, 351);
+    checkUnsigned("Scanline phase", state.linePhase, clocksPerLine - 1);
     checkUnsigned("Accumulated pulse widths", state.widths, (state.line % 10) * 63);
     if (this.#drive.spinning() && (!this.#disk || !this.#controller.internalDrive())) throw new RangeError("Invalid spinning drive.");
     this.#position = state.position;
@@ -132,12 +134,14 @@ export class MacFloppy {
     this.#drive.reset();
   }
 
-  /** One VIA clock. Sample the speed buffer once per 352 master CPU clocks. */
-  advance(ram: Ram, via: MacVia): void {
+  /** One VIA clock. At each scanline fetch, return the address of the sound/speed word. */
+  advance(ram: Ram, via: MacVia): number | undefined {
+    let soundAddress: number | undefined;
     this.#linePhase += 10;
-    if (this.#linePhase >= 352) {
-      this.#linePhase -= 352;
-      this.#widths += pulseWidth[ram.read(via.speedBuffer() + 2 * this.#line + 1) & 63]!;
+    if (this.#linePhase >= clocksPerLine) {
+      this.#linePhase -= clocksPerLine;
+      soundAddress = via.speedBuffer() + 2 * this.#line;
+      this.#widths += pulseWidth[ram.read(soundAddress + 1) & 63]!;
       this.#line = (this.#line + 1) % 370;
       if (this.#line % 10 === 0) {
         this.#rpm = spindleRpm(this.#widths);
@@ -145,6 +149,7 @@ export class MacFloppy {
       }
     }
     if (this.#drive.spinning()) this.#tachPhase = (this.#tachPhase + this.#rpm) % viaHz;
+    return soundAddress;
   }
 
   #updateDrive(strobe: boolean, sel: boolean): void {

@@ -10,7 +10,9 @@ port B inputs are held low, including the real-time clock data line.
 
 This profile implements port direction and data, CA1 vertical blank,
 Timer 2 interval counting, keyboard byte transfers and interrupt masking.
-Timer 1, RTC transactions and audio are outside this profile.
+PA3 selects the page holding sound samples and disk-speed codes. PA0–PA2
+set the speaker volume. The ROM drives PB7 low to enable the speaker and
+high to mute it. Timer 1 square-wave output and RTC transactions remain unmodeled.
 [Apple's Macintosh Hardware, “The Versatile Interface Adapter”][hardware]
 
 ```device
@@ -92,6 +94,17 @@ source diskSelect "PA5 selects the Sony sense input" : flag {
 source speedBuffer "PA3 selects the sound and disk-speed page" : 32 {
   pins = source pinsA()
   return select(bit(pins, 3), u32($1FD00), u32($1A100))
+}
+
+source speakerEnabled "PB7 drives the active-low sound enable" : flag {
+  direction = register DDRB
+  output = register ORB
+  return and(bit(direction, 7), not(bit(output, 7)))
+}
+
+source speakerVolume "PA0–PA2 select one of eight volume settings" : 8 {
+  pins = source pinsA()
+  return and(pins, u8(7))
 }
 
 action setMouseButton "Sample the switch on PB3" (down: flag) {
@@ -359,6 +372,8 @@ interface MacVia {
   view irq
   view diskSelect
   view speedBuffer
+  view speakerEnabled
+  view speakerVolume
   input setMouseButton
   input setMousePhase
   view shifting

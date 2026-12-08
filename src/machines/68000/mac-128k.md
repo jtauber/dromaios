@@ -913,6 +913,43 @@ this page would start at image offset `$35D00`. The same ROM protection
 test returns −44 at `$014044` before the Sony driver receives a write.
 The original page on disk still contains 256 zero bytes.
 
+## Hearing a protected Note Pad keypress
+
+In the laboratory, open Note Pad on the write-protected System Disk, turn
+to the blank second page and click in the text area. Enable **Sound** in
+Execution. Choose **Request the Note Pad beep**, run to the stop and press
+H once. At the trap, the word on the stack requests a ten-tick beep.
+Release the key. Run to **Write a beep sample** and follow RAM $01FD00
+in Memory. Step to see the ROM write `$FA`. The next two stores put
+`$BD` and `$43` two bytes apart. The intervening bytes still control the drive.
+At `$4001F4` the ROM cleared PB7 to open the speaker gate. It filled
+the buffer at `$40020C`, then calculated the first 74 samples. At
+`$400244` it copies earlier samples forward to fill the other 296 rows.
+
+| Laboratory stop | Code | Address | Instruction bytes | When | What to inspect |
+| --- | --- | --- | --- | --- | --- |
+| Request the Note Pad beep | RAM | `$013C1C` | `A9 C8` | Finder | The protected Note Pad calls _SysBeep with a duration of ten ticks on the stack. |
+| Write a beep sample | ROM | `$400238` | `10 82` | Finder, `A0 = $07FD00` | MOVE.B D2,(A0) writes to the main sound buffer at RAM $01FD00. The ROM has driven VIA PB7 low and filled the 370 even bytes with $06. |
+| Halfway through the beep | ROM | `$40025C` | `1B 7C 00 02 1A 00` | Finder, `D3 = $00000005` | The ROM has five more passes to make through the sound buffer. Save a checkpoint here, then Run to hear the remainder. |
+
+Choose **Halfway through the beep** and run to the stop. D3 holds the
+remaining loop count. Save a checkpoint, choose **Run**, then restore it
+and run again. Both runs scan the same remaining samples until the ROM
+raises PB7 at `$400266` and returns to Note Pad at `$013C1E`. The page
+stays blank. To hear the whole beep in one piece, press H during Run
+without an armed stop. It lasts about 184 ms in the [original-ROM
+acceptance](../../../tests/machines/68000/mac-128k-sound.test.ts).
+
+The sound circuit fetches one word for each of 370 scanlines. The upper
+byte is an unsigned speaker sample, centred at `$80`. The lower byte
+supplies the floppy spindle-speed code. VIA PA3 selects the main buffer
+at `$01FD00` or the alternate at `$01A100`. One sample per 352 processor
+clocks at 7.8336 MHz gives 22,254.55 samples per second. The model uses
+the drive's existing scan position and advances it by one VIA clock per
+execution boundary. Its eight volume settings approximate the hardware's
+20 dB range with equal steps in decibels. Timer 1 square-wave sound and
+the analogue speaker response remain unmodeled. [Macintosh Hardware][hardware] · [Burrell Smith, “Macintosh System Architecture”](https://vintageapple.org/byte/pdf/198402_Byte_Magazine_Vol_09-02_Benchmarks.pdf#page=34)
+
 ## Writing one sector through the Sony driver
 
 The first two 256-byte pages of Note Pad File share logical block 430,
