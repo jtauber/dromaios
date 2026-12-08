@@ -1308,6 +1308,53 @@ compares both original forks byte for byte with the supplied disk. After
 booting the export, it checks each document against its own 490 × 236
 screen area captured before quitting, including the surrounding text and spacing.
 
+## Copying a picture from MacPaint to MacWrite
+
+The original Macintosh runs one application at a time. To put the pencil stroke
+into a letter, MacPaint has to leave behind something MacWrite can draw after
+MacPaint quits. The disk’s **Clipboard File** carries a QuickDraw picture
+between them.
+
+1. Insert the writable disk exported in [Pencil Test](#drawing-a-pencil-stroke-in-macpaint),
+   choose **Fresh power-on** and **Run**, then double-click **Pencil Test** at
+   (301,87). In MacPaint choose the dotted rectangular selection tool at (55,39).
+   Drag from (136,104) to (168,120) to enclose the stroke in a 33 × 17 rectangle.
+   Choose **Edit → Copy**, then **File → Quit**.
+2. In Finder, double-click **Sample Memo** at (237,87). Click the blank line
+   beneath “Finance Meeting Agenda” at (43,244) and choose **Edit → Paste**.
+   The 17 black dots now run from (51,243) to (67,243). The text below moves
+   down to make room for the picture.
+3. Choose **File → Save As…**, type `Illustrated Memo`, keep **Entire Document**
+   selected, and click **Save**. Choose **File → Quit**. In Finder, pause and
+   **Export disk**. Insert the export, choose **Make writable copy**, **Fresh
+   power-on** and **Run**, then double-click **Illustrated Memo** at (365,87).
+   The picture reappears below the subject. **Sample Memo** still opens as
+   the original letter.
+
+In **Inspect files**, select the **Data** fork of **Clipboard File**. Its
+first eight bytes are `50 49 43 54 00 00 00 B8` — the type `PICT` and the
+length, 184 bytes. The picture starts at offset `$0008`. Its frame retains
+the selection’s position on MacPaint’s page, with top 176, left 136, bottom
+193 and right 169. Two QuickDraw `BitsRect` operations carry the first nine
+bitmap rows and the last eight. On the ninth row, `FF FF 80` gives sixteen
+set bits and one more in the high bit of the third byte.
+
+| What to inspect | Where the picture begins | Where to find `FF FF 80` |
+| --- | --- | --- |
+| **Clipboard File** data fork | `$0008` | `$006D` |
+| Picture returned by the Scrap Manager | Offset `$0000` in the handle’s data | Offset `$0065` |
+| **Illustrated Memo** data fork | `$0320` | `$0385` |
+
+On this disk, MacPaint writes the `PICT` type with the File Manager’s
+`_Write` at `$00AD16`. MacWrite asks for that type as soon as it opens
+**Sample Memo**. At `$006B3A`, `_GetScrap` with a null destination handle
+reports 184 bytes available. At `$006C06` MacWrite supplies a handle and
+receives the picture. **Paste** later calls `_DrawPicture` at `$007A88`
+with a new destination rectangle of the same size. **Save As** embeds that
+picture in the memo. The [clipboard acceptance](../../../tests/machines/68000/mac-128k-clipboard.ts)
+compares all 184 bytes across the transfer and checks the picture and
+surrounding text after a fresh boot.
+
 ## Reproducing the boot
 
 Run the [boot acceptance](../../../tests/machines/68000/mac-128k.test.ts)

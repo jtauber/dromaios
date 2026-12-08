@@ -9,6 +9,7 @@ import { compareMacScreens } from "../../../site/interactive/mac128k-screen-comp
 import { createMacMemoryWatches, type MacWatchMode } from "../../../site/interactive/mac128k-memory-watches.js";
 import { accessStopHistoryActions } from "../../../site/interactive/mapped-access-stops.js";
 import { advance, bootToFinder, click, drag, reach, typeMacKeys } from "./mac-128k-lab.js";
+import { verifyIllustratedMemo } from "./mac-128k-clipboard.js";
 import { nameAt, readFork } from "./mac-128k-mfs.js";
 import { inspectMfs } from "../../../site/interactive/mfs.js";
 import { macSession, originalFirmware, sha256 } from "./mac-128k-session.js";
@@ -283,7 +284,7 @@ test("Finder launches MacPaint and a pencil drag changes exactly 17 pixels on th
     replayPress(145, 0x40, true);
   });
 
-  await t.test("Pencil Test contains the stroke in its MFS data fork and opens from Finder after a cold boot", () => {
+  await t.test("Pencil Test contains the stroke in its MFS data fork and opens from Finder after a cold boot", async t => {
     const { image: exported, submitted } = savePencilTest(lab);
     const fork = readPencilTestFork(exported, submitted);
     const fresh = bootToFinder(lab.rom!.image, "pencil-test.img", exported, { writable: true });
@@ -295,5 +296,7 @@ test("Finder launches MacPaint and a pencil drag changes exactly 17 pixels on th
     assert.equal(macSession(fresh.board!).pascalString(0x910), "MacPaint");
     assert.equal(frontWindowTitle(fresh), "Pencil Test");
     assert.deepEqual(paperOnScreen(fresh), expectedScreen, "the reopened canvas matches all 416 × 240 pixels");
+    await t.test("MacWrite pastes the MacPaint picture and reopens Illustrated Memo after export",
+      () => verifyIllustratedMemo(fresh));
   });
 });
