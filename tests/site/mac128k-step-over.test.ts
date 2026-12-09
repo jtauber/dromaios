@@ -5,6 +5,7 @@ import { create68000Mac128k } from "../../src/machines/generated/68000/mac-128k.
 import { createInstructionDebugger } from "../../site/interactive/instruction-debugger.js";
 import { macStorage } from "../../site/interactive/mac128k-inspection.js";
 import { stepOverMac128k } from "../../site/interactive/mac128k-step-over.js";
+import { MacCallStack } from "../../site/interactive/mac128k-call-stack.js";
 
 function machine(ssp = 0x1000) {
   const initial = create68000Mac128k({ firmware: null }).snapshot();
@@ -12,6 +13,12 @@ function machine(ssp = 0x1000) {
     cpu: { ...initial.cpu, pc: 0x200, ssp, interruptMask: 0 } });
   board.via.write(1, 0); board.via.write(3, 0x10); // RAM at zero.
   const debug = createInstructionDebugger(20);
+  const calls = new MacCallStack();
+  function step() {
+    const overlay = board.via.overlay(), record = stepMac128k(board);
+    calls.observe(board, record, overlay); debug.observeBoundary();
+    return record;
+  }
   function words(address: number, ...values: number[]) {
     for (const word of values) { board.ram.write(address++, word >>> 8); board.ram.write(address++, word & 0xff); }
   }
@@ -20,12 +27,12 @@ function machine(ssp = 0x1000) {
     const visited: number[] = [];
     stepOverMac128k(board, debug, () => record);
     while (!debug.beforeStep(macStorage(board.cpu.snapshot().pc, board.via.overlay()))) {
-      record = stepMac128k(board); visited.push(record.before.pc); debug.observeBoundary();
+      record = step(); visited.push(record.before.pc);
       if (record.outcome === "accepted") board.via.write(13, 2); // Acknowledge the test's single blank.
     }
     return { visited, pc: board.cpu.snapshot().pc, stop: debug.stop!.kind };
   }
-  return { board, debug, words, over };
+  return { board, debug, words, over, calls, step };
 }
 
 test("Step over uses the fetched length of BSR and JSR and passes nested visits to the return PC", () => {
@@ -70,4 +77,42 @@ test("a breakpoint inside a call interrupts Step over", () => {
   lab.words(0x200, 0x611e);
   lab.debug.setBreakpoints([{ address: 0x220, space: "ram", enabled: true }]);
   assert.deepEqual(lab.over(), { visited: [0x200], pc: 0x220, stop: "breakpoint" });
+});
+
+test("Step out of the selected outer call crosses a nested call and an interrupt, respecting a breakpoint", () => {
+  const { board, words, calls, step, debug } = machine();
+  words(0x200, 0x611e); words(0x220, 0x4eb8, 0x0240, 0x4e75); words(0x240, 0x4e75);
+  words(0x64, 0, 0x300); words(0x300, 0x4e73);
+  step(); step();
+  const [outer, inner] = calls.frames;
+  assert.deepEqual(calls.frames.map(f => f.call.name), ["BSR", "JSR"]);
+  const at = () => macStorage(board.cpu.snapshot().pc, board.via.overlay());
+  const run = () => { while (!debug.beforeStep(at)) step(); };
+  calls.stepOut(board, debug, outer!);
+  board.via.write(14, 0x82); board.via.verticalBlank();
+  step(); board.via.write(13, 2);
+  const irq = calls.frames.at(-1)!;
+  assert.equal(irq.call.name, "Level 1 interrupt");
+  assert.equal(irq.call.returnPc, 0x240);
+  debug.setBreakpoints([{ address: 0x224, enabled: true }]); run();
+  assert.equal(debug.stop?.kind, "breakpoint");
+  assert.deepEqual([irq.status, inner!.status, outer!.status], ["returned", "returned", "active"]);
+  calls.stepOut(board, debug, outer!); run();
+  assert.equal(debug.stop?.kind, "out");
+  assert.equal(at().address, 0x202);
+  assert.equal(calls.frames.length, 0);
+});
+
+test("a glue call and its auto-pop trap return together, and saved frame history is independent", () => {
+  const { words, step, calls } = machine();
+  words(0x200, 0x611e); words(0x220, 0xadc8);
+  words(0x28, 0, 0x300); words(0x300, 0x5c8f, 0x4e75);
+  step(); step();
+  const frames = [...calls.frames], saved = new MacCallStack(calls.snapshot());
+  assert.deepEqual(frames.map(f => [f.call.name, f.call.returnPc]), [["BSR", 0x202], ["_SysBeep", 0x202]]);
+  step(); step();
+  assert.deepEqual(frames.map(f => f.status), ["returned", "returned"]);
+  assert.equal(calls.frames.length, 0);
+  assert.deepEqual(saved.frames.map(f => f.status), ["active", "active"]);
+  assert.throws(() => new MacCallStack([{ ...frames[0]!.call, returnPc: -1 }]), /address/);
 });

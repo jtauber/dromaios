@@ -34,7 +34,7 @@ export interface ObservedFrame {
   readonly stackRegister?: string;
 }
 export interface RunToOptions { readonly limit?: number; readonly when?: () => boolean }
-type Plan = { readonly kind: "until"; readonly boundary: (at: DebugLocation) => string | undefined; readonly completion: "step" | "over" }
+type Plan = { readonly kind: "until"; readonly boundary: (at: DebugLocation) => string | undefined; readonly completion: "step" | "over" | "out" }
   | { readonly kind: "step" } | { readonly kind: "over"; frame?: number; readonly observeFirst?: boolean }
   | { readonly kind: "out"; readonly frame: number } | { readonly kind: "target"; readonly address: number; readonly space?: string; readonly when?: () => boolean };
 const sameLocation = (a: DebugLocation, b: DebugLocation) => a.address === b.address && a.space === b.space;
@@ -69,7 +69,7 @@ export function createInstructionDebugger(budget = 2_000_000) {
   return {
     get breakpoints() { return breakpoints; },
     get stop() { return stop; },
-    get request() { return plan?.kind === "until" && plan.completion === "over" ? "over" : plan?.kind; },
+    get request() { return plan?.kind === "until" && plan.completion !== "step" ? plan.completion : plan?.kind; },
     get canStepOut() { return frames.length > 0; },
     get frames(): readonly ObservedFrame[] { return frames.map(frame => ({ ...frame, caller: { ...frame.caller }, entry: { ...frame.entry } })); },
     get trackingNote() { return trackingNote; },
@@ -85,7 +85,7 @@ export function createInstructionDebugger(budget = 2_000_000) {
       start(location, { kind: "out", frame: frame.id }, true);
     },
     /** Advance at least one instruction, then stop at a boundary identified by the machine's software. */
-    stepUntil(location: DebugLocation, boundary: (at: DebugLocation) => string | undefined, completion: "step" | "over" = "step"): void {
+    stepUntil(location: DebugLocation, boundary: (at: DebugLocation) => string | undefined, completion: "step" | "over" | "out" = "step"): void {
       start(location, { kind: "until", boundary, completion }, true);
     },
     runTo(location: DebugLocation, address: number, space?: string, { limit = budget, when }: RunToOptions = {}): void {

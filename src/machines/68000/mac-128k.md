@@ -1052,6 +1052,20 @@ restore the midpoint and choose **Run** in Normal. Pressing H during Normal
 Run plays the whole beep, about 184 ms in the [original-ROM
 acceptance](../../../tests/machines/68000/mac-128k-sound.test.ts).
 
+To find the return from inside the ROM, start at **Request the Note Pad
+beep** and run to **Halfway through the beep** at `$40025C`. In **Call Stack**,
+select **`_SysBeep`**. Its row shows the trap at `$013C1C`, the Line-A
+dispatcher at `$401018`, and the return to Note Pad at `$013C1E`. Mark the
+clock and choose **Step out** in Execution. Five interrupts run before Note
+Pad regains control. From the recorded midpoint, the named return stop and
+Step out scan the same 1,834 remaining speaker samples in 64,561 VIA E periods.
+
+The panel lists observed subroutine calls, Toolbox traps and hardware
+interrupts, innermost first. Choose an outer frame to run until its caller
+resumes. Checkpoints retain their observed frames across a page reload.
+For an older checkpoint without call history, restore a point before the
+call and run through its entry to see the frame.
+
 The sound circuit fetches one word for each of 370 scanlines. The upper
 byte is an unsigned speaker sample, centred at `$80`. The lower byte
 supplies the floppy spindle-speed code. VIA PA3 selects the main buffer

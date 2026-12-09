@@ -8,6 +8,7 @@ import type { RomFile } from "./rom-file.js";
 import type { DataReadObserver } from "../../src/components/cpus/word-memory.js";
 import { advanceMacPointer, checkPointer, idlePointer, type MacPointerState } from "./mac128k-pointer.js";
 import { MacEventDelivery } from "./mac128k-events.js";
+import { MacCallStack, type MacCall } from "./mac128k-call-stack.js";
 
 interface MacDisk { readonly name: string; readonly bytes: Uint8Array }
 export async function readMacDisk(file: Pick<File, "name" | "size" | "arrayBuffer">): Promise<MacDisk> {
@@ -24,6 +25,8 @@ export interface MacCheckpoint {
   /** Only early saves carried an independent VBL timer. Raster position is authoritative. */
   framePhase?: number;
   pointer: MacPointerState;
+  /** Observed debugger frames, separate from the hardware snapshot. Older saves omit them. */
+  calls?: readonly MacCall[];
 }
 
 export class Mac128kSession {
@@ -34,6 +37,7 @@ export class Mac128kSession {
   clock = new InstructionClock(undefined, macViaHz);
   pointer = idlePointer();
   events = new MacEventDelivery();
+  calls = new MacCallStack();
 
   powerOn(): void {
     if (!this.rom) throw new Error("Load the Macintosh ROM first.");
@@ -42,6 +46,7 @@ export class Mac128kSession {
     this.clock = new InstructionClock(undefined, macViaHz);
     this.pointer = idlePointer();
     this.events = new MacEventDelivery();
+    this.calls = new MacCallStack();
   }
 
   mount(disk: MacDisk): void {
@@ -59,15 +64,17 @@ export class Mac128kSession {
     const board = this.board!;
     if (this.pointer.target || this.pointer.edges.length) advanceMacPointer(board, this.pointer, periodsSinceMacBlank(board.raster));
     this.clock.advance(1); // The board ticks the raster and VIA before sampling interrupts.
+    const overlay = board.via.overlay();
     const record = stepMac128k(board, onDataRead, onSound);
     if (record.outcome === "halted") throw new Error(`The 68000 halted at $${record.after.pc.toString(16).toUpperCase()}.`);
     this.events.observe(board, record);
+    this.calls.observe(board, record, overlay);
     return record;
   }
 
   capture(): MacCheckpoint {
     return { version: 1, hardware: this.board!.snapshot(), diskName: this.disk?.name ?? null,
-      pointer: structuredClone(this.pointer) };
+      pointer: structuredClone(this.pointer), calls: this.calls.snapshot() };
   }
 
   restore(state: MacCheckpoint): void {
@@ -75,6 +82,7 @@ export class Mac128kSession {
     if (state.version !== 1) throw new TypeError("Unknown Macintosh checkpoint version.");
     if (state.framePhase !== undefined) checkUnsigned("Legacy Macintosh frame phase", state.framePhase, 9999);
     checkPointer(state.pointer);
+    const calls = new MacCallStack(state.calls);
     const board = restoreMac128k(this.rom.image, state.hardware);
     if ((state.diskName === null) !== (board.iwm.disk === null) ||
       (state.diskName !== null && (typeof state.diskName !== "string" || state.diskName.length > 1024))) {
@@ -85,5 +93,6 @@ export class Mac128kSession {
     this.clock = new InstructionClock(undefined, macViaHz);
     this.pointer = structuredClone(state.pointer);
     this.events = new MacEventDelivery();
+    this.calls = calls;
   }
 }

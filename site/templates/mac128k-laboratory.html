@@ -40,7 +40,7 @@
       </div></div>
     </section>
     <section class="lab-tool lab-panel-body lab-scroll lab-machine-controls" data-workspace-panel="execution" data-panel-title="Execution">
-      <div class="basic-controls"><button data-run disabled>Run</button><button data-pause disabled>Pause</button><button data-step disabled>Step</button><button data-over disabled>Step over</button><button data-power disabled>Fresh power-on</button>
+      <div class="basic-controls"><button data-run disabled>Run</button><button data-pause disabled>Pause</button><button data-step disabled>Step</button><button data-over disabled>Step over</button><button data-out disabled>Step out</button><button data-power disabled>Fresh power-on</button>
         {{ run_speed() }}{{ sound_controls() }}</div>
       <div class="basic-controls">{{ clock_measurements() }}</div>
       <p class="basic-readout" data-execution role="status"></p>
@@ -48,13 +48,19 @@
     <section class="lab-tool lab-tool-registers lab-panel-body lab-scroll" data-register-panel data-workspace-panel="registers" data-panel-title="Registers" data-panel-detail="Motorola 68000">
       <div class="lab-registers"></div><div class="lab-flags"></div>
     </section>
+    <section class="lab-tool lab-panel-body lab-scroll" data-mac-calls data-workspace-panel="calls" data-panel-title="Call Stack">
+      <p class="lab-hint" data-call-stack-status></p>
+      <table class="lab-hardware-map" hidden aria-label="Observed call frames, innermost first">
+        <thead><tr><th>Frame</th><th>From</th><th>Entry</th><th>Return</th></tr></thead><tbody></tbody>
+      </table>
+    </section>
     <section class="lab-tool lab-panel-body lab-scroll" data-code-panel data-workspace-panel="code" data-panel-title="Disassembly">
       <div class="basic-controls"><label>Stop <select data-rom-stop>{% for stop in mac_stops %}<option>{{ stop.label }}</option>{% endfor %}</select></label>
         <button data-run-to disabled>Run to stop</button></div>
       <p class="lab-hint"><span data-stop-description></span> <button type="button" class="lab-memory-link" data-stop-resource hidden></button></p>
       <table class="lab-code"><thead><tr><th aria-label="Execution position"></th><th>Label</th><th>Address</th><th>Bytes</th><th>Instruction</th></tr></thead><tbody></tbody></table>
       <p class="basic-readout"><span data-event></span> <button type="button" class="lab-memory-link" data-show-events>Delivered event</button></p>
-      <p class="basic-readout" data-stack-top></p>
+      <p class="basic-readout"><span data-stack-top></span> <button type="button" class="lab-memory-link" data-show-calls>Call Stack</button></p>
       <p class="basic-readout" data-key-map></p>
       <p class="basic-readout"><button class="lab-memory-link" data-window-list title="Inspect Macintosh windows" hidden></button></p>
     </section>

@@ -76,15 +76,22 @@ test("CA1 rises after 342 visible lines, then every 370 sound samples, including
   assert.deepEqual(board.raster.snapshot(), { line: 342, phase: 6 });
 });
 
-function replayBeep(lab: Mac128kSession, start: MacCheckpoint, over: boolean) {
+function replayBeep(lab: Mac128kSession, start: MacCheckpoint, action: "over" | "out" | "target") {
   lab.restore(start);
   const board = lab.board!, debug = createInstructionDebugger(200_000);
   board.via.setKey(9, false);
   let cpu = board.cpu.snapshot(), record: ReturnType<typeof lab.step>, interrupts = 0;
-  assert.equal(cpu.pc, 0x013c1c);
   const location = () => macStorage(cpu.pc, board.via.overlay());
-  if (over) stepOverMac128k(board, debug, () => record);
-  else {
+  if (action === "over") {
+    assert.equal(cpu.pc, 0x013c1c);
+    stepOverMac128k(board, debug, () => record);
+  } else if (action === "out") {
+    assert.deepEqual([cpu.pc, cpu.d3], [0x40025c, 5]);
+    const frame = lab.calls.frames.find(frame => frame.call.name === "_SysBeep" && frame.call.caller === 0x013c1c);
+    assert.ok(frame);
+    assert.equal(frame.call.returnPc, 0x013c1e);
+    lab.calls.stepOut(board, debug, frame);
+  } else {
     const stop = { label: "Return to Note Pad after the beep", description: "", application: "Finder",
       address: 0x013c1e, space: "ram", instruction: [0x4e, 0x75] } as const;
     debug.runTo(location(), stop.address, stop.space, { when: () => macStopMatches(board, stop, { cpu }) });
@@ -95,13 +102,13 @@ function replayBeep(lab: Mac128kSession, start: MacCheckpoint, over: boolean) {
     record = lab.step(undefined, listen); cpu = record.after; debug.observeBoundary();
     if (record.outcome === "accepted") interrupts++;
   }
-  assert.equal(debug.stop?.kind, over ? "over" : "target");
+  assert.equal(debug.stop?.kind, action);
   assert.equal(cpu.pc, 0x013c1e);
   assert.ok(interrupts > 0 && samples.some(s => s > 0) && samples.some(s => s < 0));
   return { cpu, screen: renderMac128kScreen(board), samples, periods: lab.clock.ticks, interrupts };
 }
 
-test("Step over and the named stop return from _SysBeep identically, including paced replays from mid-beep",
+test("Step over and Step out match the named _SysBeep return, including paced replays from mid-beep",
   systemMedia, async () => {
     const disk = systemDisk(), lab = bootToFinder(await originalFirmware(), "system1.img", disk);
     const { driver, readOnly } = openNotePad(lab, disk, false);
@@ -120,9 +127,11 @@ test("Step over and the named stop return from _SysBeep identically, including p
     via.setKey(9, true); // H on the M0110.
     const steps = 165_000;
     for (let i = 0; i < steps; i++) {
-      if (i === 25_000) via.setKey(9, false);
       const { before, after, accesses } = lab.step(undefined, listen);
-      if (after.pc === driver + 0x3ae && !trap) trap = lab.capture();
+      if (after.pc === driver + 0x3ae && !trap) {
+        via.setKey(9, false); // Release H at the trap, as in the laboratory walkthrough.
+        trap = lab.capture();
+      }
       if (before.pc === driver + 0x3ae) {
         assert.deepEqual([word(before.pc), word(before.a7)], [0xa9c8, 10]);
         calls++;
@@ -179,5 +188,11 @@ test("Step over and the named stop return from _SysBeep identically, including p
       assert.deepEqual(Buffer.from(lab.board!.iwm.exportImage()), disk);
     }
     assert.ok(trap);
-    assert.deepEqual(replayBeep(lab, trap, true), replayBeep(lab, trap, false));
+    assert.deepEqual(replayBeep(lab, trap, "over"), replayBeep(lab, trap, "target"));
+    const out = replayBeep(lab, checkpoint, "out");
+    assert.deepEqual(out, replayBeep(lab, checkpoint, "target"));
+    assert.deepEqual(out.samples, returned.samples);
+    assert.equal(out.periods, returned.periods);
+    // This fresh boot reaches the midpoint at a different raster phase from the saved laboratory run.
+    assert.deepEqual([out.periods, out.samples.length, out.interrupts], [64_550, 1_834, 5]);
   });

@@ -1,0 +1,115 @@
+import type { Mac128k, stepMac128k } from "../../src/machines/68000/mac-128k/board.js";
+import { checkUnsigned } from "../../src/components/validation.js";
+import type { createInstructionDebugger } from "./instruction-debugger.js";
+import { macRamOffset, macStorage, ramWord } from "./mac128k-inspection.js";
+import { hex } from "./hex.js";
+
+type Boundary = ReturnType<typeof stepMac128k>;
+
+/** The observed entry and the continuation in the caller's address space and stack. */
+export interface MacCall {
+  readonly name: string;
+  readonly interrupt: boolean;
+  readonly caller: number;
+  readonly entry: number;
+  readonly returnPc: number;
+  readonly space: string;
+  readonly stack: number;
+  readonly supervisor: boolean;
+}
+export interface MacFrame {
+  readonly call: MacCall;
+  status: "active" | "returned" | "lost";
+}
+
+const trapNames = new Map([[0xa9c8, "_SysBeep"], [0xa970, "_GetNextEvent"]]);
+
+export function macCall(board: Mac128k, record: Boundary, overlay: boolean): MacCall | "unreadable" | undefined {
+  const { before, after, instruction } = record;
+  let name: string, returnPc: number, stack = before.a7;
+  if (record.outcome === "accepted") {
+    name = `Level ${record.level} interrupt`; returnPc = record.returnPc;
+  } else {
+    if (!instruction) return;
+    const bytes = instruction.bytes, op = (bytes[0]! << 8) | bytes[1]!;
+    returnPc = (before.pc + bytes.length) >>> 0;
+    if ((op & 0xf800) === 0xa800 && record.exception?.source === "line-a") {
+      name = trapNames.get(op & ~0x0400) ?? `Toolbox $${hex(op, 4)}`;
+      if (op & 0x0400) {
+        // Auto-pop glue returns directly to its caller, including across a RAM mirror.
+        const high = macRamOffset(board, stack, 2), low = macRamOffset(board, stack + 2, 2);
+        if (high === undefined || low === undefined) return "unreadable";
+        returnPc = ramWord(board, high) * 0x10000 + ramWord(board, low);
+        stack = (stack + 4) >>> 0;
+      }
+    } else if (record.exception) return;
+    else if ((op & 0xffc0) === 0x4e80) name = "JSR";
+    else if ((op & 0xff00) === 0x6100) name = "BSR";
+    else return;
+  }
+  return { name, interrupt: record.outcome === "accepted", caller: before.pc, entry: after.pc,
+    returnPc, space: macStorage(returnPc, overlay).space, stack, supervisor: before.flags.s };
+}
+
+export function returnedToMacCaller(call: MacCall, record: Boundary, space: string): boolean {
+  const { after, instruction } = record;
+  if (after.pc !== call.returnPc || space !== call.space || after.flags.s !== call.supervisor) return false;
+  // RTE restores the exact interrupted stack. Pascal routines may also discard arguments.
+  return call.interrupt ? after.a7 === call.stack && instruction?.bytes[0] === 0x4e && instruction.bytes[1] === 0x73
+    : ((after.a7 - call.stack) | 0) >= 0;
+}
+
+const capacity = 128;
+
+export class MacCallStack {
+  #frames: MacFrame[] = [];
+  #returnPcs = new Set<number>();
+  get frames(): readonly MacFrame[] { return this.#frames; }
+  snapshot(): readonly MacCall[] { return this.#frames.map(({ call }) => ({ ...call })); }
+
+  constructor(saved: readonly MacCall[] = []) {
+    if (!Array.isArray(saved) || saved.length > capacity) throw new RangeError("Invalid Macintosh call stack.");
+    for (const call of saved) {
+      if (!call || typeof call.name !== "string" || !call.name.length || call.name.length > 48
+        || !["ram", "rom", "unavailable"].includes(call.space) || typeof call.supervisor !== "boolean"
+        || typeof call.interrupt !== "boolean") throw new TypeError("Invalid Macintosh call frame.");
+      for (const value of [call.caller, call.entry, call.returnPc, call.stack]) checkUnsigned("Call frame address", value, 0xffffffff);
+      this.#push({ ...call });
+    }
+  }
+
+  #push(call: MacCall): void {
+    this.#frames.push({ call, status: "active" }); this.#returnPcs.add(call.returnPc);
+  }
+  #indexReturns(): void { this.#returnPcs = new Set(this.#frames.map(frame => frame.call.returnPc)); }
+
+  observe(board: Mac128k, record: Boundary, overlay: boolean): void {
+    const call = macCall(board, record, overlay);
+    if (call) {
+      if (call === "unreadable") return;
+      if (this.#frames.length === capacity) {
+        this.#frames.shift()!.status = "lost"; this.#indexReturns();
+      }
+      this.#push(call);
+      return;
+    }
+    // Most boundaries are neither a call nor any active caller's continuation.
+    if (!this.#returnPcs.has(record.after.pc)) return;
+    const space = macStorage(record.after.pc, board.via.overlay()).space;
+    // A glue call and an auto-pop trap can both finish on the same instruction.
+    const first = this.#frames.findIndex(frame => returnedToMacCaller(frame.call, record, space));
+    if (first < 0) return;
+    for (const frame of this.#frames.splice(first)) {
+      frame.status = returnedToMacCaller(frame.call, record, space) ? "returned" : "lost";
+    }
+    this.#indexReturns();
+  }
+
+  stepOut(board: Mac128k, debug: ReturnType<typeof createInstructionDebugger>, frame: MacFrame): void {
+    if (!this.#frames.includes(frame)) throw new Error("Select an active Macintosh call frame.");
+    debug.stepUntil(macStorage(board.cpu.snapshot().pc, board.via.overlay()), at => {
+      if (frame.status === "returned") return `Returned from ${frame.call.name}`;
+      if (frame.status === "lost") debug.pause(at, `Lost the observed return from ${frame.call.name}.`);
+    }, "out");
+  }
+}

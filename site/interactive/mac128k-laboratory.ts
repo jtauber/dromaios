@@ -20,6 +20,7 @@ import { createWorkspace } from "./workspace/dock.js";
 import { mountWorkspaceControls } from "./workspace/controls.js";
 import { createInstructionDebugger } from "./instruction-debugger.js";
 import { stepOverMac128k } from "./mac128k-step-over.js";
+import { macCallStackView } from "./mac128k-call-stack-view.js";
 import { expand68000Names } from "./68000-disassembly.js";
 import { macDisassembly, macRegisters, macWindows } from "./mac128k-inspector-view.js";
 import { macEventView } from "./mac128k-event-view.js";
@@ -90,7 +91,9 @@ function mount(root: HTMLElement): void {
   }
   chooseStop.onchange = showStopDescription;
   showStopDescription();
-  const step = button("step"), over = button("over");
+  const step = button("step"), over = button("over"), out = button("out");
+  const calls = macCallStackView(at("mac-calls"));
+  button("show-calls").onclick = () => workspace.show("calls");
   let latest: ReturnType<Mac128kSession["step"]> | undefined;
   const currentCpu = () => latest?.after ?? session.board!.cpu.snapshot();
   const location = () => macStorage(currentCpu().physicalPc, session.board!.via.overlay());
@@ -203,6 +206,8 @@ function mount(root: HTMLElement): void {
     sound.refresh({ running, normal: speed.normal, unavailable });
     run.disabled = !paused || !session.board || !!execution.error;
     step.disabled = over.disabled = runTo.disabled = run.disabled;
+    calls.refresh(session.calls.frames, paused);
+    out.disabled = run.disabled || !calls.selected;
     chooseStop.disabled = !paused;
     resourceLink.disabled = !paused || !session.disk;
     pause.disabled = !running;
@@ -216,12 +221,13 @@ function mount(root: HTMLElement): void {
     status.textContent = execution.error ?? (running ? "Running" : session.board ? "Paused" : "Waiting for ROM");
     if (running && debug.request === "target") status.textContent = `Running to ${runTarget.label}…`;
     if (running && debug.request === "over") status.textContent = "Stepping over…";
+    if (running && debug.request === "out") status.textContent = "Stepping out…";
     if (running && pixelWatch) status.textContent = `Waiting for pixel (${pixelWatch.x},${pixelWatch.y}) to change…`;
     const stop = debug.stop;
     if (stop?.kind === "target") {
       status.textContent = `Stopped at ${runTarget.label} · $${hex(stop.location.address, 6)}`;
     }
-    if (stop?.kind === "over") status.textContent = `${stop.detail} · $${hex(stop.location.address, 6)}`;
+    if (stop?.kind === "over" || stop?.kind === "out") status.textContent = `${stop.detail} · $${hex(stop.location.address, 6)}`;
     if (stop?.kind === "pause" && stop.detail) status.textContent = stop.detail;
     if (stop?.kind === "limit") status.textContent = "Stop not reached within the instruction limit.";
     if (stop?.kind === "event" || stop?.kind === "watchpoint") status.textContent = stop.detail!;
@@ -258,6 +264,10 @@ function mount(root: HTMLElement): void {
   over.onclick = () => {
     stepOverMac128k(session.board!, debug, () => latest!);
     intervals.begin("over"); execution.run(); canvas.focus({ preventScroll: true });
+  };
+  out.onclick = () => {
+    session.calls.stepOut(session.board!, debug, calls.selected!);
+    intervals.begin("out"); execution.run(); canvas.focus({ preventScroll: true });
   };
   runTo.onclick = () => {
     runTarget = selectedStop();
