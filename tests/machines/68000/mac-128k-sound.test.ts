@@ -5,9 +5,12 @@ import { macViaHz } from "../../../src/machines/68000/mac-128k/timing.js";
 import { createClockPacing } from "../../../site/interactive/clock-pacing.js";
 import { createExecutionController } from "../../../site/interactive/execution-controller.js";
 import { createExecutionIntervals } from "../../../site/interactive/execution-intervals.js";
+import { createInstructionDebugger } from "../../../site/interactive/instruction-debugger.js";
+import { macStopMatches, macStorage } from "../../../site/interactive/mac128k-inspection.js";
+import { stepOverMac128k } from "../../../site/interactive/mac128k-step-over.js";
 import { create68000Mac128k } from "../../../src/machines/generated/68000/mac-128k.js";
 import { restoreMac128k } from "../../../src/machines/68000/mac-128k/checkpoint.js";
-import type { MacCheckpoint } from "../../../site/interactive/mac128k-session.js";
+import type { Mac128kSession, MacCheckpoint } from "../../../site/interactive/mac128k-session.js";
 import { bootToFinder } from "./mac-128k-lab.js";
 import { checkPageTwo, openNotePad } from "./mac-128k-note-pad.js";
 import { macSession, originalFirmware, systemDisk, systemMedia } from "./mac-128k-session.js";
@@ -73,7 +76,32 @@ test("CA1 rises after 342 visible lines, then every 370 sound samples, including
   assert.deepEqual(board.raster.snapshot(), { line: 342, phase: 6 });
 });
 
-test("Normal and Unlimited replay the same mid-beep checkpoint to Note Pad with identical CPU, screen and samples",
+function replayBeep(lab: Mac128kSession, start: MacCheckpoint, over: boolean) {
+  lab.restore(start);
+  const board = lab.board!, debug = createInstructionDebugger(200_000);
+  board.via.setKey(9, false);
+  let cpu = board.cpu.snapshot(), record: ReturnType<typeof lab.step>, interrupts = 0;
+  assert.equal(cpu.pc, 0x013c1c);
+  const location = () => macStorage(cpu.pc, board.via.overlay());
+  if (over) stepOverMac128k(board, debug, () => record);
+  else {
+    const stop = { label: "Return to Note Pad after the beep", description: "", application: "Finder",
+      address: 0x013c1e, space: "ram", instruction: [0x4e, 0x75] } as const;
+    debug.runTo(location(), stop.address, stop.space, { when: () => macStopMatches(board, stop, { cpu }) });
+  }
+  const samples: number[] = [];
+  const listen = (sample: number) => { samples.push(Math.fround(sample)); };
+  while (!debug.beforeStep(location)) {
+    record = lab.step(undefined, listen); cpu = record.after; debug.observeBoundary();
+    if (record.outcome === "accepted") interrupts++;
+  }
+  assert.equal(debug.stop?.kind, over ? "over" : "target");
+  assert.equal(cpu.pc, 0x013c1e);
+  assert.ok(interrupts > 0 && samples.some(s => s > 0) && samples.some(s => s < 0));
+  return { cpu, screen: renderMac128kScreen(board), samples, periods: lab.clock.ticks, interrupts };
+}
+
+test("Step over and the named stop return from _SysBeep identically, including paced replays from mid-beep",
   systemMedia, async () => {
     const disk = systemDisk(), lab = bootToFinder(await originalFirmware(), "system1.img", disk);
     const { driver, readOnly } = openNotePad(lab, disk, false);
@@ -82,7 +110,7 @@ test("Normal and Unlimited replay the same mid-beep checkpoint to Note Pad with 
     const diskSpeedBytes = () => Uint8Array.from({ length: 370 }, (_, i) => ram.read(0x1fd01 + 2 * i));
     const spindle = diskSpeedBytes();
     const pcm: number[] = [], firstStores: number[][] = [], gates: boolean[] = [];
-    let checkpoint: MacCheckpoint | undefined, split = 0, midpoint = 0, audible = 0, calls = 0;
+    let trap: MacCheckpoint | undefined, checkpoint: MacCheckpoint | undefined, split = 0, midpoint = 0, audible = 0, calls = 0;
     let returned: { cpu: ReturnType<typeof board.cpu.snapshot>; screen: Uint8Array; samples: number[]; periods: number } | undefined;
     const listen: MacSoundObserver = (sample, enabled) => {
       pcm.push(Math.fround(sample));
@@ -94,6 +122,7 @@ test("Normal and Unlimited replay the same mid-beep checkpoint to Note Pad with 
     for (let i = 0; i < steps; i++) {
       if (i === 25_000) via.setKey(9, false);
       const { before, after, accesses } = lab.step(undefined, listen);
+      if (after.pc === driver + 0x3ae && !trap) trap = lab.capture();
       if (before.pc === driver + 0x3ae) {
         assert.deepEqual([word(before.pc), word(before.a7)], [0xa9c8, 10]);
         calls++;
@@ -149,4 +178,6 @@ test("Normal and Unlimited replay the same mid-beep checkpoint to Note Pad with 
       assert.equal(lab.board!.via.speakerEnabled(), false);
       assert.deepEqual(Buffer.from(lab.board!.iwm.exportImage()), disk);
     }
+    assert.ok(trap);
+    assert.deepEqual(replayBeep(lab, trap, true), replayBeep(lab, trap, false));
   });

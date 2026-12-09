@@ -34,7 +34,7 @@ export interface ObservedFrame {
   readonly stackRegister?: string;
 }
 export interface RunToOptions { readonly limit?: number; readonly when?: () => boolean }
-type Plan = { readonly kind: "until"; readonly boundary: (at: DebugLocation) => string | undefined }
+type Plan = { readonly kind: "until"; readonly boundary: (at: DebugLocation) => string | undefined; readonly completion: "step" | "over" }
   | { readonly kind: "step" } | { readonly kind: "over"; frame?: number; readonly observeFirst?: boolean }
   | { readonly kind: "out"; readonly frame: number } | { readonly kind: "target"; readonly address: number; readonly space?: string; readonly when?: () => boolean };
 const sameLocation = (a: DebugLocation, b: DebugLocation) => a.address === b.address && a.space === b.space;
@@ -69,7 +69,7 @@ export function createInstructionDebugger(budget = 2_000_000) {
   return {
     get breakpoints() { return breakpoints; },
     get stop() { return stop; },
-    get request() { return plan?.kind; },
+    get request() { return plan?.kind === "until" && plan.completion === "over" ? "over" : plan?.kind; },
     get canStepOut() { return frames.length > 0; },
     get frames(): readonly ObservedFrame[] { return frames.map(frame => ({ ...frame, caller: { ...frame.caller }, entry: { ...frame.entry } })); },
     get trackingNote() { return trackingNote; },
@@ -85,8 +85,8 @@ export function createInstructionDebugger(budget = 2_000_000) {
       start(location, { kind: "out", frame: frame.id }, true);
     },
     /** Advance at least one instruction, then stop at a boundary identified by the machine's software. */
-    stepUntil(location: DebugLocation, boundary: (at: DebugLocation) => string | undefined): void {
-      start(location, { kind: "until", boundary }, true);
+    stepUntil(location: DebugLocation, boundary: (at: DebugLocation) => string | undefined, completion: "step" | "over" = "step"): void {
+      start(location, { kind: "until", boundary, completion }, true);
     },
     runTo(location: DebugLocation, address: number, space?: string, { limit = budget, when }: RunToOptions = {}): void {
       if (!Number.isSafeInteger(address) || address < 0) throw new RangeError("The target address must be a non-negative safe integer.");
@@ -113,7 +113,7 @@ export function createInstructionDebugger(budget = 2_000_000) {
       else if (plan?.kind === "until") {
         if (remaining < budget) {
           const detail = plan.boundary(location);
-          if (detail !== undefined) finish("step", location, detail);
+          if (detail !== undefined) finish(plan.completion, location, detail);
         }
       } else if (completed && plan) finish(plan.kind, location);
       if (plan && remaining === 0) finish("limit", location);

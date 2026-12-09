@@ -1,0 +1,73 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { stepMac128k } from "../../src/machines/68000/mac-128k/board.js";
+import { create68000Mac128k } from "../../src/machines/generated/68000/mac-128k.js";
+import { createInstructionDebugger } from "../../site/interactive/instruction-debugger.js";
+import { macStorage } from "../../site/interactive/mac128k-inspection.js";
+import { stepOverMac128k } from "../../site/interactive/mac128k-step-over.js";
+
+function machine(ssp = 0x1000) {
+  const initial = create68000Mac128k({ firmware: null }).snapshot();
+  const board = create68000Mac128k({ firmware: null }, { ...initial,
+    cpu: { ...initial.cpu, pc: 0x200, ssp, interruptMask: 0 } });
+  board.via.write(1, 0); board.via.write(3, 0x10); // RAM at zero.
+  const debug = createInstructionDebugger(20);
+  function words(address: number, ...values: number[]) {
+    for (const word of values) { board.ram.write(address++, word >>> 8); board.ram.write(address++, word & 0xff); }
+  }
+  function over() {
+    let record: ReturnType<typeof stepMac128k>;
+    const visited: number[] = [];
+    stepOverMac128k(board, debug, () => record);
+    while (!debug.beforeStep(macStorage(board.cpu.snapshot().pc, board.via.overlay()))) {
+      record = stepMac128k(board); visited.push(record.before.pc); debug.observeBoundary();
+      if (record.outcome === "accepted") board.via.write(13, 2); // Acknowledge the test's single blank.
+    }
+    return { visited, pc: board.cpu.snapshot().pc, stop: debug.stop!.kind };
+  }
+  return { board, debug, words, over };
+}
+
+test("Step over uses the fetched length of BSR and JSR and passes nested visits to the return PC", () => {
+  for (const call of [[0x611e], [0x6100, 0x001e], [0x4eb8, 0x0220], [0x4eb9, 0, 0x0220]]) {
+    const lab = machine(), next = 0x200 + call.length * 2;
+    lab.words(0x200, ...call, 0x4e75); // Caller continuation doubles as the inner RTS.
+    lab.words(0x220, 0x4eb9, 0, next, 0x4e75);
+    assert.deepEqual(lab.over(), { visited: [0x200, 0x220, next, 0x226], pc: next, stop: "over" });
+  }
+});
+
+test("an inline Toolbox routine can consume its argument and jump back to the caller", () => {
+  const lab = machine();
+  lab.words(0x200, 0xa9c8);
+  lab.words(0x28, 0, 0x300);
+  lab.words(0x300, 0x508f, 0x4ef8, 0x0202); // ADDQ.L #8,A7 skips frame and argument, JMP $202.
+  assert.deepEqual(lab.over(), { visited: [0x200, 0x300, 0x302], pc: 0x202, stop: "over" });
+  assert.equal(lab.board.cpu.snapshot().a7, 0x1002);
+});
+
+test("an auto-pop Toolbox trap follows the glue caller's full PC across a RAM mirror", () => {
+  const lab = machine(0x1fffe);
+  lab.words(0x200, 0xadc8); // Auto-pop form of _SysBeep.
+  lab.words(0x28, 0, 0x300); // Line-A vector.
+  lab.words(0x300, 0x5c8f, 0x4e75); // Discard the six-byte exception frame, RTS to glue caller.
+  lab.words(0x1fffe, 0xab00); lab.words(0, 0x456);
+  assert.deepEqual(lab.over(), { visited: [0x200, 0x300, 0x302], pc: 0xab000456, stop: "over" });
+});
+
+test("an interrupt before BSR runs through RTE and the selected call, and a branch takes just one step", () => {
+  const lab = machine();
+  lab.words(0x200, 0x611e, 0x602c); // BSR $220, BRA $230.
+  lab.words(0x220, 0x4e75);
+  lab.words(0x64, 0, 0x300); lab.words(0x300, 0x4e73); // VBL handler: RTE.
+  lab.board.via.write(14, 0x82); lab.board.via.verticalBlank();
+  assert.deepEqual(lab.over(), { visited: [0x200, 0x300, 0x200, 0x220], pc: 0x202, stop: "over" });
+  assert.deepEqual(lab.over(), { visited: [0x202], pc: 0x230, stop: "over" });
+});
+
+test("a breakpoint inside a call interrupts Step over", () => {
+  const lab = machine();
+  lab.words(0x200, 0x611e);
+  lab.debug.setBreakpoints([{ address: 0x220, space: "ram", enabled: true }]);
+  assert.deepEqual(lab.over(), { visited: [0x200], pc: 0x220, stop: "breakpoint" });
+});

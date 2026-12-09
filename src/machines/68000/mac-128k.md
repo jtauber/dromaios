@@ -1024,6 +1024,19 @@ the buffer at `$40020C`, then calculated the first 74 samples. At
 | Halfway through the beep | ROM | `$40025C` | `1B 7C 00 02 1A 00` | Finder, `D3 = $00000005` | The ROM has five more passes to make through the sound buffer. Save a checkpoint here, then Run to hear the remainder. |
 | Return to Note Pad after the beep | RAM | `$013C1E` | `4E 75` | Finder | The ROM has closed the speaker gate and returned from _SysBeep. Note Pad is about to execute RTS. |
 
+To follow the whole call, save a checkpoint at **Request the Note Pad beep**
+with H released. Choose **Step over** in Execution. The ROM consumes the
+two-byte duration argument and executes `JMP (A0)` at `$400942`. Execution
+pauses at `$013C1E`, before Note Pad's `RTS`. Restore the checkpoint, mark
+the clock, and run to **Return to Note Pad after the beep**. From the
+recorded trap checkpoint both paths take **144,063 VIA E periods (183.9 ms)**
+and produce the same CPU state, screen and 4,093 sound samples.
+
+Step over also follows `JSR` and `BSR` through nested calls and interrupts.
+An inline Toolbox trap resumes at the following word. The auto-pop form,
+used in assembly glue, resumes at the return address on the caller's stack.
+For other instructions, Step over executes the selected instruction once.
+
 Choose **Halfway through the beep** and run to the stop. D3 holds the
 remaining loop count. Save a checkpoint here. Restore it, choose **Normal**,
 and click **Mark clock** in Execution. Run to **Return to Note Pad after the

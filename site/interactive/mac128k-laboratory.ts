@@ -19,6 +19,7 @@ import { compareMacScreens } from "./mac128k-screen-comparison.js";
 import { createWorkspace } from "./workspace/dock.js";
 import { mountWorkspaceControls } from "./workspace/controls.js";
 import { createInstructionDebugger } from "./instruction-debugger.js";
+import { stepOverMac128k } from "./mac128k-step-over.js";
 import { expand68000Names } from "./68000-disassembly.js";
 import { macDisassembly, macRegisters, macWindows } from "./mac128k-inspector-view.js";
 import { macEventView } from "./mac128k-event-view.js";
@@ -89,7 +90,7 @@ function mount(root: HTMLElement): void {
   }
   chooseStop.onchange = showStopDescription;
   showStopDescription();
-  const step = button("step");
+  const step = button("step"), over = button("over");
   let latest: ReturnType<Mac128kSession["step"]> | undefined;
   const currentCpu = () => latest?.after ?? session.board!.cpu.snapshot();
   const location = () => macStorage(currentCpu().physicalPc, session.board!.via.overlay());
@@ -198,10 +199,10 @@ function mount(root: HTMLElement): void {
     const running = execution.running, paused = !running && !loading && !checkpoints.busy;
     const unavailable = !session.board || loading || checkpoints.busy;
     speed.refresh(unavailable);
-    intervals.refresh({ running, unavailable });
+    intervals.refresh({ running, unavailable, stop: execution.error ? "error" : debug.stop?.kind });
     sound.refresh({ running, normal: speed.normal, unavailable });
     run.disabled = !paused || !session.board || !!execution.error;
-    step.disabled = runTo.disabled = run.disabled;
+    step.disabled = over.disabled = runTo.disabled = run.disabled;
     chooseStop.disabled = !paused;
     resourceLink.disabled = !paused || !session.disk;
     pause.disabled = !running;
@@ -214,12 +215,15 @@ function mount(root: HTMLElement): void {
     checkpoints.refresh(paused && !!session.board, paused);
     status.textContent = execution.error ?? (running ? "Running" : session.board ? "Paused" : "Waiting for ROM");
     if (running && debug.request === "target") status.textContent = `Running to ${runTarget.label}…`;
+    if (running && debug.request === "over") status.textContent = "Stepping over…";
     if (running && pixelWatch) status.textContent = `Waiting for pixel (${pixelWatch.x},${pixelWatch.y}) to change…`;
     const stop = debug.stop;
     if (stop?.kind === "target") {
       status.textContent = `Stopped at ${runTarget.label} · $${hex(stop.location.address, 6)}`;
     }
-    if (debug.stop?.kind === "limit") status.textContent = "Stop not reached within 20 million boundaries.";
+    if (stop?.kind === "over") status.textContent = `${stop.detail} · $${hex(stop.location.address, 6)}`;
+    if (stop?.kind === "pause" && stop.detail) status.textContent = stop.detail;
+    if (stop?.kind === "limit") status.textContent = "Stop not reached within the instruction limit.";
     if (stop?.kind === "event" || stop?.kind === "watchpoint") status.textContent = stop.detail!;
     if (!running) release();
     command.disabled = !session.board || loading || checkpoints.busy;
@@ -251,6 +255,10 @@ function mount(root: HTMLElement): void {
 
   run.onclick = () => { debug.run(location()); execution.run(); canvas.focus({ preventScroll: true }); };
   step.onclick = () => { debug.run(location()); execution.step(); };
+  over.onclick = () => {
+    stepOverMac128k(session.board!, debug, () => latest!);
+    intervals.begin("over"); execution.run(); canvas.focus({ preventScroll: true });
+  };
   runTo.onclick = () => {
     runTarget = selectedStop();
     debug.runTo(location(), runTarget.address, runTarget.space, { limit: 20_000_000,
