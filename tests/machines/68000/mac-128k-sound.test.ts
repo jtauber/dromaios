@@ -4,6 +4,7 @@ import { renderMac128kScreen, stepMac128k, type MacSoundObserver } from "../../.
 import { macViaHz } from "../../../src/machines/68000/mac-128k/timing.js";
 import { createClockPacing } from "../../../site/interactive/clock-pacing.js";
 import { createExecutionController } from "../../../site/interactive/execution-controller.js";
+import { createExecutionIntervals } from "../../../site/interactive/execution-intervals.js";
 import { create68000Mac128k } from "../../../src/machines/generated/68000/mac-128k.js";
 import { restoreMac128k } from "../../../src/machines/68000/mac-128k/checkpoint.js";
 import type { MacCheckpoint } from "../../../site/interactive/mac128k-session.js";
@@ -81,8 +82,8 @@ test("Normal and Unlimited replay the same mid-beep checkpoint to Note Pad with 
     const diskSpeedBytes = () => Uint8Array.from({ length: 370 }, (_, i) => ram.read(0x1fd01 + 2 * i));
     const spindle = diskSpeedBytes();
     const pcm: number[] = [], firstStores: number[][] = [], gates: boolean[] = [];
-    let checkpoint: MacCheckpoint | undefined, split = 0, audible = 0, calls = 0;
-    let returned: { cpu: ReturnType<typeof board.cpu.snapshot>; screen: Uint8Array; samples: number[] } | undefined;
+    let checkpoint: MacCheckpoint | undefined, split = 0, midpoint = 0, audible = 0, calls = 0;
+    let returned: { cpu: ReturnType<typeof board.cpu.snapshot>; screen: Uint8Array; samples: number[]; periods: number } | undefined;
     const listen: MacSoundObserver = (sample, enabled) => {
       pcm.push(Math.fround(sample));
       if (enabled) audible++;
@@ -106,12 +107,12 @@ test("Normal and Unlimited replay the same mid-beep checkpoint to Note Pad with 
       }
       if (after.pc === 0x40025c && after.d3 === 5) {
         assert.ok(via.speakerEnabled());
-        checkpoint = lab.capture(); split = pcm.length;
+        checkpoint = lab.capture(); split = pcm.length; midpoint = i;
       }
       if (after.pc === driver + 0x3b0) {
         assert.ok(checkpoint && !returned);
         assert.deepEqual([after.pc, word(after.pc)], [0x013c1e, 0x4e75]);
-        returned = { cpu: board.cpu.snapshot(), screen: renderMac128kScreen(board), samples: pcm.slice(split) };
+        returned = { cpu: board.cpu.snapshot(), screen: renderMac128kScreen(board), samples: pcm.slice(split), periods: i - midpoint };
       }
     }
     assert.deepEqual([calls, gates], [1, [true, false]]);
@@ -121,8 +122,11 @@ test("Normal and Unlimited replay the same mid-beep checkpoint to Note Pad with 
     assert.ok(checkpoint && checkpoint.hardware.raster.phase !== 0);
     checkPageTwo(lab, false);
     assert.ok(returned && returned.samples.some(s => s < 0) && returned.samples.some(s => s > 0));
+    const measurements = createExecutionIntervals(() => lab.clock);
     for (const normal of [true, false]) {
       lab.restore(checkpoint);
+      assert.equal(measurements.update(false).marker, undefined);
+      measurements.mark();
       const samples: number[] = [], listen = (sample: number) => { samples.push(Math.fround(sample)); };
       let pc = lab.board!.cpu.snapshot().pc, now = 0, batch: () => void;
       const run = createExecutionController({
@@ -130,7 +134,7 @@ test("Normal and Unlimited replay the same mid-beep checkpoint to Note Pad with 
         canStep: () => true, pauseBeforeStep: () => pc === 0x013c1e, batchSize: 10_000,
         schedule(callback) { batch = callback; return () => {}; }, onChange() {},
       });
-      if (normal) run.setPacing(createClockPacing({ ticks: () => run.steps, hertz: macViaHz, now: () => now }));
+      if (normal) run.setPacing(createClockPacing({ ticks: () => lab.clock.ticks, hertz: macViaHz, now: () => now }));
       run.run(); batch!();
       assert.equal(run.steps, normal ? 0 : 10_000, "only Normal waits for host time");
       while (run.running) {
@@ -138,6 +142,7 @@ test("Normal and Unlimited replay the same mid-beep checkpoint to Note Pad with 
         batch!();
       }
       assert.equal(run.error, undefined);
+      assert.deepEqual(measurements.update(false).marker, { at: 0, clocks: returned.periods });
       assert.deepEqual(lab.board!.cpu.snapshot(), returned.cpu);
       assert.deepEqual(renderMac128kScreen(lab.board!), returned.screen);
       assert.deepEqual(samples, returned.samples);

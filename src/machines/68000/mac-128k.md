@@ -1026,8 +1026,12 @@ the buffer at `$40020C`, then calculated the first 74 samples. At
 
 Choose **Halfway through the beep** and run to the stop. D3 holds the
 remaining loop count. Save a checkpoint here. Restore it, choose **Normal**,
-and run to **Return to Note Pad after the beep**. Restore the same checkpoint,
-choose **Unlimited**, and run to the same stop. The ROM raises PB7 at
+and click **Mark clock** in Execution. Run to **Return to Note Pad after the
+beep**. From the recorded laboratory checkpoint the marker reads **64,561
+VIA E periods (82.4 ms)** at the modeled 783,360 periods per second.
+Restoring a checkpoint or powering on clears the
+marker. Restore the same checkpoint, choose **Unlimited**, mark the clock
+again, and run to the same stop. Both readings agree. The ROM raises PB7 at
 `$400266` and returns to `$013C1E` with identical registers, screen pixels,
 and scanned speaker samples. Unlimited mutes browser playback, and pausing
 clears queued audio. The page stays blank. To hear the remaining samples,

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "execution-controls.html" import run_speed, sound_controls %}
+{% from "execution-controls.html" import clock_measurements, run_speed, sound_controls %}
 {% block description %}Boot a Macintosh 128K from System Disk and explore Finder with its M0110 keyboard, mouse and monochrome display.{% endblock %}
 {% block body_class %}laboratory-page{% endblock %}
 {% block head %}<script type="module" src="{{ calc_url(mac_lab_script) }}"></script>{% endblock %}
@@ -42,6 +42,7 @@
     <section class="lab-tool lab-panel-body lab-scroll lab-machine-controls" data-workspace-panel="execution" data-panel-title="Execution">
       <div class="basic-controls"><button data-run disabled>Run</button><button data-pause disabled>Pause</button><button data-step disabled>Step</button><button data-power disabled>Fresh power-on</button>
         {{ run_speed() }}{{ sound_controls() }}</div>
+      <div class="basic-controls">{{ clock_measurements() }}</div>
       <p class="basic-readout" data-execution role="status"></p>
     </section>
     <section class="lab-tool lab-tool-registers lab-panel-body lab-scroll" data-register-panel data-workspace-panel="registers" data-panel-title="Registers" data-panel-detail="Motorola 68000">

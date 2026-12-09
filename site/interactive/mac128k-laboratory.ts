@@ -11,6 +11,7 @@ import { bindMacKeyboard, commandKey } from "./mac128k-keyboard.js";
 import { queueMacButton } from "./mac128k-pointer.js";
 import { createExecutionController } from "./execution-controller.js";
 import { createExecutionSpeedControls } from "./execution-speed-controls.js";
+import { createExecutionIntervalView } from "./execution-interval-view.js";
 import { compressCheckpoint, expandCheckpoint, namedCheckpoints } from "./checkpoint-storage.js";
 import { createCheckpointView } from "./checkpoint-view.js";
 import { createScreenComparisonView } from "./screen-comparison-view.js";
@@ -144,10 +145,11 @@ function mount(root: HTMLElement): void {
     onChange: refresh,
   });
   execution.setDelay(1);
-  // The board advances one VIA E period per execution boundary. Run pacing uses elapsed periods.
+  const clock = () => session.clock;
+  const clockUnit = "VIA E periods";
+  const intervals = createExecutionIntervalView(root, clock, clockUnit, macViaHz);
   const speed = createExecutionSpeedControls(root, {
-    unit: "VIA E periods", clock: () => ({ ticks: execution.steps, hertz: macViaHz }),
-    setPacing: execution.setPacing, changed: refresh,
+    unit: clockUnit, clock, setPacing: execution.setPacing, changed: refresh,
   });
   const pixels = createMacPixelInspector(root, (x, y) => {
     pixelWatch = watchMacPixel(session.board!, x, y);
@@ -196,6 +198,7 @@ function mount(root: HTMLElement): void {
     const running = execution.running, paused = !running && !loading && !checkpoints.busy;
     const unavailable = !session.board || loading || checkpoints.busy;
     speed.refresh(unavailable);
+    intervals.refresh({ running, unavailable });
     sound.refresh({ running, normal: speed.normal, unavailable });
     run.disabled = !paused || !session.board || !!execution.error;
     step.disabled = runTo.disabled = run.disabled;

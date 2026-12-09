@@ -1,4 +1,5 @@
-import { periodsSinceMacBlank } from "../../src/machines/68000/mac-128k/timing.js";
+import { macViaHz, periodsSinceMacBlank } from "../../src/machines/68000/mac-128k/timing.js";
+import { InstructionClock } from "../../src/machines/instruction-clock.js";
 import { checkUnsigned } from "../../src/components/validation.js";
 import { Mac400kDisk } from "../../src/components/devices/mac-400k-disk.js";
 import { powerOnMac128k, stepMac128k, type Mac128k, type MacSoundObserver } from "../../src/machines/68000/mac-128k/board.js";
@@ -29,6 +30,8 @@ export class Mac128kSession {
   rom?: RomFile;
   disk?: { readonly name: string; readonly medium: Mac400kDisk };
   board?: Mac128k;
+  /** VIA E periods elapsed since the last power-on or checkpoint restore. */
+  clock = new InstructionClock(undefined, macViaHz);
   pointer = idlePointer();
   events = new MacEventDelivery();
 
@@ -36,6 +39,7 @@ export class Mac128kSession {
     if (!this.rom) throw new Error("Load the Macintosh ROM first.");
     this.board = powerOnMac128k(this.rom.image).machine;
     if (this.disk) this.board.iwm.insert(this.disk.medium);
+    this.clock = new InstructionClock(undefined, macViaHz);
     this.pointer = idlePointer();
     this.events = new MacEventDelivery();
   }
@@ -54,6 +58,7 @@ export class Mac128kSession {
   step(onDataRead?: DataReadObserver, onSound?: MacSoundObserver) {
     const board = this.board!;
     if (this.pointer.target || this.pointer.edges.length) advanceMacPointer(board, this.pointer, periodsSinceMacBlank(board.raster));
+    this.clock.advance(1); // The board ticks the raster and VIA before sampling interrupts.
     const record = stepMac128k(board, onDataRead, onSound);
     if (record.outcome === "halted") throw new Error(`The 68000 halted at $${record.after.pc.toString(16).toUpperCase()}.`);
     this.events.observe(board, record);
@@ -77,6 +82,7 @@ export class Mac128kSession {
     }
     this.disk = board.iwm.disk ? { name: state.diskName!, medium: board.iwm.disk } : undefined;
     this.board = board;
+    this.clock = new InstructionClock(undefined, macViaHz);
     this.pointer = structuredClone(state.pointer);
     this.events = new MacEventDelivery();
   }
