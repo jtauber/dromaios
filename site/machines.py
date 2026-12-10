@@ -19,6 +19,26 @@ MACHINES = {
 }
 
 
+def mac_toolbox_traps(source):
+    """Read the canonical inline words. Bit 10 selects the auto-pop form at execution."""
+    header = "| Toolbox trap | Inline opcode | Purpose |"
+    if source.count(header) != 1:
+        raise ValueError("The Macintosh chapter needs one Toolbox trap catalogue.")
+    rows = source.split(header)[1].split("\n\n", 1)[0].splitlines()
+    if len(rows) < 3 or rows[:2] != ["", "| --- | --- | --- |"]:
+        raise ValueError("The Toolbox trap catalogue needs a header and at least one entry.")
+    traps = {}
+    for row in rows[2:]:
+        match = re.fullmatch(r"\| `(_[A-Za-z][A-Za-z0-9]*)` \| `\$(A[89AB][0-9A-F]{2})` \| ([^|]+) \|", row)
+        if not match:
+            raise ValueError(f"Invalid Toolbox trap or inline opcode: {row}")
+        name, word = match[1], int(match[2], 16)
+        if word in traps or name in traps.values():
+            raise ValueError(f"Duplicate Toolbox trap: {row}")
+        traps[word] = name
+    return list(traps.items())
+
+
 def mac_lab_stops(source):
     """Walkthrough tables identify stops by their instruction and link to optional disk resources."""
     header = "| Laboratory stop | Code | Address | Instruction bytes | When | What to inspect |"

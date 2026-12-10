@@ -13,7 +13,7 @@ from markdown import Markdown
 from check import check_site
 from diagrams import state_diagram
 from rendering import CHAPTERS, REPOSITORY, ChapterRendering, chapter_link, github_slug
-from machines import ALTAIR, APPLE2, COCO, MAC128K, MACHINES, mac_lab_stops, media_record, rom_container_record
+from machines import ALTAIR, APPLE2, COCO, MAC128K, MACHINES, mac_lab_stops, mac_toolbox_traps, media_record, rom_container_record
 from lessons import BASIC_LESSONS
 from lesson_rendering import basic_lesson_catalogue, lesson_markdown
 from apple2_rom import APPLE2_ROM, rom_annotations, explorer_catalogue, dos_walkthroughs
@@ -41,6 +41,14 @@ class CpuBlocks(HTMLParser):
 
 
 class PublishingTests(unittest.TestCase):
+    def test_toolbox_catalogue_publishes_distinct_inline_words(self):
+        source = MAC128K.read_text()
+        traps = dict(mac_toolbox_traps(source))
+        self.assertEqual((traps[0xA9C8], traps[0xA970]), ("_SysBeep", "_GetNextEvent"))
+        for invalid in ("$AD70", "$A070", "$A9C8"):
+            with self.subTest(word=invalid), self.assertRaises(ValueError):
+                mac_toolbox_traps(source.replace("| `$A970` |", f"| `{invalid}` |"))
+
     def test_macintosh_walkthroughs_publish_application_and_row_conditions(self):
         chapter = MAC128K.read_text()
         stops = {stop["label"]: stop for stop in mac_lab_stops(chapter)}

@@ -19,6 +19,7 @@
 {% block main %}
 <main id="main" class="laboratory" data-mac-laboratory>
   <script type="application/json" data-mac-opcodes>{{ mac_opcodes | tojson }}</script>
+  <script type="application/json" data-mac-toolbox>{{ mac_toolbox | tojson }}</script>
   <script type="application/json" data-mac-stops>{{ mac_stops | tojson }}</script>
   <noscript><p>Enable JavaScript to run the Macintosh. <a href="{{ calc_url(mac_url) }}">Read the machine guide</a>.</p></noscript>
   <div class="workspace-scroll"><div class="workspace-dock" data-workspace-root aria-label="Macintosh laboratory workspace"></div></div>

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { inspectMacWindows } from "../../../site/interactive/mac128k-inspection.js";
+import { inspectMacWindows, macStorage } from "../../../site/interactive/mac128k-inspection.js";
+import { createInstructionDebugger } from "../../../site/interactive/instruction-debugger.js";
 import { createMacEventStops, macEventCondition } from "../../../site/interactive/mac128k-event-stops.js";
 import { queueMacButton } from "../../../site/interactive/mac128k-pointer.js";
 import type { Mac128kSession } from "../../../site/interactive/mac128k-session.js";
@@ -12,6 +13,23 @@ test("Finder keyboard and mouse gestures from desktop and two-window checkpoints
   const lab = bootToFinder(await originalFirmware(), "system1.img", systemDisk());
   advance(lab, 400_000);
   const desktop = lab.capture();
+  await t.test("Step out of Finder's $AD70 auto-pop event trap returns directly to $006570", () => {
+    const board = lab.board!, debug = createInstructionDebugger(100_000);
+    reach(lab, 0x656c);
+    const stub = lab.step();
+    assert.deepEqual([stub.after.pc, macSession(board).long(stub.after.a7)], [0xdcfc, 0x6570]);
+    const record = lab.step(), frame = lab.calls.frames.at(-1)!;
+    assert.deepEqual(record.instruction?.bytes, [0xad, 0x70]);
+    assert.deepEqual([frame.call.trapOpcode, frame.call.entry, frame.call.returnPc], [0xad70, 0x401018, 0x6570]);
+    lab.calls.stepOut(board, debug, frame);
+    let cpu = record.after;
+    while (!debug.beforeStep(() => macStorage(cpu.pc, board.via.overlay()))) {
+      cpu = lab.step().after; debug.observeBoundary();
+    }
+    assert.deepEqual([debug.stop?.kind, cpu.pc], ["out", 0x6570]);
+    assert.deepEqual(lab.step().instruction?.bytes, [0x1e, 0x1f]);
+  });
+  lab.restore(desktop);
   await t.test("Command-I delivers its keyDown before Finder opens Get Info", () => {
     click(lab, 471, 45); advance(lab, 400_000);
     lab.board!.via.setKey(0x6f, true);

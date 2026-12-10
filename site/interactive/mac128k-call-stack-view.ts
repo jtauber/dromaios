@@ -1,8 +1,8 @@
-import type { MacFrame } from "./mac128k-call-stack.js";
+import { macCallLabel, type MacFrame } from "./mac128k-call-stack.js";
 import { hex } from "./hex.js";
 
 /** Keep the same invocation selected while younger calls enter and return. */
-export function macCallStackView(panel: HTMLElement) {
+export function macCallStackView(panel: HTMLElement, toolbox: ReadonlyMap<number, string>) {
   const body = panel.querySelector("tbody")!, table = panel.querySelector("table")!;
   const status = panel.querySelector<HTMLElement>("[data-call-stack-status]")!;
   let choice: MacFrame | undefined, selected: MacFrame | undefined;
@@ -25,7 +25,7 @@ export function macCallStackView(panel: HTMLElement) {
         const row = body.insertRow(), label = document.createElement("label"), radio = document.createElement("input");
         radio.type = "radio"; radio.name = "mac-call-frame"; radio.checked = selected === frame;
         radio.onchange = () => { choice = selected = frame; };
-        label.append(radio, " " + frame.call.name); row.insertCell().append(label);
+        label.append(radio, " " + macCallLabel(frame.call, toolbox)); row.insertCell().append(label);
         for (const address of [frame.call.caller, frame.call.entry, frame.call.returnPc]) {
           row.insertCell().textContent = "$" + hex(address, 6);
         }

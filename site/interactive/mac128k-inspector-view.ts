@@ -57,7 +57,8 @@ export function macWindows(panel: HTMLElement, browseRam: (address: number) => v
   };
 }
 
-export function macDisassembly(panel: HTMLElement, names: readonly (string | null)[], stops: readonly MacLabStop[]) {
+export function macDisassembly(panel: HTMLElement, names: readonly (string | null)[], stops: readonly MacLabStop[],
+  toolbox: ReadonlyMap<number, string>) {
   const body = panel.querySelector("tbody")!, event = panel.querySelector<HTMLElement>("[data-event]")!;
   const stack = panel.querySelector<HTMLElement>("[data-stack-top]")!;
   const keyMap = panel.querySelector<HTMLElement>("[data-key-map]")!;
@@ -71,7 +72,9 @@ export function macDisassembly(panel: HTMLElement, names: readonly (string | nul
     const label = tr.insertCell(); label.textContent = stop?.label ?? ""; label.title = stop?.description ?? "";
     tr.insertCell().textContent = hex(row.address, 6);
     tr.insertCell().textContent = row.bytes.map(b => b === undefined ? "??" : hex(b, 2)).join(" ");
-    tr.insertCell().textContent = row.assembly;
+    const [high, low] = row.bytes;
+    const trap = row.complete && high !== undefined && low !== undefined ? toolbox.get((high << 8) | low) : undefined;
+    tr.insertCell().textContent = trap ?? row.assembly;
     return tr;
   }
   return (board: Mac128k, cpu: Cpu68000Snapshot, records: readonly ReturnType<typeof stepMac128k>[]) => {

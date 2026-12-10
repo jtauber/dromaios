@@ -9,6 +9,8 @@ type Boundary = ReturnType<typeof stepMac128k>;
 /** The observed entry and the continuation in the caller's address space and stack. */
 export interface MacCall {
   readonly name: string;
+  /** Older checkpoints saved only the display name. */
+  readonly trapOpcode?: number;
   readonly interrupt: boolean;
   readonly caller: number;
   readonly entry: number;
@@ -22,11 +24,13 @@ export interface MacFrame {
   status: "active" | "returned" | "lost";
 }
 
-const trapNames = new Map([[0xa9c8, "_SysBeep"], [0xa970, "_GetNextEvent"]]);
+export function macCallLabel(call: MacCall, toolbox?: ReadonlyMap<number, string>): string {
+  return call.trapOpcode === undefined ? call.name : toolbox?.get(call.trapOpcode) ?? call.name;
+}
 
 export function macCall(board: Mac128k, record: Boundary, overlay: boolean): MacCall | "unreadable" | undefined {
   const { before, after, instruction } = record;
-  let name: string, returnPc: number, stack = before.a7;
+  let name: string, trapOpcode: number | undefined, returnPc: number, stack = before.a7;
   if (record.outcome === "accepted") {
     name = `Level ${record.level} interrupt`; returnPc = record.returnPc;
   } else {
@@ -34,7 +38,7 @@ export function macCall(board: Mac128k, record: Boundary, overlay: boolean): Mac
     const bytes = instruction.bytes, op = (bytes[0]! << 8) | bytes[1]!;
     returnPc = (before.pc + bytes.length) >>> 0;
     if ((op & 0xf800) === 0xa800 && record.exception?.source === "line-a") {
-      name = trapNames.get(op & ~0x0400) ?? `Toolbox $${hex(op, 4)}`;
+      trapOpcode = op; name = `Toolbox $${hex(op, 4)}`;
       if (op & 0x0400) {
         // Auto-pop glue returns directly to its caller, including across a RAM mirror.
         const high = macRamOffset(board, stack, 2), low = macRamOffset(board, stack + 2, 2);
@@ -47,7 +51,7 @@ export function macCall(board: Mac128k, record: Boundary, overlay: boolean): Mac
     else if ((op & 0xff00) === 0x6100) name = "BSR";
     else return;
   }
-  return { name, interrupt: record.outcome === "accepted", caller: before.pc, entry: after.pc,
+  return { name, ...(trapOpcode !== undefined && { trapOpcode }), interrupt: record.outcome === "accepted", caller: before.pc, entry: after.pc,
     returnPc, space: macStorage(returnPc, overlay).space, stack, supervisor: before.flags.s };
 }
 
@@ -74,7 +78,17 @@ export class MacCallStack {
         || !["ram", "rom", "unavailable"].includes(call.space) || typeof call.supervisor !== "boolean"
         || typeof call.interrupt !== "boolean") throw new TypeError("Invalid Macintosh call frame.");
       for (const value of [call.caller, call.entry, call.returnPc, call.stack]) checkUnsigned("Call frame address", value, 0xffffffff);
-      this.#push({ ...call });
+      // Older unnamed frames kept the exact word in their label. Named ones kept only the routine name.
+      const restored = { ...call };
+      if (restored.trapOpcode === undefined) {
+        const savedWord = /^Toolbox \$(A[89A-F][0-9A-F]{2})$/.exec(call.name);
+        if (savedWord) restored.trapOpcode = parseInt(savedWord[1]!, 16);
+      }
+      if (restored.trapOpcode !== undefined) {
+        checkUnsigned("Toolbox trap opcode", restored.trapOpcode, 0xafff);
+        if (restored.trapOpcode < 0xa800 || call.interrupt) throw new TypeError("Invalid Toolbox trap frame.");
+      }
+      this.#push(restored);
     }
   }
 
@@ -105,11 +119,12 @@ export class MacCallStack {
     this.#indexReturns();
   }
 
-  stepOut(board: Mac128k, debug: ReturnType<typeof createInstructionDebugger>, frame: MacFrame): void {
+  stepOut(board: Mac128k, debug: ReturnType<typeof createInstructionDebugger>, frame: MacFrame, toolbox?: ReadonlyMap<number, string>): void {
     if (!this.#frames.includes(frame)) throw new Error("Select an active Macintosh call frame.");
+    const label = macCallLabel(frame.call, toolbox);
     debug.stepUntil(macStorage(board.cpu.snapshot().pc, board.via.overlay()), at => {
-      if (frame.status === "returned") return `Returned from ${frame.call.name}`;
-      if (frame.status === "lost") debug.pause(at, `Lost the observed return from ${frame.call.name}.`);
+      if (frame.status === "returned") return `Returned from ${label}`;
+      if (frame.status === "lost") debug.pause(at, `Lost the observed return from ${label}.`);
     }, "out");
   }
 }

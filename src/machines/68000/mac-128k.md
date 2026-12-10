@@ -30,6 +30,35 @@ from reset with the mounted disk. Restoring a named checkpoint also recovers
 the drive position, pending mouse input, keyboard switches, outstanding
 keyboard transfer and position within the frame.
 
+### Toolbox trap catalogue
+
+The 68000 takes a Line-A exception when it fetches a Toolbox trap word.
+The Macintosh ROM dispatcher at `$401018` uses that word to select the
+routine. Disassembly and Call Stack take their names from this table.
+
+| Toolbox trap | Inline opcode | Purpose |
+| --- | --- | --- |
+| `_PaintRect` | `$A8A2` | Paint a rectangle with the current pen pattern. |
+| `_FillRect` | `$A8A5` | Fill a rectangle with a supplied pattern. |
+| `_MoveWindow` | `$A91B` | Move a window to a new position. |
+| `_BeginUpdate` | `$A922` | Prepare to redraw a window's update region. |
+| `_DragWindow` | `$A925` | Track a window dragged by its title bar. |
+| `_FindWindow` | `$A92C` | Identify the window and part under a point. |
+| `_CloseWindow` | `$A92D` | Remove a window from the window list. |
+| `_DrawMenuBar` | `$A937` | Draw the current menu bar. |
+| `_GetNextEvent` | `$A970` | Return the next matching event to the caller. |
+| `_InitResources` | `$A995` | Initialize the Resource Manager and open the System resource file. |
+| `_GetResource` | `$A9A0` | Look up a resource by type and ID. |
+| `_SysBeep` | `$A9C8` | Sound the system alert. |
+| `_LoadSeg` | `$A9F0` | Load a code segment and patch its jump-table entries. |
+| `_Launch` | `$A9F2` | Launch an application. |
+
+Bit 10 (`$0400`) selects the auto-pop form. Both forms call the same
+routine. An inline call such as Note Pad's `_SysBeep $A9C8` resumes at
+the following word. Finder calls a short assembly stub with `JSR`.
+Its `_GetNextEvent $AD70 (auto-pop)` returns to the address that `JSR`
+pushed. Both panels show the word the guest actually executed.
+
 ## Reset places ROM at address zero
 
 The 68000 begins by reading two big-endian longs at addresses 0 and 4. The
@@ -572,6 +601,7 @@ an interrupt or exception entry if one is due.
 | Laboratory stop | Code | Address | Instruction bytes | When | What to inspect |
 | --- | --- | --- | --- | --- | --- |
 | Post mouse event | ROM | `$400CA2` | `A0 2F` | — | The ROM calls `_PostEvent`. Step once to enter the Line-A exception handler at `$401018`. |
+| Enter Finder's event trap | RAM | `$00DCFC` | `AD 70` | Finder | Finder's event stub uses the auto-pop form of _GetNextEvent. Its caller at $00656C pushed the return address $006570. |
 | Read queued event | ROM | `$400CA4` | `10 38 01 6D` | — | Run to this return. The event queue tail at `$0150` points to the new record. For the press at (471,45), expect kind 1 (mouseDown) at +6, the tick at +12, and vertical 45 and horizontal 471 at +16 and +18. |
 | Count the click | RAM | `$0065F0` | `67 06` | Finder | Step the BEQ. The first press branches to `$0065F8` to set the count to one. A second press close enough in time and position falls through to `$0065F2` to increment it. |
 | Count a second press | RAM | `$0065F2` | `52 6D FF 2A` | Finder | Arm this stop before double-clicking. Both presses reach Finder without a pause between them. The preceding BEQ has fallen through. Step to increment the count from one to two. |
@@ -601,6 +631,12 @@ delivered event even when an idle poll has overwritten the bytes in RAM.
 [Apple’s EventRecord layout](https://macrewind.com/techpubs/mac-toolbox/the-event-record/)
 
 ### Follow the click into Finder
+
+To inspect an event poll, restore **Finder desktop** and run to **Enter
+Finder's event trap**. Disassembly shows `_GetNextEvent $AD70 (auto-pop)`
+at `$00DCFC`. Choose **Step** to enter the dispatcher, then select that
+trap in **Call Stack** and choose **Step out**. Finder resumes at
+`$006570`, where `MOVE.B (A7)+,D7` reads the Boolean result.
 
 Restore **Finder desktop** before each trial. Select **Count the click**,
 choose **Run to stop**, and click System Disk once at (471,45). At

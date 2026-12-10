@@ -5,7 +5,8 @@ import { create68000Mac128k } from "../../src/machines/generated/68000/mac-128k.
 import { createInstructionDebugger } from "../../site/interactive/instruction-debugger.js";
 import { macStorage } from "../../site/interactive/mac128k-inspection.js";
 import { stepOverMac128k } from "../../site/interactive/mac128k-step-over.js";
-import { MacCallStack } from "../../site/interactive/mac128k-call-stack.js";
+import { MacCallStack, macCallLabel } from "../../site/interactive/mac128k-call-stack.js";
+import { macToolboxLabels } from "../../site/interactive/mac128k-toolbox.js";
 
 function machine(ssp = 0x1000) {
   const initial = create68000Mac128k({ firmware: null }).snapshot();
@@ -109,7 +110,15 @@ test("a glue call and its auto-pop trap return together, and saved frame history
   words(0x28, 0, 0x300); words(0x300, 0x5c8f, 0x4e75);
   step(); step();
   const frames = [...calls.frames], saved = new MacCallStack(calls.snapshot());
-  assert.deepEqual(frames.map(f => [f.call.name, f.call.returnPc]), [["BSR", 0x202], ["_SysBeep", 0x202]]);
+  const toolbox = macToolboxLabels([[0xa9c8, "_SysBeep"]]);
+  assert.deepEqual(frames.map(f => [macCallLabel(f.call, toolbox), f.call.returnPc]), [["BSR", 0x202], ["_SysBeep $ADC8 (auto-pop)", 0x202]]);
+  assert.equal(saved.frames[1]!.call.trapOpcode, 0xadc8);
+  assert.equal(macCallLabel(saved.frames[1]!.call), "Toolbox $ADC8");
+  const { trapOpcode, ...legacy } = saved.frames[1]!.call;
+  const older = new MacCallStack([{ ...legacy, name: "_SysBeep" }]);
+  assert.equal(macCallLabel(older.frames[0]!.call, toolbox), "_SysBeep", "old saves have no recorded opcode");
+  const savedWord = new MacCallStack([{ ...legacy, name: "Toolbox $AD25" }]);
+  assert.equal(macCallLabel(savedWord.frames[0]!.call, macToolboxLabels([[0xa925, "_DragWindow"]])), "_DragWindow $AD25 (auto-pop)");
   step(); step();
   assert.deepEqual(frames.map(f => f.status), ["returned", "returned"]);
   assert.equal(calls.frames.length, 0);

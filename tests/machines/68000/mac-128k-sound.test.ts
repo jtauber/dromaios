@@ -87,7 +87,7 @@ function replayBeep(lab: Mac128kSession, start: MacCheckpoint, action: "over" | 
     stepOverMac128k(board, debug, () => record);
   } else if (action === "out") {
     assert.deepEqual([cpu.pc, cpu.d3], [0x40025c, 5]);
-    const frame = lab.calls.frames.find(frame => frame.call.name === "_SysBeep" && frame.call.caller === 0x013c1c);
+    const frame = lab.calls.frames.find(frame => frame.call.trapOpcode === 0xa9c8 && frame.call.caller === 0x013c1c);
     assert.ok(frame);
     assert.equal(frame.call.returnPc, 0x013c1e);
     lab.calls.stepOut(board, debug, frame);
