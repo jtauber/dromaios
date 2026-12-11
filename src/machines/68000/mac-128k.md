@@ -59,6 +59,12 @@ the following word. Finder calls a short assembly stub with `JSR`.
 Its `_GetNextEvent $AD70 (auto-pop)` returns to the address that `JSR`
 pushed. Both panels show the word the guest actually executed.
 
+In Disassembly, choose a routine under **Stop on this Toolbox trap** and
+choose **Run**. Execution pauses at the caller with the trap word still
+at the program counter. Either form of the routine triggers the same stop.
+Restoring a checkpoint keeps the selection. **Run** continues through this
+call and stops at the next matching call. Choose **Off** to clear the stop.
+
 ## Reset places ROM at address zero
 
 The 68000 begins by reading two big-endian longs at addresses 0 and 4. The
@@ -632,11 +638,13 @@ delivered event even when an idle poll has overwritten the bytes in RAM.
 
 ### Follow the click into Finder
 
-To inspect an event poll, restore **Finder desktop** and run to **Enter
-Finder's event trap**. Disassembly shows `_GetNextEvent $AD70 (auto-pop)`
+To inspect an event poll, select **_GetNextEvent** under **Stop on this
+Toolbox trap**, restore **Finder desktop**, and choose **Run**.
+Disassembly shows `_GetNextEvent $AD70 (auto-pop)`
 at `$00DCFC`. Choose **Step** to enter the dispatcher, then select that
 trap in **Call Stack** and choose **Step out**. Finder resumes at
-`$006570`, where `MOVE.B (A7)+,D7` reads the Boolean result.
+`$006570`, where `MOVE.B (A7)+,D7` reads the Boolean result. Switch
+the trap stop to **Off** before following the mouse click.
 
 Restore **Finder desktop** before each trial. Select **Count the click**,
 choose **Run to stop**, and click System Disk once at (471,45). At
@@ -1044,8 +1052,10 @@ The original page on disk still contains 256 zero bytes.
 
 In the laboratory, open Note Pad on the write-protected System Disk, turn
 to the blank second page and click in the text area. Enable **Sound** in
-Execution. Choose **Request the Note Pad beep**, run to the stop and press
-H once. At the trap, the word on the stack requests a ten-tick beep.
+Execution. In Disassembly, select **_SysBeep** under **Stop on this
+Toolbox trap**, choose **Run**, and press H once. Note Pad stops at
+`$013C1C` before executing `_SysBeep $A9C8`. The word on the stack
+requests a ten-tick beep.
 Release the key. Run to **Write a beep sample** and follow RAM $01FD00
 in Memory. Step to see the ROM write `$FA`. The next two stores put
 `$BD` and `$43` two bytes apart. The intervening bytes still control the drive.

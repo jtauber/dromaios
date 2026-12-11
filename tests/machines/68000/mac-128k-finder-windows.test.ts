@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { inspectMacWindows, macStorage } from "../../../site/interactive/mac128k-inspection.js";
 import { createInstructionDebugger } from "../../../site/interactive/instruction-debugger.js";
+import { macToolboxBreakpoint, macToolboxLabels } from "../../../site/interactive/mac128k-toolbox.js";
 import { createMacEventStops, macEventCondition } from "../../../site/interactive/mac128k-event-stops.js";
 import { queueMacButton } from "../../../site/interactive/mac128k-pointer.js";
 import type { Mac128kSession } from "../../../site/interactive/mac128k-session.js";
@@ -13,17 +14,25 @@ test("Finder keyboard and mouse gestures from desktop and two-window checkpoints
   const lab = bootToFinder(await originalFirmware(), "system1.img", systemDisk());
   advance(lab, 400_000);
   const desktop = lab.capture();
-  await t.test("Step out of Finder's $AD70 auto-pop event trap returns directly to $006570", () => {
+  await t.test("the armed _GetNextEvent stop survives desktop restore and Step out returns to Finder", () => {
+    const toolbox = macToolboxLabels([[0xa970, "_GetNextEvent"]]);
+    const breakpoint = macToolboxBreakpoint(0xa970, toolbox, () => lab.board!);
+    lab.restore(desktop);
     const board = lab.board!, debug = createInstructionDebugger(100_000);
-    reach(lab, 0x656c);
-    const stub = lab.step();
-    assert.deepEqual([stub.after.pc, macSession(board).long(stub.after.a7)], [0xdcfc, 0x6570]);
+    let cpu = board.cpu.snapshot();
+    const location = () => macStorage(cpu.pc, board.via.overlay());
+    for (let i = 0; !debug.beforeStep(location, breakpoint); i++) {
+      assert.ok(i < 100_000, "Finder must call _GetNextEvent");
+      cpu = lab.step().after;
+    }
+    assert.deepEqual(debug.stop, { kind: "breakpoint", location: { space: "ram", address: 0xdcfc }, detail: "_GetNextEvent $AD70 (auto-pop)" });
+    assert.equal(macSession(board).long(cpu.a7), 0x6570);
     const record = lab.step(), frame = lab.calls.frames.at(-1)!;
     assert.deepEqual(record.instruction?.bytes, [0xad, 0x70]);
     assert.deepEqual([frame.call.trapOpcode, frame.call.entry, frame.call.returnPc], [0xad70, 0x401018, 0x6570]);
-    lab.calls.stepOut(board, debug, frame);
-    let cpu = record.after;
-    while (!debug.beforeStep(() => macStorage(cpu.pc, board.via.overlay()))) {
+    lab.calls.stepOut(board, debug, frame, toolbox);
+    cpu = record.after;
+    while (!debug.beforeStep(location, breakpoint)) {
       cpu = lab.step().after; debug.observeBoundary();
     }
     assert.deepEqual([debug.stop?.kind, cpu.pc], ["out", 0x6570]);

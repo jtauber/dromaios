@@ -21,7 +21,7 @@ import { mountWorkspaceControls } from "./workspace/controls.js";
 import { createInstructionDebugger } from "./instruction-debugger.js";
 import { stepOverMac128k } from "./mac128k-step-over.js";
 import { macCallStackView } from "./mac128k-call-stack-view.js";
-import { macToolboxLabels } from "./mac128k-toolbox.js";
+import { macToolboxBreakpoint, macToolboxLabels } from "./mac128k-toolbox.js";
 import { expand68000Names } from "./68000-disassembly.js";
 import { macDisassembly, macRegisters, macWindows } from "./mac128k-inspector-view.js";
 import { macEventView } from "./mac128k-event-view.js";
@@ -65,7 +65,14 @@ function mount(root: HTMLElement): void {
   const debug = createInstructionDebugger(), stops: MacLabStop[] = JSON.parse(at("mac-stops").textContent!);
   const showRegisters = macRegisters(at("register-panel"));
   const names = expand68000Names(JSON.parse(at("mac-opcodes").textContent!));
-  const toolbox = macToolboxLabels(JSON.parse(at("mac-toolbox").textContent!));
+  const trapEntries: [number, string][] = JSON.parse(at("mac-toolbox").textContent!);
+  const toolbox = macToolboxLabels(trapEntries);
+  const trapStop = at<HTMLSelectElement>("trap-stop");
+  for (const [inline, name] of trapEntries) trapStop.add(new Option(name, String(inline)));
+  let trapBreakpoint: ReturnType<typeof macToolboxBreakpoint> | undefined;
+  trapStop.onchange = () => {
+    trapBreakpoint = trapStop.value ? macToolboxBreakpoint(Number(trapStop.value), toolbox, () => session.board!) : undefined;
+  };
   const showCode = macDisassembly(at("code-panel"), names, stops, toolbox);
   const raster = at("raster");
   const chooseStop = at<HTMLSelectElement>("rom-stop"), runTo = button("run-to");
@@ -145,7 +152,7 @@ function mount(root: HTMLElement): void {
       }
       return latest;
     },
-    canStep: () => !!session.board, pauseBeforeStep: () => debug.beforeStep(location),
+    canStep: () => !!session.board, pauseBeforeStep: () => debug.beforeStep(location, trapBreakpoint),
     batchSize: 10_000, batchTimeMs: 16,
     schedule(callback, ms) { const id = window.setTimeout(callback, ms); return () => clearTimeout(id); },
     onChange: refresh,
@@ -210,7 +217,7 @@ function mount(root: HTMLElement): void {
     step.disabled = over.disabled = runTo.disabled = run.disabled;
     calls.refresh(session.calls.frames, paused);
     out.disabled = run.disabled || !calls.selected;
-    chooseStop.disabled = !paused;
+    chooseStop.disabled = trapStop.disabled = !paused;
     resourceLink.disabled = !paused || !session.disk;
     pause.disabled = !running;
     power.disabled = !paused || !session.rom;
@@ -226,6 +233,7 @@ function mount(root: HTMLElement): void {
     if (running && debug.request === "out") status.textContent = "Stepping out…";
     if (running && pixelWatch) status.textContent = `Waiting for pixel (${pixelWatch.x},${pixelWatch.y}) to change…`;
     const stop = debug.stop;
+    if (stop?.kind === "breakpoint") status.textContent = `Stopped before ${stop.detail} · $${hex(stop.location.address, 6)}`;
     if (stop?.kind === "target") {
       status.textContent = `Stopped at ${runTarget.label} · $${hex(stop.location.address, 6)}`;
     }

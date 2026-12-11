@@ -6,7 +6,7 @@ import { createInstructionDebugger } from "../../site/interactive/instruction-de
 import { macStorage } from "../../site/interactive/mac128k-inspection.js";
 import { stepOverMac128k } from "../../site/interactive/mac128k-step-over.js";
 import { MacCallStack, macCallLabel } from "../../site/interactive/mac128k-call-stack.js";
-import { macToolboxLabels } from "../../site/interactive/mac128k-toolbox.js";
+import { macToolboxBreakpoint, macToolboxLabels } from "../../site/interactive/mac128k-toolbox.js";
 
 function machine(ssp = 0x1000) {
   const initial = create68000Mac128k({ firmware: null }).snapshot();
@@ -52,6 +52,27 @@ test("an inline Toolbox routine can consume its argument and jump back to the ca
   lab.words(0x300, 0x508f, 0x4ef8, 0x0202); // ADDQ.L #8,A7 skips frame and argument, JMP $202.
   assert.deepEqual(lab.over(), { visited: [0x200, 0x300, 0x302], pc: 0x202, stop: "over" });
   assert.equal(lab.board.cpu.snapshot().a7, 0x1002);
+});
+
+test("a Toolbox stop ignores operand bytes and Run crosses the hit to catch the other form", () => {
+  const { board, words, debug, step } = machine();
+  words(0x200, 0x303c, 0xa9c8, 0xa9c8, 0xadc8); // MOVE.W #$A9C8,D0, inline call, auto-pop call.
+  words(0x28, 0, 0x300);
+  words(0x300, 0x5c8f, 0x4ef8, 0x0206); // Discard the Line-A frame and jump to the second call.
+  const labels = macToolboxLabels([[0xa9c8, "_SysBeep"]]);
+  const breakpoint = macToolboxBreakpoint(0xa9c8, labels, () => board);
+  const location = () => macStorage(board.cpu.snapshot().pc, board.via.overlay());
+  for (const [pc, label, steps] of [[0x204, "_SysBeep $A9C8", 1], [0x206, "_SysBeep $ADC8 (auto-pop)", 3]] as const) {
+    debug.run(location());
+    for (let i = 0; i < steps; i++) {
+      assert.equal(debug.beforeStep(location, breakpoint), false);
+      step();
+    }
+    assert.ok(debug.beforeStep(location, breakpoint));
+    assert.deepEqual(debug.stop, { kind: "breakpoint", location: { space: "ram", address: pc }, detail: label });
+  }
+  words(0x220, 0xa970, 0xa1c8); // A different Toolbox routine and a non-Toolbox Line-A word.
+  for (const pc of [0x205, 0x220, 0x222, 0x900000]) assert.equal(breakpoint(macStorage(pc, false)), undefined);
 });
 
 test("an auto-pop Toolbox trap follows the glue caller's full PC across a RAM mirror", () => {

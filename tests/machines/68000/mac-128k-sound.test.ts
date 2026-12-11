@@ -8,6 +8,7 @@ import { createExecutionIntervals } from "../../../site/interactive/execution-in
 import { createInstructionDebugger } from "../../../site/interactive/instruction-debugger.js";
 import { macStopMatches, macStorage } from "../../../site/interactive/mac128k-inspection.js";
 import { stepOverMac128k } from "../../../site/interactive/mac128k-step-over.js";
+import { macToolboxBreakpoint, macToolboxLabels } from "../../../site/interactive/mac128k-toolbox.js";
 import { create68000Mac128k } from "../../../src/machines/generated/68000/mac-128k.js";
 import { restoreMac128k } from "../../../src/machines/68000/mac-128k/checkpoint.js";
 import type { Mac128kSession, MacCheckpoint } from "../../../site/interactive/mac128k-session.js";
@@ -76,6 +77,9 @@ test("CA1 rises after 342 visible lines, then every 370 sound samples, including
   assert.deepEqual(board.raster.snapshot(), { line: 342, phase: 6 });
 });
 
+const stopOnBeep = (lab: Mac128kSession) =>
+  macToolboxBreakpoint(0xa9c8, macToolboxLabels([[0xa9c8, "_SysBeep"]]), () => lab.board!);
+
 function replayBeep(lab: Mac128kSession, start: MacCheckpoint, action: "over" | "out" | "target") {
   lab.restore(start);
   const board = lab.board!, debug = createInstructionDebugger(200_000);
@@ -98,7 +102,8 @@ function replayBeep(lab: Mac128kSession, start: MacCheckpoint, action: "over" | 
   }
   const samples: number[] = [];
   const listen = (sample: number) => { samples.push(Math.fround(sample)); };
-  while (!debug.beforeStep(location)) {
+  const breakpoint = action === "over" ? stopOnBeep(lab) : undefined;
+  while (!debug.beforeStep(location, breakpoint)) {
     record = lab.step(undefined, listen); cpu = record.after; debug.observeBoundary();
     if (record.outcome === "accepted") interrupts++;
   }
@@ -125,10 +130,14 @@ test("Step over and Step out match the named _SysBeep return, including paced re
       else assert.equal(sample, 0);
     };
     via.setKey(9, true); // H on the M0110.
+    const debug = createInstructionDebugger(), breakpoint = stopOnBeep(lab);
     const steps = 165_000;
     for (let i = 0; i < steps; i++) {
       const { before, after, accesses } = lab.step(undefined, listen);
-      if (after.pc === driver + 0x3ae && !trap) {
+      if (!trap && debug.beforeStep(macStorage(after.pc, via.overlay()), breakpoint)) {
+        assert.deepEqual(debug.stop, { kind: "breakpoint", location: { space: "ram", address: 0x013c1c }, detail: "_SysBeep $A9C8" });
+        assert.equal(word(after.a7), 10);
+        assert.equal(via.speakerEnabled(), false);
         via.setKey(9, false); // Release H at the trap, as in the laboratory walkthrough.
         trap = lab.capture();
       }
