@@ -132,6 +132,7 @@ class PublishingTests(unittest.TestCase):
             ("Paint the top of the desktop", "rom", 0x40BC76, [0xA8, 0xA2], "Finder"),
             ("Draw a menu title", "rom", 0x40C91C, [0xA8, 0x84], "Finder"),
             ("Draw an icon label", "rom", 0x40F7C8, [0xA8, 0x85], "Finder"),
+            ("Compare the menu bars", "ram", 0x00E2B0, [0x48, 0x6D, 0x01, 0x5A], "Finder"),
             ("Draw a window title", "ram", 0x0114B2, [0xA8, 0x84], "Finder"),
             ("Draw a window count", "ram", 0x009720, [0xA8, 0x84], "Finder"),
             ("Copy the icon bits", "ram", 0x00CD82, [0xA8, 0xEC], "Finder"),
@@ -156,6 +157,15 @@ class PublishingTests(unittest.TestCase):
             stop = stops[label]
             self.assertEqual((stop["address"], stop["application"]), (pc, "Finder"))
             self.assertEqual(stop["resource"], dict(file="System", type="FONT", id=12, offset=offset, glyph=0x46))
+        for label, pc, opcode, register, address in [
+            ("Read the Geneva 2", 0x406478, [0x20, 0x14], "a4", 0x013156),
+            ("Thicken the 2", 0x4064D2, [0x81, 0x98], "a0", 0x01966C),
+            ("Draw the bold 2", 0x4075BA, [0x81, 0x55], "a5", 0x01B240),
+        ]:
+            stop = stops[label]
+            self.assertEqual((stop["address"], stop["instruction"], stop["application"]), (pc, opcode, "Finder"))
+            self.assertEqual(stop["pointer"], dict(register=register, address=address))
+            self.assertEqual(stop["resource"], dict(file="System", type="FONT", id=393, offset=0x159, glyph=0x32))
         with self.assertRaisesRegex(ValueError, "disk resource"):
             mac_lab_stops(chapter.replace("FONT 12 +$01CC", "CODE 12 +$01CC"))
         self.assertEqual(stops["Receive the close-box press"]["ramWord"], dict(address=0x19B66, value=1))

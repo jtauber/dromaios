@@ -10,8 +10,10 @@ import type { Mac128kSession } from "../../../site/interactive/mac128k-session.j
 import { advance, bootToFinder, click, reach, verifyFindWindow } from "./mac-128k-lab.js";
 import { verifyFolderDrag } from "./mac-128k-finder-drag.js";
 import { macSession, originalFirmware, systemDisk, systemMedia } from "./mac-128k-session.js";
-import { compareResidentResource } from "../../../site/interactive/mac-resources.js";
+import { compareResidentResource, inspectMacResources } from "../../../site/interactive/mac-resources.js";
+import { inspectMacFont } from "../../../site/interactive/mac-font.js";
 import { inspectMfs } from "../../../site/interactive/mfs.js";
+import { renderMac128kScreen } from "../../../src/machines/68000/mac-128k/board.js";
 
 /** Compare the recorded request with the actual handle QuickDraw dereferences in the drawing loop. */
 function openFinderWindow(lab: Mac128kSession, volume: ReturnType<typeof inspectMfs>,
@@ -109,9 +111,49 @@ test("Finder keyboard and mouse gestures from desktop and two-window checkpoints
     reach(lab, 0x40bdf2); advance(lab, 1_100_000);
     assert.equal(inspectMacWindows(lab.board!).windows[0]?.title, "Information about System Disk");
   });
+  const volume = inspectMfs(disk);
+  await t.test("QuickDraw makes the 2 in 2 items bold from the plain Geneva 9 bitmap", () => {
+    lab.restore(desktop);
+    click(lab, 471, 45, 2);
+    const draw = reach(lab, 0x9720);
+    const board = lab.board!, { word, long, pascalString } = macSession(board);
+    const pen = () => [word(0x19d08 + 50), word(0x19d08 + 48)];
+    assert.equal(pascalString(long(draw.a7)), "2 items");
+    assert.deepEqual([board.ram.read(0x19d4e), pen()], [1, [6, 12]]);
+    const before = renderMac128kScreen(board);
+    const system = volume.files.find(file => file.name === "System")!;
+    const resource = inspectMacResources(volume.readFork(system.resource)).get("FONT")!.resources.get(393)!;
+    const font = inspectMacFont(resource.payload), glyph = font.glyph(0x32);
+    assert.deepEqual([glyph.row(3).offset, ...glyph.row(3).bytes], [0x159, 0x72, 0xe7]);
+    const row = reach(lab, 0x406478, 1000, cpu => (cpu.a4 & 0xffffff) === 0x13156);
+    assert.equal(row.a4, long(0x6230) + glyph.row(3).offset - 1);
+    assert.equal(lab.step().after.d0, 0x0172e70b);
+    advance(lab, 3); // Shift, mask and OR into the temporary bitmap.
+    assert.equal(word(0x1966c), 0x70);
+
+    const bold = reach(lab, 0x4064d2, 1500, cpu => cpu.a0 === 0x1966c);
+    assert.equal(bold.d0, long(bold.a0) >>> 1);
+    assert.equal(word(0x1966c), 0x70);
+    lab.step();
+    assert.equal(word(0x1966c), 0x78);
+    const paint = reach(lab, 0x4075ba, 1500, cpu => cpu.a5 === 0x1b240);
+    assert.deepEqual([paint.d0, word(paint.a5)], [0x78, 0x4000]);
+    lab.step();
+    assert.equal(word(paint.a5), 0x4078);
+
+    reach(lab, 0x9722, 1500);
+    const after = renderMac128kScreen(board);
+    assert.deepEqual(pen(), [47, 12]);
+    assert.equal(after.filter((value, i) => value !== before[i]).length, 114);
+    for (let y = 0; y < font.height; y++) {
+      for (let x = 0; x <= glyph.width; x++) {
+        const ink = (x < glyph.width && glyph.dot(x, y).black) || (x > 0 && glyph.dot(x - 1, y).black);
+        assert.equal(after[(42 + y) * 512 + 8 + x], ink ? 0 : 255, `bold 2 at (${x},${y})`);
+      }
+    }
+  });
   lab.restore(desktop);
   assert.equal(lab.events.last, undefined);
-  const volume = inspectMfs(disk);
   openFinderWindow(lab, volume, 471, 45, "System Disk", "2 items");
   openFinderWindow(lab, volume, 46, 95, "System Folder", "6 items");
   const checkpoint = lab.capture();

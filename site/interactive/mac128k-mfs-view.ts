@@ -1,4 +1,5 @@
 import type { Mac400kDisk } from "../../src/components/devices/mac-400k-disk.js";
+import { downloadDiskImage } from "./disk-download.js";
 import { hex } from "./hex.js";
 import { inspectMfs } from "./mfs.js";
 import { createResourceBrowser } from "./mac-resource-view.js";
@@ -18,9 +19,17 @@ export function createMacMfsView(panel: HTMLElement, stack: () => MacStack | und
   const resources = createResourceBrowser(at("resources"), (start, length, reveal) => {
     offset.value = `$${hex(start, 4)}`; rangeLength = length; showRange();
     if (reveal) result.scrollIntoView({ block: "nearest" });
-  }, stack, browseRam, id => {
-    const context = stack(), entry = volume?.files[file.selectedIndex];
-    if (context && volume && entry) return compareResidentResource(context.ram, volume, entry.name, { type: "FONT", id });
+  }, stack, browseRam, {
+    resident(id) {
+      const context = stack(), entry = volume?.files[file.selectedIndex];
+      if (context && volume && entry) return compareResidentResource(context.ram, volume, entry.name, { type: "FONT", id });
+    },
+    exportFlippedDot(offset, bit) {
+      const entry = volume?.files[file.selectedIndex];
+      if (!volume || !entry || disk?.snapshot() !== image) throw new Error("Select the glyph on the current disk.");
+      const copy = volume.copyWithBitFlipped(entry.resource, offset, bit);
+      return downloadDiskImage("Macintosh-font", ".img", copy);
+    },
   });
 
   function showRange(): void {

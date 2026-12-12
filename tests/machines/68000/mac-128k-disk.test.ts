@@ -12,6 +12,7 @@ import { verifyFileGlyph } from "./mac-128k-file-glyph.js";
 import { verifyNotePad } from "./mac-128k-note-pad.js";
 import { selectSystemDisk, verifyFinderMouse } from "./mac-128k-finder.js";
 import { inspectMfs } from "../../../site/interactive/mfs.js";
+import { inspectMacFont } from "../../../site/interactive/mac-font.js";
 import { inspectMacMenu } from "../../../site/interactive/mac-menu.js";
 import { compareStackResource, inspectMacResources, locateStackResource } from "../../../site/interactive/mac-resources.js";
 import { macCall } from "../../../site/interactive/mac128k-call-stack.js";
@@ -636,7 +637,18 @@ function verifyQuickDrawText({ machine, until, step, word }: BootSession, text: 
   assert.equal(changed, dots, text);
 }
 
-function verifyFinderMenuBar(session: BootSession, disk: Uint8Array) {
+const finderDesktopHash = "95792b126abba5fccbaee03380b89461998cf84ff5c13bcfe29b4ecf304f9dad";
+
+/** Check the selected dot independently, then compare every other dot with the original screen. */
+function verifyFinderFrame(screen: Uint8Array, firstDot: "black" | "white", originalHash: string) {
+  const index = 5 * 512 + 43;
+  assert.equal(screen[index], firstDot === "black" ? 0 : 255);
+  const reference = screen.slice();
+  reference[index] = 0;
+  assert.equal(sha256(reference), originalHash);
+}
+
+function verifyFinderMenuBar(session: BootSession, disk: Uint8Array, firstDot: "black" | "white" = "black") {
   const { machine, until, step, word, long, bytes, pascalString } = session;
   until(0x40bc90); // _InitWindows fills the rounded desktop with the pattern at $0A3C.
   assert.equal(word(0x40bc90), 0xa8b4);
@@ -654,20 +666,20 @@ function verifyFinderMenuBar(session: BootSession, disk: Uint8Array) {
   assert.equal(sha256(before), "af72a7bb105df39d0dd44e6fe75cd94337fa2ce307f56865ad52b92afb8c5389");
   assert.equal(step().after.pc, 0x401018);
   for (const [title, pointer, x, endX, dots] of [
-    ["\x14", 0xe9a4, 18, 29, 63], ["File", 0x111f8, 42, 65, 84], ["Edit", 0xed9c, 78, 103, 96],
+    ["\x14", 0xe9a4, 18, 29, 63], ["File", 0x111f8, 42, 65, firstDot === "black" ? 84 : 83], ["Edit", 0xed9c, 78, 103, 96],
     ["View", 0xee14, 116, 148, 121], ["Special", 0xee6c, 161, 207, 167],
   ] as const) {
     until(0x40c91c);
     assert.equal(word(0x40c91c), 0xa884);
     assert.equal(long(machine.cpu.snapshot().a7), pointer);
     assert.equal(pascalString(pointer), title);
-    const trace = title === "File" ? () => verifyFileGlyph(session, disk) : undefined;
+    const trace = title === "File" ? () => verifyFileGlyph(session, disk, firstDot) : undefined;
     verifyQuickDrawText(session, title === "\x14" ? "⟨$14⟩" : title, pointer + 1, x, 14, endX, dots, trace);
   }
   until(0xe2b0, pc => assert.notEqual(pc, 0x40c91c, "only five menu titles"));
   const after = renderMac128kScreen(machine);
-  assert.equal(after.reduce((n, pixel, i) => n + Number(pixel !== before[i]), 0), 531);
-  assert.equal(sha256(after), "db6f6a1d0cecd3ea639a0179e4460ecaf2e284109336c3dcaeefbf12e5ad6d59");
+  assert.equal(after.reduce((n, pixel, i) => n + Number(pixel !== before[i]), 0), firstDot === "black" ? 531 : 530);
+  verifyFinderFrame(after, firstDot, "db6f6a1d0cecd3ea639a0179e4460ecaf2e284109336c3dcaeefbf12e5ad6d59");
   assert.deepEqual(after.subarray(20 * 512), before.subarray(20 * 512));
 }
 
@@ -729,7 +741,7 @@ function verifyFinderDesktop(session: BootSession) {
     }
     assert.equal(hash.digest("hex"), expected, name);
   }
-  assert.equal(sha256(screen), "95792b126abba5fccbaee03380b89461998cf84ff5c13bcfe29b4ecf304f9dad", "Finder desktop");
+  assert.equal(sha256(screen), finderDesktopHash, "Finder desktop");
 }
 
 test("the Macintosh cold-boots Finder, opens System Disk, follows M0110 shortcuts and closes Note Pad on protected media", systemMedia, async () => {
@@ -750,6 +762,24 @@ test("the Macintosh cold-boots Finder, opens System Disk, follows M0110 shortcut
   verifyFinderDesktop(session);
   verifyNotePad(session, disk);
   verifyFinderMouse(session);
+});
+
+test("flipping one bit in Chicago 12 removes just the first dot of File on a fresh Finder boot", systemMedia, async () => {
+  const original = systemDisk(), volume = inspectMfs(original);
+  const system = volume.files.find(file => file.name === "System")!;
+  const font = inspectedResource(original, "System", "FONT", 12);
+  const dot = inspectMacFont(font.payload).glyph(0x46).dot(0, 3);
+  const copy = volume.copyWithBitFlipped(system.resource, font.payloadOffset + dot.address, dot.bit);
+  const expected = Uint8Array.from(original);
+  assert.equal(original[0x15dbc], 0xbf);
+  expected[0x15dbc] = 0xbe;
+  assert.deepEqual(copy, expected);
+
+  const session = await boot(copy);
+  for (const pc of [0x1016c, 0x101c6, 0x10292, 0x102d0, 0x4e9a]) session.until(pc);
+  verifyFinderMenuBar(session, copy, "white");
+  session.until(0x6570); // First return to Finder's event loop.
+  verifyFinderFrame(renderMac128kScreen(session.machine), "white", finderDesktopHash);
 });
 
 test("Command-O opens the selected System Disk when Finder's File menu assigns O to Open", systemMedia, async () => {

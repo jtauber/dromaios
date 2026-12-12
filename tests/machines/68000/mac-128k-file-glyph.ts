@@ -6,7 +6,7 @@ import { inspectMfs } from "../../../site/interactive/mfs.js";
 import type { BootSession } from "./mac-128k-session.js";
 
 /** Enter just inside the Menu Manager's second _DrawString, before Finder has drawn File. */
-export function verifyFileGlyph({ machine, step, until, word }: BootSession, disk: Uint8Array) {
+export function verifyFileGlyph({ machine, step, until, word }: BootSession, disk: Uint8Array, firstDot: "black" | "white") {
   const volume = inspectMfs(disk), system = volume.files.find(file => file.name === "System")!;
   const resource = inspectMacResources(volume.readFork(system.resource)).get("FONT")!.resources.get(12)!;
   const font = inspectMacFont(resource.payload), glyph = font.glyph(0x46);
@@ -31,6 +31,8 @@ export function verifyFileGlyph({ machine, step, until, word }: BootSession, dis
   const left = 42 + glyph.bearing, top = 14 - font.ascent;
   assert.deepEqual([left, top, glyph.width, font.height], [43, 2, 5, 15]);
   const pixel = () => inspectMacPixel(machine, 43, 5);
+  const original = firstDot === "black";
+  const screenByte = original ? 0x1f : 0x0f;
   for (let y = 0; y < font.height; y++) {
     // The aligned longword includes parts of neighbouring glyphs. Only five bits survive.
     const start = glyph.row(y).offset - 2;
@@ -38,8 +40,9 @@ export function verifyFileGlyph({ machine, step, until, word }: BootSession, dis
     const shifted = step(), masked = step();
     assert.equal(masked.after.pc, 0x40645e);
     if (y === 3) {
-      assert.deepEqual([source.a4, source.d0, source.d5 & 63], [0x200033a0, 0xf9efbff7, 4]);
-      assert.deepEqual([shifted.after.d0, masked.after.d0, masked.after.a5], [0x0f9efbff, 0x0f9e001f, 0x1a844]);
+      assert.deepEqual([source.a4, source.d0, source.d5 & 63], [0x200033a0, original ? 0xf9efbff7 : 0xf9efbef7, 4]);
+      assert.equal(shifted.after.d0, original ? 0x0f9efbff : 0x0f9efbef);
+      assert.deepEqual([masked.after.d0, masked.after.a5], [0x0f9e0000 | screenByte, 0x1a844]);
       assert.equal(word(0x40645e), 0x815d);
       assert.equal(word(0x1a844), 0);
       assert.deepEqual(pixel(), { address: 0x1a845, byte: 0, bit: 4, colour: "white" });
@@ -47,9 +50,9 @@ export function verifyFileGlyph({ machine, step, until, word }: BootSession, dis
     const store = step();
     if (y === 3) {
       assert.deepEqual(store.accesses.filter(a => a.kind === "write"), [
-        { kind: "write", address: 0x1a844, value: 0 }, { kind: "write", address: 0x1a845, value: 0x1f },
+        { kind: "write", address: 0x1a844, value: 0 }, { kind: "write", address: 0x1a845, value: screenByte },
       ]);
-      assert.deepEqual(pixel(), { address: 0x1a845, byte: 0x1f, bit: 4, colour: "black" });
+      assert.deepEqual(pixel(), { address: 0x1a845, byte: screenByte, bit: 4, colour: firstDot });
     }
     for (let x = -1; x <= glyph.width; x++) {
       const ink = x >= 0 && x < glyph.width && glyph.dot(x, y).black;

@@ -7,11 +7,17 @@ import { rasterPixelAt } from "./raster-pixel.js";
 type Font = ReturnType<typeof inspectMacFont>;
 type Glyph = ReturnType<Font["glyph"]>;
 
+export interface MacFontActions {
+  resident(id: number): ReturnType<typeof compareResidentResource>;
+  exportFlippedDot(forkOffset: number, bit: number): string;
+}
+
 export function createMacFontView(panel: HTMLElement, browseFork: (offset: number, length: number) => void,
-  browseRam: (address: number) => void, resident: (id: number) => ReturnType<typeof compareResidentResource>) {
+  browseRam: (address: number) => void, actions: MacFontActions) {
   const at = <T extends HTMLElement>(name: string) => panel.querySelector<T>(`[data-font-${name}]`)!;
   const select = at<HTMLSelectElement>("code"), image = at<HTMLCanvasElement>("image");
   const info = at("info"), status = at("resident"), links = at("links"), dot = at("dot");
+  const exportDot = at<HTMLButtonElement>("export"), exported = at("exported");
   const decoder = new TextDecoder("macintosh");
   for (let code = 0; code < 256; code++) {
     const text = code === 32 ? "Space" : code < 32 || code === 127 ? "" : decoder.decode(Uint8Array.of(code));
@@ -55,6 +61,7 @@ export function createMacFontView(panel: HTMLElement, browseFork: (offset: numbe
 
   function showDot(): void {
     links.replaceChildren(); dot.textContent = "";
+    exportDot.hidden = true; exported.textContent = "";
     if (!current || !glyph) return;
     const { font, resource } = current;
     const { width, left, right, location, metric } = glyph;
@@ -65,6 +72,15 @@ export function createMacFontView(panel: HTMLElement, browseFork: (offset: numbe
     showBytes(`Row ${y}`, offset, bytes.length, Array.from(bytes, b => hex(b, 2)).join(" "));
     showBits(bytes, left & 7, width);
     dot.textContent = `(${x},${y}) · +$${hex(address, 4)} = $${hex(resource.payload[address]!, 2)} · bit ${bit} · ${black ? "black" : "white"}`;
+    if (!glyph.absent) {
+      exportDot.hidden = false;
+      exportDot.onclick = () => {
+        try {
+          const filename = actions.exportFlippedDot(resource.payloadOffset + address, bit);
+          exported.textContent = `Exported ${filename}. The mounted disk is unchanged.`;
+        } catch (error) { exported.textContent = (error as Error).message; }
+      };
+    }
 
     const size = Math.max(1, Math.min(12, Math.floor(200 / Math.max(width, font.height))));
     image.width = width * size; image.height = font.height * size;
@@ -86,7 +102,7 @@ export function createMacFontView(panel: HTMLElement, browseFork: (offset: numbe
     if (!current) return;
     if (available) {
       try {
-        const match = resident(current.id);
+        const match = actions.resident(current.id);
         if (!match) status.textContent = "No open handle for this font.";
         else if (match.mismatch >= 0) status.textContent = `RAM differs at +$${hex(match.mismatch, 4)}.`;
         else {
@@ -156,6 +172,7 @@ export function createMacFontView(panel: HTMLElement, browseFork: (offset: numbe
       const name = fonts?.get(family << 7)?.name ?? `Family ${family}`;
       at("title").textContent = size ? `${name} ${size} pt` : name;
       at("picker").hidden = image.hidden = true;
+      exportDot.hidden = true; exported.textContent = "";
       links.replaceChildren(); dot.textContent = ""; status.replaceChildren();
       if (!resource.payload.length) { info.textContent = "Family name only. Choose a size to see its glyphs."; return; }
       try {

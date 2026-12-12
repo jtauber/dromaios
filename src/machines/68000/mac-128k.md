@@ -906,8 +906,8 @@ follow the row to disk or to the matching copy in Memory.
 | Read the F in File | ROM | `$40633E` | `10 18` | Finder, `A0 = $0111F9` | Step to read $46 into D0. The Chicago 12 handle at RAM $000B90 leads to RAM $0031D6. | System / `FONT 12 +$0000` · glyph `$46` |
 | Read the F metrics | ROM | `$406372` | `3A 30 00 00` | Finder, `D0 = $0000008C` | The word at RAM $003C2A is $0107. Leave one dot before the F and advance the pen by seven. | System / `FONT 12 +$0A54` · glyph `$46` |
 | Locate the F bitmap | ROM | `$40637C` | `32 31 00 00` | Finder, `D0 = $0000008C` | Step twice. The words at RAM $003A74 put columns 215 and 220 in D1 and D2. The second boundary is exclusive. | System / `FONT 12 +$089E` · glyph `$46` |
-| Read the first ink row | ROM | `$406458` | `20 14` | Finder, `A4 = $0033A0` | Step to load $F9EFBFF7. The five dots begin at bit 0 of RAM $0033A2 and continue in the high nibble of RAM $0033A3. | System / `FONT 12 +$01CC` · glyph `$46` |
-| Draw the F in File | ROM | `$40645E` | `81 5D` | Finder, `A5 = $01A844` | Inspect pixel (43,5) before stepping. OR.W D0,(A5)+ sets bit 4 of RAM $01A845 and the four bits to its right. | System / `FONT 12 +$01CC` · glyph `$46` |
+| Read the first ink row | ROM | `$406458` | `20 14` | Finder, `A4 = $0033A0` | Step to load the row. The five dots begin at bit 0 of RAM $0033A2 and continue in the high nibble of RAM $0033A3. | System / `FONT 12 +$01CC` · glyph `$46` |
+| Draw the F in File | ROM | `$40645E` | `81 5D` | Finder, `A5 = $01A844` | Inspect pixel (43,5) before stepping. OR.W D0,(A5)+ writes $1F to RAM $01A845 on the original disk and $0F on the one-bit copy. | System / `FONT 12 +$01CC` · glyph `$46` |
 
 System’s `FONT` 0 names the Chicago family. `FONT` 12 holds its 12-point
 bitmap. At `$40610A` QuickDraw follows the handle to `$200031D6`.
@@ -940,6 +940,42 @@ Restore the checkpoint and select **Draw the F in File**. Use **Inspect
 pixel (43,5)** and **Run until this pixel changes** to catch the same
 instruction just after it writes. The five dots from x=43 through x=47
 turn black together. Their immediate neighbours stay white.
+
+### Change one bit in Chicago
+
+What happens if the F starts with a white dot? Try changing the font
+while keeping the ROM, Finder and the string `04 46 69 6C 65` identical.
+
+| Laboratory stop | Code | Address | Instruction bytes | When | What to inspect |
+| --- | --- | --- | --- | --- | --- |
+| Compare the menu bars | RAM | `$00E2B0` | `48 6D 01 5A` | Finder | Inspect pixel (43,5) after _DrawMenuBar returns. Save the original screen here, then compare it with the same stop on the modified disk. |
+
+1. Boot the original System Disk. Run to **Draw a menu title** twice,
+   stepping over the Apple glyph. In **Disassembly**, select the **F** in
+   **File**. In **MFS disk**, check that glyph dot (0,3) is black and
+   points to bit 0 of `$BF`. Choose **Export disk with this dot flipped**.
+   The download is a separate 400 KiB image. The mounted disk stays intact.
+2. Run to **Draw the F in File**, inspect (43,5) and step once. Run to
+   **Compare the menu bars** and save a checkpoint named **Original menu**.
+3. In **Media**, insert the downloaded image and choose **Fresh power-on**
+   so the Macintosh loads the changed font. Run to **Draw a menu title**
+   twice as before. Run to **Draw the F in File**, inspect (43,5) and
+   step once. This time the dot stays white.
+4. Run to **Compare the menu bars**. In **Checkpoints**, select **Original
+   menu** and choose **Compare with current state**. The only difference
+   is (43,5). Restoring the checkpoint also restores the original disk.
+
+| Observation | Original | Copy |
+| --- | --- | --- |
+| Image `$15DBC` and RAM `$0033A2` | `$BF` | `$BE` |
+| Longword read at `$406458` | `$F9EFBFF7` | `$F9EFBEF7` |
+| Screen byte `$01A845` after `$40645E` | `$1F` | `$0F` |
+| Dots changed by drawing File | 84 | 83 |
+| Pen before and after File | (42,14) → (65,14) | (42,14) → (65,14) |
+
+The changed bit moves from bit 8 of the longword to bit 4 of the screen
+byte during the four-place shift. The four dots to its right stay black.
+The metrics still give the F a seven-dot advance, so the i stays put.
 
 ## Opening System Disk with the mouse
 
@@ -1200,6 +1236,37 @@ The Geneva S advances it by six. Run to **Draw a window count** three
 times. Finder reuses the buffer at `$0198CD` for all three counts.
 Choose any character in the first history entry to inspect the original
 byte even after the guest has replaced the text in Memory.
+
+### How QuickDraw makes the 2 bold
+
+Restore **Finder desktop** on the original System Disk. Run to **Draw a
+window count** and double-click System Disk at (471,45). Select the 2 in
+**2 items**. The first row with ink in Geneva 9 has three black dots.
+Where does the fourth dot on screen come from?
+
+| Laboratory stop | Code | Address | Instruction bytes | When | What to inspect | Disk bytes |
+| --- | --- | --- | --- | --- | --- | --- |
+| Read the Geneva 2 | ROM | `$406478` | `20 14` | Finder, `A4 = $013156` | Step to load $0172E70B into D0. The five dots straddle RAM $013157 and $013158. | System / `FONT 393 +$0159` · glyph `$32` |
+| Thicken the 2 | ROM | `$4064D2` | `81 98` | Finder, `A0 = $01966C` | Step OR.L D0,(A0)+. The temporary row at RAM $01966D changes from $70 to $78. The screen is still white here. | System / `FONT 393 +$0159` · glyph `$32` |
+| Draw the bold 2 | ROM | `$4075BA` | `81 55` | Finder, `A5 = $01B240` | Inspect pixel (12,45) before stepping. OR.W D0,(A5) writes $78 to RAM $01B241. The extra dot turns black. | System / `FONT 393 +$0159` · glyph `$32` |
+
+The window’s `txFace` byte at `$019D4E` is `$01`. QuickDraw uses the same
+`FONT` 393 as the plain icon label. The handle at `$006230` leads to
+`$012FFE`. Row 3 starts at bit 0 of `$72` and continues in the high four
+bits of `$E7`. A shift right by nine and a mask of `$00F8` put those five
+bits into a temporary bitmap, with room for an extra dot on the right.
+
+| Row at screen y=45 | Bits from x=8 to x=15 | Byte |
+| --- | --- | --- |
+| Plain 2 | `01110000` | `$70` |
+| Copy shifted right one dot by `LSR.L` at `$4064D0` | `00111000` | `$38` |
+| Original OR shifted copy | `01111000` | `$78` |
+
+The first two stops work on the font and the temporary bitmap. Only the
+last one writes to the screen. The local pen starts at (6,12), which
+falls at (8,52) on screen. The ascent is ten dots, so row 3 appears at
+y=52 − 10 + 3 = 45. When `_DrawString` returns to `$009722`, the pen is
+at (47,12) and the seven characters have changed 114 dots.
 
 ### Bringing a rear window forward and closing it
 

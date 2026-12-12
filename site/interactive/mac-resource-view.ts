@@ -1,18 +1,18 @@
 import { hex } from "./hex.js";
-import { inspectMacResources, compareStackResource, type compareResidentResource, type MacResource, type MacStack } from "./mac-resources.js";
-import { createMacFontView } from "./mac-font-view.js";
+import { inspectMacResources, compareStackResource, type MacResource, type MacStack } from "./mac-resources.js";
+import { createMacFontView, type MacFontActions } from "./mac-font-view.js";
 import { inspectMacMenu } from "./mac-menu.js";
 import { memoryLink } from "./memory-link.js";
 
 export function createResourceBrowser(panel: HTMLElement, browseFork: (offset: number, length: number, reveal?: boolean) => void,
   stack: () => MacStack | undefined, browseRam: (address: number) => void,
-  residentFont: (id: number) => ReturnType<typeof compareResidentResource>) {
+  fontActions: MacFontActions) {
   const at = <T extends HTMLElement>(name: string) => panel.querySelector<T>(`[data-rsrc-${name}]`)!;
   const type = at<HTMLSelectElement>("type"), id = at<HTMLSelectElement>("id"), info = at("info");
   const controls = at("selection"), compare = at<HTMLButtonElement>("compare"), result = at("comparison");
   const typeEntry = at<HTMLButtonElement>("type-entry"), reference = at<HTMLButtonElement>("reference");
   const payload = at<HTMLButtonElement>("payload");
-  const font = createMacFontView(at("font"), (offset, length) => browseFork(offset, length, true), browseRam, residentFont);
+  const font = createMacFontView(at("font"), (offset, length) => browseFork(offset, length, true), browseRam, fontActions);
   const menu = at("menu"), menuTitle = at("menu-title"), menuTable = at<HTMLTableElement>("menu-items");
   let types: ReturnType<typeof inspectMacResources> = new Map();
   const selectedType = () => types.get(type.value);
