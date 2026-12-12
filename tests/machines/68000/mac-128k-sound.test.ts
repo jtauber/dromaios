@@ -78,7 +78,7 @@ test("CA1 rises after 342 visible lines, then every 370 sound samples, including
 });
 
 const toolbox = macToolboxCatalogue([{ opcode: 0xa9c8, name: "_SysBeep", arguments: [
-  { name: "duration", offset: 0, representation: "signed word in ticks" },
+  { name: "duration", offset: 0, size: 2, representation: "signed word in ticks" },
 ] }]);
 const stopOnBeep = (lab: Mac128kSession) => macToolboxBreakpoint(0xa9c8, toolbox.labels, () => lab.board!);
 

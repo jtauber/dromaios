@@ -41,8 +41,9 @@ def mac_toolbox_traps(source):
         traps[name] = dict(opcode=word, name=name, arguments=[])
         opcodes.add(word)
 
-    sizes = {"signed word in ticks": 2, "hex word": 2, "Point": 4, "resource type": 4, "resource ID": 2,
-             "address of EventRecord": 4, "address of WindowPtr": 4}
+    sizes = {"signed word in ticks": 2, "hex word": 2, "signed word": 2, "Boolean byte": 2,
+             "Point": 4, "WindowPtr": 4, "address of Rect": 4, "address of EventRecord": 4,
+             "address of WindowPtr": 4, "resource type": 4, "resource ID": 2}
     for row in table("| Toolbox trap | Argument | Stack offset | Representation |"):
         match = re.fullmatch(r"\| `(_\w+)` \| `([a-zA-Z]\w*)` \| \+(\d+) \| ([^|]+) \|", row)
         if not match or match[1] not in traps or match[4] not in sizes:
@@ -51,10 +52,10 @@ def mac_toolbox_traps(source):
         offset = int(offset)
         args = traps[trap]["arguments"]
         if offset % 2 or any(arg["name"] == name or (
-            offset < arg["offset"] + sizes[arg["representation"]] and arg["offset"] < offset + sizes[representation]
+            offset < arg["offset"] + arg["size"] and arg["offset"] < offset + sizes[representation]
         ) for arg in args):
             raise ValueError(f"Duplicate, misaligned or overlapping Toolbox argument: {row}")
-        args.append(dict(name=name, offset=offset, representation=representation))
+        args.append(dict(name=name, offset=offset, size=sizes[representation], representation=representation))
 
     parts = {}
     for row in table("| Window part | Code | Hit location |"):
@@ -69,7 +70,8 @@ def mac_toolbox_traps(source):
             raise ValueError(f"Invalid or duplicate Toolbox result: {row}")
         trap, representation, output = match.groups()
         args = traps[trap]["arguments"]
-        if output and not any(arg["name"] == output and arg["representation"].startswith("address of ") for arg in args):
+        if output and not any(arg["name"] == output and arg["representation"] in
+                              ("address of EventRecord", "address of WindowPtr") for arg in args):
             raise ValueError(f"Expected a pointer argument for the Toolbox output: {row}")
         if representation == "resource handle":
             if sorted(arg["representation"] for arg in args) != ["resource ID", "resource type"]:
@@ -78,7 +80,7 @@ def mac_toolbox_traps(source):
         for arg in sorted(args, key=lambda arg: arg["offset"]):
             if arg["offset"] != offset:
                 raise ValueError(f"Gap in Toolbox arguments before the result: {row}")
-            offset += sizes[arg["representation"]]
+            offset += arg["size"]
         result = dict(representation=representation, offset=offset)
         if output:
             result["output"] = output

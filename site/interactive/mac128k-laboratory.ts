@@ -73,7 +73,10 @@ function mount(root: HTMLElement): void {
   trapStop.onchange = () => {
     trapBreakpoint = trapStop.value ? macToolboxBreakpoint(Number(trapStop.value), toolbox.labels, () => session.board!) : undefined;
   };
-  const showCode = macDisassembly(at("code-panel"), names, stops, toolbox, browseRam);
+  const showCode = macDisassembly(at("code-panel"), names, stops, toolbox, browseRam, record => {
+    workspace.show("windows");
+    at("mac-windows").querySelector<HTMLButtonElement>(`[data-window-record="${record}"] button`)?.focus();
+  });
   const raster = at("raster");
   const chooseStop = at<HTMLSelectElement>("rom-stop"), runTo = button("run-to");
   const selectedStop = () => stops[chooseStop.selectedIndex]!;

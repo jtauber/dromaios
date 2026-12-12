@@ -45,19 +45,34 @@ class PublishingTests(unittest.TestCase):
         source = MAC128K.read_text()
         traps = {trap["opcode"]: trap for trap in mac_toolbox_traps(source)}
         self.assertEqual(traps[0xA9C8], dict(name="_SysBeep", opcode=0xA9C8, arguments=[
-            dict(name="duration", offset=0, representation="signed word in ticks")]))
+            dict(name="duration", offset=0, size=2, representation="signed word in ticks")]))
         self.assertEqual(traps[0xA970], dict(name="_GetNextEvent", opcode=0xA970, arguments=[
-            dict(name="eventMask", offset=4, representation="hex word"),
-            dict(name="theEvent", offset=0, representation="address of EventRecord")],
+            dict(name="eventMask", offset=4, size=2, representation="hex word"),
+            dict(name="theEvent", offset=0, size=4, representation="address of EventRecord")],
             result=dict(representation="Boolean byte", offset=6, output="theEvent")))
         self.assertEqual(traps[0xA92C], dict(name="_FindWindow", opcode=0xA92C, arguments=[
-            dict(name="thePoint", offset=4, representation="Point"),
-            dict(name="theWindow", offset=0, representation="address of WindowPtr")],
+            dict(name="thePoint", offset=4, size=4, representation="Point"),
+            dict(name="theWindow", offset=0, size=4, representation="address of WindowPtr")],
             result=dict(representation="window part word", offset=8, output="theWindow",
                         parts={3: "inContent", 4: "inDrag", 6: "inGoAway"})))
+        self.assertEqual(traps[0xA91E], dict(name="_TrackGoAway", opcode=0xA91E, arguments=[
+            dict(name="theWindow", offset=4, size=4, representation="WindowPtr"),
+            dict(name="thePoint", offset=0, size=4, representation="Point")],
+            result=dict(representation="Boolean byte", offset=8)))
+        self.assertEqual(traps[0xA92D]["arguments"], [
+            dict(name="theWindow", offset=0, size=4, representation="WindowPtr")])
+        self.assertEqual(traps[0xA925]["arguments"], [
+            dict(name="theWindow", offset=8, size=4, representation="WindowPtr"),
+            dict(name="startPt", offset=4, size=4, representation="Point"),
+            dict(name="boundsRect", offset=0, size=4, representation="address of Rect")])
+        self.assertEqual(traps[0xA91B]["arguments"], [
+            dict(name="theWindow", offset=6, size=4, representation="WindowPtr"),
+            dict(name="hGlobal", offset=4, size=2, representation="signed word"),
+            dict(name="vGlobal", offset=2, size=2, representation="signed word"),
+            dict(name="front", offset=0, size=2, representation="Boolean byte")])
         self.assertEqual(traps[0xA9A0], dict(name="_GetResource", opcode=0xA9A0, arguments=[
-            dict(name="theType", offset=2, representation="resource type"),
-            dict(name="theID", offset=0, representation="resource ID")],
+            dict(name="theType", offset=2, size=4, representation="resource type"),
+            dict(name="theID", offset=0, size=2, representation="resource ID")],
             result=dict(representation="resource handle", offset=6)))
         for invalid in ("$AD70", "$A070", "$A9C8"):
             with self.subTest(word=invalid), self.assertRaises(ValueError):
@@ -79,6 +94,7 @@ class PublishingTests(unittest.TestCase):
         self.assertNotIn("application", stops["Post mouse event"])
         self.assertEqual(stops["Count the click"]["application"], "Finder")
         for label, space, pc, opcode, app in [
+            ("Read the close-box result", "ram", 0x0066EC, [0x10, 0x1F], "Finder"),
             ("Look up a startup resource", "ram", 0x01026E, [0xA9, 0xA0], None),
             ("Return from startup GetResource", "ram", 0x010270, [0x2E, 0x17], None),
             ("Look up Finder CODE 0", "rom", 0x404BB4, [0xA9, 0xA0], "Finder"),

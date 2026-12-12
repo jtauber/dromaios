@@ -1,8 +1,9 @@
 import type { Mac128k } from "../../src/machines/68000/mac-128k/board.js";
-import { inspectMacWindows, macRamOffset, ramPointer, ramWord, readMacStorage } from "./mac128k-inspection.js";
+import {
+  inspectMacWindows, macRamOffset, macRect, ramPointer, ramSignedWord, ramWord, readMacStorage, type MacRect,
+} from "./mac128k-inspection.js";
 import type { MacPoint } from "./mac128k-pointer.js";
 
-type MacRect = readonly [top: number, left: number, bottom: number, right: number];
 interface Shape {
   readonly address?: number;
   readonly bounds?: MacRect;
@@ -25,10 +26,6 @@ interface PortInspection {
   readonly notice?: string;
 }
 
-const signedWord = (board: Mac128k, at: number) => (ramWord(board, at) << 16) >> 16;
-function rectangle(board: Mac128k, at: number): MacRect {
-  return [signedWord(board, at), signedWord(board, at + 2), signedWord(board, at + 4), signedWord(board, at + 6)];
-}
 function inRect([top, left, bottom, right]: MacRect, { x, y }: MacPoint): boolean {
   return x >= left && x < right && y >= top && y < bottom;
 }
@@ -46,7 +43,7 @@ function region(board: Mac128k, field: number): Shape {
   const address = handle === undefined ? undefined : target(board, handle, 10);
   if (address === undefined) return {};
   const size = ramWord(board, address);
-  const bounds = rectangle(board, address + 2);
+  const bounds = macRect(board, address + 2);
   if (size === 10) return { ...rectangular(bounds, address), size };
   const header = { address, bounds, size };
   if (size < 10 || size >= 0x8000 || size % 2 || address + size > board.ram.size) return header;
@@ -58,7 +55,7 @@ function region(board: Mac128k, field: number): Shape {
   const inversions: MacRect[] = [];
   let previousY = -Infinity, cursor = address + 10;
   while (cursor < end) {
-    const y = signedWord(board, cursor); cursor += 2;
+    const y = ramSignedWord(board, cursor); cursor += 2;
     if (y === sentinel) {
       return cursor === end && previousY === bottom && !edges.size
         ? { ...header, inversions } : header;
@@ -67,7 +64,7 @@ function region(board: Mac128k, field: number): Shape {
     previousY = y;
     let previousX = -Infinity, changes = 0;
     while (cursor < end) {
-      const x = signedWord(board, cursor); cursor += 2;
+      const x = ramSignedWord(board, cursor); cursor += 2;
       if (x === sentinel) break;
       if (x <= previousX || x < left || x > right) return header;
       if (changes % 2 && y < bottom) inversions.push([y, previousX, bottom, x]);
@@ -105,7 +102,7 @@ export function inspectMacRegions(board: Mac128k, record: number | undefined, po
   }
   if (port === undefined) return { title, rows, notice: "The current drawing port is unavailable." };
 
-  const bitmap = rectangle(board, port + 8);
+  const bitmap = macRect(board, port + 8);
   const screen = macRamOffset(board, ramPointer(board, port + 2), 1) === board.via.screenBase()
     && ramWord(board, port + 6) === 64;
   const origin = screen ? { x: bitmap[1], y: bitmap[0] } : undefined;
@@ -121,7 +118,7 @@ export function inspectMacRegions(board: Mac128k, record: number | undefined, po
       fill = true;
       const stack = macRamOffset(board, cpu.a7, 8);
       const address = stack === undefined ? undefined : target(board, stack + 4, 8);
-      const shape = address === undefined ? {} : rectangular(rectangle(board, address), address);
+      const shape = address === undefined ? {} : rectangular(macRect(board, address), address);
       drawing.push(row("Fill rectangle", "port", shape, origin));
     }
   }

@@ -4,8 +4,8 @@ import type { DebugLocation } from "./instruction-debugger.js";
 import type { MacCall } from "./mac128k-call-stack.js";
 import type { MacResourceKey } from "./mac-resources.js";
 import {
-  macEventFields, macEventKind, macPoint, macRamOffset, ramLong, ramPointer, ramSignedWord, ramText,
-  ramWord, readMacStorage, windowRecordSize,
+  inspectMacWindows, macEventFields, macEventKind, macPoint, macRamOffset, macRect, macWindowLabel,
+  ramLong, ramPointer, ramSignedWord, ramText, ramWord, readMacStorage, windowRecordSize,
 } from "./mac128k-inspection.js";
 
 const autoPopBit = 0x0400;
@@ -13,8 +13,9 @@ const autoPopBit = 0x0400;
 interface TrapArgument {
   readonly name: string;
   readonly offset: number;
-  readonly representation: "signed word in ticks" | "hex word" | "Point" | "address of EventRecord" | "address of WindowPtr"
-    | "resource type" | "resource ID";
+  readonly size: 2 | 4;
+  readonly representation: "signed word in ticks" | "hex word" | "signed word" | "Boolean byte" | "Point"
+    | "WindowPtr" | "address of Rect" | "address of EventRecord" | "address of WindowPtr" | "resource type" | "resource ID";
 }
 
 type TrapResult = { readonly offset: number; readonly output?: string } & (
@@ -54,32 +55,67 @@ export function macToolboxCatalogue(entries: readonly MacToolboxTrap[]) {
 /** The auto-pop stub's JSR leaves a longword above the Pascal arguments. */
 export const macTrapStackPrefix = (opcode: number) => opcode & autoPopBit ? 4 : 0;
 
-export interface TrapReading { name: string; value: string; slot?: number; target?: number; resource?: MacResourceKey }
+export interface TrapReading {
+  name: string;
+  value: string;
+  slot?: number;
+  target?: number;
+  windowTitle?: string;
+  resource?: MacResourceKey;
+}
+
+function booleanAt(board: Mac128k, slot: number): string {
+  const byte = board.ram.read(slot);
+  return `${Boolean(byte)} ($${hex(byte, 2)})`;
+}
+
+/** A window may have disappeared from the screen while its record is still in WindowList. */
+function windowAt(board: Mac128k, name: string, slot: number): TrapReading {
+  const address = ramPointer(board, slot);
+  if (!address) return { name, slot, value: "NIL" };
+  const target = macRamOffset(board, address, windowRecordSize);
+  const reading: TrapReading = { name, slot, value: `WindowPtr $${hex(address, 6)}`, target };
+  if (target === undefined) return reading;
+  const window = inspectMacWindows(board).windows.find(entry => entry.record === target);
+  if (window) reading.windowTitle = macWindowLabel(window);
+  return reading;
+}
 
 export function inspectMacTrapArguments(board: Mac128k, opcode: number, sp: number,
   catalogue: MacToolboxCatalogue): TrapReading[] {
   const args = catalogue.layouts.get(opcode & ~autoPopBit);
   if (!args) return [];
   const base = sp + macTrapStackPrefix(opcode);
-  return args.map(({ name, offset, representation }) => {
-    const wordSized = representation === "hex word" || representation === "signed word in ticks" || representation === "resource ID";
-    const slot = macRamOffset(board, base + offset, wordSized ? 2 : 4);
+  return args.map(({ name, offset, size, representation }): TrapReading => {
+    const slot = macRamOffset(board, base + offset, size);
     if (slot === undefined) return { name, value: "unavailable" };
-    if (representation === "resource type") return { name, slot, value: `'${ramText(board, slot, 4)}'` };
-    if (representation === "resource ID") return { name, slot, value: String(ramSignedWord(board, slot)) };
-    if (representation === "Point") {
-      const { x, y } = macPoint(board, slot);
-      return { name, slot, value: `(${x},${y})` };
+    switch (representation) {
+      case "resource type": return { name, slot, value: `'${ramText(board, slot, 4)}'` };
+      case "resource ID":
+      case "signed word": return { name, slot, value: String(ramSignedWord(board, slot)) };
+      case "signed word in ticks": return { name, slot, value: `${ramSignedWord(board, slot)} ticks` };
+      case "hex word": return { name, slot, value: `$${hex(ramWord(board, slot), 4)}` };
+      case "Boolean byte": return { name, slot, value: booleanAt(board, slot) };
+      case "WindowPtr": return windowAt(board, name, slot);
+      case "Point": {
+        const { x, y } = macPoint(board, slot);
+        return { name, slot, value: `(${x},${y})` };
+      }
+      case "address of Rect":
+      case "address of EventRecord":
+      case "address of WindowPtr": {
+        const address = ramPointer(board, slot);
+        if (!address) return { name, slot, value: "NIL" };
+        if (representation === "address of Rect") {
+          const target = macRamOffset(board, address, 8);
+          const bounds = target === undefined ? "unavailable" : macRect(board, target).join(",");
+          return { name, slot, target, value: `Rect $${hex(address, 6)} (${bounds})` };
+        }
+        const event = representation === "address of EventRecord";
+        return { name, slot, value: `${event ? "EventRecord" : "WindowPtr slot"} $${hex(address, 6)}`,
+          target: macRamOffset(board, address, event ? 16 : 4) };
+      }
     }
-    if (representation === "address of EventRecord" || representation === "address of WindowPtr") {
-      const address = ramPointer(board, slot);
-      if (!address) return { name, slot, value: "NIL" };
-      const event = representation === "address of EventRecord";
-      return { name, slot, value: `${event ? "EventRecord" : "WindowPtr slot"} $${hex(address, 6)}`,
-        target: macRamOffset(board, address, event ? 16 : 4) };
-    }
-    const value = representation === "hex word" ? `$${hex(ramWord(board, slot), 4)}` : `${ramSignedWord(board, slot)} ticks`;
-    return { name, slot, value };
   });
 }
 
@@ -114,9 +150,7 @@ function inspectOutput(board: Mac128k, { name, representation }: TrapArgument, p
     const { kind, x, y } = macEventFields(board, slot);
     return { name, slot, value: `${macEventKind(kind)} (${x},${y})` };
   }
-  const window = ramPointer(board, slot);
-  return window ? { name, slot, value: `WindowPtr $${hex(window, 6)}`, target: macRamOffset(board, window, windowRecordSize) }
-    : { name, slot, value: "NIL" };
+  return windowAt(board, name, slot);
 }
 
 function inspectResourceHandle(board: Mac128k, name: string, slot: number, resource?: MacResourceKey): TrapReading[] {
@@ -145,8 +179,7 @@ export function inspectMacTrapReturn(board: Mac128k, call: MacCall, sp: number, 
   if (result.representation === "resource handle") return inspectResourceHandle(board, name, slot, call.resource);
   let value: string;
   if (result.representation === "Boolean byte") {
-    const byte = board.ram.read(slot);
-    value = `${Boolean(byte)} ($${hex(byte, 2)})`;
+    value = booleanAt(board, slot);
   } else {
     const part = ramWord(board, slot), label = result.parts[part];
     value = label ? `${label} (${part})` : String(part);

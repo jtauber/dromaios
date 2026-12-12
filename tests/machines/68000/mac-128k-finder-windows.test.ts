@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { inspectMacWindows, macStorage } from "../../../site/interactive/mac128k-inspection.js";
 import { createInstructionDebugger } from "../../../site/interactive/instruction-debugger.js";
-import { inspectMacTrapReturn, macToolboxBreakpoint } from "../../../site/interactive/mac128k-toolbox.js";
+import { inspectMacTrapArguments, inspectMacTrapReturn, macToolboxBreakpoint } from "../../../site/interactive/mac128k-toolbox.js";
 import { finderToolbox } from "../../site/mac128k-toolbox-fixture.js";
 import { createMacEventStops, macEventCondition } from "../../../site/interactive/mac128k-event-stops.js";
 import { queueMacButton } from "../../../site/interactive/mac128k-pointer.js";
@@ -167,6 +167,10 @@ function verifyWindowGesture(lab: Mac128kSession, release: "inside" | "outside")
   const track = reach(lab, 0xdc62); // _TrackGoAway(point and WindowPtr on the stack).
   assert.deepEqual([word(track.pc), long(track.a7), word(track.a7 + 4), word(track.a7 + 6), long(track.a7 + 8)],
     [0xad1e, 0x66ec, box.y, box.x, disk]);
+  assert.deepEqual(inspectMacTrapArguments(lab.board!, word(track.pc), track.a7, finderToolbox), [
+    { name: "theWindow", slot: track.a7 + 8, value: "WindowPtr $019D08", target: disk, windowTitle: "System Disk" },
+    { name: "thePoint", slot: track.a7 + 4, value: "(15,30)" },
+  ]);
   const outside = release === "outside", at = outside ? { x: 70, y: 65 } : box;
   lab.pointer.target = at;
   advance(lab, 200_000); // Let the ROM track the pointer with the button still held.
@@ -174,6 +178,9 @@ function verifyWindowGesture(lab: Mac128kSession, release: "inside" | "outside")
   queueMacButton(lab.pointer, at, false);
   const tracked = reach(lab, 0x66ec);
   assert.equal(lab.board!.ram.read(tracked.a7), outside ? 0 : 1);
+  assert.deepEqual(inspectMacTrapReturn(lab.board!, lab.calls.returnedTrap!, tracked.a7, finderToolbox), [
+    { name: "_TrackGoAway result", slot: 0x19a34, value: outside ? "false ($00)" : "true ($01)" },
+  ]);
   const decision = lab.step().after;
   assert.deepEqual([decision.pc, decision.d0 & 255, decision.flags.z], [0x66ee, outside ? 0 : 1, outside]);
   const branch = lab.step().after;
@@ -195,6 +202,9 @@ function verifyWindowGesture(lab: Mac128kSession, release: "inside" | "outside")
 
   const close = reach(lab, 0x909e);
   assert.deepEqual([word(close.pc), long(close.a7)], [0xa92d, disk]); // _CloseWindow.
+  assert.deepEqual(inspectMacTrapArguments(lab.board!, word(close.pc), close.a7, finderToolbox), [
+    { name: "theWindow", slot: close.a7, value: "WindowPtr $019D08", target: disk, windowTitle: "System Disk (hidden)" },
+  ]);
   const unlink = reach(lab, 0x40b8ee);
   assert.deepEqual([unlink.a0, unlink.a1], [folder, disk]);
   stepLongStore(folder + next, disk, clipboard);

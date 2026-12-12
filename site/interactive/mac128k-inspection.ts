@@ -93,6 +93,11 @@ interface MacWindow {
 
 export const windowRecordSize = 156;
 
+export function macWindowLabel(window: MacWindow): string {
+  const title = window.title === undefined ? "Title unavailable" : window.title || "Untitled";
+  return window.visible ? title : `${title} (hidden)`;
+}
+
 /** Follow WindowList in guest order, sampling only the physical RAM backing each pointer. */
 export function inspectMacWindows(board: Mac128k): { windows: MacWindow[]; notice?: string } {
   const windows: MacWindow[] = [], seen = new Set<number>();
@@ -129,6 +134,11 @@ export const macEventKind = (kind: number) => eventKinds[kind] ?? "event";
 
 export function macPoint(board: Mac128k, at: number) {
   return { y: ramSignedWord(board, at), x: ramSignedWord(board, at + 2) };
+}
+
+export type MacRect = readonly [top: number, left: number, bottom: number, right: number];
+export function macRect(board: Mac128k, at: number): MacRect {
+  return [ramSignedWord(board, at), ramSignedWord(board, at + 2), ramSignedWord(board, at + 4), ramSignedWord(board, at + 6)];
 }
 
 /** Both an EventRecord and the payload of an event queue element have these 16 bytes. */

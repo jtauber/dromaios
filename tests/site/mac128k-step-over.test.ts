@@ -122,6 +122,42 @@ test("FindWindow reads a signed Point and distinguishes a NIL window from an una
   assert.equal(inspectMacTrapReturn(board, call, 0x1008, catalogue)[1]?.target, undefined);
 });
 
+test("Window Manager arguments use signed coordinates, ignore Boolean padding and check the whole Rect", () => {
+  const { board, words } = machine();
+  words(0x1000, 0x00ff, 0xffff, 0x8000, 0, 0x2000);
+  assert.deepEqual(inspectMacTrapArguments(board, 0xa91b, 0x1000, catalogue), [
+    { name: "theWindow", slot: 0x1006, value: "WindowPtr $002000", target: 0x2000 },
+    { name: "hGlobal", slot: 0x1004, value: "-32768" },
+    { name: "vGlobal", slot: 0x1002, value: "-1" },
+    { name: "front", slot: 0x1000, value: "false ($00)" },
+  ]);
+  words(0x9d6, 0, 0x2000); // The same pointer now names a hidden window in WindowList.
+  const close = () => inspectMacTrapArguments(board, 0xa92d, 0x1006, catalogue)[0];
+  assert.equal(close()?.windowTitle, "Untitled (hidden)");
+  words(0x9d6, 0, 0);
+  assert.equal(close()?.windowTitle, undefined);
+  assert.equal(close()?.target, 0x2000);
+
+  words(0x1000, 0xab02, 0x2000, 0xfffe, 0xffff, 0, 0);
+  words(0x2000, 0xfffc, 0xfffd, 342, 512);
+  const drag = () => inspectMacTrapArguments(board, 0xad25, 0xffc, catalogue);
+  assert.deepEqual(drag(), [
+    { name: "theWindow", slot: 0x1008, value: "NIL" },
+    { name: "startPt", slot: 0x1004, value: "(-1,-2)" },
+    { name: "boundsRect", slot: 0x1000, value: "Rect $022000 (-4,-3,342,512)", target: 0x2000 },
+  ]);
+  for (const address of [0x2001, 0x1fffa, 0x9ffff8]) {
+    words(0x1000, address >>> 16, address & 0xffff);
+    words(0x1008, address >>> 16, address & 0xffff);
+    const before = board.snapshot(), [window, , bounds] = drag();
+    assert.equal(window?.target, undefined);
+    assert.equal(window?.windowTitle, undefined);
+    assert.equal(bounds?.target, undefined);
+    assert.match(bounds!.value, /unavailable/);
+    assert.deepEqual(board.snapshot(), before);
+  }
+});
+
 test("GetResource remembers a signed ID and four type bytes across dispatch and a checkpoint", () => {
   const { board, words, calls } = machine();
   words(0x200, 0xada0); // Auto-pop form, with a JSR return PC above the arguments.

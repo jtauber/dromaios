@@ -2,7 +2,9 @@ import type { Cpu68000Snapshot } from "../../src/components/cpus/generated/68000
 import { sourceReaders } from "../../src/components/cpus/generated/68000-state.js";
 import type { Mac128k, stepMac128k } from "../../src/machines/68000/mac-128k/board.js";
 import { decode68000, decodeCaptured68000 } from "./68000-disassembly.js";
-import { inspectMacWindows, macEventKind, readMacStorage, macQueuedEvent, macStopMatches, macWindowList, type MacLabStop } from "./mac128k-inspection.js";
+import {
+  inspectMacWindows, macEventKind, macQueuedEvent, macStopMatches, macWindowLabel, macWindowList, readMacStorage, type MacLabStop,
+} from "./mac128k-inspection.js";
 import { memoryLink } from "./memory-link.js";
 import type { MacCall } from "./mac128k-call-stack.js";
 import type { MacResourceKey } from "./mac-resources.js";
@@ -46,9 +48,8 @@ export function macWindows(panel: HTMLElement, browseRam: (address: number) => v
     body.replaceChildren();
     for (const window of windows) {
       const row = body.insertRow();
-      const title = row.insertCell();
-      title.textContent = window.title === undefined ? "Title unavailable" : window.title || "Untitled";
-      if (!window.visible) title.append(" (hidden)");
+      row.dataset.windowRecord = String(window.record);
+      row.insertCell().textContent = macWindowLabel(window);
       addressCell(row, window.record);
       addressCell(row, window.handle);
       addressCell(row, window.titleAddress);
@@ -61,7 +62,7 @@ export function macWindows(panel: HTMLElement, browseRam: (address: number) => v
 }
 
 export function macDisassembly(panel: HTMLElement, names: readonly (string | null)[], stops: readonly MacLabStop[],
-  toolbox: MacToolboxCatalogue, browseRam: (address: number) => void) {
+  toolbox: MacToolboxCatalogue, browseRam: (address: number) => void, browseWindow: (record: number) => void) {
   const body = panel.querySelector("tbody")!, event = panel.querySelector<HTMLElement>("[data-event]")!;
   const argumentsLine = panel.querySelector<HTMLElement>("[data-trap-arguments]")!;
   const resultLine = panel.querySelector<HTMLElement>("[data-trap-result]")!;
@@ -71,9 +72,17 @@ export function macDisassembly(panel: HTMLElement, names: readonly (string | nul
   function showReadings(line: HTMLElement, readings: TrapReading[], inspectDisk?: (key: MacResourceKey) => void) {
     line.replaceChildren();
     line.hidden = !readings.length;
-    for (const { name, value, slot, target, resource } of readings) {
+    for (const { name, value, slot, target, windowTitle, resource } of readings) {
       if (line.hasChildNodes()) line.append(" · ");
       line.append(name + " = ", target === undefined ? value : memoryLink(target, browseRam, value));
+      if (windowTitle && target !== undefined) {
+        const title = document.createElement("button");
+        title.type = "button"; title.className = "lab-memory-link";
+        title.textContent = windowTitle;
+        title.title = "Show this record in Windows";
+        title.onclick = () => browseWindow(target);
+        line.append(" ", title);
+      }
       if (slot !== undefined) line.append(" at ", memoryLink(slot, browseRam, `$${hex(slot, 6)}`));
       if (resource && inspectDisk) {
         const button = document.createElement("button");

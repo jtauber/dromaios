@@ -33,4 +33,5 @@
 [data-rsrc-menu-items] { border-collapse: collapse; text-align: left; }
 [data-rsrc-menu-items] :is(th, td) { padding: .12em .85em .12em 0; }
 [data-mac-windows] td:first-child { white-space: normal; overflow-wrap: anywhere; }
+[data-mac-windows] tr:focus-within { background: #263f61; }
 [data-mac-regions] input[type=number] { width: 7ch; }

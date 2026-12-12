@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { inspectMacRegions } from "../../../site/interactive/mac128k-regions.js";
 import { queueMacButton } from "../../../site/interactive/mac128k-pointer.js";
 import type { Mac128kSession } from "../../../site/interactive/mac128k-session.js";
+import { inspectMacTrapArguments } from "../../../site/interactive/mac128k-toolbox.js";
 import { inspectMacPixel, renderMac128kScreen } from "../../../src/machines/68000/mac-128k/board.js";
+import { finderToolbox } from "../../site/mac128k-toolbox-fixture.js";
 import { verifyDiskWindowUpdate } from "./mac-128k-finder-update.js";
 import { advance, reach, verifyFindWindow } from "./mac-128k-lab.js";
 import { macSession } from "./mac-128k-session.js";
@@ -35,6 +37,11 @@ export function verifyFolderDrag(lab: Mac128kSession) {
   assert.deepEqual([word(drag.pc), long(drag.a7), word(drag.a7 + 8), word(drag.a7 + 10), long(drag.a7 + 12)],
     [0xad25, 0x667c, press.y, press.x, folder]);
   assert.deepEqual(rect(pointer(drag.a7 + 4)), [0, 0, 342, 512]);
+  assert.deepEqual(inspectMacTrapArguments(board, word(drag.pc), drag.a7, finderToolbox), [
+    { name: "theWindow", slot: drag.a7 + 12, value: "WindowPtr $019DB2", target: folder, windowTitle: "System Folder" },
+    { name: "startPt", slot: drag.a7 + 8, value: "(307,258)" },
+    { name: "boundsRect", slot: drag.a7 + 4, value: "Rect $01A3B0 (0,0,342,512)", target: 0x1a3b0 },
+  ]);
 
   advance(lab, 300_000);
   lab.pointer.target = release;
@@ -48,6 +55,12 @@ export function verifyFolderDrag(lab: Mac128kSession) {
   const move = reach(lab, 0x40c3fe);
   assert.deepEqual([word(move.pc), move.d5, long(move.a7 + 6), board.ram.read(0x172) & 0x80],
     [0xa91b, 0xffa0ff46, folder, 0x80]); // _MoveWindow, delta (-96,-186).
+  assert.deepEqual(inspectMacTrapArguments(board, word(move.pc), move.a7, finderToolbox), [
+    { name: "theWindow", slot: move.a7 + 6, value: "WindowPtr $019DB2", target: folder, windowTitle: "System Folder" },
+    { name: "hGlobal", slot: move.a7 + 4, value: "10" },
+    { name: "vGlobal", slot: move.a7 + 2, value: "82" },
+    { name: "front", slot: move.a7, value: "true ($FF)" },
+  ]);
   const offset = reach(lab, 0x409014, 100_000, cpu => cpu.a1 === 0x40bfe2);
   assert.equal(frameChanged, false, "the structure bounds have had no changes since the press");
   assert.deepEqual([offset.a0, offset.d1 & 0xffff], [structure, 0xff46]);

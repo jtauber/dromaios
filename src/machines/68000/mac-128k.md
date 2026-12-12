@@ -41,6 +41,7 @@ routine. Disassembly and Call Stack take their names from this table.
 | `_PaintRect` | `$A8A2` | Paint a rectangle with the current pen pattern. |
 | `_FillRect` | `$A8A5` | Fill a rectangle with a supplied pattern. |
 | `_MoveWindow` | `$A91B` | Move a window to a new position. |
+| `_TrackGoAway` | `$A91E` | Track a close-box press until the mouse button comes up. |
 | `_BeginUpdate` | `$A922` | Prepare to redraw a window's update region. |
 | `_DragWindow` | `$A925` | Track a window dragged by its title bar. |
 | `_FindWindow` | `$A92C` | Identify the window and part under a point. |
@@ -77,6 +78,16 @@ at offset +0 when the trap executes.
 | `_GetNextEvent` | `theEvent` | +0 | address of EventRecord |
 | `_FindWindow` | `thePoint` | +4 | Point |
 | `_FindWindow` | `theWindow` | +0 | address of WindowPtr |
+| `_TrackGoAway` | `theWindow` | +4 | WindowPtr |
+| `_TrackGoAway` | `thePoint` | +0 | Point |
+| `_CloseWindow` | `theWindow` | +0 | WindowPtr |
+| `_DragWindow` | `theWindow` | +8 | WindowPtr |
+| `_DragWindow` | `startPt` | +4 | Point |
+| `_DragWindow` | `boundsRect` | +0 | address of Rect |
+| `_MoveWindow` | `theWindow` | +6 | WindowPtr |
+| `_MoveWindow` | `hGlobal` | +4 | signed word |
+| `_MoveWindow` | `vGlobal` | +2 | signed word |
+| `_MoveWindow` | `front` | +0 | Boolean byte |
 | `_GetResource` | `theType` | +2 | resource type |
 | `_GetResource` | `theID` | +0 | resource ID |
 
@@ -85,6 +96,18 @@ stores two signed words, vertical first. Disassembly shows them as (x,y).
 The Resource Manager looks up a pair, a four-character type such as
 `'INIT'` and a signed 16-bit ID. Disassembly links each argument to its
 stack slot in Memory.
+
+A `WindowPtr` is the address of the window record itself. Select its
+address to open Memory or its title to find the corresponding row in
+**Windows**, even if the window is hidden. For `_FindWindow`, the caller
+supplies the address of a slot where the routine writes a `WindowPtr`.
+
+A Rect holds four signed words in top, left, bottom, right order.
+`_DragWindow` takes the address of the rectangle that limits the drag.
+`_MoveWindow` takes the new horizontal and vertical coordinates of the
+content origin separately. Its last argument, `front`, tells the Window
+Manager whether to bring the window to the front. Only the first byte
+of its two-byte stack slot carries the Boolean.
 
 ### Toolbox results and output parameters
 
@@ -101,13 +124,19 @@ Some routines also write through a pointer supplied by the caller.
 | --- | --- | --- |
 | `_GetNextEvent` | Boolean byte | `theEvent` |
 | `_FindWindow` | window part word | `theWindow` |
+| `_TrackGoAway` | Boolean byte | — |
 | `_GetResource` | resource handle | — |
 
-`theEvent` points to a 16-byte EventRecord. `theWindow` points to a
-four-byte variable that receives the address of a window record. The ROM
+For `_GetNextEvent`, `theEvent` points to a 16-byte EventRecord.
+For `_FindWindow`, `theWindow` points to a four-byte variable that
+receives the address of a window record. The ROM
 can reuse the argument slots before it returns, so the lab remembers
 these pointers on entry. On return, Disassembly links the result and the
 output to Memory until the caller executes its next instruction.
+
+`_TrackGoAway` returns true if the user releases the mouse button inside
+the close box. Finder reads that byte before deciding whether to close
+the window. Releasing outside the box cancels the close.
 
 `_GetResource` returns a four-byte handle directly on the stack. A
 handle points to a master pointer, which in turn points to the data.
@@ -900,7 +929,10 @@ Folder (`$019DB2`), System Disk (`$019D08`) and the hidden Clipboard
    close box at (15,30). This time A3 holds System Folder. **Step** and the
    order becomes **System Folder → System Disk (hidden) → Clipboard**.
    The disk window has disappeared from view but still has its record and title.
-3. Run to **Close the Finder window**, then **Unlink the disk window**.
+3. Run to **Close the Finder window**. In Disassembly, select **System
+   Disk (hidden)** beside `_CloseWindow`’s `theWindow` argument to find
+   the record in Windows. Select `WindowPtr $019D08` to see the same
+   record in Memory. Run to **Unlink the disk window**.
    **Step** the unlink. The folder’s next link at `$019E42` changes from
    `$019D08` to `$019C5E`, leaving just System Folder and Clipboard in
    Windows. The head at `$09D6` still points to System Folder.
@@ -924,6 +956,7 @@ close box send Finder down different paths.
 | --- | --- | --- | --- | --- | --- |
 | Hit-test the mouse press | RAM | `$006614` | `4E BA 76 68` | Finder | Step into the _FindWindow stub at $00DC7E. On entry, A7+4 points to the WindowPtr output, and A7+8 holds the press point as vertical and horizontal words. |
 | Read the window part | RAM | `$006618` | `3C 1F` | Finder | Read the returned WindowPtr at RAM $019A5E (A6−280 on this boot). Step to load the part code from the stack into D6.W. |
+| Read the close-box result | RAM | `$0066EC` | `10 1F` | Finder | The mouse button is up. Read the Boolean returned by _TrackGoAway at RAM $019A34 before MOVE.B (A7)+,D0 consumes it. |
 | Decide whether to close | RAM | `$0066EE` | `67 04` | Finder | D0.B holds the result of _TrackGoAway. Step the BEQ. A zero skips the close call. A one falls through to the JSR at $0066F0. |
 
 1. Run to **Hit-test the mouse press** and click the exposed disk window at
@@ -935,20 +968,23 @@ close box send Finder down different paths.
    the store, and resume until System Disk’s title bar is active. Pause.
 2. Run to **Hit-test the mouse press** and click the close box at (15,30),
    releasing inside. Step into the stub and **Step over** again.
-   The WindowPtr is still `$019D08`. This time D6.W
-   receives **6** (`inGoAway`). Finder passes the press point and that
-   pointer to `_TrackGoAway` at `$00DC62`. Run to **Decide whether to
-   close**. The instruction just executed, `MOVE.B (A7)+,D0`, took
-   `$01` from the stack and cleared Z. Step to `$0066F0`, then step
+   The WindowPtr is still `$019D08`. This time D6.W receives **6**
+   (`inGoAway`). Choose `_TrackGoAway` under **Stop on this Toolbox trap**
+   and run. At `$00DC62`, Disassembly shows **System Disk** and the
+   original press point (15,30). **Step over** to `$0066EC`. The result
+   is `true ($01)` at `$019A34`. Turn the trap stop off and step once.
+   `MOVE.B (A7)+,D0` takes `$01` from the stack and clears Z.
+   Step to `$0066F0`, then step
    the JSR to `$00717E`. Finder has committed to closing. Continue to
    **Close the Finder window** and **Mark the window slot unused** to
    follow the record through its removal.
 3. Restore **Two Finder windows** and bring System Disk forward with the
    same click at (105,114). Pause after the title bar becomes active.
-   Arm **Decide whether to close** before pressing the close box. Keep
+   Arm **Read the close-box result** before pressing the close box. Keep
    the button down, move to (70,65) inside the window content, then
    release. Let the gesture run uninterrupted because pausing the lab
-   releases the mouse. At the stop D0.B is `$00` and Z is set. Step to
+   releases the mouse. This time `_TrackGoAway` returns `false ($00)`.
+   Step once to load `$00` into D0.B and set Z. Step again to
    `$0066F4`, which branches back to Finder’s event loop. **Windows**
    still shows System Disk in front of System Folder and the hidden
    Clipboard. All 156 bytes at `$019D08` match the record before the
@@ -973,13 +1009,18 @@ moves on release. [Apple’s description of DragWindow](https://puyoman.net/docu
 1. To inspect the press, run to **Read the window part** and press the
    title bar at (307,258). The returned WindowPtr is `$019DB2`. Step to
    read part **4** (`inDrag`) in D6.W, then run to **Enter the title-bar
-   drag**. The stub’s stack holds the return address `$00667C`, the limit
-   rectangle pointer, the point `$01020133`, and the same WindowPtr.
+   drag**. Below the stub’s return address `$00667C`, `_DragWindow`
+   receives **System Folder**, `startPt` (307,258) and `boundsRect`.
+   Select the Rect at `$01A3B0` to see the drag limits in Memory.
+   Its bounds (0,0,342,512) cover the screen.
 2. Restore **Two Finder windows** for the full gesture. Arm **Move the
    folder after release** before pressing. Hold at (307,258), move to
    (211,72), wait for the outline to catch up, then release. Pausing the
-   laboratory during tracking releases the button. At the stop the old
-   frame is still in RAM. The longword at record offset 114 is its
+   laboratory during tracking releases the button. At the stop,
+   `_MoveWindow` has `hGlobal = 10`, `vGlobal = 82` and `front = true ($FF)`.
+   These coordinates give the new content origin. Select **System Folder**
+   to check that `$019DB2` is already first in Windows. The old frame
+   is still in RAM. The longword at record offset 114 is its
    structure-region handle. Follow the handle in Memory and skip the
    two-byte region size to reach the four bounds words.
 3. Run to **Move the frame’s top edge**. The first store changes only
