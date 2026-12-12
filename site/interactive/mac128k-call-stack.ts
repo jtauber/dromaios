@@ -3,6 +3,7 @@ import { checkUnsigned } from "../../src/components/validation.js";
 import type { createInstructionDebugger } from "./instruction-debugger.js";
 import { macRamOffset, macStorage, ramWord } from "./mac128k-inspection.js";
 import { captureMacTrapInputs, macTrapStackPrefix, type MacToolboxCatalogue } from "./mac128k-toolbox.js";
+import { MacToolboxHistory } from "./mac128k-toolbox-history.js";
 import type { MacResourceKey } from "./mac-resources.js";
 import { hex } from "./hex.js";
 
@@ -72,6 +73,7 @@ const capacity = 128;
 export class MacCallStack {
   #frames: MacFrame[] = [];
   #returnPcs = new Set<number>();
+  readonly history = new MacToolboxHistory();
   /** Valid only while paused on the first instruction back in the caller. */
   returnedTrap?: MacCall;
   get frames(): readonly MacFrame[] { return this.#frames; }
@@ -108,8 +110,10 @@ export class MacCallStack {
     }
   }
 
-  #push(call: MacCall): void {
-    this.#frames.push({ call, status: "active" }); this.#returnPcs.add(call.returnPc);
+  #push(call: MacCall): MacFrame {
+    const frame: MacFrame = { call, status: "active" };
+    this.#frames.push(frame); this.#returnPcs.add(call.returnPc);
+    return frame;
   }
   #indexReturns(): void { this.#returnPcs = new Set(this.#frames.map(frame => frame.call.returnPc)); }
 
@@ -121,7 +125,8 @@ export class MacCallStack {
       if (this.#frames.length === capacity) {
         this.#frames.shift()!.status = "lost"; this.#indexReturns();
       }
-      this.#push(toolbox ? captureMacTrapInputs(board, call, toolbox) : call);
+      const frame = this.#push(toolbox ? captureMacTrapInputs(board, call, toolbox) : call);
+      if (toolbox && call.trapOpcode !== undefined) this.history.enter(board, frame, record.before.a7, toolbox);
       return;
     }
     // Most boundaries are neither a call nor any active caller's continuation.
@@ -132,7 +137,10 @@ export class MacCallStack {
     if (first < 0) return;
     for (const frame of this.#frames.splice(first)) {
       frame.status = returnedToMacCaller(frame.call, record, space) ? "returned" : "lost";
-      if (frame.status === "returned" && frame.call.trapOpcode !== undefined) this.returnedTrap = frame.call;
+      if (frame.status === "returned" && frame.call.trapOpcode !== undefined) {
+        this.returnedTrap = frame.call;
+        if (toolbox) this.history.returned(board, frame, record.after.a7, toolbox);
+      }
     }
     this.#indexReturns();
   }

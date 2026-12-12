@@ -34,7 +34,8 @@ keyboard transfer and position within the frame.
 
 The 68000 takes a Line-A exception when it fetches a Toolbox trap word.
 The Macintosh ROM dispatcher at `$401018` uses that word to select the
-routine. Disassembly and Call Stack take their names from this table.
+routine. Disassembly, Call Stack and Toolbox History take their names from
+this table.
 
 | Toolbox trap | Inline opcode | Purpose |
 | --- | --- | --- |
@@ -153,6 +154,26 @@ parts are shown by number.
 | `inContent` | 3 | Inside the window |
 | `inDrag` | 4 | Title bar |
 | `inGoAway` | 6 | Close box |
+
+### Toolbox History
+
+Run a gesture to completion, pause, then open **Toolbox History** from
+Disassembly. The lab records the last 1,024 calls named in the catalogue,
+even when the panel is closed. Each row shows the trap word and its address
+in the caller. The arrow points to the instruction where execution resumed.
+Rows follow the order of entry, so a call appears before any calls it made.
+
+The lab captures arguments on entry and results on return. A stack slot
+can serve several purposes during one click. The values in the rows stay
+as they were, while the links show the current contents of Memory. A
+window title links to **Windows** while the matching record is still
+listed. **Find on disk** uses the handle returned by `_GetResource` to
+look for a matching resource in the open maps on the mounted disk.
+
+**Hide idle polls** filters out `_GetNextEvent` calls that returned false.
+Select a trap to see its inline and auto-pop forms together, or choose
+**Window calls** to follow routines with a `WindowPtr` argument or output.
+**Clear**, fresh power-on and checkpoint restore each start a new history.
 
 ## Reset places ROM at address zero
 
@@ -910,6 +931,20 @@ When drawing finishes, pause and save **Two Finder windows**. Restore that
 checkpoint and open **Windows**. From front to back the list contains System
 Folder (`$019DB2`), System Disk (`$019D08`) and the hidden Clipboard
 (`$019C5E`). The disk window has room above the folder for a click at (105,114).
+
+For an overview, turn off trap stops and try each gesture from **Two Finder
+windows**. Let Finder finish before pausing. In **Toolbox History**, choose
+**Window calls**. Finder uses the same `_FindWindow` stub at `$00DC7E` to
+check the cursor and to handle a press. The cursor check returns to
+`$006A02`. Look for the press returning to `$006618`.
+
+| Gesture | What to look for in entry order |
+| --- | --- |
+| Bring System Disk forward at (105,114), then click its close box at (15,30) | `_FindWindow` returns `inGoAway`. `_TrackGoAway` returns true. `_CloseWindow` receives the hidden System Disk record. |
+| Bring it forward again, press the close box and release at (70,65) | The same hit test leads to a false `_TrackGoAway` result. Finder skips `_CloseWindow`. |
+| Drag System Folder by its title bar from (307,258) to (211,72) | `_FindWindow` returns `inDrag`. Inside `_DragWindow`, the ROM calls `_MoveWindow` with the new content origin (10,82). |
+
+To follow the individual writes, restore the checkpoint and use these stops.
 
 | Laboratory stop | Code | Address | Instruction bytes | When | What to inspect |
 | --- | --- | --- | --- | --- | --- |

@@ -152,8 +152,14 @@ test("the stack handle identifies the open map even when an earlier map has the 
   const stack = { address: 0x1800, ram: { size: bytes.length, read: (at: number) => bytes[at]! } };
   const volume = inspectMfs(disk), find = () => locateStackResource(stack, volume, { type: "TEST", id: -123 });
   assert.deepEqual(find(), { file: "Café", type: "TEST", id: -123, offset: 0 });
+  bytes.writeUInt32BE(0x1600, 0x1800); // A later call reused the stack result slot.
+  assert.equal(find(), undefined);
+  const fromHistory = () => locateStackResource(stack, volume, { type: "TEST", id: -123 }, 0x1500);
+  assert.deepEqual(fromHistory(), { file: "Café", type: "TEST", id: -123, offset: 0 });
+  bytes.writeUInt32BE(0x1500, 0x1800);
   bytes.writeUInt16BE(6, table + 8); // Same file number on a different disk.
   assert.equal(find(), undefined);
+  assert.equal(fromHistory(), undefined);
   bytes.writeUInt16BE(5, table + 8);
   bytes.writeUInt32BE(0x800, second + 16); // Cyclic map list with no matching handle.
   bytes.writeUInt32BE(0, second + 46);

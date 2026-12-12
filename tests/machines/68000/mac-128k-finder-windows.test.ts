@@ -128,6 +128,8 @@ test("Finder keyboard and mouse gestures from desktop and two-window checkpoints
 });
 
 function verifyWindowGesture(lab: Mac128kSession, release: "inside" | "outside") {
+  const history = lab.calls.history;
+  assert.deepEqual(history.matching(), []);
   const { bytes, long, word } = macSession(lab.board!);
   const head = 0x9d6, disk = 0x19d08, folder = 0x19db2, clipboard = 0x19c5e;
   const next = 144, hilited = 111;
@@ -162,6 +164,7 @@ function verifyWindowGesture(lab: Mac128kSession, release: "inside" | "outside")
   assert.equal(lab.board!.ram.read(folder + hilited), 0);
 
   const recordBeforePress = bytes(disk, 156);
+  history.clear();
   queueMacButton(lab.pointer, box, true);
   verifyFindWindow(lab, box, disk, 6, "inGoAway");
   const track = reach(lab, 0xdc62); // _TrackGoAway(point and WindowPtr on the stack).
@@ -184,12 +187,27 @@ function verifyWindowGesture(lab: Mac128kSession, release: "inside" | "outside")
   const decision = lab.step().after;
   assert.deepEqual([decision.pc, decision.d0 & 255, decision.flags.z], [0x66ee, outside ? 0 : 1, outside]);
   const branch = lab.step().after;
+  // Finder also hit-tests the cursor at idle. The mouseDown handler resumes at $6618.
+  function verifyHistory() {
+    const calls = history.matching("windows", true).filter(entry => entry.frame.call.returnPc !== 0x6a02);
+    assert.deepEqual(calls.map(({ frame, result }) => [
+      frame.call.trapOpcode, frame.call.caller, frame.call.returnPc, frame.status, result[0]?.value,
+    ]), [
+      [0xad2c, 0xdc7e, 0x6618, "returned", "inGoAway (6)"],
+      [0xad1e, 0xdc62, 0x66ec, "returned", outside ? "false ($00)" : "true ($01)"],
+      ...(outside ? [] : [[0xa92d, 0x909e, 0x90a0, "returned", undefined]]),
+    ]);
+    assert.equal(calls[0]?.result[1]?.windowTitle, "System Disk");
+    assert.equal(calls[1]?.arguments[1]?.value, "(15,30)");
+    if (!outside) assert.equal(calls[2]?.arguments[0]?.windowTitle, "System Disk (hidden)");
+  }
   if (outside) {
     assert.equal(branch.pc, 0x66f4);
     assert.equal(lab.step().after.pc, 0x6752);
     reach(lab, 0x6570);
     assert.deepEqual(windows(), [diskRow, folderRow, clipboardRow]);
     assert.deepEqual(bytes(disk, 156), recordBeforePress);
+    verifyHistory();
     return;
   }
 
@@ -217,6 +235,7 @@ function verifyWindowGesture(lab: Mac128kSession, release: "inside" | "outside")
   assert.equal(mark.a1, disk);
   stepLongStore(disk, 1, 0xffffffff);
   reach(lab, 0x6570);
+  verifyHistory();
 
   click(lab, 471, 45, 2);
   assert.equal(reach(lab, 0x40bdf2).a3, disk); // _NewWindow uses the old slot again.

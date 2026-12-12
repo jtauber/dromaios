@@ -10,7 +10,7 @@ export const macLayout: WorkspaceLayout = { root: { kind: "split", id: "mac-colu
     ] } },
   ] } },
   { weight: .45, node: { kind: "split", id: "mac-debugger", axis: "vertical", items: [
-    { weight: .26, node: group("registers", "calls") }, { weight: .43, node: group("code") },
+    { weight: .26, node: group("registers", "calls") }, { weight: .43, node: group("code", "toolbox-history") },
     { weight: .31, node: group("memory") },
   ] } },
 ] } };

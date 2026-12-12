@@ -9,6 +9,7 @@ import {
 } from "./mac128k-inspection.js";
 
 const autoPopBit = 0x0400;
+export const macInlineTrap = (opcode: number) => opcode & ~autoPopBit;
 
 interface TrapArgument {
   readonly name: string;
@@ -83,7 +84,7 @@ function windowAt(board: Mac128k, name: string, slot: number): TrapReading {
 
 export function inspectMacTrapArguments(board: Mac128k, opcode: number, sp: number,
   catalogue: MacToolboxCatalogue): TrapReading[] {
-  const args = catalogue.layouts.get(opcode & ~autoPopBit);
+  const args = catalogue.layouts.get(macInlineTrap(opcode));
   if (!args) return [];
   const base = sp + macTrapStackPrefix(opcode);
   return args.map(({ name, offset, size, representation }): TrapReading => {
@@ -122,7 +123,7 @@ export function inspectMacTrapArguments(board: Mac128k, opcode: number, sp: numb
 /** Keep only the inputs needed on return. The dispatcher can reuse the argument slots. */
 export function captureMacTrapInputs(board: Mac128k, call: MacCall, catalogue: MacToolboxCatalogue): MacCall {
   if (call.trapOpcode === undefined) return call;
-  const inline = call.trapOpcode & ~autoPopBit, layout = catalogue.returns.get(inline);
+  const inline = macInlineTrap(call.trapOpcode), layout = catalogue.returns.get(inline);
   if (!layout) return call;
   if (layout.output) {
     const slot = macRamOffset(board, call.stack + layout.output.offset, 4);
@@ -171,7 +172,7 @@ function inspectResourceHandle(board: Mac128k, name: string, slot: number, resou
 /** Read the reserved result only at the caller's continuation, after Pascal argument cleanup. */
 export function inspectMacTrapReturn(board: Mac128k, call: MacCall, sp: number, catalogue: MacToolboxCatalogue): TrapReading[] {
   if (call.trapOpcode === undefined) return [];
-  const layout = catalogue.returns.get(call.trapOpcode & ~autoPopBit);
+  const layout = catalogue.returns.get(macInlineTrap(call.trapOpcode));
   if (!layout || sp !== ((call.stack + layout.result.offset) >>> 0)) return [];
   const { name, result, output } = layout;
   const slot = macRamOffset(board, sp, result.representation === "resource handle" ? 4 : 2);
@@ -198,6 +199,6 @@ export function macToolboxBreakpoint(inline: number, labels: ReadonlyMap<number,
     const low = readMacStorage(board, address + 1);
     if (low === undefined) return;
     const word = (high << 8) | low;
-    return (word & ~autoPopBit) === inline ? labels.get(word) : undefined;
+    return macInlineTrap(word) === inline ? labels.get(word) : undefined;
   };
 }

@@ -22,6 +22,7 @@ import { createInstructionDebugger } from "./instruction-debugger.js";
 import { stepOverMac128k } from "./mac128k-step-over.js";
 import { macCallStackView } from "./mac128k-call-stack-view.js";
 import { macToolboxBreakpoint, macToolboxCatalogue, type MacToolboxTrap } from "./mac128k-toolbox.js";
+import { macToolboxHistoryView, type TrapLinks } from "./mac128k-toolbox-view.js";
 import { expand68000Names } from "./68000-disassembly.js";
 import { macDisassembly, macRegisters, macWindows } from "./mac128k-inspector-view.js";
 import { macEventView } from "./mac128k-event-view.js";
@@ -73,10 +74,22 @@ function mount(root: HTMLElement): void {
   trapStop.onchange = () => {
     trapBreakpoint = trapStop.value ? macToolboxBreakpoint(Number(trapStop.value), toolbox.labels, () => session.board!) : undefined;
   };
-  const showCode = macDisassembly(at("code-panel"), names, stops, toolbox, browseRam, record => {
-    workspace.show("windows");
-    at("mac-windows").querySelector<HTMLButtonElement>(`[data-window-record="${record}"] button`)?.focus();
-  });
+  const trapLinks: TrapLinks = {
+    ram: browseRam,
+    window(record) {
+      workspace.show("windows");
+      at("mac-windows").querySelector<HTMLButtonElement>(`[data-window-record="${record}"] button`)?.focus();
+    },
+    resource(key, handle) {
+      workspace.show("mfs"); files.browseStackResource(key, handle);
+    },
+  };
+  const showCode = macDisassembly(at("code-panel"), names, stops, toolbox, trapLinks);
+  const showHistory = macToolboxHistoryView(at("mac-toolbox-history"), trapEntries, toolbox.labels, trapLinks);
+  button("show-toolbox-history").onclick = () => {
+    if (workspace.isOpen("toolbox-history")) workspace.show("toolbox-history");
+    else workspace.move("toolbox-history", "tab", "code");
+  };
   const raster = at("raster");
   const chooseStop = at<HTMLSelectElement>("rom-stop"), runTo = button("run-to");
   const selectedStop = () => stops[chooseStop.selectedIndex]!;
@@ -219,6 +232,7 @@ function mount(root: HTMLElement): void {
     run.disabled = !paused || !session.board || !!execution.error;
     step.disabled = over.disabled = runTo.disabled = run.disabled;
     calls.refresh(session.calls.frames, paused);
+    showHistory(session.calls.history, session.board, paused, !!session.disk, execution.steps);
     out.disabled = run.disabled || !calls.selected;
     chooseStop.disabled = trapStop.disabled = !paused;
     resourceLink.disabled = !paused || !session.disk;
@@ -263,8 +277,7 @@ function mount(root: HTMLElement): void {
     memory.refresh(paused ? session.board : undefined, execution.error ? -1 : execution.steps, cpu?.physicalPc);
     if (session.board && cpu) {
       showRegisters(cpu, execution.error ? undefined : latest?.before);
-      showCode(session.board, cpu, execution.records, session.calls.returnedTrap, paused && session.disk
-        ? key => { workspace.show("mfs"); files.browseStackResource(key); } : undefined);
+      showCode(session.board, cpu, execution.records, session.calls.returnedTrap, paused && !!session.disk);
       const pixels = renderMac128kScreen(session.board);
       for (let i = 0, rgb = 0; i < pixels.length; i++, rgb += 4) {
         frame.data[rgb] = frame.data[rgb + 1] = frame.data[rgb + 2] = pixels[i]!;

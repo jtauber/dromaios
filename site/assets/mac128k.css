@@ -34,4 +34,12 @@
 [data-rsrc-menu-items] :is(th, td) { padding: .12em .85em .12em 0; }
 [data-mac-windows] td:first-child { white-space: normal; overflow-wrap: anywhere; }
 [data-mac-windows] tr:focus-within { background: #263f61; }
+[data-mac-toolbox-history] { display: grid; grid-template-rows: auto auto minmax(70px, 1fr); align-content: start; }
+[data-mac-toolbox-history] .basic-controls, [data-mac-toolbox-history] label { align-items: center; }
+[data-mac-toolbox-history] label { display: inline-flex; gap: 5px; }
+[data-mac-toolbox-history] th { position: sticky; top: 0; background: #18253b; }
+[data-mac-toolbox-history] td { vertical-align: top; overflow-wrap: anywhere; }
+[data-mac-toolbox-history] td:first-child { white-space: normal; width: 30%; color: var(--muted); }
+[data-mac-toolbox-history] strong { color: var(--ink); }
+[data-mac-toolbox-history] td div + div { color: #b6e4c4; }
 [data-mac-regions] input[type=number] { width: 7ch; }

@@ -73,22 +73,22 @@ export interface MacStack {
   readonly address: number;
 }
 
-function stackMemory({ ram, address }: MacStack) {
+function stackMemory({ ram, address }: MacStack, capturedHandle?: number) {
   function word(at: number): number {
     if (at % 2 || at < 0 || at + 2 > ram.size) throw new RangeError("Pointer is outside aligned Macintosh RAM.");
     return ram.read(at) * 256 + ram.read(at + 1);
   }
   const long = (at: number) => word(at) * 65536 + word(at + 2);
   const pointer = (at: number) => long(at) & 0xffffff;
-  const handle = pointer(address);
+  const handle = capturedHandle ?? pointer(address);
   if (!handle) throw new Error("The stack result is a null handle.");
   return { word, long, pointer, handle };
 }
 
 /** Match the open map's handle and file control block, since different files can have the same type and ID. */
 export function locateStackResource(stack: MacStack, volume: ReturnType<typeof inspectMfs>,
-  key: MacResourceKey): MacResourceLocation | undefined {
-  const { word, long, pointer, handle } = stackMemory(stack);
+  key: MacResourceKey, capturedHandle?: number): MacResourceLocation | undefined {
+  const { word, long, pointer, handle } = stackMemory(stack, capturedHandle);
   const table = pointer(0x034e), seen = new Set<number>();
   if (!table) return;
   let mapHandle = pointer(0x0a50); // TopMapHndl

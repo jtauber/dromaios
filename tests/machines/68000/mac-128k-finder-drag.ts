@@ -53,6 +53,8 @@ export function verifyFolderDrag(lab: Mac128kSession) {
 
   queueMacButton(lab.pointer, release, false);
   const move = reach(lab, 0x40c3fe);
+  const history = lab.calls.history;
+  assert.equal(history.matching(0xa925)[0]?.frame.status, "active");
   assert.deepEqual([word(move.pc), move.d5, long(move.a7 + 6), board.ram.read(0x172) & 0x80],
     [0xa91b, 0xffa0ff46, folder, 0x80]); // _MoveWindow, delta (-96,-186).
   assert.deepEqual(inspectMacTrapArguments(board, word(move.pc), move.a7, finderToolbox), [
@@ -110,6 +112,15 @@ export function verifyFolderDrag(lab: Mac128kSession) {
   assert.deepEqual(inspectMacPixel(board, covered.x, covered.y), coveredPixel);
   reach(lab, 0x667c); // _DragWindow has returned to Finder.
   reach(lab, 0x6570); // Back in the event loop.
+  const gesture = history.matching("windows").filter(entry => entry.frame.call.returnPc !== 0x6a02);
+  assert.deepEqual(gesture.map(({ frame }) => [frame.call.trapOpcode, frame.call.caller, frame.call.returnPc, frame.status]), [
+    [0xad2c, 0xdc7e, 0x6618, "returned"],
+    [0xad25, 0xdc70, 0x667c, "returned"],
+    [0xa91b, 0x40c3fe, 0x40c400, "returned"],
+  ]);
+  assert.equal(gesture[0]?.result[0]?.value, "inDrag (4)");
+  assert.equal(gesture[1]?.arguments[2]?.value, "Rect $01A3B0 (0,0,342,512)");
+  assert.deepEqual(gesture[2]?.arguments.map(arg => arg.value), ["WindowPtr $019DB2", "10", "82", "true ($FF)"]);
   stopObserving();
   assert.equal(headChanged, false, "System Folder stayed at the head of WindowList");
   assert.deepEqual(rect(regionBounds(114)), [63, 9, 181, 422]);

@@ -105,6 +105,64 @@ test("a restored Toolbox frame keeps its output pointer when the ROM reuses the 
   assert.equal(restored.returnedTrap, undefined);
 });
 
+test("Toolbox History keeps both forms of an event call after the stack and EventRecord are reused", () => {
+  const { board, words, calls } = machine();
+  const step = () => calls.observe(board, stepMac128k(board), false, catalogue);
+  words(0x200, 0xa970, 0xad70, 0x4e71);
+  words(0x28, 0, 0x300);
+  words(0x300, 0x508f, 0x588f, 0x4ef8, 0x0202); // Drop exception frame and six argument bytes.
+  words(0x1000, 0, 0x2000, 0xffff, 0x00ff);
+  words(0x2000, 0, 0, 0, 0, 0, 12, 34, 0);
+  step();
+  assert.equal(calls.history.matching()[0]?.frame.status, "active");
+  words(0x1000, 0, 0, 0); // Dispatcher scratch space.
+  step(); step(); step();
+  words(0x300, 0x508f, 0x508f, 0x4ef8, 0x0204); // Also remove the auto-pop return PC.
+  words(0x1006, 0, 0x204, 0, 0x2000, 2, 0x0133);
+  words(0x2000, 1, 0, 0, 0, 0, 45, 471, 0);
+  step(); step(); step(); step();
+  words(0x1006, 0, 0, 0, 0, 0, 0);
+  words(0x2000, 0, 0, 0, 0, 0, 0, 0, 0);
+  const history = calls.history;
+  assert.deepEqual(history.matching(0xa970).map(entry => [
+    entry.frame.status, entry.frame.call.trapOpcode, entry.callerRam, entry.arguments[0]?.value,
+    entry.result[0]?.value, entry.result[1]?.value, entry.result[1]?.slot,
+  ]), [
+    ["returned", 0xa970, 0x200, "$FFFF", "false ($00)", "nullEvent (34,12)", 0x2000],
+    ["returned", 0xad70, 0x202, "$0002", "true ($01)", "mouseDown (471,45)", 0x2000],
+  ]);
+  assert.deepEqual(history.matching("all", true), history.matching().slice(1));
+  assert.deepEqual(history.matching("windows"), []);
+  assert.deepEqual(history.matching(0xa91e), []);
+});
+
+test("Toolbox History is bounded and never reconstructs entry arguments on restore or after Clear", () => {
+  const { board, words, calls } = machine();
+  words(0x200, 0xa91e);
+  words(0x28, 0, 0x300);
+  words(0x300, 0x508f, 0x5c8f, 0x4ef8, 0x0202);
+  const enter = stepMac128k(board);
+  const leave = [stepMac128k(board), stepMac128k(board), stepMac128k(board)];
+  calls.observe(board, enter, false, catalogue);
+  const restored = new MacCallStack(calls.snapshot());
+  calls.history.clear();
+  for (const stack of [calls, restored]) {
+    for (const record of leave) stack.observe(board, record, false, catalogue);
+    assert.equal(stack.returnedTrap?.trapOpcode, 0xa91e);
+    assert.deepEqual(stack.history.matching(), []);
+  }
+  for (let x = 0; x <= 1024; x++) {
+    words(0x1000, 0, x);
+    calls.observe(board, enter, false, catalogue);
+    for (const record of leave) calls.observe(board, record, false, catalogue);
+  }
+  const entries = calls.history.matching("windows", true);
+  assert.equal(entries.length, 1024);
+  assert.equal(entries[0]?.arguments[1]?.value, "(1,0)");
+  assert.equal(entries.at(-1)?.arguments[1]?.value, "(1024,0)");
+  assert.equal(entries.at(-1)?.result[0]?.value, "false ($00)");
+});
+
 test("FindWindow reads a signed Point and distinguishes a NIL window from an unavailable output", () => {
   const { board, words } = machine();
   words(0x1000, 0, 0x2000, 0xfffe, 0xffff, 0);

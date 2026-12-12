@@ -110,14 +110,14 @@ export function createMacMfsView(panel: HTMLElement, stack: () => MacStack | und
     status.textContent = `Cannot locate ${target.file} / ${target.type} ${target.id} +$${hex(target.offset, 4)} on the mounted disk.`;
     return false;
   }
-  function browseStackResource(key: MacResourceKey): void {
+  function browseStackResource(key: MacResourceKey, capturedHandle?: number): void {
     const context = stack();
     if (!context || !volume) return;
     try {
-      const location = locateStackResource(context, volume, key);
+      const location = locateStackResource(context, volume, key, capturedHandle);
       if (!location) {
         status.textContent = `No matching open resource for ${key.type} ${key.id} on the mounted disk.`;
-      } else if (browseResource(location)) resources.compareSelected();
+      } else if (browseResource(location) && capturedHandle === undefined) resources.compareSelected();
     } catch (error) { status.textContent = (error as Error).message; }
   }
   function browseData(name: string, start: number): void {

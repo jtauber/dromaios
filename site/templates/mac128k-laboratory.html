@@ -60,7 +60,8 @@
         <button data-run-to disabled>Run to stop</button></div>
       <p class="lab-hint"><span data-stop-description></span> <button type="button" class="lab-memory-link" data-stop-resource hidden></button></p>
       <div class="basic-controls"><label>Stop on this Toolbox trap
-        <select data-trap-stop><option value="">Off</option></select></label></div>
+        <select data-trap-stop><option value="">Off</option></select></label>
+        <button type="button" data-show-toolbox-history>Toolbox History</button></div>
       <table class="lab-code"><thead><tr><th aria-label="Execution position"></th><th>Label</th><th>Address</th><th>Bytes</th><th>Instruction</th></tr></thead><tbody></tbody></table>
       <p class="basic-readout" data-trap-arguments hidden></p>
       <p class="basic-readout" data-trap-result hidden></p>
@@ -68,6 +69,22 @@
       <p class="basic-readout"><span data-stack-top></span> <button type="button" class="lab-memory-link" data-show-calls>Call Stack</button></p>
       <p class="basic-readout" data-key-map></p>
       <p class="basic-readout"><button class="lab-memory-link" data-window-list title="Inspect Macintosh windows" hidden></button></p>
+    </section>
+    <section class="lab-tool lab-panel-body lab-scroll" data-mac-toolbox-history data-workspace-panel="toolbox-history" data-panel-title="Toolbox History">
+      <div class="basic-controls">
+        <label>Trap <select data-trap-filter><option value="all">All named traps</option><option value="windows">Window calls</option></select></label>
+        <label title="Hide _GetNextEvent calls that returned false"><input type="checkbox" data-trap-hide-idle checked> Hide idle polls</label>
+        <button type="button" data-trap-older disabled>Older</button>
+        <button type="button" data-trap-newer disabled>Newer</button>
+        <button type="button" data-trap-clear disabled>Clear</button>
+      </div>
+      <p class="lab-hint" data-trap-status role="status"></p>
+      <div class="lab-scroll" data-trap-scroll hidden>
+        <table class="lab-hardware-map">
+          <thead><tr><th>Trap · Caller → Return</th><th>Arguments and results</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
     </section>
     <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="events" data-mac-events data-panel-title="Events">
       <p class="basic-readout" data-event-delivery>Waiting for a delivered event.</p>
