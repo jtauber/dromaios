@@ -949,6 +949,39 @@ uses `MAC128_ROM`, `MAC128_DISK` and `MAC128_MACPAINT_DISK` for the three
 files above. It restores the checkpoint at the disk event and compares
 the entire redrawn screen with the first run.
 
+### Ejecting and reinserting Write/Paint
+
+Start at **See both disks in Finder** with Write/Paint selected. Choose
+**Ask Finder to eject** and **Run to stop**. Click **Command** below the
+display, type **E**, then click **Command** again to release it. Leave
+the pointer outside the screen so you can compare the desktop on return.
+
+| Laboratory stop | Code | Address | Instruction bytes | When | What to inspect |
+| --- | --- | --- | --- | --- | --- |
+| Ask Finder to eject | RAM | `$00CF32` | `A0 17` | Finder | Finder calls _Eject. The word at A0 + 22 is the volume reference $FFFE (−2) for Write/Paint. |
+| Start the eject pulse | ROM | `$4017B4` | `4A 28 0E 00` | Finder | The drive number at RAM $00173C is already zero. Step to read $DFEFFF and raise LSTRB. |
+| Release the disk | ROM | `$4017C6` | `4A 28 0C 00` | Finder | Step to read $DFEDFF and lower LSTRB. Media now offers Reinsert on the external drive. |
+| See the offline disk | RAM | `$00656C` | `4E BA 77 8E` | Finder, `RAM word $01BFBA = $0071` | Finder has dimmed Write/Paint and is about to poll for another event. The volume record at RAM $0016F4 still names the disk. |
+
+Why does the icon stay on screen? The File Manager flushes the volume
+at `$001BD6` and clears its drive number. The volume remains in the queue.
+The [Sony drive](../../components/devices/specifications/sony-400k.md#ejecting-a-disk)
+still holds the disk until the driver finishes the eject pulse. Mark the
+clock just after raising LSTRB. On this run the falling edge comes
+583,569 VIA E periods later, about 745 ms.
+
+At **See the offline disk**, save a checkpoint. In **Media** choose
+**Reinsert** on the external drive, then run to **Receive the disk
+event**. The ROM has restored drive number 2 at `$00173C`. The icon
+is still dim. Run to **See both disks in Finder** to watch it light
+up again. Restore the checkpoint to repeat the exchange.
+
+The lab keeps the ejected image available for **Reinsert** or, for a
+writable copy, **Export disk**. Export changes before inserting a different
+image or leaving the page. A checkpoint keeps the ejected copy and its
+write permission. The **Eject** button in Media removes a disk directly
+and bypasses Finder’s flush.
+
 ### Copying Sample Memo between disks
 
 Can the Macintosh run an application from one disk and open a document

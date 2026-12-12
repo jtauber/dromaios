@@ -3,9 +3,10 @@ import { test } from "node:test";
 import { Mac400kDisk } from "../../../src/components/devices/mac-400k-disk.js";
 import { renderMac128kScreen } from "../../../src/machines/68000/mac-128k/board.js";
 import { MacFloppy } from "../../../src/machines/68000/mac-128k/floppy.js";
+import { macViaHz } from "../../../src/machines/68000/mac-128k/timing.js";
 import { Mac128kSession } from "../../../site/interactive/mac128k-session.js";
-import { reach } from "./mac-128k-lab.js";
-import { macSession, originalFirmware, sha256, systemDisk, twoDiskMedia, writePaintDisk } from "./mac-128k-session.js";
+import { command, reach } from "./mac-128k-lab.js";
+import { macSession, originalFirmware, sha256, systemDisk, systemMedia, twoDiskMedia, writePaintDisk } from "./mac-128k-session.js";
 
 test("the IWM distinguishes a disconnected external drive, an empty drive and a writable disk", () => {
   const iwm = new MacFloppy(), raw = new Uint8Array(Mac400kDisk.size);
@@ -28,6 +29,62 @@ test("the IWM distinguishes a disconnected external drive, an empty drive and a 
   restored.read(1); restored.read(3); restored.read(5);
   assert.equal(restored.read(16 + 14), 0x20); // Still connected.
   assert.deepEqual(restored.exportImage(), raw);
+});
+
+test("the Sony drive needs a continuous eject pulse, including across a checkpoint", () => {
+  const iwm = new MacFloppy(), raw = new Uint8Array(Mac400kDisk.size);
+  iwm.mount(raw);
+  iwm.mount(raw, { drive: "external", writable: true });
+  iwm.read(9); iwm.read(11); // Enable the external drive.
+  iwm.read(1); iwm.read(3); iwm.read(5); iwm.read(7); // CA2:CA0 = 111, LSTRB high.
+  const minimum = macViaHz * 725 / 1000;
+  for (let i = 0; i < minimum / 2; i++) iwm.tick();
+  const half = iwm.snapshot();
+  assert.equal(half.external?.ejectPeriods, minimum / 2);
+  assert.throws(() => new MacFloppy({ ...half, controller: { ...half.controller, strobe: false } }), /eject pulse/);
+  for (let i = 0; i < minimum / 2 - 1; i++) iwm.tick();
+  iwm.read(6); // One period too short.
+  assert.ok(iwm.externalDisk);
+
+  for (const interrupt of ["SEL", "drive", "phase", "none"]) {
+    const restored = new MacFloppy(half);
+    if (interrupt === "SEL") restored.tick(true);
+    if (interrupt === "drive") { restored.read(10); restored.read(11); }
+    if (interrupt === "phase") { restored.read(0); restored.read(1); }
+    for (let i = 0; i < minimum / 2; i++) restored.tick();
+    assert.ok(restored.externalDisk?.writable);
+    restored.read(6);
+    assert.equal(restored.externalDisk === null, interrupt === "none", interrupt);
+    assert.ok(restored.disk);
+  }
+});
+
+test("the lab keeps an edited disk outside the drive through power-on and checkpoint restore", systemMedia, async () => {
+  const lab = new Mac128kSession();
+  lab.rom = { name: "mac128.rom", image: await originalFirmware() };
+  const original = systemDisk(), edited = Buffer.from(original);
+  edited.fill(0x5a, 0, 512);
+  const source = new Mac400kDisk(edited);
+  lab.mount({ name: "system1.img", bytes: original });
+  lab.powerOn();
+  const { iwm } = lab.board!;
+  iwm.disk!.enableWrites();
+  iwm.disk!.writeDataField(0, 50, Array.from({ length: 718 }, (_, i) => source.read(0, 50 + i)));
+  iwm.read(9); iwm.read(1); iwm.read(3); iwm.read(5); iwm.read(7);
+  for (let i = 0; i < macViaHz * 0.75; i++) iwm.tick();
+  iwm.read(6);
+  assert.equal(lab.disk, undefined);
+  const saved = lab.capture();
+  lab.mount({ name: "other.img", bytes: original });
+  assert.equal(lab.ejectedDisk("internal"), undefined);
+  lab.restore(saved);
+  lab.powerOn();
+  assert.equal(lab.board!.iwm.disk, null);
+  assert.equal(lab.ejectedDisk("internal")?.name, "system1.img");
+  lab.reinsert("internal");
+  assert.ok(lab.diskIn("internal")?.medium.writable);
+  assert.deepEqual(Buffer.from(lab.board!.iwm.exportImage()), edited);
+  assert.deepEqual(original, systemDisk());
 });
 
 test("an external sector write resumes on the selected head and cannot spill into the internal drive", () => {
@@ -63,7 +120,7 @@ test("an external sector write resumes on the selected head and cannot spill int
   assert.deepEqual(restored.exportImage(), raw);
 });
 
-test("Finder boots System Disk internally, mounts Write/Paint externally and shows both disks", twoDiskMedia, async () => {
+test("Finder boots System Disk, mounts Write/Paint, ejects it with Command-E and recognises it again", twoDiskMedia, async () => {
   const system = systemDisk(), external = writePaintDisk();
   const lab = new Mac128kSession();
   lab.rom = { name: "mac128.rom", image: await originalFirmware() };
@@ -119,4 +176,48 @@ test("Finder boots System Disk internally, mounts Write/Paint externally and sho
   const restored = macSession(lab.board!);
   reach(lab, 0x6576, 4_000_000, () => restored.word(0x1bfba) === 0x00f9);
   assert.deepEqual(renderMac128kScreen(lab.board!), desktop);
+  verifyFinderEject(lab, desktop);
 });
+
+function verifyFinderEject(lab: Mac128kSession, desktop: Uint8Array) {
+  const { machine, word, long } = macSession(lab.board!);
+  const { iwm } = machine;
+  const internal = iwm.disk, external = iwm.externalDisk;
+  command(lab, 0x1d); // Command-E
+  const request = reach(lab, 0xcf32);
+  assert.deepEqual([word(request.pc), word(request.a0 + 22)], [0xa017, 0xfffe]); // _Eject, volume −2.
+  assert.equal(word(reach(lab, 0x1bd6).pc), 0xa013); // _FlushVol
+  reach(lab, 0x4017b4);
+  assert.deepEqual([long(0x35c), word(0x173c)], [0x16f4, 0]); // Offline, still physically present.
+  assert.deepEqual(lab.step().accesses.at(-1), { kind: "read", address: 0xdfefff, value: 0 });
+  const start = lab.clock.ticks;
+  reach(lab, 0x4017c6);
+  assert.equal(iwm.externalDisk, external);
+  assert.deepEqual(lab.step().accesses.at(-1), { kind: "read", address: 0xdfedff, value: 0 });
+  assert.equal(lab.clock.ticks - start, 583_569);
+  assert.equal(iwm.externalDisk, null);
+  assert.equal(iwm.disk, internal);
+  assert.equal(lab.diskIn("external"), undefined);
+  assert.equal(lab.ejectedDisk("external")?.medium, external);
+  assert.equal(reach(lab, 0xcf34).d0, 0);
+  reach(lab, 0x656c);
+  assert.equal(word(0x1bfba), 0x0071);
+  const offline = renderMac128kScreen(machine);
+  assert.equal(sha256(offline), "85d9d1fbb857ca7e5149ae0bc08e9aef0db95f59ce5a20e0e0bd1514bf7477fd");
+  const empty = lab.capture();
+  lab.reinsert("external");
+  assert.equal(iwm.externalDisk, external);
+  assert.throws(() => lab.restore({ ...lab.capture(), ejected: empty.ejected }), /ejected Macintosh disk/);
+  lab.restore(empty);
+  assert.equal(lab.board!.iwm.externalDisk, null);
+  assert.deepEqual(renderMac128kScreen(lab.board!), offline);
+  const restored = macSession(lab.board!);
+  lab.reinsert("external");
+  assert.deepEqual(Buffer.from(restored.machine.iwm.exportImage("external")), writePaintDisk());
+  reach(lab, 0x6572, 5_000_000, () => restored.word(0x19b66) === 7);
+  assert.deepEqual([lab.events.last?.kind, lab.events.last?.message], [7, 2]);
+  assert.deepEqual([restored.long(0x11bc), restored.long(0x35c), restored.word(0x173c)], [0x16f4, 0x16f4, 2]);
+  assert.deepEqual(renderMac128kScreen(lab.board!), offline);
+  reach(lab, 0x6576, 4_000_000, () => restored.word(0x1bfba) === 0x00f9);
+  assert.deepEqual(renderMac128kScreen(lab.board!), desktop);
+}

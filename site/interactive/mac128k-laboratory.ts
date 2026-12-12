@@ -348,34 +348,46 @@ function mount(root: HTMLElement): void {
     const load = button(prefix + "load-disk"), eject = button(prefix + "eject"), inspect = button(prefix + "inspect-disk");
     const copy = button(prefix + "disk-copy"), save = button(prefix + "disk-export");
     const name = at(prefix + "disk-name"), mode = at(prefix + "disk-mode");
+    let wasEjected = false;
+    function rememberDisk() {
+      const disk = session.diskIn(drive);
+      if (disk) store.remember(packLocalFile(disk.name, disk.medium.exportImage()));
+      else store.forget();
+    }
     loader(load, at<HTMLInputElement>(prefix + "disk-file"), store, disk => session.mount(disk, drive));
     inspect.onclick = () => inspectDrive(drive);
-    eject.onclick = () => { session.eject(drive); remember(store.forget); refresh(); };
+    eject.onclick = () => {
+      if (session.ejectedDisk(drive)) session.reinsert(drive);
+      else session.eject(drive);
+      remember(rememberDisk);
+      refresh();
+    };
     copy.onclick = () => {
       session.diskIn(drive)!.medium.enableWrites();
       message.textContent = "Choose Fresh power-on to boot with writing enabled.";
       refresh();
     };
     save.onclick = () => {
-      const disk = session.diskIn(drive)!;
+      const disk = (session.diskIn(drive) ?? session.ejectedDisk(drive))!;
       const filename = downloadDiskImage(disk.name, ".img", disk.medium.exportImage());
       message.textContent = `Exported ${filename}.`;
     };
     return {
       refresh(paused: boolean) {
-        const disk = session.diskIn(drive);
+        const inserted = session.diskIn(drive), ejected = session.ejectedDisk(drive);
+        const disk = inserted ?? ejected;
+        if (ejected && !wasEjected) remember(store.forget);
+        wasEjected = !!ejected;
         load.disabled = !paused;
-        eject.disabled = inspect.disabled = !paused || !disk;
-        copy.disabled = eject.disabled || !!disk?.medium.writable;
+        eject.textContent = ejected ? "Reinsert" : "Eject";
+        eject.disabled = !paused || !disk;
+        inspect.disabled = !paused || !inserted;
+        copy.disabled = inspect.disabled || !!inserted?.medium.writable;
         save.disabled = !paused || !disk?.medium.writable;
-        name.textContent = disk?.name ?? "Drive empty";
+        name.textContent = ejected ? `Ejected ${ejected.name}` : inserted?.name ?? "Drive empty";
         mode.textContent = disk ? (disk.medium.writable ? "Writable copy" : "Write-protected") : "";
       },
-      rememberDisk() {
-        const disk = session.diskIn(drive);
-        if (disk) store.remember(packLocalFile(disk.name, disk.medium.exportImage()));
-        else store.forget();
-      },
+      rememberDisk,
       async restore() {
         const disk = await store.restore();
         if (disk) session.mount(disk, drive);

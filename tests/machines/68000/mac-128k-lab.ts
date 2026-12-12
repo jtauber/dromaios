@@ -45,6 +45,14 @@ export function typeMacKeys(lab: Mac128kSession, groups: readonly (readonly [boo
   via.setKey(0x71, false);
 }
 
+export function command(lab: Mac128kSession, key: number, observe?: (record: Step) => void) {
+  const { via } = lab.board!;
+  via.setKey(0x6f, true); advance(lab, 70_000);
+  via.setKey(key, true); advance(lab, 35_000, observe);
+  via.setKey(key, false); advance(lab, 65_000, observe);
+  via.setKey(0x6f, false); advance(lab, 200_000, observe);
+}
+
 export function verifyFindWindow(lab: Mac128kSession, point: MacPoint, window: number, part: number, name: string) {
   const { long, word } = macSession(lab.board!);
   reach(lab, 0x6614); // This Finder mouseDown call excludes hit tests from the idle cursor task.

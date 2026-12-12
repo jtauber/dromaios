@@ -13,7 +13,7 @@ by CA1:CA0. Zero starts the motor or steps the head. A zero direction moves
 toward track 79. The physical head stays on its track when the drive is
 disabled. The model completes a step immediately and leaves settling delays
 to the ROM's timer. Mounted images default to write-protected. The native
-board can also mount a writable copy. Timed ejection remains outside this profile.
+board can also mount a writable copy.
 
 ```device
 device "sony-400k"
@@ -71,6 +71,30 @@ source spinning "The motor is running" : flag {
 }
 ```
 
+## Ejecting a disk
+
+EJECT is the exception to the latch rule. With the drive enabled, SEL low
+and all three CA lines high, the drive receives the pulse for as long as
+LSTRB stays high. The host should hold it for 750 ± 25 ms. Reading the
+EJECT line always returns one. To find out whether the disk is still
+there, read the disk-in-place signal instead.
+[Apple drive specification, sections 2.18, 3.1.2 and 3.2.8][drive]
+
+The board counts uninterrupted VIA E periods. At the falling edge it
+releases the disk if the pulse reached the minimum duration. This model
+omits mechanical travel after the pulse and treats longer pulses as
+sufficient.
+
+```device
+source ejectSignal "EJECT selected while LSTRB is high" (phases: 8, sel: flag): flag {
+  return and(not(sel), equal(phases, u8(7)))
+}
+
+source minimumEjectMs "Shortest accepted eject pulse in milliseconds" : 16 {
+  return u16(725)
+}
+```
+
 ## The sense multiplexer
 
 SEL chooses a bank of eight inputs and CA2:CA0 selects the input within that bank.
@@ -108,6 +132,8 @@ interface Sony400k {
   input command
   view cylinder
   view spinning
+  view ejectSignal
+  view minimumEjectMs
   view sense
 }
 ```

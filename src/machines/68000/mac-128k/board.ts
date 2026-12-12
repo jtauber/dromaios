@@ -45,7 +45,7 @@ export function stepMac128k(machine: Mac128k, onDataRead?: DataReadObserver, onS
     }
     if (raster.line() === macVisibleLines) via.verticalBlank();
   }
-  iwm.tick();
+  iwm.tick(via.diskSelect());
   const level = machine.scc.irq() ? 2 : via.irq() ? 1 : 0;
   if (level) {
     const entry = machine.cpu.interrupt(level, () => "autovector", onDataRead);

@@ -4,7 +4,7 @@ import { inspectMacWindows } from "../../../site/interactive/mac128k-inspection.
 import { Mac128kSession } from "../../../site/interactive/mac128k-session.js";
 import { inspectMfs } from "../../../site/interactive/mfs.js";
 import { renderMac128kScreen } from "../../../src/machines/68000/mac-128k/board.js";
-import { advance, click, drag, reach, screenRegion, typeMacKeys } from "./mac-128k-lab.js";
+import { advance, click, command, drag, reach, screenRegion, typeMacKeys } from "./mac-128k-lab.js";
 import { macSession } from "./mac-128k-session.js";
 
 type Step = ReturnType<Mac128kSession["step"]>;
@@ -19,14 +19,6 @@ function waitForWindow(lab: Mac128kSession, application: string, title: string) 
       && inspectMacWindows(lab.board!).windows[0]?.title === title) return; // _GetNextEvent
   }
   assert.fail(`${application} did not reach its event loop with ${title} open`);
-}
-
-function command(lab: Mac128kSession, key: number, observe?: (record: Step) => void) {
-  const { via } = lab.board!;
-  via.setKey(0x6f, true); advance(lab, 70_000);
-  via.setKey(key, true); advance(lab, 35_000, observe);
-  via.setKey(key, false); advance(lab, 65_000, observe);
-  via.setKey(0x6f, false); advance(lab, 200_000, observe);
 }
 
 function fileData(lab: Mac128kSession, name: string) {

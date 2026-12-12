@@ -143,6 +143,10 @@ class PublishingTests(unittest.TestCase):
             ("Read the external volume", "rom", 0x403A1E, [0x0C, 0x55, 0xD2, 0xD7], "Finder"),
             ("Receive the disk event", "ram", 0x006572, [0x2F, 0x2E, 0xFF, 0xFA], "Finder"),
             ("See both disks in Finder", "ram", 0x006576, [0x4E, 0xBA, 0x04, 0x4A], "Finder"),
+            ("Ask Finder to eject", "ram", 0x00CF32, [0xA0, 0x17], "Finder"),
+            ("Start the eject pulse", "rom", 0x4017B4, [0x4A, 0x28, 0x0E, 0x00], "Finder"),
+            ("Release the disk", "rom", 0x4017C6, [0x4A, 0x28, 0x0C, 0x00], "Finder"),
+            ("See the offline disk", "ram", 0x00656C, [0x4E, 0xBA, 0x77, 0x8E], "Finder"),
             ("Read a memo fork", "ram", 0x005636, [0x66, 0x00, 0x00, 0x2E], "Finder"),
             ("Write a memo fork", "ram", 0x0056FE, [0xA0, 0x03], "Finder"),
             ("Finish the memo copy", "ram", 0x00539E, [0x42, 0x68, 0, 0x1C], "Finder"),
@@ -193,6 +197,7 @@ class PublishingTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "disk resource"):
             mac_lab_stops(chapter.replace("FONT 12 +$01CC", "CODE 12 +$01CC"))
         self.assertEqual(stops["Receive the close-box press"]["ramWord"], dict(address=0x19B66, value=1))
+        self.assertEqual(stops["See the offline disk"]["ramWord"], dict(address=0x1BFBA, value=0x0071))
         self.assertEqual(stops["Halfway through the beep"]["dataRegister"], dict(register="d3", value=5))
         for address in ("019B67", "020000"):
             with self.assertRaisesRegex(ValueError, "condition"):

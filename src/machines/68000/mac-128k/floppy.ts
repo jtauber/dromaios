@@ -5,6 +5,8 @@ import { checkUnsigned } from "../../../components/validation.ts";
 import { checkMachineSnapshot } from "../../snapshot.ts";
 import { macViaHz } from "./timing.ts";
 
+const minimumEjectPeriods = Math.ceil(new Sony400k().minimumEjectMs() * macViaHz / 1000);
+
 // The ASG shifts this six-bit seed until its counter reaches $20.
 const pulseWidth = Array.from({ length: 64 }, (_, code) => {
   if (!code) return 0;
@@ -32,6 +34,7 @@ interface DriveState {
   readonly writable?: boolean;
   readonly tags?: readonly number[];
   readonly shifted?: readonly number[];
+  readonly ejectPeriods?: number;
   readonly position: number;
   readonly tachPhase: number;
 }
@@ -52,6 +55,7 @@ class Drive {
   #shifted: number[] = [];
   #position = 0;
   #tachPhase = 0;
+  #ejectPeriods?: number;
 
   constructor(saved?: { state: DriveState; enabled: boolean; controller: MacIwm }) {
     if (!saved) {
@@ -59,12 +63,19 @@ class Drive {
       return;
     }
     const { state, enabled, controller } = saved;
-    const { writable = false, tags, shifted = [], ...original } = state;
+    const { writable = false, tags, shifted = [], ejectPeriods, ...original } = state;
     checkMachineSnapshot(original, ["drive", "disk", "position", "tachPhase"]);
     this.#sony = new Sony400k(state.drive);
     if (state.disk !== null) this.#disk = new Mac400kDisk(state.disk, { writable, tags });
     else if (writable !== false || tags !== undefined) throw new TypeError("Disk write state requires a mounted disk.");
     if (this.#sony.spinning() && (!this.#disk || !enabled)) throw new RangeError("Invalid spinning drive.");
+    if (ejectPeriods !== undefined) {
+      checkUnsigned("Eject pulse duration", ejectPeriods, minimumEjectPeriods);
+      if (!this.#disk || !enabled || !controller.strobe() || !this.#sony.ejectSignal(controller.phases(), false)) {
+        throw new RangeError("Invalid Macintosh eject pulse.");
+      }
+      this.#ejectPeriods = ejectPeriods;
+    }
     if (!Array.isArray(shifted) || shifted.length > macSectorSpan + 1
       || (shifted.length && !(writable && controller.writeGate() && this.#sony.spinning() && controller.phases() === 4))) {
       throw new TypeError("Invalid pending Macintosh write field.");
@@ -82,6 +93,7 @@ class Drive {
     return { drive: this.#sony.snapshot(), disk: this.#disk?.snapshot() ?? null,
       ...(this.#disk?.writable && { writable: true }), ...(tags && { tags }),
       ...(this.#shifted.length && { shifted: [...this.#shifted] }),
+      ...(this.#ejectPeriods !== undefined && { ejectPeriods: this.#ejectPeriods }),
       position: this.#position, tachPhase: this.#tachPhase };
   }
 
@@ -94,19 +106,37 @@ class Drive {
   }
 
   disable(): void {
+    this.#ejectPeriods = undefined;
     this.#shifted = [];
     this.#sony.reset();
   }
 
-  tick(rpm: number): void {
+  tick(rpm: number, sel: boolean): void {
     if (this.#sony.spinning()) this.#tachPhase = (this.#tachPhase + rpm) % macViaHz;
+    if (this.#ejectPeriods !== undefined) {
+      if (sel) this.#ejectPeriods = undefined;
+      else if (this.#ejectPeriods < minimumEjectPeriods) this.#ejectPeriods++;
+    }
   }
 
   sense(phases: number, sel: boolean): boolean {
     return this.#sony.sense(phases, sel, this.#disk !== null, this.#disk?.writable ?? false, this.#tachPhase < macViaHz / 2);
   }
 
-  command(phases: number): void {
+  strobe(phases: number, sel: boolean, high: boolean): void {
+    const eject = this.#disk && this.#sony.ejectSignal(phases, sel);
+    if (high) {
+      if (eject) this.#ejectPeriods ??= 0;
+      else this.#ejectPeriods = undefined;
+      return;
+    }
+    const held = this.#ejectPeriods;
+    this.#ejectPeriods = undefined;
+    if (sel) return;
+    if (eject && held === minimumEjectPeriods) {
+      this.setDisk(null);
+      return;
+    }
     const track = this.#sony.cylinder();
     this.#sony.command(phases, this.#disk !== null);
     if (this.#sony.cylinder() !== track) {
@@ -180,6 +210,8 @@ export class MacFloppy {
   get disk(): Mac400kDisk | null { return this.#internal.disk; }
   get externalDisk(): Mac400kDisk | null { return this.#external?.disk ?? null; }
 
+  connectExternal(): void { this.#external ??= new Drive(); }
+
   insert(disk: Mac400kDisk, drive: MacDrive = "internal"): void {
     if (disk === (drive === "internal" ? this.externalDisk : this.disk)) {
       throw new Error("A Macintosh disk cannot be in both drives at once.");
@@ -217,9 +249,9 @@ export class MacFloppy {
     }
   }
 
-  tick(): void {
-    this.#internal.tick(this.#rpm);
-    this.#external?.tick(this.#rpm);
+  tick(sel = false): void {
+    this.#internal.tick(this.#rpm, sel);
+    this.#external?.tick(this.#rpm, sel);
   }
 
   #enabled(): Drive | undefined {
@@ -236,7 +268,7 @@ export class MacFloppy {
     else controller.write(address & 15, value);
     const drive = this.#enabled();
     if (drive !== previous) previous?.disable();
-    if (strobe && !controller.strobe() && !sel) drive?.command(controller.phases());
+    if (strobe || controller.strobe()) drive?.strobe(controller.phases(), sel, controller.strobe());
     const byte = drive?.transfer(controller, sel, value);
     if (controller.statusSelected()) {
       const sense = drive ? drive.sense(controller.phases(), sel) : controller.externalDrive();
