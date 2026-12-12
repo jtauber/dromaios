@@ -2,7 +2,8 @@ import type { Mac128k, stepMac128k } from "../../src/machines/68000/mac-128k/boa
 import { checkUnsigned } from "../../src/components/validation.js";
 import type { createInstructionDebugger } from "./instruction-debugger.js";
 import { macRamOffset, macStorage, ramWord } from "./mac128k-inspection.js";
-import { macTrapOutputPointer, macTrapStackPrefix, type MacToolboxCatalogue } from "./mac128k-toolbox.js";
+import { captureMacTrapInputs, macTrapStackPrefix, type MacToolboxCatalogue } from "./mac128k-toolbox.js";
+import type { MacResourceKey } from "./mac-resources.js";
 import { hex } from "./hex.js";
 
 type Boundary = ReturnType<typeof stepMac128k>;
@@ -13,6 +14,7 @@ export interface MacCall {
   /** Older checkpoints saved only the display name. */
   readonly trapOpcode?: number;
   readonly outputPointer?: number;
+  readonly resource?: MacResourceKey;
   readonly interrupt: boolean;
   readonly caller: number;
   readonly entry: number;
@@ -73,7 +75,7 @@ export class MacCallStack {
   /** Valid only while paused on the first instruction back in the caller. */
   returnedTrap?: MacCall;
   get frames(): readonly MacFrame[] { return this.#frames; }
-  snapshot(): readonly MacCall[] { return this.#frames.map(({ call }) => ({ ...call })); }
+  snapshot(): readonly MacCall[] { return this.#frames.map(({ call }) => structuredClone(call)); }
 
   constructor(saved: readonly MacCall[] = []) {
     if (!Array.isArray(saved) || saved.length > capacity) throw new RangeError("Invalid Macintosh call stack.");
@@ -96,6 +98,12 @@ export class MacCallStack {
         if (restored.trapOpcode === undefined) throw new TypeError("Unexpected Toolbox output pointer.");
         checkUnsigned("Toolbox output pointer", restored.outputPointer, 0xffffff);
       }
+      if (restored.resource !== undefined) {
+        const key = restored.resource;
+        if (restored.trapOpcode === undefined || !key || typeof key.type !== "string" || key.type.length !== 4
+          || !Number.isInteger(key.id) || key.id < -32768 || key.id > 32767) throw new TypeError("Invalid Toolbox resource key.");
+        restored.resource = { type: key.type, id: key.id };
+      }
       this.#push(restored);
     }
   }
@@ -113,9 +121,7 @@ export class MacCallStack {
       if (this.#frames.length === capacity) {
         this.#frames.shift()!.status = "lost"; this.#indexReturns();
       }
-      const pointer = toolbox && call.trapOpcode !== undefined
-        ? macTrapOutputPointer(board, call.trapOpcode, call.stack, toolbox) : undefined;
-      this.#push(pointer === undefined ? call : { ...call, outputPointer: pointer });
+      this.#push(toolbox ? captureMacTrapInputs(board, call, toolbox) : call);
       return;
     }
     // Most boundaries are neither a call nor any active caller's continuation.

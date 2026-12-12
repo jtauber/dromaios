@@ -64,7 +64,7 @@ export function createResourceBrowser(panel: HTMLElement, browseFork: (offset: n
   typeEntry.onclick = () => browseFork(selectedType()!.typeOffset, 8);
   reference.onclick = () => browseFork(selected()!.referenceOffset, 12);
   payload.onclick = () => { const r = selected()!; browseFork(r.payloadOffset, r.payload.length); };
-  compare.onclick = () => {
+  function compareSelected(): void {
     result.replaceChildren();
     const context = stack(), resource = selected();
     if (!context || !resource) return;
@@ -77,8 +77,10 @@ export function createResourceBrowser(panel: HTMLElement, browseFork: (offset: n
       else result.append("First difference at ", link(start + mismatch),
         ` · RAM $${hex(context.ram.read(start + mismatch), 2)} · fork $${hex(resource.payload[mismatch]!, 2)}.`);
     } catch (error) { result.textContent = (error as Error).message; }
-  };
+  }
+  compare.onclick = compareSelected;
   return {
+    compareSelected,
     browse(code: string, resourceId: number, offset: number): boolean {
       const resource = types.get(code)?.resources.get(resourceId);
       if (!resource || offset < 0 || offset >= resource.payload.length) return false;

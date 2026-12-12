@@ -2,7 +2,7 @@ import type { Mac400kDisk } from "../../src/components/devices/mac-400k-disk.js"
 import { hex } from "./hex.js";
 import { inspectMfs } from "./mfs.js";
 import { createResourceBrowser } from "./mac-resource-view.js";
-import type { MacResourceLocation, MacStack } from "./mac-resources.js";
+import { locateStackResource, type MacResourceKey, type MacResourceLocation, type MacStack } from "./mac-resources.js";
 
 export function createMacMfsView(panel: HTMLElement, stack: () => MacStack | undefined, browseRam: (address: number) => void) {
   const at = <T extends HTMLElement>(name: string) => panel.querySelector<T>(`[data-mfs-${name}]`)!;
@@ -97,17 +97,28 @@ export function createMacMfsView(panel: HTMLElement, stack: () => MacStack | und
     }
     status.textContent = volumeStatus;
   }
-  function browseResource(target: MacResourceLocation): void {
+  function browseResource(target: MacResourceLocation): boolean {
     const index = volume?.files.findIndex(entry => entry.name === target.file) ?? -1;
     if (index >= 0) {
       file.selectedIndex = index; fork.value = "resource"; offset.value = "$0000";
       showFork(false);
       if (resources.browse(target.type, target.id, target.offset)) {
         status.textContent = volumeStatus;
-        return;
+        return true;
       }
     }
     status.textContent = `Cannot locate ${target.file} / ${target.type} ${target.id} +$${hex(target.offset, 4)} on the mounted disk.`;
+    return false;
+  }
+  function browseStackResource(key: MacResourceKey): void {
+    const context = stack();
+    if (!context || !volume) return;
+    try {
+      const location = locateStackResource(context, volume, key);
+      if (!location) {
+        status.textContent = `No matching open resource for ${key.type} ${key.id} on the mounted disk.`;
+      } else if (browseResource(location)) resources.compareSelected();
+    } catch (error) { status.textContent = (error as Error).message; }
   }
   function browseData(name: string, start: number): void {
     const index = volume?.files.findIndex(entry => entry.name === name) ?? -1;
@@ -115,5 +126,5 @@ export function createMacMfsView(panel: HTMLElement, stack: () => MacStack | und
     file.selectedIndex = index; fork.value = "data"; offset.value = `$${hex(start, 4)}`;
     showFork(false);
   }
-  return { refresh, browseResource, browseData };
+  return { refresh, browseResource, browseStackResource, browseData };
 }

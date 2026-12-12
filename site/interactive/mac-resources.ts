@@ -1,8 +1,13 @@
-/** A location within a named file's resource payload on the mounted MFS volume. */
-export interface MacResourceLocation {
-  readonly file: string;
+import type { inspectMfs } from "./mfs.js";
+
+export interface MacResourceKey {
   readonly type: string;
   readonly id: number;
+}
+
+/** A location within a named file's resource payload on the mounted MFS volume. */
+export interface MacResourceLocation extends MacResourceKey {
+  readonly file: string;
   readonly offset: number;
 }
 
@@ -68,15 +73,56 @@ export interface MacStack {
   readonly address: number;
 }
 
-/** Inspect the Pascal result slot and master pointer without reading the CPU bus or changing guest state. */
-export function compareStackResource({ ram, address }: MacStack, payload: Uint8Array) {
-  function pointer(at: number): number {
-    if (at % 2 || at < 0 || at + 4 > ram.size) throw new RangeError("Pointer is outside aligned Macintosh RAM.");
-    return ram.read(at) * 0x1000000 + ram.read(at + 1) * 0x10000 + ram.read(at + 2) * 0x100 + ram.read(at + 3);
+function stackMemory({ ram, address }: MacStack) {
+  function word(at: number): number {
+    if (at % 2 || at < 0 || at + 2 > ram.size) throw new RangeError("Pointer is outside aligned Macintosh RAM.");
+    return ram.read(at) * 256 + ram.read(at + 1);
   }
-  const handle = pointer(address) & 0xffffff;
+  const long = (at: number) => word(at) * 65536 + word(at + 2);
+  const pointer = (at: number) => long(at) & 0xffffff;
+  const handle = pointer(address);
   if (!handle) throw new Error("The stack result is a null handle.");
-  const master = pointer(handle), start = master & 0xffffff;
+  return { word, long, pointer, handle };
+}
+
+/** Match the open map's handle and file control block, since different files can have the same type and ID. */
+export function locateStackResource(stack: MacStack, volume: ReturnType<typeof inspectMfs>,
+  key: MacResourceKey): MacResourceLocation | undefined {
+  const { word, long, pointer, handle } = stackMemory(stack);
+  const table = pointer(0x034e), seen = new Set<number>();
+  if (!table) return;
+  let mapHandle = pointer(0x0a50); // TopMapHndl
+  while (mapHandle && !seen.has(mapHandle)) {
+    seen.add(mapHandle);
+    const map = pointer(mapHandle);
+    if (!map) return;
+    mapHandle = pointer(map + 16);
+    const ref = word(map + 20), fcb = table + ref;
+    if (ref < 2 || ref + 12 > word(table)) continue;
+    const number = long(fcb);
+    const file = volume.files.find(entry => entry.number === number);
+    if (!file || !file.resource.length || file.resource.firstBlock !== word(fcb + 6) || file.resource.length !== long(fcb + 8)) continue;
+
+    // The disk map gives the reference's position. Only the live copy contains the handle.
+    const fork = volume.readFork(file.resource);
+    const type = inspectMacResources(fork).get(key.type);
+    const resource = type?.resources.get(key.id);
+    if (!type || !resource) continue;
+    const header = new DataView(fork.buffer, fork.byteOffset, fork.byteLength);
+    const mapOffset = header.getUint32(4), reference = map + resource.referenceOffset - mapOffset;
+    if (long(map + 4) === mapOffset && long(map + 12) === header.getUint32(12)
+      && long(map + type.typeOffset - mapOffset) === header.getUint32(type.typeOffset)
+      && word(reference) === (key.id & 0xffff) && pointer(reference + 8) === handle) {
+      return { file: file.name, type: key.type, id: key.id, offset: 0 };
+    }
+  }
+}
+
+/** Inspect the Pascal result slot and master pointer without reading the CPU bus or changing guest state. */
+export function compareStackResource(stack: MacStack, payload: Uint8Array) {
+  const { ram } = stack;
+  const { handle, long } = stackMemory(stack);
+  const master = long(handle), start = master & 0xffffff;
   if (!start) throw new Error("The handle has no resident resource.");
   if (start + payload.length > ram.size) throw new RangeError("The resource would extend beyond Macintosh RAM.");
   const mismatch = payload.findIndex((byte, i) => byte !== ram.read(start + i));

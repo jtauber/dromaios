@@ -65,8 +65,12 @@ export function macStopMatches(board: Mac128k, stop: MacLabStop, { cpu, bytes }:
 }
 
 export const ramWord = (board: Mac128k, a: number) => board.ram.read(a) * 256 + board.ram.read(a + 1);
+export const ramSignedWord = (board: Mac128k, a: number) => ramWord(board, a) << 16 >> 16;
 export const ramLong = (board: Mac128k, a: number) => ramWord(board, a) * 65536 + ramWord(board, a + 2);
 export const ramPointer = (board: Mac128k, at: number) => ramLong(board, at) & 0xffffff;
+const macRoman = new TextDecoder("macintosh");
+export const ramText = (board: Mac128k, at: number, length: number) =>
+  macRoman.decode(Uint8Array.from({ length }, (_, i) => board.ram.read(at + i)));
 
 /** Validate a whole object before inspecting the physical RAM behind its logical address. */
 export function macRamOffset(board: Mac128k, address: number, length: number, aligned = true): number | undefined {
@@ -87,7 +91,6 @@ interface MacWindow {
   readonly title?: string;
 }
 
-const macRoman = new TextDecoder("macintosh");
 export const windowRecordSize = 156;
 
 /** Follow WindowList in guest order, sampling only the physical RAM backing each pointer. */
@@ -106,8 +109,7 @@ export function inspectMacWindows(board: Mac128k): { windows: MacWindow[]; notic
     if (start === undefined) return { handle };
     const length = ram.read(start);
     if (start + 1 + length > ram.size) return { handle };
-    const bytes = Uint8Array.from({ length }, (_, i) => ram.read(start + 1 + i));
-    return { handle, titleAddress: start, title: macRoman.decode(bytes) };
+    return { handle, titleAddress: start, title: ramText(board, start + 1, length) };
   }
   let next = head & 0xffffff;
   while (next !== 0) {
@@ -126,8 +128,7 @@ const eventKinds = ["nullEvent", "mouseDown", "mouseUp", "keyDown", "keyUp", "au
 export const macEventKind = (kind: number) => eventKinds[kind] ?? "event";
 
 export function macPoint(board: Mac128k, at: number) {
-  const signedWord = (a: number) => ramWord(board, a) << 16 >> 16;
-  return { y: signedWord(at), x: signedWord(at + 2) };
+  return { y: ramSignedWord(board, at), x: ramSignedWord(board, at + 2) };
 }
 
 /** Both an EventRecord and the payload of an event queue element have these 16 bytes. */

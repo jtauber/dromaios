@@ -12,7 +12,7 @@ import { verifyNotePad } from "./mac-128k-note-pad.js";
 import { selectSystemDisk, verifyFinderMouse } from "./mac-128k-finder.js";
 import { inspectMfs } from "../../../site/interactive/mfs.js";
 import { inspectMacMenu } from "../../../site/interactive/mac-menu.js";
-import { compareStackResource, inspectMacResources } from "../../../site/interactive/mac-resources.js";
+import { compareStackResource, inspectMacResources, locateStackResource } from "../../../site/interactive/mac-resources.js";
 
 test("the five Sony speed zones interleave sectors and carry the high track bit on side zero", () => {
   const image = new Uint8Array(Mac400kDisk.size);
@@ -337,7 +337,10 @@ function loadInitResource(session: BootSession, disk: Buffer, id: number, result
   if (id === 0) {
     const resource = inspectedResource(disk, "System", "INIT", 0);
     assert.deepEqual(Buffer.from(resource.payload), disk.subarray(0x4904, 0x4904 + 650));
-    assert.deepEqual(compareStackResource({ ram: machine.ram, address: machine.cpu.snapshot().a7 }, resource.payload),
+    const stack = { ram: machine.ram, address: resultSlot };
+    assert.deepEqual(locateStackResource(stack, inspectMfs(disk), { type: "INIT", id: 0 }),
+      { file: "System", type: "INIT", id: 0, offset: 0 });
+    assert.deepEqual(compareStackResource(stack, resource.payload),
       { handle: 0xb94, master: 0xa00023fe, start: 0x23fe, mismatch: -1 });
   }
   assert.equal(step().after.d7, handle);
@@ -499,6 +502,14 @@ function verifyFinderEntry(session: BootSession, disk: Buffer) {
   const args = machine.cpu.snapshot().a7;
   assert.deepEqual([word(args), bytes(args + 2, 4).toString("ascii")], [0, "CODE"]);
   const code0 = readFinderCode(session, disk, fork, 0, 0x26504, 432);
+  until(0x404bb6);
+  const stack = { ram: machine.ram, address: machine.cpu.snapshot().a7 };
+  assert.equal(stack.address, args + 6);
+  assert.deepEqual(locateStackResource(stack, inspectMfs(disk), { type: "CODE", id: 0 }),
+    { file: "Finder", type: "CODE", id: 0, offset: 0 });
+  assert.equal(locateStackResource(stack, inspectMfs(disk), { type: "CODE", id: 1 }), undefined);
+  assert.deepEqual(compareStackResource(stack, code0.payload),
+    { handle: 0x4d94, master: 0x600079e0, start: 0x79e0, mismatch: -1 });
   until(0x404cec); // Copy the CODE 0 jump table into the application's A5 world.
   const { a0: source, a1: table, a3: stub, a5, d0: count } = machine.cpu.snapshot();
   assert.equal(long(0x930), code0.handle);

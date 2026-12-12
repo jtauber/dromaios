@@ -5,6 +5,7 @@ import { decode68000, decodeCaptured68000 } from "./68000-disassembly.js";
 import { inspectMacWindows, macEventKind, readMacStorage, macQueuedEvent, macStopMatches, macWindowList, type MacLabStop } from "./mac128k-inspection.js";
 import { memoryLink } from "./memory-link.js";
 import type { MacCall } from "./mac128k-call-stack.js";
+import type { MacResourceKey } from "./mac-resources.js";
 import { inspectMacTrapArguments, inspectMacTrapReturn, type MacToolboxCatalogue, type TrapReading } from "./mac128k-toolbox.js";
 import { hex } from "./hex.js";
 import { registerFields } from "./register-fields.js";
@@ -67,13 +68,20 @@ export function macDisassembly(panel: HTMLElement, names: readonly (string | nul
   const stack = panel.querySelector<HTMLElement>("[data-stack-top]")!;
   const keyMap = panel.querySelector<HTMLElement>("[data-key-map]")!;
   const windowList = panel.querySelector<HTMLElement>("[data-window-list]")!;
-  function showReadings(line: HTMLElement, readings: TrapReading[]) {
+  function showReadings(line: HTMLElement, readings: TrapReading[], inspectDisk?: (key: MacResourceKey) => void) {
     line.replaceChildren();
     line.hidden = !readings.length;
-    for (const { name, value, slot, target } of readings) {
+    for (const { name, value, slot, target, resource } of readings) {
       if (line.hasChildNodes()) line.append(" · ");
       line.append(name + " = ", target === undefined ? value : memoryLink(target, browseRam, value));
       if (slot !== undefined) line.append(" at ", memoryLink(slot, browseRam, `$${hex(slot, 6)}`));
+      if (resource && inspectDisk) {
+        const button = document.createElement("button");
+        button.type = "button"; button.className = "lab-memory-link";
+        button.textContent = "Compare with disk";
+        button.onclick = () => inspectDisk(resource);
+        line.append(" · ", button);
+      }
     }
   }
   function render(board: Mac128k, row: DisassemblyRow, kind: "executed" | "current" | "ahead", cpu?: Cpu68000Snapshot): HTMLTableRowElement {
@@ -93,8 +101,9 @@ export function macDisassembly(panel: HTMLElement, names: readonly (string | nul
     }
     return tr;
   }
-  return (board: Mac128k, cpu: Cpu68000Snapshot, records: readonly ReturnType<typeof stepMac128k>[], returnedTrap?: MacCall) => {
-    showReadings(resultLine, returnedTrap ? inspectMacTrapReturn(board, returnedTrap, cpu.a7, toolbox) : []);
+  return (board: Mac128k, cpu: Cpu68000Snapshot, records: readonly ReturnType<typeof stepMac128k>[],
+    returnedTrap?: MacCall, inspectDisk?: (key: MacResourceKey) => void) => {
+    showReadings(resultLine, returnedTrap ? inspectMacTrapReturn(board, returnedTrap, cpu.a7, toolbox) : [], inspectDisk);
     const history = records.filter(record => record.instruction).slice(-3);
     const rows = history.map(record => render(board, decodeCaptured68000(record.instruction!, names), "executed", record.before));
     const read = (a: number) => readMacStorage(board, a);

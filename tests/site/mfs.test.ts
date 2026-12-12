@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { inspectMfs } from "../../site/interactive/mfs.js";
 import { inspectMacMenu } from "../../site/interactive/mac-menu.js";
-import { compareStackResource, inspectMacResources } from "../../site/interactive/mac-resources.js";
+import { compareStackResource, inspectMacResources, locateStackResource } from "../../site/interactive/mac-resources.js";
 
 function fragmentedDisk() {
   const disk = Buffer.alloc(800 * 512), mdb = 1024;
@@ -123,6 +123,41 @@ test("resource references use signed IDs, 24-bit data offsets and bounds within 
   assert.throws(() => inspectMacResources(fork), /reference list/);
   fork.writeUInt16BE(0xffff, map + 28);
   assert.equal(inspectMacResources(fork).size, 0);
+});
+
+test("the stack handle identifies the open map even when an earlier map has the same type and ID", () => {
+  const disk = fragmentedDisk(), entry = 5 * 512;
+  disk.writeUInt32BE(9, entry + 18);
+  disk.copy(disk, entry + 32, entry + 22, entry + 32); // Reuse the fragmented chain for the resource fork.
+  disk.fill(0, entry + 22, entry + 32);
+  const fork = disk.subarray(12 * 512), map = 0x100;
+  fork.writeUInt32BE(16, 0); fork.writeUInt32BE(map, 4);
+  fork.writeUInt32BE(8, 8); fork.writeUInt32BE(50, 12);
+  fork.copy(fork, map, 0, 16); // The map starts with a copy of the fork header.
+  fork.writeUInt32BE(4, 16); fork.write("data", 20);
+  fork.writeUInt16BE(28, map + 24); fork.writeUInt16BE(50, map + 26);
+  fork.write("TEST", map + 30); fork.writeUInt16BE(10, map + 36); fork.writeInt16BE(-123, map + 38);
+  const bytes = Buffer.alloc(0x2000), table = 0x1000, first = 0x1100, second = 0x1200;
+  bytes.writeUInt32BE(table, 0x34e); bytes.writeUInt16BE(62, table);
+  bytes.writeUInt32BE(9, table + 2); bytes.writeUInt16BE(5, table + 8); bytes.writeUInt32BE(1028, table + 10);
+  bytes.writeUInt32BE(0x800, 0xa50); bytes.writeUInt32BE(first, 0x800); bytes.writeUInt32BE(second, 0x804);
+  for (const address of [first, second]) {
+    fork.copy(bytes, address, map, map + 50);
+    bytes.writeUInt16BE(2, address + 20);
+  }
+  bytes.writeUInt32BE(0x804, first + 16);
+  bytes.writeUInt32BE(0x1400, first + 46);
+  bytes.writeUInt32BE(0x1500, second + 46);
+  bytes.writeUInt32BE(0x1500, 0x1800);
+  const stack = { address: 0x1800, ram: { size: bytes.length, read: (at: number) => bytes[at]! } };
+  const volume = inspectMfs(disk), find = () => locateStackResource(stack, volume, { type: "TEST", id: -123 });
+  assert.deepEqual(find(), { file: "Café", type: "TEST", id: -123, offset: 0 });
+  bytes.writeUInt16BE(6, table + 8); // Same file number on a different disk.
+  assert.equal(find(), undefined);
+  bytes.writeUInt16BE(5, table + 8);
+  bytes.writeUInt32BE(0x800, second + 16); // Cyclic map list with no matching handle.
+  bytes.writeUInt32BE(0, second + 46);
+  assert.equal(find(), undefined);
 });
 
 test("resource comparison follows the returned handle and reports the first differing byte or an unavailable pointer", () => {

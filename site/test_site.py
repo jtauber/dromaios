@@ -55,6 +55,10 @@ class PublishingTests(unittest.TestCase):
             dict(name="theWindow", offset=0, representation="address of WindowPtr")],
             result=dict(representation="window part word", offset=8, output="theWindow",
                         parts={3: "inContent", 4: "inDrag", 6: "inGoAway"})))
+        self.assertEqual(traps[0xA9A0], dict(name="_GetResource", opcode=0xA9A0, arguments=[
+            dict(name="theType", offset=2, representation="resource type"),
+            dict(name="theID", offset=0, representation="resource ID")],
+            result=dict(representation="resource handle", offset=6)))
         for invalid in ("$AD70", "$A070", "$A9C8"):
             with self.subTest(word=invalid), self.assertRaises(ValueError):
                 mac_toolbox_traps(source.replace("| `$A970` |", f"| `{invalid}` |"))
@@ -62,6 +66,8 @@ class PublishingTests(unittest.TestCase):
             with self.subTest(field=invalid), self.assertRaisesRegex(ValueError, "Toolbox argument"):
                 mac_toolbox_traps(source.replace("+4 | hex word", invalid))
         for field, invalid in [("+4 | Point", "+6 | Point"), ("Boolean byte", "Boolean word"),
+                               ("+2 | resource type", "+2 | Point"), ("+0 | resource ID", "+0 | hex word"),
+                               ("resource handle | —", "resource handle | `theType`"),
                                ("| `theWindow` |\n", "| `thePoint` |\n"), ("| `theEvent` |\n", "| `missing` |\n"),
                                ("`inContent` | 3", "`inContent` | 6"), ("`inDrag`", "`inGoAway`")]:
             with self.subTest(field=field), self.assertRaises(ValueError):
@@ -73,7 +79,9 @@ class PublishingTests(unittest.TestCase):
         self.assertNotIn("application", stops["Post mouse event"])
         self.assertEqual(stops["Count the click"]["application"], "Finder")
         for label, space, pc, opcode, app in [
+            ("Look up a startup resource", "ram", 0x01026E, [0xA9, 0xA0], None),
             ("Return from startup GetResource", "ram", 0x010270, [0x2E, 0x17], None),
+            ("Look up Finder CODE 0", "rom", 0x404BB4, [0xA9, 0xA0], "Finder"),
             ("Return from Finder CODE lookup", "rom", 0x404BB6, [0x20, 0x5F], "Finder"),
             ("Push the Finder segment ID", "ram", 0x01A562, [0x3F, 0x3C, 0, 1], "Finder"),
             ("Jump into Finder CODE 1", "ram", 0x01A562, [0x4E, 0xF9, 0, 0, 0x4E, 0x48], "Finder"),

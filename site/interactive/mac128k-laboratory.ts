@@ -260,7 +260,8 @@ function mount(root: HTMLElement): void {
     memory.refresh(paused ? session.board : undefined, execution.error ? -1 : execution.steps, cpu?.physicalPc);
     if (session.board && cpu) {
       showRegisters(cpu, execution.error ? undefined : latest?.before);
-      showCode(session.board, cpu, execution.records, session.calls.returnedTrap);
+      showCode(session.board, cpu, execution.records, session.calls.returnedTrap, paused && session.disk
+        ? key => { workspace.show("mfs"); files.browseStackResource(key); } : undefined);
       const pixels = renderMac128kScreen(session.board);
       for (let i = 0, rgb = 0; i < pixels.length; i++, rgb += 4) {
         frame.data[rgb] = frame.data[rgb + 1] = frame.data[rgb + 2] = pixels[i]!;

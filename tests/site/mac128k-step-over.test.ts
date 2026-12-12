@@ -122,6 +122,46 @@ test("FindWindow reads a signed Point and distinguishes a NIL window from an una
   assert.equal(inspectMacTrapReturn(board, call, 0x1008, catalogue)[1]?.target, undefined);
 });
 
+test("GetResource remembers a signed ID and four type bytes across dispatch and a checkpoint", () => {
+  const { board, words, calls } = machine();
+  words(0x200, 0xada0); // Auto-pop form, with a JSR return PC above the arguments.
+  words(0x28, 0, 0x300);
+  words(0x300, 0x508f, 0x508f, 0x4ef8, 0x0220); // Drop exception frame, return PC and arguments.
+  words(0x1000, 0, 0x220, 0xff85, 0x5445, 0x5354, 0, 0x2000);
+  assert.deepEqual(inspectMacTrapArguments(board, 0xada0, 0x1000, catalogue), [
+    { name: "theType", value: "'TEST'", slot: 0x1006 }, { name: "theID", value: "-123", slot: 0x1004 },
+  ]);
+  calls.observe(board, stepMac128k(board), false, catalogue);
+  words(0x1006, 0, 0x220); // As on the original ROM, the return address replaces the type.
+  const saved = calls.snapshot(), restored = new MacCallStack(saved);
+  for (const resource of [{ type: "BAD", id: 0 }, { type: "TEST", id: 32768 }]) {
+    assert.throws(() => new MacCallStack([{ ...saved[0]!, resource }]), /resource key/);
+  }
+  for (let i = 0; i < 3; i++) restored.observe(board, stepMac128k(board), false, catalogue);
+  const sp = board.cpu.snapshot().a7, call = restored.returnedTrap!;
+  const read = () => inspectMacTrapReturn(board, call, sp, catalogue);
+  words(0x2000, 0xa000, 0x3000);
+  assert.deepEqual(read(), [
+    { name: "_GetResource('TEST', -123)", slot: 0x100a, value: "Handle $002000", target: 0x2000 },
+    { name: "master pointer", value: "$A0003000" },
+    { name: "data", value: "$003000", target: 0x3000, resource: { type: "TEST", id: -123 } },
+  ]);
+  words(0x2000, 0x8000, 0);
+  assert.deepEqual(read()[2], { name: "data", value: "not resident" });
+  words(0x2000, 0x009f, 0xfff8); // SCC control port.
+  assert.equal(read()[2]?.target, undefined);
+  assert.equal(read()[2]?.resource, undefined);
+  for (const handle of [0x2001, 0x1fffe, 0x9ffff8]) {
+    words(sp, handle >>> 16, handle & 0xffff);
+    const before = board.snapshot();
+    assert.equal(read()[0]?.target, undefined);
+    assert.equal(read()[1]?.value, "unavailable");
+    assert.deepEqual(board.snapshot(), before);
+  }
+  words(sp, 0, 0);
+  assert.deepEqual(read(), [{ name: "_GetResource('TEST', -123)", slot: sp, value: "NIL" }]);
+});
+
 test("a Toolbox stop ignores operand bytes and Run crosses the hit to catch the other form", () => {
   const { board, words, debug, step } = machine();
   words(0x200, 0x303c, 0xa9c8, 0xa9c8, 0xadc8); // MOVE.W #$A9C8,D0, inline call, auto-pop call.

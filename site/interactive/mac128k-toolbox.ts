@@ -2,19 +2,25 @@ import type { Mac128k } from "../../src/machines/68000/mac-128k/board.js";
 import { hex } from "./hex.js";
 import type { DebugLocation } from "./instruction-debugger.js";
 import type { MacCall } from "./mac128k-call-stack.js";
-import { macEventFields, macEventKind, macPoint, macRamOffset, ramPointer, ramWord, readMacStorage, windowRecordSize } from "./mac128k-inspection.js";
+import type { MacResourceKey } from "./mac-resources.js";
+import {
+  macEventFields, macEventKind, macPoint, macRamOffset, ramLong, ramPointer, ramSignedWord, ramText,
+  ramWord, readMacStorage, windowRecordSize,
+} from "./mac128k-inspection.js";
 
 const autoPopBit = 0x0400;
 
 interface TrapArgument {
   readonly name: string;
   readonly offset: number;
-  readonly representation: "signed word in ticks" | "hex word" | "Point" | "address of EventRecord" | "address of WindowPtr";
+  readonly representation: "signed word in ticks" | "hex word" | "Point" | "address of EventRecord" | "address of WindowPtr"
+    | "resource type" | "resource ID";
 }
 
-type TrapResult = { readonly offset: number; readonly output: string } & (
+type TrapResult = { readonly offset: number; readonly output?: string } & (
   | { readonly representation: "Boolean byte" }
   | { readonly representation: "window part word"; readonly parts: Readonly<Record<number, string>> }
+  | { readonly representation: "resource handle" }
 );
 
 export interface MacToolboxTrap {
@@ -30,15 +36,15 @@ export type MacToolboxCatalogue = ReturnType<typeof macToolboxCatalogue>;
 export function macToolboxCatalogue(entries: readonly MacToolboxTrap[]) {
   const labels = new Map<number, string>();
   const layouts = new Map<number, readonly TrapArgument[]>();
-  const returns = new Map<number, { name: string; result: TrapResult; output: TrapArgument }>();
+  const returns = new Map<number, { name: string; result: TrapResult; output?: TrapArgument }>();
   for (const { opcode: inline, name, arguments: args, result } of entries) {
     const autoPop = inline | autoPopBit;
     labels.set(inline, `${name} $${hex(inline, 4)}`);
     labels.set(autoPop, `${name} $${hex(autoPop, 4)} (auto-pop)`);
     if (args?.length) layouts.set(inline, args);
     if (result) {
-      const output = args?.find(arg => arg.name === result.output);
-      if (!output) throw new Error(`Missing Toolbox output ${name}.${result.output}`);
+      const output = result.output ? args?.find(arg => arg.name === result.output) : undefined;
+      if (result.output && !output) throw new Error(`Missing Toolbox output ${name}.${result.output}`);
       returns.set(inline, { name, result, output });
     }
   }
@@ -48,7 +54,7 @@ export function macToolboxCatalogue(entries: readonly MacToolboxTrap[]) {
 /** The auto-pop stub's JSR leaves a longword above the Pascal arguments. */
 export const macTrapStackPrefix = (opcode: number) => opcode & autoPopBit ? 4 : 0;
 
-export interface TrapReading { name: string; value: string; slot?: number; target?: number }
+export interface TrapReading { name: string; value: string; slot?: number; target?: number; resource?: MacResourceKey }
 
 export function inspectMacTrapArguments(board: Mac128k, opcode: number, sp: number,
   catalogue: MacToolboxCatalogue): TrapReading[] {
@@ -56,32 +62,47 @@ export function inspectMacTrapArguments(board: Mac128k, opcode: number, sp: numb
   if (!args) return [];
   const base = sp + macTrapStackPrefix(opcode);
   return args.map(({ name, offset, representation }) => {
-    const wordSized = representation === "hex word" || representation === "signed word in ticks";
+    const wordSized = representation === "hex word" || representation === "signed word in ticks" || representation === "resource ID";
     const slot = macRamOffset(board, base + offset, wordSized ? 2 : 4);
     if (slot === undefined) return { name, value: "unavailable" };
+    if (representation === "resource type") return { name, slot, value: `'${ramText(board, slot, 4)}'` };
+    if (representation === "resource ID") return { name, slot, value: String(ramSignedWord(board, slot)) };
     if (representation === "Point") {
       const { x, y } = macPoint(board, slot);
       return { name, slot, value: `(${x},${y})` };
     }
-    if (!wordSized) {
+    if (representation === "address of EventRecord" || representation === "address of WindowPtr") {
       const address = ramPointer(board, slot);
       if (!address) return { name, slot, value: "NIL" };
       const event = representation === "address of EventRecord";
       return { name, slot, value: `${event ? "EventRecord" : "WindowPtr slot"} $${hex(address, 6)}`,
         target: macRamOffset(board, address, event ? 16 : 4) };
     }
-    const word = ramWord(board, slot);
-    const value = representation === "hex word" ? `$${hex(word, 4)}` : `${(word << 16) >> 16} ticks`;
+    const value = representation === "hex word" ? `$${hex(ramWord(board, slot), 4)}` : `${ramSignedWord(board, slot)} ticks`;
     return { name, slot, value };
   });
 }
 
-/** Capture the caller's pointer before the ROM reuses its argument slots. */
-export function macTrapOutputPointer(board: Mac128k, opcode: number, stack: number, catalogue: MacToolboxCatalogue) {
-  const layout = catalogue.returns.get(opcode & ~autoPopBit);
-  if (!layout) return;
-  const slot = macRamOffset(board, stack + layout.output.offset, 4);
-  return slot === undefined ? undefined : ramPointer(board, slot);
+/** Keep only the inputs needed on return. The dispatcher can reuse the argument slots. */
+export function captureMacTrapInputs(board: Mac128k, call: MacCall, catalogue: MacToolboxCatalogue): MacCall {
+  if (call.trapOpcode === undefined) return call;
+  const inline = call.trapOpcode & ~autoPopBit, layout = catalogue.returns.get(inline);
+  if (!layout) return call;
+  if (layout.output) {
+    const slot = macRamOffset(board, call.stack + layout.output.offset, 4);
+    if (slot !== undefined) return { ...call, outputPointer: ramPointer(board, slot) };
+  }
+  if (layout.result.representation === "resource handle") {
+    const args = catalogue.layouts.get(inline);
+    const type = args?.find(arg => arg.representation === "resource type");
+    const id = args?.find(arg => arg.representation === "resource ID");
+    const typeSlot = type && macRamOffset(board, call.stack + type.offset, 4);
+    const idSlot = id && macRamOffset(board, call.stack + id.offset, 2);
+    if (typeSlot !== undefined && idSlot !== undefined) {
+      return { ...call, resource: { type: ramText(board, typeSlot, 4), id: ramSignedWord(board, idSlot) } };
+    }
+  }
+  return call;
 }
 
 function inspectOutput(board: Mac128k, { name, representation }: TrapArgument, pointer?: number): TrapReading {
@@ -98,14 +119,30 @@ function inspectOutput(board: Mac128k, { name, representation }: TrapArgument, p
     : { name, slot, value: "NIL" };
 }
 
+function inspectResourceHandle(board: Mac128k, name: string, slot: number, resource?: MacResourceKey): TrapReading[] {
+  const handle = ramPointer(board, slot);
+  if (resource) name += `('${resource.type}', ${resource.id})`;
+  if (!handle) return [{ name, slot, value: "NIL" }];
+  const target = macRamOffset(board, handle, 4);
+  const result = { name, slot, value: `Handle $${hex(handle, 6)}`, target };
+  if (target === undefined) return [result, { name: "master pointer", value: "unavailable" }];
+  const master = ramLong(board, target), data = master & 0xffffff;
+  const pointer = { name: "master pointer", value: `$${hex(master, 8)}` };
+  if (!data) return [result, pointer, { name: "data", value: "not resident" }];
+  const address = macRamOffset(board, data, 1, false);
+  return [result, pointer, { name: "data", value: `$${hex(data, 6)}`, target: address,
+    resource: address === undefined ? undefined : resource }];
+}
+
 /** Read the reserved result only at the caller's continuation, after Pascal argument cleanup. */
 export function inspectMacTrapReturn(board: Mac128k, call: MacCall, sp: number, catalogue: MacToolboxCatalogue): TrapReading[] {
   if (call.trapOpcode === undefined) return [];
   const layout = catalogue.returns.get(call.trapOpcode & ~autoPopBit);
   if (!layout || sp !== ((call.stack + layout.result.offset) >>> 0)) return [];
   const { name, result, output } = layout;
-  const slot = macRamOffset(board, sp, 2);
+  const slot = macRamOffset(board, sp, result.representation === "resource handle" ? 4 : 2);
   if (slot === undefined) return [];
+  if (result.representation === "resource handle") return inspectResourceHandle(board, name, slot, call.resource);
   let value: string;
   if (result.representation === "Boolean byte") {
     const byte = board.ram.read(slot);
@@ -114,7 +151,9 @@ export function inspectMacTrapReturn(board: Mac128k, call: MacCall, sp: number, 
     const part = ramWord(board, slot), label = result.parts[part];
     value = label ? `${label} (${part})` : String(part);
   }
-  return [{ name: `${name} result`, value, slot }, inspectOutput(board, output, call.outputPointer)];
+  const readings: TrapReading[] = [{ name: `${name} result`, value, slot }];
+  if (output) readings.push(inspectOutput(board, output, call.outputPointer));
+  return readings;
 }
 
 /** Inspect the pending instruction in the current mapping, without reading any devices. */

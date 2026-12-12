@@ -77,10 +77,14 @@ at offset +0 when the trap executes.
 | `_GetNextEvent` | `theEvent` | +0 | address of EventRecord |
 | `_FindWindow` | `thePoint` | +4 | Point |
 | `_FindWindow` | `theWindow` | +0 | address of WindowPtr |
+| `_GetResource` | `theType` | +2 | resource type |
+| `_GetResource` | `theID` | +0 | resource ID |
 
 The mask selects the event kinds Finder is willing to receive. A Point
-stores two signed words, vertical first. Disassembly shows them as (x,y)
-and links each argument to its stack slot in Memory.
+stores two signed words, vertical first. Disassembly shows them as (x,y).
+The Resource Manager looks up a pair, a four-character type such as
+`'INIT'` and a signed 16-bit ID. Disassembly links each argument to its
+stack slot in Memory.
 
 ### Toolbox results and output parameters
 
@@ -91,18 +95,26 @@ tells it which window.
 Before pushing the arguments, the caller reserves space for the function
 result. When the routine removes its arguments and returns, A7 points
 at that result. A Boolean occupies the first byte of a two-byte slot.
-Each routine below also writes through a pointer supplied by the caller.
+Some routines also write through a pointer supplied by the caller.
 
 | Toolbox trap | Result at A7 | Output parameter |
 | --- | --- | --- |
 | `_GetNextEvent` | Boolean byte | `theEvent` |
 | `_FindWindow` | window part word | `theWindow` |
+| `_GetResource` | resource handle | — |
 
 `theEvent` points to a 16-byte EventRecord. `theWindow` points to a
 four-byte variable that receives the address of a window record. The ROM
 can reuse the argument slots before it returns, so the lab remembers
 these pointers on entry. On return, Disassembly links the result and the
 output to Memory until the caller executes its next instruction.
+
+`_GetResource` returns a four-byte handle directly on the stack. A
+handle points to a master pointer, which in turn points to the data.
+If the Memory Manager moves the data it can update that one pointer
+and leave the handle alone. A `NIL` handle means the call returned
+no resource. A valid handle with a zero data address means the bytes
+are not resident in RAM.
 
 These are the window parts used in the Finder walkthroughs. Other
 parts are shown by number.
@@ -464,16 +476,36 @@ clears the map’s handle field and the resource bit in the master pointer.
 The block stays locked, so the pointer now reads `$800023FE`. The 68000
 uses its low 24 bits to address the bus.
 
-To compare the disk and RAM yourself, keep **System → Resource → INIT → 0**
-selected. Choose **Fresh power-on** with `system1.img` mounted and run to
-**Return from startup GetResource** in Disassembly. The first hit is ID 0.
-In **MFS disk**, choose **Compare stack handle** before stepping. The
-inspector follows the result slot through the master pointer and compares
-all 650 payload bytes, including those in the next disk sector. Its RAM
-links open each address in Memory.
+### Follow a resource handle from the stack to disk
+
+With `system1.img` mounted, choose **Fresh power-on**. Leave **Stop on
+this Toolbox trap** off and run to **Look up a startup resource**. The
+ROM has already used `_GetResource` for several other types. This stop
+takes you straight to the boot loop. Check `theType` and `theID`, then
+choose **Step over**. The dispatcher has overwritten the four type bytes
+with the return address. Disassembly remembers the pair from entry.
+
+Follow the links from result slot `$00FBFC` to handle `$000B94` and
+data `$0023FE`. Before stepping again, choose **Compare with disk**.
+**MFS disk** opens **System → Resource → INIT → 0** and compares all
+650 payload bytes, including those in the next disk sector.
+
+How does the lab know which file to open? Two files can both have a
+resource with the same type and ID. Starting at `TopMapHndl` (`$0A50`),
+the lab follows the open maps. Each map holds the next map handle at +16
+and a file reference at +20. Adding the reference to the table address
+at `$034E` gives the file control block. The lab checks the file number,
+fork start and length against the mounted volume, then checks the handle
+in the live copy of the resource reference. Here the longword at
+`$0038D8` holds the same `$000B94` as the stack.
+
+Repeat **Run to stop** and **Step over** for IDs 1, 2 and 3. ID 3
+returns `NIL`. There is no master pointer to follow. Continue to
+**Look up Finder CODE 0** to see a handle from a different file.
 
 | Laboratory stop | Code | Address | Instruction bytes | When | What to inspect |
 | --- | --- | --- | --- | --- | --- |
+| Look up a startup resource | RAM | `$01026E` | `A9 A0` | — | Check the signed ID at RAM $00FBF6 and the four bytes of INIT at RAM $00FBF8. Step over to see the handle or NIL. |
 | Return from startup GetResource | RAM | `$010270` | `2E 17` | — | On the first return, RAM $00FBFC holds handle $000B94. Inspect RAM $000B94 for the tagged master pointer, then RAM $0023FE for INIT 0. Step to copy the handle into D7. |
 
 | Guest PC | Transfer of control |
@@ -548,13 +580,16 @@ At `$404CEC`, `_BlockMove` copies the remaining 416 bytes to `$01A560`.
 In **MFS disk**, select **Finder → Resource → CODE**. Select IDs **0**
 and **1** to see the two payloads above. The same map also lists **2**
 (710 bytes at image `$27534`) and **3** (32,298 bytes at `$277FE`).
-From the first System `INIT` return, run to **Return from Finder CODE
-lookup**. Select **CODE 0** and choose **Compare stack handle** to compare
-all 432 bytes before the launcher consumes the result. Save a checkpoint
-here as **Finder before the jump table**.
+Run to **Look up Finder CODE 0**. Check `'CODE'` and ID 0, then choose
+**Step over**. The result at `$01A6F8` is handle `$004D94`. Its master
+pointer is `$600079E0`, so the data starts at `$0079E0`. Choose
+**Compare with disk** to check all 432 bytes against Finder’s resource
+fork before the launcher consumes the result. Save a checkpoint here
+as **Finder before the jump table**.
 
 | Laboratory stop | Code | Address | Instruction bytes | When | What to inspect | Disk bytes |
 | --- | --- | --- | --- | --- | --- | --- |
+| Look up Finder CODE 0 | ROM | `$404BB4` | `A9 A0` | Finder | Inspect the type at RAM $01A6F4 and the ID at RAM $01A6F2. Step over to see the returned handle. | Finder / `CODE 0 +$0000` |
 | Return from Finder CODE lookup | ROM | `$404BB6` | `20 5F` | Finder | On launch, the stack holds the handle for CODE 0. Compare it with the selected resource before stepping the MOVEA.L (A7)+,A0. | Finder / `CODE 0 +$0000` |
 | Push the Finder segment ID | RAM | `$01A562` | `3F 3C 00 01` | Finder | Compare the eight-byte entry at RAM $01A560 with CODE 0 on disk. The PC is two bytes into the entry. MOVE.W pushes segment ID 1, then _LoadSeg patches the table. | Finder / `CODE 0 +$0010` |
 | Jump into Finder CODE 1 | RAM | `$01A562` | `4E F9 00 00 4E 48` | Finder | Read the patched entry at RAM $01A560. Compare its destination at RAM $004E48 with CODE 1 on disk, then step the JMP. | Finder / `CODE 1 +$0004` |

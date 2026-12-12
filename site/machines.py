@@ -41,7 +41,7 @@ def mac_toolbox_traps(source):
         traps[name] = dict(opcode=word, name=name, arguments=[])
         opcodes.add(word)
 
-    sizes = {"signed word in ticks": 2, "hex word": 2, "Point": 4,
+    sizes = {"signed word in ticks": 2, "hex word": 2, "Point": 4, "resource type": 4, "resource ID": 2,
              "address of EventRecord": 4, "address of WindowPtr": 4}
     for row in table("| Toolbox trap | Argument | Stack offset | Representation |"):
         match = re.fullmatch(r"\| `(_\w+)` \| `([a-zA-Z]\w*)` \| \+(\d+) \| ([^|]+) \|", row)
@@ -64,19 +64,24 @@ def mac_toolbox_traps(source):
         parts[int(match[2])] = match[1]
 
     for row in table("| Toolbox trap | Result at A7 | Output parameter |"):
-        match = re.fullmatch(r"\| `(_\w+)` \| (Boolean byte|window part word) \| `(\w+)` \|", row)
+        match = re.fullmatch(r"\| `(_\w+)` \| (Boolean byte|window part word|resource handle) \| (?:`(\w+)`|—) \|", row)
         if not match or match[1] not in traps or "result" in traps[match[1]]:
             raise ValueError(f"Invalid or duplicate Toolbox result: {row}")
         trap, representation, output = match.groups()
         args = traps[trap]["arguments"]
-        if not any(arg["name"] == output and arg["representation"].startswith("address of ") for arg in args):
+        if output and not any(arg["name"] == output and arg["representation"].startswith("address of ") for arg in args):
             raise ValueError(f"Expected a pointer argument for the Toolbox output: {row}")
+        if representation == "resource handle":
+            if sorted(arg["representation"] for arg in args) != ["resource ID", "resource type"]:
+                raise ValueError(f"A resource lookup needs a type and ID: {row}")
         offset = 0
         for arg in sorted(args, key=lambda arg: arg["offset"]):
             if arg["offset"] != offset:
                 raise ValueError(f"Gap in Toolbox arguments before the result: {row}")
             offset += sizes[arg["representation"]]
-        result = dict(representation=representation, offset=offset, output=output)
+        result = dict(representation=representation, offset=offset)
+        if output:
+            result["output"] = output
         if representation == "window part word":
             result["parts"] = parts
         traps[trap]["result"] = result
