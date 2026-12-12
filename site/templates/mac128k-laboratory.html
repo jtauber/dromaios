@@ -194,6 +194,7 @@
                 <strong data-font-title></strong>
                 <label data-font-picker>Glyph <select data-font-code></select></label>
               </div>
+              <div data-font-width class="basic-readout"></div>
               <div class="mac-glyph">
                 <canvas data-font-image tabindex="0" aria-label="Glyph bitmap. Click a dot or use arrow keys to inspect it."></canvas>
                 <div>
@@ -202,6 +203,10 @@
                   <div data-font-links></div>
                   <output data-font-dot></output>
                   <div><button type="button" data-font-export hidden>Export disk with this dot flipped</button></div>
+                  <div class="basic-controls" data-font-spacing hidden>
+                    <label>Advance <select data-font-advance></select> px</label>
+                    <button type="button" data-font-export-advance disabled>Export disk with this advance</button>
+                  </div>
                   <output data-font-exported role="status"></output>
                 </div>
               </div>

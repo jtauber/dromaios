@@ -42,15 +42,15 @@ test("MFS follows packed links across fragmented blocks, splitting at sectors an
   assert.throws(() => volume.locate(file.data, 1028, 8), /outside/);
 });
 
-test("a one-bit disk copy follows fragmented forks and preserves every other bit", () => {
+test("a one-byte disk edit follows fragmented forks and leaves the original intact", () => {
   const disk = fragmentedDisk(), volume = inspectMfs(disk), file = volume.files[0]!;
-  const copy = volume.copyWithBitFlipped(file.data, 1024, 7);
+  const copy = volume.copyWithByte(file.data, 1024, 0x31);
   assert.equal(copy[6 * 512], 0x31);
   assert.equal(disk[6 * 512], 0xb1);
-  assert.deepEqual(inspectMfs(copy).copyWithBitFlipped(file.data, 1024, 7), Uint8Array.from(disk));
-  assert.throws(() => volume.copyWithBitFlipped(file.resource, 0, 0), /empty/);
-  assert.throws(() => volume.copyWithBitFlipped(file.data, 1028, 0), /outside/);
-  for (const bit of [-1, 0.5, 8]) assert.throws(() => volume.copyWithBitFlipped(file.data, 0, bit), /bit/);
+  assert.deepEqual(inspectMfs(copy).copyWithByte(file.data, 1024, 0xb1), Uint8Array.from(disk));
+  assert.throws(() => volume.copyWithByte(file.resource, 0, 0), /empty/);
+  assert.throws(() => volume.copyWithByte(file.data, 1028, 0), /outside/);
+  for (const byte of [-1, 0.5, 256]) assert.throws(() => volume.copyWithByte(file.data, 0, byte), /byte/);
 });
 
 test("a standard MENU keeps item numbers and shortcut offsets across variable-length MacRoman strings", () => {

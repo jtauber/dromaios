@@ -28,6 +28,7 @@ interface TrapArgument {
 
 type TrapResult = { readonly offset: number; readonly output?: string } & (
   | { readonly representation: "Boolean byte" }
+  | { readonly representation: "signed width in pixels" }
   | { readonly representation: "window part word"; readonly parts: Readonly<Record<number, string>> }
   | { readonly representation: "resource handle" }
 );
@@ -207,7 +208,8 @@ export function inspectMacTrapArguments(board: Mac128k, opcode: number, sp: numb
     // The ROM can draw before startup has set CurA5.
     const port = macDrawingPort(board, board.cpu.snapshot().a5);
     const settings = port === undefined ? undefined : macDrawingFont(board, port, text.styles);
-    readings.push(textAt(board, base, text, settings?.bitmap), penAt(board, port, "before"));
+    readings.push(textAt(board, base, text, settings?.bitmap));
+    if (!catalogue.returns.has(inline)) readings.push(penAt(board, port, "before"));
     if (settings) readings.push(settings.font, settings.size, settings.style);
     else readings.push({ name: "font", value: "unavailable" });
   }
@@ -267,16 +269,20 @@ function inspectResourceHandle(board: Mac128k, name: string, slot: number, resou
 export function inspectMacTrapReturn(board: Mac128k, call: MacCall, sp: number, catalogue: MacToolboxCatalogue): TrapReading[] {
   if (call.trapOpcode === undefined) return [];
   const inline = macInlineTrap(call.trapOpcode), text = catalogue.text.get(inline);
-  if (text) return sp === ((call.stack + text.stackBytes) >>> 0)
-    ? [penAt(board, macDrawingPort(board, board.cpu.snapshot().a5), "after")] : [];
   const layout = catalogue.returns.get(inline);
-  if (!layout || sp !== ((call.stack + layout.result.offset) >>> 0)) return [];
+  if (!layout) {
+    if (!text || sp !== ((call.stack + text.stackBytes) >>> 0)) return [];
+    return [penAt(board, macDrawingPort(board, board.cpu.snapshot().a5), "after")];
+  }
+  if (sp !== ((call.stack + layout.result.offset) >>> 0)) return [];
   const { name, result, output } = layout;
   const slot = macRamOffset(board, sp, result.representation === "resource handle" ? 4 : 2);
   if (slot === undefined) return [];
   if (result.representation === "resource handle") return inspectResourceHandle(board, name, slot, call.resource);
   let value: string;
-  if (result.representation === "Boolean byte") {
+  if (result.representation === "signed width in pixels") {
+    value = `${ramSignedWord(board, slot)} px`;
+  } else if (result.representation === "Boolean byte") {
     value = booleanAt(board, slot);
   } else {
     const part = ramWord(board, slot), label = result.parts[part];

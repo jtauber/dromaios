@@ -98,13 +98,13 @@ export function inspectMfs(image: DiskBytes) {
     return result;
   }
   /** Follow the same allocation chain as the inspector. Leave the mounted image untouched. */
-  function copyWithBitFlipped(fork: MfsFork, offset: number, bit: number): Uint8Array {
-    if (!Number.isInteger(bit) || bit < 0 || bit > 7) throw new RangeError("Choose a bit from 0 to 7.");
+  function copyWithByte(fork: MfsFork, offset: number, value: number): Uint8Array {
+    if (!Number.isInteger(value) || value < 0 || value > 255) throw new RangeError("Choose a byte from 0 to 255.");
     const [span] = locate(fork, offset, 1).spans;
-    if (!span) throw new RangeError("Cannot select a bit in an empty fork.");
+    if (!span) throw new RangeError("Cannot select a byte in an empty fork.");
     const copy = Uint8Array.from(image);
-    copy[span.imageOffset] = span.bytes[0]! ^ (1 << bit);
+    copy[span.imageOffset] = value;
     return copy;
   }
-  return { name: name(mdb + 36), files, blockSize, firstSector, locate, readFork, copyWithBitFlipped };
+  return { name: name(mdb + 36), files, blockSize, firstSector, locate, readFork, copyWithByte };
 }

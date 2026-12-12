@@ -37,7 +37,8 @@
 [data-rsrc-menu] { max-height: 14rem; overflow: auto; }
 [data-rsrc-font] { border-block: 1px solid var(--line); padding-block: 6px; }
 [data-rsrc-font] .basic-controls { align-items: center; margin: 0 0 6px; }
-[data-rsrc-font] [data-font-picker] { display: flex; gap: 6px; align-items: center; }
+[data-rsrc-font] label { display: flex; gap: 6px; align-items: center; }
+[data-rsrc-font] [data-font-spacing] { margin: 6px 0 0; }
 .mac-glyph { display: flex; gap: 12px; align-items: start; font: 12px/1.65 var(--mono); }
 .mac-glyph > div { min-width: 0; overflow-wrap: anywhere; }
 .mac-glyph canvas[data-font-image] { width: auto; max-width: 38%; cursor: crosshair; }

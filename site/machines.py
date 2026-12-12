@@ -123,11 +123,13 @@ def mac_toolbox_traps(source):
         trap["text"] = text
 
     for row in table("| Toolbox trap | Result at A7 | Output parameter |"):
-        match = re.fullmatch(r"\| `(_\w+)` \| (Boolean byte|window part word|resource handle) \| (?:`(\w+)`|—) \|", row)
+        match = re.fullmatch(r"\| `(_\w+)` \| (Boolean byte|window part word|resource handle|signed width in pixels) \| (?:`(\w+)`|—) \|", row)
         if not match or match[1] not in traps or "result" in traps[match[1]]:
             raise ValueError(f"Invalid or duplicate Toolbox result: {row}")
         trap, representation, output = match.groups()
         args = traps[trap]["arguments"]
+        if (representation == "signed width in pixels") != ("text" in traps[trap]):
+            raise ValueError(f"A text measurement needs a text source and a signed width: {row}")
         if output and not any(arg["name"] == output and arg["representation"] in
                               ("address of EventRecord", "address of WindowPtr") for arg in args):
             raise ValueError(f"Expected a pointer argument for the Toolbox output: {row}")

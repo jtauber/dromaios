@@ -23,14 +23,14 @@ function link(text: string, open: () => void): HTMLButtonElement {
   return button;
 }
 
-function glyphLinks({ file, id, bytes }: NonNullable<TrapReading["glyphs"]>, links: TrapLinks): HTMLElement {
+function glyphLinks({ file, id, bytes, truncated }: NonNullable<TrapReading["glyphs"]>, links: TrapLinks): HTMLElement {
   const text = document.createElement("span");
   text.className = "mac-text-glyphs";
   text.setAttribute("role", "toolbar");
   text.setAttribute("aria-label", `Glyphs in ${file} / FONT ${id}. Use left and right arrows to choose a character.`);
   for (const [i, label] of macGlyphLabels(bytes).entries()) {
     const glyph = bytes[i]!;
-    const button = link(label, () => links.disk({ file, type: "FONT", id, offset: 0, glyph }));
+    const button = link(label, () => links.disk({ file, type: "FONT", id, offset: 0, glyph, text: truncated ? undefined : bytes }));
     button.title = `Inspect ${glyph === 32 ? "space" : label} ($${hex(glyph, 2)}) in ${file} / FONT ${id}`;
     button.setAttribute("aria-label", button.title);
     button.tabIndex = i === 0 ? 0 : -1;

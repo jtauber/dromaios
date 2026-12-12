@@ -47,5 +47,10 @@ export function inspectMacFont(payload: Uint8Array) {
     }
     return { absent, location, metric, left, right, width, bearing, advance, row, dot };
   }
-  return { fixed, first, last, height, ascent, rowBytes, bitmap, glyph };
+  /** Base metrics only. QuickDraw applies styles and spacing when measuring the run. */
+  function advances(text: Uint8Array) {
+    const widths = Array.from(text, code => glyph(code).advance);
+    return { widths, total: widths.reduce((sum, width) => sum + width, 0) };
+  }
+  return { fixed, first, last, maxAdvance, height, ascent, rowBytes, bitmap, glyph, advances };
 }

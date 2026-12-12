@@ -24,10 +24,10 @@ export function createMacMfsView(panel: HTMLElement, stack: () => MacStack | und
       const context = stack(), entry = volume?.files[file.selectedIndex];
       if (context && volume && entry) return compareResidentResource(context.ram, volume, entry.name, { type: "FONT", id });
     },
-    exportFlippedDot(offset, bit) {
+    exportByte(offset, value) {
       const entry = volume?.files[file.selectedIndex];
       if (!volume || !entry || disk?.snapshot() !== image) throw new Error("Select the glyph on the current disk.");
-      const copy = volume.copyWithBitFlipped(entry.resource, offset, bit);
+      const copy = volume.copyWithByte(entry.resource, offset, value);
       return downloadDiskImage("Macintosh-font", ".img", copy);
     },
   });
@@ -115,7 +115,7 @@ export function createMacMfsView(panel: HTMLElement, stack: () => MacStack | und
     if (index >= 0) {
       file.selectedIndex = index; fork.value = "resource"; offset.value = "$0000";
       showFork(false);
-      if (resources.browse(target.type, target.id, target.offset, target.glyph)) {
+      if (resources.browse(target)) {
         status.textContent = volumeStatus;
         return true;
       }

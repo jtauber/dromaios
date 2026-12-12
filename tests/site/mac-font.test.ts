@@ -26,12 +26,15 @@ test("FONT locations select only the glyph's bits in a shared row, independent o
   assert.deepEqual([0, 1, 2, 3].map(x => a.dot(x, 1).black), [false, true, false, true]);
   const b = font.glyph(66);
   assert.deepEqual([b.absent, b.width, b.advance, b.row(0).bytes.length], [false, 0, 3, 0]);
+  assert.deepEqual(font.advances(Uint8Array.of(65, 66, 67, 65)), { widths: [5, 3, 4, 5], total: 17 });
+  assert.deepEqual(font.advances(new Uint8Array()), { widths: [], total: 0 });
   for (const code of [0, 67, 255]) {
     const missing = font.glyph(code);
     assert.deepEqual([missing.absent, missing.width, missing.advance, missing.left], [true, 3, 4, 11]);
   }
   bytes.writeUInt16BE(0xb000);
   assert.equal(inspectMacFont(bytes).glyph(65).advance, 8);
+  assert.equal(inspectMacFont(bytes).advances(Uint8Array.of(65, 66)).total, 16);
 });
 
 test("a FONT cannot address a neighbouring row, table or payload", () => {

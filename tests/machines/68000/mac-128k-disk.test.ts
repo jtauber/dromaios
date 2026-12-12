@@ -769,7 +769,7 @@ test("flipping one bit in Chicago 12 removes just the first dot of File on a fre
   const system = volume.files.find(file => file.name === "System")!;
   const font = inspectedResource(original, "System", "FONT", 12);
   const dot = inspectMacFont(font.payload).glyph(0x46).dot(0, 3);
-  const copy = volume.copyWithBitFlipped(system.resource, font.payloadOffset + dot.address, dot.bit);
+  const copy = volume.copyWithByte(system.resource, font.payloadOffset + dot.address, font.payload[dot.address]! ^ (1 << dot.bit));
   const expected = Uint8Array.from(original);
   assert.equal(original[0x15dbc], 0xbf);
   expected[0x15dbc] = 0xbe;

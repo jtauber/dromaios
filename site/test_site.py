@@ -94,6 +94,14 @@ class PublishingTests(unittest.TestCase):
         styles = ["bold", "italic", "underline", "outline", "shadow", "condense", "extend"]
         self.assertEqual(traps[0xA884]["text"], dict(pointer=0, stackBytes=4, styles=styles))
         self.assertEqual(traps[0xA885]["text"], dict(pointer=4, stackBytes=8, styles=styles, range=dict(firstByte=2, byteCount=0)))
+        for measure, draw, size in [(0xA88C, 0xA884, 4), (0xA886, 0xA885, 8)]:
+            self.assertEqual(traps[measure]["arguments"], traps[draw]["arguments"])
+            self.assertEqual(traps[measure]["text"], traps[draw]["text"])
+            self.assertEqual(traps[measure]["result"], dict(representation="signed width in pixels", offset=size))
+            self.assertNotIn("result", traps[draw])
+        for invalid in ("Boolean byte", "window part word", "pixel count"):
+            with self.assertRaises(ValueError):
+                mac_toolbox_traps(source.replace("signed width in pixels", invalid))
         for field, invalid in [("`s` | 1 | length byte", "`missing` | 1 | length byte"),
                                ("`textBuf` | `firstByte`", "`byteCount` | `firstByte`"),
                                ("`firstByte` | `byteCount`", "`firstByte` | `firstByte`"),
@@ -157,15 +165,22 @@ class PublishingTests(unittest.TestCase):
             stop = stops[label]
             self.assertEqual((stop["address"], stop["application"]), (pc, "Finder"))
             self.assertEqual(stop["resource"], dict(file="System", type="FONT", id=12, offset=offset, glyph=0x46))
-        for label, pc, opcode, register, address in [
-            ("Read the Geneva 2", 0x406478, [0x20, 0x14], "a4", 0x013156),
-            ("Thicken the 2", 0x4064D2, [0x81, 0x98], "a0", 0x01966C),
-            ("Draw the bold 2", 0x4075BA, [0x81, 0x55], "a5", 0x01B240),
+        geneva_s = dict(file="System", type="FONT", id=393, offset=0x759, glyph=0x53)
+        chicago_s = dict(file="System", type="FONT", id=12, offset=0xA6F, glyph=0x53)
+        geneva_2 = dict(file="System", type="FONT", id=393, offset=0x159, glyph=0x32)
+        for label, pc, opcode, register, address, resource in [
+            ("Measure the disk label", 0x40F6A2, [0xA8, 0x86], "a7", 0x0191D2, geneva_s),
+            ("Centre the disk label", 0x40F664, [0x92, 0x40], "a7", 0x0191E8, geneva_s),
+            ("Measure the window title", 0x40BD82, [0xA8, 0x8C], "a2", 0x019D92, chicago_s),
+            ("Centre the window title", 0x011464, [0x96, 0x6B, 0, 0x8A], "a3", 0x019D08, chicago_s),
+            ("Read the Geneva 2", 0x406478, [0x20, 0x14], "a4", 0x013156, geneva_2),
+            ("Thicken the 2", 0x4064D2, [0x81, 0x98], "a0", 0x01966C, geneva_2),
+            ("Draw the bold 2", 0x4075BA, [0x81, 0x55], "a5", 0x01B240, geneva_2),
         ]:
             stop = stops[label]
             self.assertEqual((stop["address"], stop["instruction"], stop["application"]), (pc, opcode, "Finder"))
             self.assertEqual(stop["pointer"], dict(register=register, address=address))
-            self.assertEqual(stop["resource"], dict(file="System", type="FONT", id=393, offset=0x159, glyph=0x32))
+            self.assertEqual(stop["resource"], resource)
         with self.assertRaisesRegex(ValueError, "disk resource"):
             mac_lab_stops(chapter.replace("FONT 12 +$01CC", "CODE 12 +$01CC"))
         self.assertEqual(stops["Receive the close-box press"]["ramWord"], dict(address=0x19B66, value=1))

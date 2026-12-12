@@ -10,6 +10,8 @@ export interface MacResourceLocation extends MacResourceKey {
   readonly file: string;
   readonly offset: number;
   readonly glyph?: number;
+  /** Complete character bytes captured at a QuickDraw call, when available. */
+  readonly text?: Uint8Array;
 }
 
 /** Classic Macintosh resource map. Offsets exposed to the inspector are relative to the logical fork. */

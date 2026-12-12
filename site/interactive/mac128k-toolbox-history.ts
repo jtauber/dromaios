@@ -17,6 +17,9 @@ interface ToolboxEntry {
 
 export type ToolboxFilter = number | "windows" | "all";
 
+// The System Disk walkthrough records about 1,900 calls with text measurement enabled.
+const capacity = 2048;
+
 /** Entry order survives nested returns. The dispatcher can reuse every argument slot. */
 export class MacToolboxHistory {
   #entries: ToolboxEntry[] = [];
@@ -42,7 +45,7 @@ export class MacToolboxHistory {
       frame, inline, windowCall, callerRam: macRamOffset(board, frame.call.caller, 2),
       arguments: inspectMacTrapArguments(board, opcode, sp, catalogue), result: [], idle: false,
     };
-    if (this.#entries.length === 1024) this.#entries.shift();
+    if (this.#entries.length === capacity) this.#entries.shift();
     this.#entries.push(entry);
     if (catalogue.returns.has(inline) || catalogue.text.has(inline)) this.#pending.set(frame, entry);
   }

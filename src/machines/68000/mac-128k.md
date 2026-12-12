@@ -41,6 +41,8 @@ this table.
 | --- | --- | --- |
 | `_DrawString` | `$A884` | Draw a Pascal string at the pen. |
 | `_DrawText` | `$A885` | Draw a range of bytes from a text buffer. |
+| `_TextWidth` | `$A886` | Measure a range of bytes from a text buffer. |
+| `_StringWidth` | `$A88C` | Measure a Pascal string. |
 | `_PaintRect` | `$A8A2` | Paint a rectangle with the current pen pattern. |
 | `_FillRect` | `$A8A5` | Fill a rectangle with a supplied pattern. |
 | `_CopyBits` | `$A8EC` | Combine a source bitmap with a destination bitmap. |
@@ -81,6 +83,10 @@ at offset +0 when the trap executes.
 | `_DrawText` | `textBuf` | +4 | text pointer |
 | `_DrawText` | `firstByte` | +2 | signed word |
 | `_DrawText` | `byteCount` | +0 | signed word |
+| `_TextWidth` | `textBuf` | +4 | text pointer |
+| `_TextWidth` | `firstByte` | +2 | signed word |
+| `_TextWidth` | `byteCount` | +0 | signed word |
+| `_StringWidth` | `s` | +0 | text pointer |
 | `_PaintRect` | `r` | +0 | address of Rect |
 | `_FillRect` | `r` | +4 | address of Rect |
 | `_FillRect` | `pat` | +0 | address of Pattern |
@@ -189,9 +195,13 @@ with `firstByte` set to 1 and `byteCount` set to 4 would draw the same word.
 | --- | --- | --- | --- |
 | `_DrawString` | `s` | 1 | length byte |
 | `_DrawText` | `textBuf` | `firstByte` | `byteCount` |
+| `_StringWidth` | `s` | 1 | length byte |
+| `_TextWidth` | `textBuf` | `firstByte` | `byteCount` |
 
-Both [QuickDraw text routines](https://puyoman.net/documentation/Inside_Macintosh.pdf#page=182)
-start at the current pen position and move it to the right as they draw.
+The [QuickDraw text routines](https://puyoman.net/documentation/Inside_Macintosh.pdf#page=182)
+come in pairs. `_StringWidth` and `_TextWidth` return how far the pen
+would advance, in pixels. They leave the pen where it is. `_DrawString`
+and `_DrawText` move the pen to the right as they draw.
 The pen's baseline position, `pnLoc`, is a Point at byte 48 of the
 current GrafPort. **Disassembly** shows its local (x,y) coordinates.
 Choose **Step over** to see where the pen finished. **Toolbox History**
@@ -216,6 +226,8 @@ Some routines also write through a pointer supplied by the caller.
 
 | Toolbox trap | Result at A7 | Output parameter |
 | --- | --- | --- |
+| `_StringWidth` | signed width in pixels | — |
+| `_TextWidth` | signed width in pixels | — |
 | `_GetNextEvent` | Boolean byte | `theEvent` |
 | `_FindWindow` | window part word | `theWindow` |
 | `_TrackGoAway` | Boolean byte | — |
@@ -251,10 +263,12 @@ parts are shown by number.
 ### Toolbox History
 
 Run a gesture to completion, pause, then open **Toolbox History** from
-Disassembly. The lab records the last 1,024 calls named in the catalogue,
+Disassembly. The lab records the last 2,048 calls named in the catalogue,
 even when the panel is closed. Each row shows the trap word and its address
 in the caller. The arrow points to the instruction where execution resumed.
 Rows follow the order of entry, so a call appears before any calls it made.
+Finder repeatedly measures menu items while it waits for input. Pause
+promptly to keep the earlier calls in view.
 
 The lab captures arguments on entry and results on return. A stack slot
 can serve several purposes during one click. The values in the rows stay
@@ -1209,8 +1223,8 @@ from the current GrafPort.
 | `condense` | 5 | Reduce the spacing. |
 | `extend` | 6 | Increase the spacing. |
 
-**Disassembly** and **Toolbox History** show the settings at entry to
-`_DrawString` and `_DrawText`. Select a character to inspect its base
+**Disassembly** and **Toolbox History** show the settings when QuickDraw
+measures or draws text. Select a character to inspect its base
 bitmap in **MFS disk**. The lab follows `SysMapHndl` at `$0A54` to the
 System resource map. The family name comes from `FONT` number
 `128 × family`. Adding the size gives the ID of an exact-size bitmap.
@@ -1236,6 +1250,66 @@ The Geneva S advances it by six. Run to **Draw a window count** three
 times. Finder reuses the buffer at `$0198CD` for all three counts.
 Choose any character in the first history entry to inspect the original
 byte even after the guest has replaced the text in Memory.
+
+### Centring System Disk
+
+The icon sits between x=456 and x=488. How can Finder put a label
+under its centre at x=472 before it has drawn a single letter?
+
+| Laboratory stop | Code | Address | Instruction bytes | When | What to inspect | Disk bytes |
+| --- | --- | --- | --- | --- | --- | --- |
+| Measure the disk label | ROM | `$40F6A2` | `A8 86` | Finder, `A7 = $0191D2` | Step over _TextWidth. The width at RAM $0191DA is for all eleven characters of System Disk in Geneva 9. | System / `FONT 393 +$0759` · glyph `$53` |
+| Centre the disk label | ROM | `$40F664` | `92 40` | Finder, `A7 = $0191E8` | D1 holds the available width. Step SUB.W D0,D1 to subtract the label width. The horizontal pen position is at RAM $01A3EA. | System / `FONT 393 +$0759` · glyph `$53` |
+| Measure the window title | ROM | `$40BD82` | `A8 8C` | Finder, `A2 = $019D92` | Step over _StringWidth. Step once more to copy the result from RAM $019312 to the window record at RAM $019D92. | System / `FONT 12 +$0A6F` · glyph `$53` |
+| Centre the window title | RAM | `$011464` | `96 6B 00 8A` | Finder, `A3 = $019D08` | Step SUB.W 138(A3),D3 and ASR.W #1,D3. The cached width at RAM $019D92 leaves 349 pixels to share between the two sides. | System / `FONT 12 +$0A6F` · glyph `$53` |
+
+1. Boot the original System Disk to **Measure the disk label**. The ROM
+   uses this instruction several times. The stack condition picks the
+   measurement used for centring. Select the S in **Disassembly**.
+   **MFS disk** adds the eleven advances from `FONT` 393, including the
+   space. **Step over** returns the ROM’s answer in the caller’s slot.
+2. Run to **Centre the disk label**. The line is 62 pixels wide and
+   starts at x=441. Subtracting 56 leaves six. The ROM subtracts one,
+   halves the remainder and adds one back, moving the pen three pixels.
+   At **Draw an icon label**, step over `_DrawText`. The pen moves from
+   (444,70) to (500,70). The midpoint is 472.
+3. Run to **Enter Finder's event trap** to finish drawing the desktop.
+   Run to **Measure the window title** and double-click the disk icon.
+   This time the caller passes a Pascal string. Select the S to see
+   Chicago 12. Step over the call, then step `MOVE.W (A7)+,(A2)+`.
+   The Window Manager keeps the width in the window record, 138 bytes
+   after its start.
+4. Run to **Centre the window title**. The left and right coordinates
+   are 1 and 429. Subtracting the title width from 428 and halving
+   gives 174 whole pixels on the left. Adding the left coordinate puts
+   the pen at x=175. At **Draw a window title**, step over `_DrawString`
+   to see it finish at (254,35).
+
+### Change the spacing without changing the ink
+
+After stepping over the window title, save a checkpoint named
+**Original spacing**. In **Toolbox History**, filter by `_TextWidth`
+and select the S in an
+eleven-character **System Disk** row. In **MFS disk**, change **Advance**
+from 6 to 8 and choose **Export disk with this advance**. Insert the
+downloaded copy and choose **Fresh power-on**. Repeat the four stops
+and step over the title again. In **Checkpoints**, select **Original
+spacing** and choose **Compare with current state**.
+
+| System Disk | Base advances | Width | Pen x before → after |
+| --- | --- | --- | --- |
+| Geneva 9, original | 6 + 6 + 5 + 4 + 5 + 8 + 3 + 6 + 3 + 5 + 5 | 56 | 444 → 500 |
+| Geneva 9, copy | 8 + 6 + 5 + 4 + 5 + 8 + 3 + 6 + 3 + 5 + 5 | 58 | 443 → 501 |
+| Chicago 12, both | 7 + 8 + 7 + 6 + 8 + 12 + 4 + 8 + 4 + 7 + 8 | 79 | 175 → 254 |
+
+The copy changes just one byte, the low byte of the S metric at
+`FONT 393 +$0759` (image `$0A4D3`). The five ink columns of the S move one
+pixel left. The following letters move one right. The label is still
+centred and the Chicago window title is unchanged. All 184 changed
+dots lie in the label beneath the icon.
+
+The inspector sums base advances for complete strings. QuickDraw can
+adjust the result for style and spacing, as the bold text below illustrates.
 
 ### How QuickDraw makes the 2 bold
 

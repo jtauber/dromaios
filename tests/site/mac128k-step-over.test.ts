@@ -143,6 +143,31 @@ test("QuickDraw resolves the application font, Mac Roman bytes and style bits wi
   assert.deepEqual(read().at(-1), { name: "font", value: "unavailable" });
 });
 
+test("QuickDraw measures text in a signed result slot, including through auto-pop glue", () => {
+  for (const [opcode, name, args] of [
+    [0xa88c, "_StringWidth", [0, 0x4000]],
+    [0xac86, "_TextWidth", [0, 0x202, 4, 1, 0, 0x4000]],
+  ] as const) {
+    const { board, words, calls } = machine(0x1000, 0x2000);
+    installGeneva(words);
+    words(0x2000, 0, 0x2004, 0, 0x3000);
+    words(0x3044, 3, 0, 1, 9);
+    words(0x4000, 0x0446, 0x696c, 0x6500);
+    words(0x1000, ...args, -2);
+    words(0x200, opcode, 0x4e71);
+    words(0x28, 0, 0x300);
+    calls.observe(board, stepMac128k(board), false, catalogue);
+    const entry = calls.history.matching()[0]!, slot = 0x1000 + args.length * 2;
+    assert.deepEqual(entry.arguments.slice(-4).map(r => r.value), ["“File”", "Geneva", "9 pt", "plain"]);
+    assert.equal(entry.arguments.at(-4)?.glyphs?.id, 393);
+    const call = new MacCallStack(calls.snapshot()).frames[0]!.call;
+    assert.deepEqual(inspectMacTrapReturn(board, call, slot - 2, catalogue), []);
+    assert.deepEqual(inspectMacTrapReturn(board, call, slot, catalogue), [
+      { name: `${name} result`, value: "-2 px", slot },
+    ]);
+  }
+});
+
 test("DrawText history keeps the text, font, style and both pen positions across buffer and port reuse", () => {
   const { board, words, calls } = machine(0x1000, 0x2000);
   const step = () => calls.observe(board, stepMac128k(board), false, catalogue);
@@ -259,15 +284,15 @@ test("Toolbox History is bounded and never reconstructs entry arguments on resto
     assert.equal(stack.returnedTrap?.trapOpcode, 0xa91e);
     assert.deepEqual(stack.history.matching(), []);
   }
-  for (let x = 0; x <= 1024; x++) {
+  for (let x = 0; x <= 2048; x++) {
     words(0x1000, 0, x);
     calls.observe(board, enter, false, catalogue);
     for (const record of leave) calls.observe(board, record, false, catalogue);
   }
   const entries = calls.history.matching("windows", true);
-  assert.equal(entries.length, 1024);
+  assert.equal(entries.length, 2048);
   assert.equal(entries[0]?.arguments[1]?.value, "(1,0)");
-  assert.equal(entries.at(-1)?.arguments[1]?.value, "(1024,0)");
+  assert.equal(entries.at(-1)?.arguments[1]?.value, "(2048,0)");
   assert.equal(entries.at(-1)?.result[0]?.value, "false ($00)");
 });
 

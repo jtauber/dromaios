@@ -1,6 +1,7 @@
 import { hex } from "./hex.js";
 import { inspectMacFont } from "./mac-font.js";
-import type { compareResidentResource, MacResource } from "./mac-resources.js";
+import type { compareResidentResource, MacResource, MacResourceLocation } from "./mac-resources.js";
+import { macGlyphLabels } from "./mac128k-quickdraw.js";
 import { memoryLink } from "./memory-link.js";
 import { rasterPixelAt } from "./raster-pixel.js";
 
@@ -9,7 +10,7 @@ type Glyph = ReturnType<Font["glyph"]>;
 
 export interface MacFontActions {
   resident(id: number): ReturnType<typeof compareResidentResource>;
-  exportFlippedDot(forkOffset: number, bit: number): string;
+  exportByte(forkOffset: number, value: number): string;
 }
 
 export function createMacFontView(panel: HTMLElement, browseFork: (offset: number, length: number) => void,
@@ -18,6 +19,8 @@ export function createMacFontView(panel: HTMLElement, browseFork: (offset: numbe
   const select = at<HTMLSelectElement>("code"), image = at<HTMLCanvasElement>("image");
   const info = at("info"), status = at("resident"), links = at("links"), dot = at("dot");
   const exportDot = at<HTMLButtonElement>("export"), exported = at("exported");
+  const spacing = at("spacing"), advance = at<HTMLSelectElement>("advance");
+  const exportAdvance = at<HTMLButtonElement>("export-advance"), runWidth = at("width");
   const decoder = new TextDecoder("macintosh");
   for (let code = 0; code < 256; code++) {
     const text = code === 32 ? "Space" : code < 32 || code === 127 ? "" : decoder.decode(Uint8Array.of(code));
@@ -27,6 +30,21 @@ export function createMacFontView(panel: HTMLElement, browseFork: (offset: numbe
   let current: { id: number; resource: MacResource; font: Font } | undefined;
   let glyph: Glyph | undefined, base: number | undefined, x = 0, y = 0;
   const ramLink = (a: number) => memoryLink(a, browseRam, `$${hex(a, 6)}`);
+
+  function exportByte(offset: number, value: number): void {
+    if (!current) return;
+    try {
+      const filename = actions.exportByte(current.resource.payloadOffset + offset, value);
+      exported.textContent = `Exported ${filename}. The mounted disk is unchanged.`;
+    } catch (error) { exported.textContent = (error as Error).message; }
+  }
+  advance.onchange = () => {
+    exported.textContent = "";
+    exportAdvance.disabled = Number(advance.value) === glyph?.advance;
+  };
+  exportAdvance.onclick = () => {
+    if (glyph) exportByte(glyph.metric + 1, Number(advance.value));
+  };
 
   function showBytes(label: string, offset: number, length: number, value: string): void {
     const row = document.createElement("div"), button = document.createElement("button");
@@ -74,12 +92,7 @@ export function createMacFontView(panel: HTMLElement, browseFork: (offset: numbe
     dot.textContent = `(${x},${y}) · +$${hex(address, 4)} = $${hex(resource.payload[address]!, 2)} · bit ${bit} · ${black ? "black" : "white"}`;
     if (!glyph.absent) {
       exportDot.hidden = false;
-      exportDot.onclick = () => {
-        try {
-          const filename = actions.exportFlippedDot(resource.payloadOffset + address, bit);
-          exported.textContent = `Exported ${filename}. The mounted disk is unchanged.`;
-        } catch (error) { exported.textContent = (error as Error).message; }
-      };
+      exportDot.onclick = () => exportByte(address, resource.payload[address]! ^ (1 << bit));
     }
 
     const size = Math.max(1, Math.min(12, Math.floor(200 / Math.max(width, font.height))));
@@ -116,13 +129,22 @@ export function createMacFontView(panel: HTMLElement, browseFork: (offset: numbe
   }
 
   function chooseGlyph(offset?: number): void {
-    glyph = undefined; image.hidden = true;
+    glyph = undefined; image.hidden = spacing.hidden = true;
     if (!current) return;
     const { font } = current;
     try {
       const g = font.glyph(Number(select.value));
       if (g.width > 256 || font.height > 256) throw new RangeError("Glyph exceeds the 256 × 256 preview limit.");
       glyph = g;
+      // Only the low byte of a proportional glyph's metric controls its advance.
+      // Keep the header's maximum valid and reserve $FF for missing characters.
+      const max = Math.min(254, font.maxAdvance);
+      if (!font.fixed && !g.absent && g.advance <= max) {
+        advance.replaceChildren(...Array.from({ length: max + 1 }, (_, n) => new Option(String(n))));
+        advance.value = String(g.advance);
+        exportAdvance.disabled = true;
+        spacing.hidden = false;
+      }
       info.textContent = `${g.absent ? "Missing symbol · " : ""}${g.width} × ${font.height} · bearing ${g.bearing} · advance ${g.advance}`
         + ` · ascent ${font.ascent} · ${font.rowBytes}\u00a0bytes/row`;
       image.hidden = !g.width;
@@ -163,7 +185,7 @@ export function createMacFontView(panel: HTMLElement, browseFork: (offset: numbe
 
   return {
     refreshRam,
-    show(fonts: Map<number, MacResource> | undefined, id: number, code?: number, offset?: number): void {
+    show(fonts: Map<number, MacResource> | undefined, id: number, target?: MacResourceLocation): void {
       current = undefined; glyph = undefined;
       const resource = fonts?.get(id);
       panel.hidden = !resource;
@@ -171,15 +193,22 @@ export function createMacFontView(panel: HTMLElement, browseFork: (offset: numbe
       const family = id >> 7, size = id & 127;
       const name = fonts?.get(family << 7)?.name ?? `Family ${family}`;
       at("title").textContent = size ? `${name} ${size} pt` : name;
-      at("picker").hidden = image.hidden = true;
+      at("picker").hidden = image.hidden = spacing.hidden = true;
+      runWidth.textContent = "";
       exportDot.hidden = true; exported.textContent = "";
       links.replaceChildren(); dot.textContent = ""; status.replaceChildren();
       if (!resource.payload.length) { info.textContent = "Family name only. Choose a size to see its glyphs."; return; }
       try {
         current = { id, resource, font: inspectMacFont(resource.payload) };
         at("picker").hidden = false;
-        if (code !== undefined) select.value = String(code);
-        chooseGlyph(offset);
+        if (target?.glyph !== undefined) select.value = String(target.glyph);
+        chooseGlyph(target?.offset);
+        if (target?.text) {
+          const { widths, total } = current.font.advances(target.text);
+          const terms = widths.length <= 16 ? widths.join(" + ") + " = " : "";
+          const label = macGlyphLabels(target.text).join("");
+          runWidth.textContent = `“${label}” · Base advances · ${terms}${total} px`;
+        }
       } catch (error) { info.textContent = (error as Error).message; }
     },
   };

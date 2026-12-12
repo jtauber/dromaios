@@ -1,5 +1,5 @@
 import { hex } from "./hex.js";
-import { inspectMacResources, compareStackResource, type MacResource, type MacStack } from "./mac-resources.js";
+import { inspectMacResources, compareStackResource, type MacResource, type MacResourceLocation, type MacStack } from "./mac-resources.js";
 import { createMacFontView, type MacFontActions } from "./mac-font-view.js";
 import { inspectMacMenu } from "./mac-menu.js";
 import { memoryLink } from "./memory-link.js";
@@ -44,12 +44,12 @@ export function createResourceBrowser(panel: HTMLElement, browseFork: (offset: n
     } catch (error) { menuTitle.textContent = (error as Error).message; }
   }
 
-  function chooseId(jump: boolean, glyph?: number, offset?: number): void {
+  function chooseId(jump: boolean, target?: MacResourceLocation): void {
     result.replaceChildren();
     const resource = selected(), group = selectedType();
     controls.hidden = !resource;
     showMenu(type.value === "MENU" ? resource : undefined);
-    font.show(type.value === "FONT" ? group?.resources : undefined, Number(id.value), glyph, offset);
+    font.show(type.value === "FONT" ? group?.resources : undefined, Number(id.value), target);
     font.refreshRam(canCompare);
     compare.disabled = !canCompare || !resource?.payload.length;
     if (!resource || !group) return;
@@ -86,11 +86,12 @@ export function createResourceBrowser(panel: HTMLElement, browseFork: (offset: n
   compare.onclick = compareSelected;
   return {
     compareSelected,
-    browse(code: string, resourceId: number, offset: number, glyph?: number): boolean {
+    browse(target: MacResourceLocation): boolean {
+      const { type: code, id: resourceId, offset, glyph } = target;
       const resource = types.get(code)?.resources.get(resourceId);
       if (!resource || offset < 0 || offset >= resource.payload.length) return false;
       type.value = code;
-      chooseType(String(resourceId)); chooseId(false, glyph, offset);
+      chooseType(String(resourceId)); chooseId(false, target);
       browseFork(resource.payloadOffset + offset, resource.payload.length - offset);
       if (glyph !== undefined) at("font").scrollIntoView({ block: "nearest" });
       return true;
