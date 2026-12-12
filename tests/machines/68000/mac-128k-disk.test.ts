@@ -13,6 +13,9 @@ import { selectSystemDisk, verifyFinderMouse } from "./mac-128k-finder.js";
 import { inspectMfs } from "../../../site/interactive/mfs.js";
 import { inspectMacMenu } from "../../../site/interactive/mac-menu.js";
 import { compareStackResource, inspectMacResources, locateStackResource } from "../../../site/interactive/mac-resources.js";
+import { inspectMacTrapArguments } from "../../../site/interactive/mac128k-toolbox.js";
+import { inspectMacRegions } from "../../../site/interactive/mac128k-regions.js";
+import { finderToolbox } from "../../site/mac128k-toolbox-fixture.js";
 
 test("the five Sony speed zones interleave sectors and carry the high track bit on side zero", () => {
   const image = new Uint8Array(Mac400kDisk.size);
@@ -570,6 +573,15 @@ function verifyFirstDesktopPaint({ machine, step, until, word, long }: BootSessi
     const rect = long(machine.cpu.snapshot().a7);
     assert.equal(rect, 0x9fa);
     assert.deepEqual([word(rect), word(rect + 2), word(rect + 4), word(rect + 6)], [0, 0, 12, 512]);
+    const [area, pen] = inspectMacTrapArguments(machine, word(0x40bc76), machine.cpu.snapshot().a7, finderToolbox);
+    assert.deepEqual(area?.drawing?.bounds, [0, 0, 12, 512]);
+    assert.equal(area?.drawing?.bitmap?.base, base);
+    assert.equal(pen?.target, 0x5cc4 + 58);
+    assert.deepEqual(pen?.preview?.bytes, new Uint8Array(8).fill(255));
+    const inspect = (y: number) => inspectMacRegions(machine, undefined, { x: 5, y }, finderToolbox);
+    assert.equal(inspect(0).operation, "PaintRect");
+    assert.equal(inspect(0).inside, true);
+    assert.equal(inspect(12).inside, false);
 
     until(0x40763e, sameVideoPage);
     assert.deepEqual(changes, []); // Includes writes through any alias of screen RAM.
@@ -589,6 +601,7 @@ function verifyFirstDesktopPaint({ machine, step, until, word, long }: BootSessi
   assert.equal(sha256(first.subarray(0, band)), "e75bac3df6c53393a6c33854a66bc445005da8007e6a984755f8ad50a78c88cc");
   until(0x40bc78, sameVideoPage); // Return from this _PaintRect, before the next rectangle is prepared.
   const painted = renderMac128kScreen(machine);
+  assert.equal(painted.reduce((n, pixel, i) => n + Number(pixel !== before[i]), 0), 3060);
   assert.ok(painted.subarray(0, band).every(pixel => pixel === 0));
   assert.deepEqual(painted.subarray(band), before.subarray(band));
 }
@@ -623,13 +636,29 @@ function verifyFinderMenuBar({ machine, until, step, word, long, bytes, pascalSt
 }
 
 function verifyFinderDesktop({ machine, until, word, long, bytes }: BootSession) {
-  function copyIcon(top: number, mode: number) {
+  function copyIcon(top: number, mode: 1 | 2 | 3) {
     until(0xcd82);
     assert.equal(word(0xcd82), 0xa8ec); // _CopyBits
     const sp = machine.cpu.snapshot().a7, rect = long(sp + 6);
     assert.equal(word(sp + 4), mode);
     assert.deepEqual([word(rect), word(rect + 2), word(rect + 4), word(rect + 6)], [top, 456, top + 32, 488]);
+    const [src, dst, from, to, transfer, mask] = inspectMacTrapArguments(machine, word(0xcd82), sp, finderToolbox);
+    const source = (top === 28 ? 0x12070 : 0x12178) + (mode === 1 ? 0 : 128);
+    assert.deepEqual([src?.baseTarget, src?.bitmap?.rowBytes, dst?.baseTarget, dst?.bitmap?.rowBytes], [source, 4, 0x1a700, 64]);
+    assert.deepEqual(from?.drawing?.bounds, [0, 0, 32, 32]);
+    assert.deepEqual(to?.drawing?.bounds, [top, 456, top + 32, 488]);
+    assert.equal(transfer?.value, ["", "srcOr (1)", "srcXor (2)", "srcBic (3)"][mode]);
+    assert.equal(mask?.value, "NIL");
+    const point = { x: 456, y: top };
+    assert.equal(inspectMacRegions(machine, from!.drawing!, point).inside, undefined);
+    assert.equal(inspectMacRegions(machine, to!.drawing!, point).inside, true);
+    // Each 32-bit source row lands in a four-byte slice of a 64-byte screen row.
+    const bits = bytes(source, 128);
+    assert.deepEqual(Buffer.from(src!.preview!.bytes), bits);
+    const icon = () => Buffer.concat(Array.from({ length: 32 }, (_, i) => bytes(0x1a700 + (top + i) * 64 + 57, 4)));
+    const before = icon();
     until(0xcd84);
+    assert.deepEqual(icon(), before.map((b, i) => mode === 3 ? b & ~bits[i]! : mode === 1 ? b | bits[i]! : b ^ bits[i]!));
   }
 
   for (const [label, top] of [["System Disk", 28], ["Trash", 284], ["System Disk", 28]] as const) {

@@ -43,7 +43,8 @@ def mac_toolbox_traps(source):
 
     sizes = {"signed word in ticks": 2, "hex word": 2, "signed word": 2, "Boolean byte": 2,
              "Point": 4, "WindowPtr": 4, "address of Rect": 4, "address of EventRecord": 4,
-             "address of WindowPtr": 4, "resource type": 4, "resource ID": 2}
+             "address of WindowPtr": 4, "resource type": 4, "resource ID": 2,
+             "address of Pattern": 4, "address of BitMap": 4, "source mode": 2, "region handle": 4}
     for row in table("| Toolbox trap | Argument | Stack offset | Representation |"):
         match = re.fullmatch(r"\| `(_\w+)` \| `([a-zA-Z]\w*)` \| \+(\d+) \| ([^|]+) \|", row)
         if not match or match[1] not in traps or match[4] not in sizes:
@@ -57,12 +58,40 @@ def mac_toolbox_traps(source):
             raise ValueError(f"Duplicate, misaligned or overlapping Toolbox argument: {row}")
         args.append(dict(name=name, offset=offset, size=sizes[representation], representation=representation))
 
-    parts = {}
-    for row in table("| Window part | Code | Hit location |"):
-        match = re.fullmatch(r"\| `(in[A-Z]\w*)` \| (\d+) \| [^|]+ \|", row)
-        if not match or int(match[2]) > 0xffff or int(match[2]) in parts or match[1] in parts.values():
-            raise ValueError(f"Invalid or duplicate window part: {row}")
-        parts[int(match[2])] = match[1]
+    def codes(header, name):
+        labels = {}
+        for row in table(header):
+            match = re.fullmatch(rf"\| `({name})` \| (\d+) \| [^|]+ \|", row)
+            if not match or int(match[2]) > 0xffff or int(match[2]) in labels or match[1] in labels.values():
+                raise ValueError(f"Invalid or duplicate Toolbox code: {row}")
+            labels[int(match[2])] = match[1]
+        return labels
+
+    parts = codes("| Window part | Code | Hit location |", r"in[A-Z]\w*")
+    modes = codes("| Source mode | Code | Effect on the destination |", r"(?:src|notSrc)[A-Z]\w*")
+    for trap in traps.values():
+        for arg in trap["arguments"]:
+            if arg["representation"] == "source mode":
+                arg["modes"] = modes
+
+    for row in table("| QuickDraw trap | Role | Rectangle | Bitmap | Pattern |"):
+        match = re.fullmatch(r"\| `(_\w+)` \| (Paint|Fill|Source|Destination) \| `(\w+)` \| `(\w+)` \| (?:`(\w+)`|—) \|", row)
+        if not match or match[1] not in traps:
+            raise ValueError(f"Invalid QuickDraw binding: {row}")
+        trap, role, rect, bitmap, pattern = match.groups()
+        args = {arg["name"]: arg for arg in traps[trap]["arguments"]}
+        types = {name: arg["representation"] for name, arg in args.items()}
+        if types.get(rect) != "address of Rect" or "drawing" in args[rect]:
+            raise ValueError(f"Invalid or duplicate QuickDraw rectangle: {row}")
+        if role == "Paint":
+            valid = bitmap == "portBits" and pattern == "pnPat"
+        elif role == "Fill":
+            valid = bitmap == "portBits" and types.get(pattern) == "address of Pattern"
+        else:
+            valid = types.get(bitmap) == "address of BitMap" and pattern is None
+        if not valid:
+            raise ValueError(f"Invalid QuickDraw bitmap or pattern: {row}")
+        args[rect]["drawing"] = dict(role=role, bitmap=bitmap, pattern=pattern)
 
     for row in table("| Toolbox trap | Result at A7 | Output parameter |"):
         match = re.fullmatch(r"\| `(_\w+)` \| (Boolean byte|window part word|resource handle) \| (?:`(\w+)`|—) \|", row)

@@ -2,6 +2,26 @@ import { macToolboxCatalogue } from "../../site/interactive/mac128k-toolbox.js";
 
 /** Expected layouts, independent of the site's Markdown reader. */
 export const finderToolbox = macToolboxCatalogue([
+  { opcode: 0xa8a2, name: "_PaintRect", arguments: [
+    { name: "r", offset: 0, size: 4, representation: "address of Rect",
+      drawing: { role: "Paint", bitmap: "portBits", pattern: "pnPat" } },
+  ] },
+  { opcode: 0xa8a5, name: "_FillRect", arguments: [
+    { name: "r", offset: 4, size: 4, representation: "address of Rect",
+      drawing: { role: "Fill", bitmap: "portBits", pattern: "pat" } },
+    { name: "pat", offset: 0, size: 4, representation: "address of Pattern" },
+  ] },
+  { opcode: 0xa8ec, name: "_CopyBits", arguments: [
+    { name: "srcBits", offset: 18, size: 4, representation: "address of BitMap" },
+    { name: "dstBits", offset: 14, size: 4, representation: "address of BitMap" },
+    { name: "srcRect", offset: 10, size: 4, representation: "address of Rect",
+      drawing: { role: "Source", bitmap: "srcBits", pattern: null } },
+    { name: "dstRect", offset: 6, size: 4, representation: "address of Rect",
+      drawing: { role: "Destination", bitmap: "dstBits", pattern: null } },
+    { name: "mode", offset: 4, size: 2, representation: "source mode",
+      modes: { 0: "srcCopy", 1: "srcOr", 2: "srcXor", 3: "srcBic", 4: "notSrcCopy", 5: "notSrcOr", 6: "notSrcXor", 7: "notSrcBic" } },
+    { name: "maskRgn", offset: 0, size: 4, representation: "region handle" },
+  ] },
   { opcode: 0xa9a0, name: "_GetResource", arguments: [
     { name: "theType", offset: 2, size: 4, representation: "resource type" },
     { name: "theID", offset: 0, size: 2, representation: "resource ID" },

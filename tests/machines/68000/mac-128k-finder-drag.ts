@@ -83,9 +83,13 @@ export function verifyFolderDrag(lab: Mac128kSession) {
   const fill = reach(lab, 0xcf74);
   assert.deepEqual(bytes(pointer(fill.a7), 8), Buffer.from("aa55aa55aa55aa55", "hex"));
   assert.deepEqual(rect(pointer(fill.a7 + 4)), [0, 0, 342, 512]);
-  const exposed = inspectMacRegions(board, undefined, { x: 232, y: 300 });
+  const [area, pat] = inspectMacTrapArguments(board, word(fill.pc), fill.a7, finderToolbox);
+  assert.deepEqual(area?.drawing?.bounds, [0, 0, 342, 512]);
+  assert.equal(pat?.target, pointer(fill.a7));
+  assert.deepEqual([...pat!.preview!.bytes], [170, 85, 170, 85, 170, 85, 170, 85]);
+  const exposed = inspectMacRegions(board, undefined, { x: 232, y: 300 }, finderToolbox);
   assert.equal(exposed.port, 0x5cc4);
-  assert.equal(exposed.fill, true);
+  assert.equal(exposed.operation, "FillRect");
   assert.equal(exposed.inside, true);
   assert.deepEqual(exposed.rows.find(row => row.name === "Clip"), {
     name: "Clip", coordinates: "port", address: 0x1267a, size: 60, bounds: [249, 105, 342, 512], inside: true,
@@ -93,7 +97,7 @@ export function verifyFolderDrag(lab: Mac128kSession) {
       [340, 509, 342, 510], [341, 507, 342, 509]],
   });
   const covered = { x: 232, y: 100 };
-  const underFolder = inspectMacRegions(board, undefined, covered);
+  const underFolder = inspectMacRegions(board, undefined, covered, finderToolbox);
   assert.equal(underFolder.inside, false);
   assert.deepEqual(underFolder.rows.filter(row => row.inside === false).map(row => row.name), ["Clip"]);
   assert.equal(inspectMacRegions(board, folder, covered).rows.find(row => row.name === "Content")?.inside, true);
@@ -109,6 +113,9 @@ export function verifyFolderDrag(lab: Mac128kSession) {
     [0x1f21c, 0x1f21d, 0x1f21e, 0x1f21f].map(address => [address, 0xaa]));
   assert.deepEqual(pixel(), { address: 0x1f21d, byte: 0xaa, bit: 7, colour: "black" });
   reach(lab, 0xcf76); // After the first _FillRect, the covered byte is still white.
+  const recorded = history.matching(0xa8a5).at(-1)!;
+  assert.equal(recorded.frame.status, "returned");
+  assert.deepEqual(recorded.arguments, [area, pat]);
   assert.deepEqual(inspectMacPixel(board, covered.x, covered.y), coveredPixel);
   reach(lab, 0x667c); // _DragWindow has returned to Finder.
   reach(lab, 0x6570); // Back in the event loop.

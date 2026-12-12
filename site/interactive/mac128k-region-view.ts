@@ -1,17 +1,19 @@
 import type { Mac128k } from "../../src/machines/68000/mac-128k/board.js";
 import type { MacPoint } from "./mac128k-pointer.js";
 import { inspectMacRegions, type MacRegionRow } from "./mac128k-regions.js";
+import type { MacDrawingRect } from "./mac128k-quickdraw.js";
+import type { MacToolboxCatalogue } from "./mac128k-toolbox.js";
 import { memoryLink } from "./memory-link.js";
 import { hex } from "./hex.js";
 
-export function createMacRegionView(panel: HTMLElement, overlay: HTMLCanvasElement, hideOverlay: HTMLButtonElement,
+export function createMacRegionView(panel: HTMLElement, overlay: HTMLCanvasElement, hideOverlay: HTMLButtonElement, toolbox: MacToolboxCatalogue,
   browse: (address: number) => void, selectPixel: (x: number, y: number) => void) {
   const x = panel.querySelector<HTMLInputElement>("[data-region-x]")!, y = panel.querySelector<HTMLInputElement>("[data-region-y]")!;
   const status = panel.querySelector<HTMLElement>("[data-region-status]")!;
   const current = panel.querySelector<HTMLButtonElement>("[data-region-current]")!;
   const table = panel.querySelector("table")!, body = table.tBodies[0]!;
   const ink = overlay.getContext("2d")!;
-  let selected: number | undefined, shown: string | undefined;
+  let selected: number | MacDrawingRect | undefined, shown: string | undefined;
   function paint(shape?: MacRegionRow): void {
     const rectangles = shape?.screenInversions;
     overlay.hidden = hideOverlay.hidden = rectangles === undefined;
@@ -41,8 +43,13 @@ export function createMacRegionView(panel: HTMLElement, overlay: HTMLCanvasEleme
       if (record !== selected) show();
       selected = record;
     },
+    selectDrawing(rect: MacDrawingRect, historical: boolean) {
+      selected = historical || rect.role === "Source" || rect.role === "Destination" ? rect : undefined;
+      shown = rect.role + " rectangle";
+    },
+    reset() { selected = undefined; show(); },
     refresh(board: Mac128k | undefined, busy: boolean, point: MacPoint): void {
-      const result = board && !busy && (shown || !panel.hidden) ? inspectMacRegions(board, selected, point) : undefined;
+      const result = board && !busy && (shown || !panel.hidden) ? inspectMacRegions(board, selected, point, toolbox) : undefined;
       if (shown) {
         const active = result?.rows.find(shape => shape.name === shown);
         if (result && !active?.screenInversions) shown = undefined;
@@ -58,10 +65,11 @@ export function createMacRegionView(panel: HTMLElement, overlay: HTMLCanvasEleme
         status.textContent = board ? "Pause to inspect QuickDraw regions." : "Load the Macintosh ROM to inspect regions.";
         return;
       }
-      const label = result.fill ? "FillRect" : "Drawable area";
+      const label = result.operation ?? "Drawable area";
       const membership = result.inside === undefined ? "membership unknown for" : result.inside ? "includes" : "excludes";
       const parts = [result.title];
-      if (result.port !== undefined) parts.push("GrafPort $" + hex(result.port, 6), label + " " + membership + " (" + point.x + "," + point.y + ")");
+      if (result.port !== undefined) parts.push("GrafPort $" + hex(result.port, 6));
+      if (result.rows.length) parts.push(label + " " + membership + " (" + point.x + "," + point.y + ")");
       if (result.notice) parts.push(result.notice);
       status.textContent = parts.join(" · ");
       body.replaceChildren();

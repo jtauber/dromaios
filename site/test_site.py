@@ -88,12 +88,33 @@ class PublishingTests(unittest.TestCase):
             with self.subTest(field=field), self.assertRaises(ValueError):
                 mac_toolbox_traps(source.replace(field, invalid))
 
+    def test_quickdraw_rectangles_bind_to_their_own_bitmaps(self):
+        source = MAC128K.read_text()
+        traps = {trap["opcode"]: trap for trap in mac_toolbox_traps(source)}
+        for opcode, role, pattern in [(0xA8A2, "Paint", "pnPat"), (0xA8A5, "Fill", "pat")]:
+            self.assertEqual(traps[opcode]["arguments"][0]["drawing"],
+                             dict(role=role, bitmap="portBits", pattern=pattern))
+        copy = traps[0xA8EC]["arguments"]
+        self.assertEqual([(arg["name"], arg["offset"], arg["size"]) for arg in copy], [
+            ("srcBits", 18, 4), ("dstBits", 14, 4), ("srcRect", 10, 4), ("dstRect", 6, 4),
+            ("mode", 4, 2), ("maskRgn", 0, 4)])
+        self.assertEqual(copy[2]["drawing"], dict(role="Source", bitmap="srcBits", pattern=None))
+        self.assertEqual(copy[3]["drawing"], dict(role="Destination", bitmap="dstBits", pattern=None))
+        self.assertEqual([copy[4]["modes"][i] for i in range(8)],
+                         ["srcCopy", "srcOr", "srcXor", "srcBic", "notSrcCopy", "notSrcOr", "notSrcXor", "notSrcBic"])
+        for field, invalid in [("`srcXor` | 2", "`srcXor` | 1"), ("`srcRect` | `srcBits`", "`srcRect` | `mode`"),
+                               ("Fill | `r`", "Fill | `pat`"), ("`portBits` | `pat`", "`portBits` | `missing`")]:
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                mac_toolbox_traps(source.replace(field, invalid))
+
     def test_macintosh_walkthroughs_publish_application_and_row_conditions(self):
         chapter = MAC128K.read_text()
         stops = {stop["label"]: stop for stop in mac_lab_stops(chapter)}
         self.assertNotIn("application", stops["Post mouse event"])
         self.assertEqual(stops["Count the click"]["application"], "Finder")
         for label, space, pc, opcode, app in [
+            ("Paint the top of the desktop", "rom", 0x40BC76, [0xA8, 0xA2], "Finder"),
+            ("Copy the icon bits", "ram", 0x00CD82, [0xA8, 0xEC], "Finder"),
             ("Read the close-box result", "ram", 0x0066EC, [0x10, 0x1F], "Finder"),
             ("Look up a startup resource", "ram", 0x01026E, [0xA9, 0xA0], None),
             ("Return from startup GetResource", "ram", 0x010270, [0x2E, 0x17], None),

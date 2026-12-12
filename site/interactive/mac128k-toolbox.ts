@@ -4,6 +4,9 @@ import type { DebugLocation } from "./instruction-debugger.js";
 import type { MacCall } from "./mac128k-call-stack.js";
 import type { MacResourceKey } from "./mac-resources.js";
 import {
+  macBitmap, macBitPreview, macDrawingPort, type MacBitmap, type MacBitPreview, type MacDrawingRect,
+} from "./mac128k-quickdraw.js";
+import {
   inspectMacWindows, macEventFields, macEventKind, macPoint, macRamOffset, macRect, macWindowLabel,
   ramLong, ramPointer, ramSignedWord, ramText, ramWord, readMacStorage, windowRecordSize,
 } from "./mac128k-inspection.js";
@@ -16,7 +19,10 @@ interface TrapArgument {
   readonly offset: number;
   readonly size: 2 | 4;
   readonly representation: "signed word in ticks" | "hex word" | "signed word" | "Boolean byte" | "Point"
+    | "address of Pattern" | "address of BitMap" | "source mode" | "region handle"
     | "WindowPtr" | "address of Rect" | "address of EventRecord" | "address of WindowPtr" | "resource type" | "resource ID";
+  readonly modes?: Readonly<Record<number, string>>;
+  readonly drawing?: { readonly role: MacDrawingRect["role"]; readonly bitmap: string; readonly pattern: string | null };
 }
 
 type TrapResult = { readonly offset: number; readonly output?: string } & (
@@ -63,6 +69,10 @@ export interface TrapReading {
   target?: number;
   windowTitle?: string;
   resource?: MacResourceKey;
+  bitmap?: MacBitmap;
+  baseTarget?: number;
+  preview?: MacBitPreview;
+  drawing?: MacDrawingRect;
 }
 
 function booleanAt(board: Mac128k, slot: number): string {
@@ -82,12 +92,29 @@ function windowAt(board: Mac128k, name: string, slot: number): TrapReading {
   return reading;
 }
 
+function patternAt(board: Mac128k, name: string, address: number, slot?: number): TrapReading {
+  const preview = macBitPreview(board, address, 1, 8, 8);
+  const bytes = preview ? Array.from(preview.bytes, byte => hex(byte, 2)).join(" ") : "unavailable";
+  return { name, slot, target: preview && macRamOffset(board, address, 8, false), preview,
+    value: `Pattern $${hex(address, 6)} (${bytes})` };
+}
+
+function bitmapAt(board: Mac128k, name: string, address: number, slot: number): TrapReading {
+  const target = macRamOffset(board, address, 14), label = `BitMap $${hex(address, 6)}`;
+  if (target === undefined) return { name, slot, value: label + " (unavailable)" };
+  const bitmap = macBitmap(board, target);
+  const { base, bounds, rowBytes } = bitmap, [top, left, bottom, right] = bounds;
+  return { name, slot, target, bitmap, value: `${label} · ${rowBytes} bytes/row · (${bounds.join(",")})`,
+    baseTarget: base ? macRamOffset(board, base, 1, false) : undefined,
+    preview: base ? macBitPreview(board, base, rowBytes, right - left, bottom - top) : undefined };
+}
+
 export function inspectMacTrapArguments(board: Mac128k, opcode: number, sp: number,
   catalogue: MacToolboxCatalogue): TrapReading[] {
   const args = catalogue.layouts.get(macInlineTrap(opcode));
   if (!args) return [];
   const base = sp + macTrapStackPrefix(opcode);
-  return args.map(({ name, offset, size, representation }): TrapReading => {
+  const readings = args.map(({ name, offset, size, representation, modes, drawing }): TrapReading => {
     const slot = macRamOffset(board, base + offset, size);
     if (slot === undefined) return { name, value: "unavailable" };
     switch (representation) {
@@ -98,19 +125,35 @@ export function inspectMacTrapArguments(board: Mac128k, opcode: number, sp: numb
       case "hex word": return { name, slot, value: `$${hex(ramWord(board, slot), 4)}` };
       case "Boolean byte": return { name, slot, value: booleanAt(board, slot) };
       case "WindowPtr": return windowAt(board, name, slot);
+      case "source mode": {
+        const code = ramWord(board, slot);
+        return { name, slot, value: modes?.[code] ? `${modes[code]} (${code})` : String(code) };
+      }
       case "Point": {
         const { x, y } = macPoint(board, slot);
         return { name, slot, value: `(${x},${y})` };
       }
       case "address of Rect":
+      case "address of Pattern":
+      case "address of BitMap":
+      case "region handle":
       case "address of EventRecord":
       case "address of WindowPtr": {
         const address = ramPointer(board, slot);
         if (!address) return { name, slot, value: "NIL" };
+        if (representation === "address of Pattern") return patternAt(board, name, address, slot);
+        if (representation === "address of BitMap") return bitmapAt(board, name, address, slot);
+        if (representation === "region handle") {
+          return { name, slot, target: macRamOffset(board, address, 4), value: `RgnHandle $${hex(address, 6)}` };
+        }
         if (representation === "address of Rect") {
           const target = macRamOffset(board, address, 8);
-          const bounds = target === undefined ? "unavailable" : macRect(board, target).join(",");
-          return { name, slot, target, value: `Rect $${hex(address, 6)} (${bounds})` };
+          const label = `Rect $${hex(address, 6)}`;
+          if (target === undefined) return { name, slot, value: label + " (unavailable)" };
+          const bounds = macRect(board, target);
+          const rect: TrapReading = { name, slot, target, value: `${label} (${bounds.join(",")})` };
+          if (drawing) rect.drawing = { role: drawing.role, address: target, bounds };
+          return rect;
         }
         const event = representation === "address of EventRecord";
         return { name, slot, value: `${event ? "EventRecord" : "WindowPtr slot"} $${hex(address, 6)}`,
@@ -118,6 +161,21 @@ export function inspectMacTrapArguments(board: Mac128k, opcode: number, sp: numb
       }
     }
   });
+  // Resolve named arguments only after decoding the stack. Bitmap and rectangle order is immaterial.
+  for (const [i, arg] of args.entries()) {
+    if (!arg.drawing) continue;
+    const { bitmap, pattern } = arg.drawing, reading = readings[i]!;
+    const port = bitmap === "portBits" ? macDrawingPort(board) : undefined;
+    if (reading.drawing) {
+      const bits = port === undefined ? readings.find(r => r.name === bitmap)?.bitmap : macBitmap(board, port + 2);
+      reading.drawing = { ...reading.drawing, bitmap: bits };
+    }
+    if (pattern === "pnPat") {
+      readings.push(port !== undefined && port + 66 <= board.ram.size
+        ? patternAt(board, pattern, port + 58) : { name: pattern, value: "unavailable" });
+    }
+  }
+  return readings;
 }
 
 /** Keep only the inputs needed on return. The dispatcher can reuse the argument slots. */

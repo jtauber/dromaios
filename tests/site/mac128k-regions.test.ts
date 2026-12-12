@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { inspectMacRegions } from "../../site/interactive/mac128k-regions.js";
+import { inspectMacTrapArguments } from "../../site/interactive/mac128k-toolbox.js";
+import { finderToolbox } from "./mac128k-toolbox-fixture.js";
 import { create68000Mac128k } from "../../src/machines/generated/68000/mac-128k.js";
 
 function drawingPort() {
@@ -73,6 +75,72 @@ test("incomplete or malformed QuickDraw shapes and non-RAM handles have unknown 
     pointer(port + 28, bad);
     const before = board.snapshot();
     assert.equal(inspect(20, 10).rows.find(row => row.name === "Clip")?.address, undefined);
+    assert.deepEqual(board.snapshot(), before);
+  }
+});
+
+test("PaintRect reads the port pen and FillRect reads the supplied pattern, including through auto-pop glue", () => {
+  const { board, port, words, pointer } = drawingPort();
+  words(port + 58, 0x8040, 0x2010, 0x0804, 0x0201);
+  words(0x6000, -10, -20, 2, 492);
+  words(0x6010, 0xaa55, 0xaa55, 0xaa55, 0xaa55);
+  pointer(0x1004, 0x20006010); pointer(0x1008, 0x6000);
+  const paint = inspectMacTrapArguments(board, 0xa8a2, 0x1008, finderToolbox);
+  const fill = inspectMacTrapArguments(board, 0xaca5, 0x1000, finderToolbox);
+  assert.equal(paint[1]?.name, "pnPat");
+  assert.equal(paint[1]?.slot, undefined);
+  assert.equal(paint[1]?.target, port + 58);
+  assert.deepEqual([...paint[1]!.preview!.bytes], [128, 64, 32, 16, 8, 4, 2, 1]);
+  assert.equal(fill[1]?.slot, 0x1004);
+  assert.equal(fill[1]?.target, 0x6010);
+  assert.deepEqual([...fill[1]!.preview!.bytes], [170, 85, 170, 85, 170, 85, 170, 85]);
+  words(0x6010, 0); words(0x6000, 0, 0, 0, 0); pointer(port + 2, 0x7000);
+  assert.equal(fill[1]?.preview?.bytes[0], 170);
+  const saved = inspectMacRegions(board, fill[0]!.drawing!, { x: 5, y: 0 });
+  assert.deepEqual(saved.rows[1]?.screenInversions, [[0, 0, 12, 512]]);
+  assert.equal(saved.inside, true);
+});
+
+test("a pending paint with an unreadable rectangle cannot confirm a dot is inside", () => {
+  const { board, clip, words, pointer } = drawingPort();
+  words(clip, 10, -10, -20, 332, 492);
+  words(0x200, 0xa8a2);
+  pointer(0x1000, 0x9ffff8);
+  const state = board.snapshot();
+  const pending = create68000Mac128k({ firmware: null }, { ...state, cpu: { ...state.cpu, pc: 0x200, ssp: 0x1000 } });
+  const before = pending.snapshot();
+  const result = inspectMacRegions(pending, undefined, { x: 5, y: 0 }, finderToolbox);
+  assert.equal(result.operation, "PaintRect");
+  assert.equal(result.inside, undefined);
+  assert.deepEqual(pending.snapshot(), before);
+});
+
+test("CopyBits keeps source and destination coordinates separate and respects row padding and RAM boundaries", () => {
+  const { board, port, words, pointer } = drawingPort();
+  const read = () => inspectMacTrapArguments(board, 0xa8ec, 0x1000, finderToolbox);
+  pointer(0x1000, 0x4400); words(0x1004, 3);
+  pointer(0x1006, 0x6100); pointer(0x100a, 0x6006);
+  pointer(0x100e, port + 2); pointer(0x1012, 0x6000);
+  pointer(0x6000, 0xab027000); words(0x6004, 4, 0, 0, 2, 8);
+  words(0x6100, -10, -20, -8, -12);
+  words(0x7000, 0x80ff, 0xffff, 0x01ff, 0xffff);
+  const [src, dst, from, to, mode, mask] = read();
+  assert.deepEqual([src?.baseTarget, src?.bitmap?.rowBytes, dst?.baseTarget], [0x7000, 4, board.via.screenBase()]);
+  assert.deepEqual([...src!.preview!.bytes], [128, 1]);
+  assert.equal(dst?.preview, undefined);
+  assert.deepEqual([mode?.value, mask?.target], ["srcBic (3)", 0x4400]);
+  const point = { x: 0, y: 0 };
+  assert.equal(inspectMacRegions(board, from!.drawing!, point).inside, undefined);
+  assert.equal(inspectMacRegions(board, to!.drawing!, point).inside, true);
+  assert.equal(inspectMacRegions(board, to!.drawing!, { x: 8, y: 0 }).inside, false);
+  words(0x1004, 42);
+  assert.equal(read()[4]?.value, "42");
+  for (const bad of [0, 0x9ffff8, 0x1fffe, 0x400000]) {
+    pointer(0x6000, bad); pointer(0x100e, bad); pointer(0x1000, bad);
+    const before = board.snapshot(), fields = read();
+    assert.equal(fields[0]?.preview, undefined);
+    assert.equal(fields[1]?.bitmap, undefined);
+    assert.equal(fields[5]?.target, undefined);
     assert.deepEqual(board.snapshot(), before);
   }
 });

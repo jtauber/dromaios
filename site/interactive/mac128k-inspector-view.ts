@@ -64,6 +64,7 @@ export function macWindows(panel: HTMLElement, browseRam: (address: number) => v
 export function macDisassembly(panel: HTMLElement, names: readonly (string | null)[], stops: readonly MacLabStop[],
   toolbox: MacToolboxCatalogue, links: TrapLinks) {
   const body = panel.querySelector("tbody")!, event = panel.querySelector<HTMLElement>("[data-event]")!;
+  const details = panel.querySelector<HTMLTableRowElement>("[data-trap-details]")!;
   const argumentsLine = panel.querySelector<HTMLElement>("[data-trap-arguments]")!;
   const resultLine = panel.querySelector<HTMLElement>("[data-trap-result]")!;
   const stack = panel.querySelector<HTMLElement>("[data-stack-top]")!;
@@ -95,6 +96,10 @@ export function macDisassembly(panel: HTMLElement, names: readonly (string | nul
     for (let i = 0, address = cpu.pc; i < 7; i++) {
       const row = decode68000(read, address, names);
       rows.push(i === 0 ? render(board, row, "current", cpu) : render(board, row, "ahead"));
+      if (i === 0) {
+        details.hidden = argumentsLine.hidden && resultLine.hidden;
+        rows.push(details);
+      }
       if (!row.complete) break;
       address = (address + row.bytes.length) >>> 0;
     }

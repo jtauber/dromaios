@@ -2,6 +2,7 @@ import type { Mac128k } from "../../src/machines/68000/mac-128k/board.js";
 import { hex } from "./hex.js";
 import { macCallLabel } from "./mac128k-call-stack.js";
 import { inspectMacWindows, macWindowLabel } from "./mac128k-inspection.js";
+import type { MacBitPreview, MacDrawingRect } from "./mac128k-quickdraw.js";
 import type { MacToolboxHistory } from "./mac128k-toolbox-history.js";
 import type { MacToolboxTrap, TrapReading } from "./mac128k-toolbox.js";
 import type { MacResourceKey } from "./mac-resources.js";
@@ -11,6 +12,7 @@ export interface TrapLinks {
   ram(address: number): void;
   window(record: number): void;
   resource(key: MacResourceKey, capturedHandle?: number): void;
+  drawing(rect: MacDrawingRect, historical: boolean): void;
 }
 
 function link(text: string, open: () => void): HTMLButtonElement {
@@ -20,14 +22,43 @@ function link(text: string, open: () => void): HTMLButtonElement {
   return button;
 }
 
+function bitPreview(name: string, { width, height, bytes }: MacBitPreview): HTMLCanvasElement {
+  const canvas = document.createElement("canvas");
+  canvas.width = width; canvas.height = height;
+  canvas.style.width = `${width * (Math.max(width, height) <= 8 ? 4 : 2)}px`;
+  canvas.title = `${name} · ${width} × ${height} · 1 is black`;
+  canvas.setAttribute("role", "img"); canvas.setAttribute("aria-label", canvas.title);
+  const ink = canvas.getContext("2d")!, stride = Math.ceil(width / 8);
+  ink.fillStyle = "white"; ink.fillRect(0, 0, width, height);
+  ink.fillStyle = "black";
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (bytes[y * stride + (x >> 3)]! & (0x80 >> (x & 7))) ink.fillRect(x, y, 1, 1);
+    }
+  }
+  return canvas;
+}
+
 /** History shares the live decoder's links, but its values can outlive a window or stack slot. */
-export function showTrapReadings(line: HTMLElement, readings: readonly TrapReading[], links: TrapLinks,
+export function showTrapReadings(container: HTMLElement, readings: readonly TrapReading[], links: TrapLinks,
   diskAvailable = false, history?: { windows: ReadonlyMap<number, string> }): void {
-  line.replaceChildren();
-  line.hidden = !readings.length;
-  for (const { name, value, slot, target, windowTitle, resource } of readings) {
-    if (line.hasChildNodes()) line.append(" · ");
+  container.replaceChildren();
+  container.hidden = !readings.length;
+  let inline = false;
+  for (const { name, value, slot, target, windowTitle, resource, bitmap, baseTarget, preview, drawing } of readings) {
+    const line = bitmap || drawing || preview ? document.createElement("span") : container;
+    if (line !== container) {
+      const row = document.createElement("span");
+      row.className = "mac-drawing-argument";
+      if (preview) row.append(bitPreview(name, preview));
+      row.append(line); container.append(row);
+    } else if (inline) line.append(" · ");
+    inline = line === container;
     line.append(name + " = ", target === undefined ? value : memoryLink(target, links.ram, value));
+    if (bitmap) {
+      const address = "$" + hex(bitmap.base, 6);
+      line.append(" · base ", baseTarget === undefined ? address : memoryLink(baseTarget, links.ram, address));
+    }
     if (windowTitle && target !== undefined) {
       if (history && history.windows.get(target) !== windowTitle) line.append(" ", windowTitle);
       else {
@@ -37,6 +68,7 @@ export function showTrapReadings(line: HTMLElement, readings: readonly TrapReadi
       }
     }
     if (slot !== undefined) line.append(" at ", memoryLink(slot, links.ram, `$${hex(slot, 6)}`));
+    if (drawing) line.append(" · ", link("Regions", () => links.drawing(drawing, !!history)));
     if (resource && diskAvailable) {
       // The first GetResource reading holds the returned handle. A7 may have moved since then.
       if (!history) line.append(" · ", link("Compare with disk", () => links.resource(resource)));

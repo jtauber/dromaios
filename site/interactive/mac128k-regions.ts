@@ -3,6 +3,8 @@ import {
   inspectMacWindows, macRamOffset, macRect, ramPointer, ramSignedWord, ramWord, readMacStorage, type MacRect,
 } from "./mac128k-inspection.js";
 import type { MacPoint } from "./mac128k-pointer.js";
+import { macBitmap, macDrawingPort, type MacDrawingRect } from "./mac128k-quickdraw.js";
+import { inspectMacTrapArguments, macInlineTrap, type MacToolboxCatalogue } from "./mac128k-toolbox.js";
 
 interface Shape {
   readonly address?: number;
@@ -13,7 +15,7 @@ interface Shape {
 }
 export interface MacRegionRow extends Omit<Shape, "inversions"> {
   readonly name: string;
-  readonly coordinates: "port" | "screen";
+  readonly coordinates: "port" | "screen" | "bitmap";
   readonly screenInversions?: readonly MacRect[];
   readonly inside?: boolean;
 }
@@ -21,7 +23,7 @@ interface PortInspection {
   readonly port?: number;
   readonly title: string;
   readonly rows: MacRegionRow[];
-  readonly fill?: boolean;
+  readonly operation?: string;
   readonly inside?: boolean;
   readonly notice?: string;
 }
@@ -76,8 +78,21 @@ function region(board: Mac128k, field: number): Shape {
   return header;
 }
 
-/** Resolve the live GrafPort and its handles each time, using physical RAM only. */
-export function inspectMacRegions(board: Mac128k, record: number | undefined, point: MacPoint): PortInspection {
+/** Only port-relative drawing calls share the current port's visible and clip regions. */
+function pendingPortRect(board: Mac128k, catalogue: MacToolboxCatalogue) {
+  const { physicalPc, a7 } = board.cpu.snapshot();
+  const high = readMacStorage(board, physicalPc), low = readMacStorage(board, physicalPc + 1);
+  if (high === undefined || low === undefined) return;
+  const opcode = (high << 8) | low;
+  const arg = catalogue.layouts.get(macInlineTrap(opcode))?.find(arg => arg.drawing?.bitmap === "portBits");
+  if (!arg?.drawing) return;
+  const rect = inspectMacTrapArguments(board, opcode, a7, catalogue).find(r => r.name === arg.name)?.drawing;
+  return { role: arg.drawing.role, shape: rect ? rectangular(rect.bounds, rect.address) : {} };
+}
+
+/** A captured rectangle keeps its original coordinate system even if the guest reuses its port. */
+export function inspectMacRegions(board: Mac128k, record: number | MacDrawingRect | undefined, point: MacPoint,
+  catalogue?: MacToolboxCatalogue): PortInspection {
   const rows: MacRegionRow[] = [];
   // Bitmap bounds give the local coordinates of the screen's top-left pixel.
   function row(name: string, coordinates: MacRegionRow["coordinates"], { inversions, ...header }: Shape, origin?: MacPoint): MacRegionRow {
@@ -85,6 +100,14 @@ export function inspectMacRegions(board: Mac128k, record: number | undefined, po
       ([top, left, bottom, right]): MacRect => [top - origin.y, left - origin.x, bottom - origin.y, right - origin.x]);
     const inside = screenInversions?.reduce((odd, rect) => odd !== inRect(rect, point), false);
     return { name, coordinates, ...header, screenInversions, inside };
+  }
+  if (typeof record === "object") {
+    const { role, address, bounds, bitmap } = record;
+    if (bitmap) rows.push(row("Bitmap", "bitmap", rectangular(bitmap.bounds, bitmap.address + 6), bitmap.origin));
+    const rectangle = row(role + " rectangle", "bitmap", rectangular(bounds, address), bitmap?.origin);
+    rows.push(rectangle);
+    return { title: "At trap entry", operation: rectangle.name, rows, inside: rectangle.inside,
+      notice: bitmap?.origin ? undefined : "No screen mapping for this bitmap." };
   }
   let port: number | undefined, title = "Current drawing port";
   if (record !== undefined) {
@@ -94,34 +117,17 @@ export function inspectMacRegions(board: Mac128k, record: number | undefined, po
     for (const [name, offset] of [["Structure", 114], ["Content", 118], ["Update", 122]] as const) {
       rows.push(row(name, "screen", region(board, port + offset)));
     }
-  } else if (!board.via.overlay()) {
-    // CurA5 → application globals → address of QuickDraw's thePort → GrafPort.
-    const globals = target(board, 0x904, 4);
-    const thePort = globals === undefined ? undefined : target(board, globals, 4);
-    port = thePort === undefined ? undefined : target(board, thePort, 32);
-  }
+  } else port = macDrawingPort(board);
   if (port === undefined) return { title, rows, notice: "The current drawing port is unavailable." };
 
-  const bitmap = macRect(board, port + 8);
-  const screen = macRamOffset(board, ramPointer(board, port + 2), 1) === board.via.screenBase()
-    && ramWord(board, port + 6) === 64;
-  const origin = screen ? { x: bitmap[1], y: bitmap[0] } : undefined;
-  const drawing = [row("Bitmap", "port", rectangular(bitmap, port + 8), origin)];
+  const { bounds, origin } = macBitmap(board, port + 2);
+  const drawing = [row("Bitmap", "port", rectangular(bounds, port + 8), origin)];
   for (const [name, offset] of [["Visible", 24], ["Clip", 28]] as const) {
     drawing.push(row(name, "port", region(board, port + offset), origin));
   }
-  let fill = false;
-  if (record === undefined) {
-    const cpu = board.cpu.snapshot();
-    // At _FillRect, (SP) points to the pattern and 4(SP) points to the rectangle.
-    if (readMacStorage(board, cpu.physicalPc) === 0xa8 && readMacStorage(board, cpu.physicalPc + 1) === 0xa5) {
-      fill = true;
-      const stack = macRamOffset(board, cpu.a7, 8);
-      const address = stack === undefined ? undefined : target(board, stack + 4, 8);
-      const shape = address === undefined ? {} : rectangular(macRect(board, address), address);
-      drawing.push(row("Fill rectangle", "port", shape, origin));
-    }
-  }
+  const rect = record === undefined && catalogue ? pendingPortRect(board, catalogue) : undefined;
+  if (rect) drawing.push(row(rect.role + " rectangle", "port", rect.shape, origin));
   const inside = drawing.some(row => row.inside === false) ? false : drawing.every(row => row.inside === true) ? true : undefined;
-  return { title, port, rows: [...rows, ...drawing], fill, inside, notice: screen ? undefined : "This bitmap does not map to the active screen." };
+  return { title, port, rows: [...rows, ...drawing], operation: rect && rect.role + "Rect", inside,
+    notice: origin ? undefined : "This bitmap does not map to the active screen." };
 }

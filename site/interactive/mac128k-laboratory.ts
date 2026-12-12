@@ -83,6 +83,9 @@ function mount(root: HTMLElement): void {
     resource(key, handle) {
       workspace.show("mfs"); files.browseStackResource(key, handle);
     },
+    drawing(rect, historical) {
+      regions.selectDrawing(rect, historical); workspace.show("regions"); refreshRegions();
+    },
   };
   const showCode = macDisassembly(at("code-panel"), names, stops, toolbox, trapLinks);
   const showHistory = macToolboxHistoryView(at("mac-toolbox-history"), trapEntries, toolbox.labels, trapLinks);
@@ -99,7 +102,8 @@ function mount(root: HTMLElement): void {
   const eventStops = createMacEventStops();
   const showEvent = macEventView(at("mac-events"), browseRam, eventStops);
   button("show-events").onclick = () => workspace.show("events");
-  const regions = createMacRegionView(at("mac-regions"), at("region-overlay"), button("region-clear"), browseRam, (x, y) => pixels.select(x, y));
+  const regions = createMacRegionView(at("mac-regions"), at("region-overlay"), button("region-clear"), toolbox,
+    browseRam, (x, y) => pixels.select(x, y));
   const showWindows = macWindows(at("mac-windows"), browseRam, record => {
     regions.select(record); workspace.show("regions"); refreshRegions();
   });
@@ -188,7 +192,7 @@ function mount(root: HTMLElement): void {
     regions.refresh(session.board, execution.running || loading || checkpoints.busy, pixels.point);
   }
   function resetTools(): void {
-    forgetHostKeys(); execution.reset(); debug.reset(); comparison.clear();
+    forgetHostKeys(); execution.reset(); debug.reset(); comparison.clear(); regions.reset();
     latest = undefined; pixelWatch = undefined;
   }
   function remember(action: () => void): void {

@@ -41,6 +41,7 @@ this table.
 | --- | --- | --- |
 | `_PaintRect` | `$A8A2` | Paint a rectangle with the current pen pattern. |
 | `_FillRect` | `$A8A5` | Fill a rectangle with a supplied pattern. |
+| `_CopyBits` | `$A8EC` | Combine a source bitmap with a destination bitmap. |
 | `_MoveWindow` | `$A91B` | Move a window to a new position. |
 | `_TrackGoAway` | `$A91E` | Track a close-box press until the mouse button comes up. |
 | `_BeginUpdate` | `$A922` | Prepare to redraw a window's update region. |
@@ -74,6 +75,15 @@ at offset +0 when the trap executes.
 
 | Toolbox trap | Argument | Stack offset | Representation |
 | --- | --- | --- | --- |
+| `_PaintRect` | `r` | +0 | address of Rect |
+| `_FillRect` | `r` | +4 | address of Rect |
+| `_FillRect` | `pat` | +0 | address of Pattern |
+| `_CopyBits` | `srcBits` | +18 | address of BitMap |
+| `_CopyBits` | `dstBits` | +14 | address of BitMap |
+| `_CopyBits` | `srcRect` | +10 | address of Rect |
+| `_CopyBits` | `dstRect` | +6 | address of Rect |
+| `_CopyBits` | `mode` | +4 | source mode |
+| `_CopyBits` | `maskRgn` | +0 | region handle |
 | `_SysBeep` | `duration` | +0 | signed word in ticks |
 | `_GetNextEvent` | `eventMask` | +4 | hex word |
 | `_GetNextEvent` | `theEvent` | +0 | address of EventRecord |
@@ -109,6 +119,57 @@ A Rect holds four signed words in top, left, bottom, right order.
 content origin separately. Its last argument, `front`, tells the Window
 Manager whether to bring the window to the front. Only the first byte
 of its two-byte stack slot carries the Boolean.
+
+### Reading a QuickDraw call
+
+A rectangle gives four edges, but we also need to know which bitmap it
+belongs to. A `BitMap` record contains the address of the first byte,
+the number of bytes between rows and a bounding Rect. Its top left is
+the coordinate of the first bit. Two rectangles with identical edges
+can refer to different parts of memory.
+
+| QuickDraw trap | Role | Rectangle | Bitmap | Pattern |
+| --- | --- | --- | --- | --- |
+| `_PaintRect` | Paint | `r` | `portBits` | `pnPat` |
+| `_FillRect` | Fill | `r` | `portBits` | `pat` |
+| `_CopyBits` | Source | `srcRect` | `srcBits` | — |
+| `_CopyBits` | Destination | `dstRect` | `dstBits` | — |
+
+`portBits` and `pnPat` come from the current drawing port. The
+[GrafPort layout](https://vintageapple.org/macprogramming/pdf/Macintosh_Revealed_2nd_Edition_Volume_One_1987.pdf#page=176)
+places the bitmap at byte 2 and the pen pattern at byte 58.
+`_PaintRect` uses that pattern and the current pen mode. `_FillRect`
+gets its own pattern from the caller. Read the eight rows from top to
+bottom, with the most significant bit on the left. The preview shows
+the pattern bits before the pen mode or clipping affects the screen.
+
+For `_CopyBits`, the source and destination rectangles each use their
+own bitmap coordinates. A nonzero `maskRgn` is a handle to an additional
+clipping region. The [source modes](https://vintageapple.org/macprogramming/pdf/Programming_C_On_The_Macintosh_1986.pdf#page=172)
+combine one source bit and one destination bit at a time.
+
+| Source mode | Code | Effect on the destination |
+| --- | --- | --- |
+| `srcCopy` | 0 | Replace with the source bit. |
+| `srcOr` | 1 | Set where the source is one. |
+| `srcXor` | 2 | Invert where the source is one. |
+| `srcBic` | 3 | Clear where the source is one. |
+| `notSrcCopy` | 4 | Replace with the inverse of the source bit. |
+| `notSrcOr` | 5 | Set where the source is zero. |
+| `notSrcXor` | 6 | Invert where the source is zero. |
+| `notSrcBic` | 7 | Clear where the source is zero. |
+
+In Disassembly or Toolbox History, select a bitmap record or its base
+address to open Memory. The lab copies patterns and small bitmaps (up to
+32 × 32) from RAM at entry so their previews survive reuse of the buffer.
+A set bit appears black. Select **Regions** beside a rectangle to
+see its bounds. A screen bitmap can also show the rectangle as a tint
+over the display. An offscreen source has its own coordinates.
+
+At a pending paint or fill, Regions checks the rectangle against the live
+visible and clip regions. A historical rectangle shows its geometry at
+entry. The tint covers the area requested, including any parts that
+clipping kept QuickDraw from changing.
 
 ### Toolbox results and output parameters
 
@@ -673,6 +734,15 @@ Finder calls `_InitGraf` at `$004E9A`, `_InitFonts` at `$004E9C` and
 The Window Manager calls QuickDraw’s `_PaintRect` to paint the top twelve
 scanlines black. The existing dither makes the first store visible.
 
+With System Disk mounted, choose **Fresh power-on**, then run to
+**Paint the top of the desktop**. The pen preview is solid black.
+Choose **Regions** beside `r` and compare (5,0) with (5,12).
+**Step over** returns just after QuickDraw finishes this rectangle.
+
+| Laboratory stop | Code | Address | Instruction bytes | When | What to inspect |
+| --- | --- | --- | --- | --- | --- |
+| Paint the top of the desktop | ROM | `$40BC76` | `A8 A2` | Finder | _PaintRect takes its rectangle from RAM $0009FA and its pen pattern from the drawing port at RAM $005CC4. |
+
 | Guest PC | What to inspect |
 | --- | --- |
 | `$40BC76` | At `_PaintRect` (`$A8A2`), the longword on the stack points to a QuickDraw rectangle at `$09FA`. Its four words give top 0, left 0, bottom 12, right 512. The bottom and right coordinates are exclusive. No screen pixel has changed yet. |
@@ -703,6 +773,27 @@ The first is the single byte `$14`, the Apple menu glyph. The rest read
 
 Finder draws the icons and their labels in separate operations. Break on
 the bitmap copy and the text call to see which object Finder is drawing.
+
+| Laboratory stop | Code | Address | Instruction bytes | When | What to inspect |
+| --- | --- | --- | --- | --- | --- |
+| Copy the icon bits | RAM | `$00CD82` | `A8 EC` | Finder | Compare srcBits and dstBits. Step over _CopyBits, then run to this stop again for the next transfer. |
+
+Run to **Copy the icon bits** three times from the first desktop paint.
+Step over each call, then filter **Toolbox History** to `_CopyBits`.
+Finder reuses the same source bitmap record. The base address reveals
+which image the record described each time.
+
+| System Disk pass | Source in RAM | Mode | Dots changed |
+| --- | --- | --- | --- |
+| Clear the silhouette | `$0120F0` | `srcBic` (3) | 508 |
+| Draw the icon | `$012070` | `srcOr` (1) | 301 |
+| Highlight the selection | `$0120F0` | `srcXor` (2) | 1,015 |
+
+The silhouette is itself the source in the first and third passes.
+`maskRgn` is `NIL` in all three. Each source row spans four bytes.
+The destination starts at screen address `$01AE39` (row 28, byte 57)
+and advances 64 bytes per row. Select **Regions** beside `dstRect` to
+see the 32 × 32 destination on screen.
 
 | Guest PC | What to inspect |
 | --- | --- |
@@ -1069,7 +1160,8 @@ moves on release. [Apple’s description of DragWindow](https://puyoman.net/docu
    At `$40C03C` the Window Manager calls `_PaintBehind`. Run to **Fill
    the exposed desktop**. Finder has requested pattern 16 with
    `_GetPattern` at `$00CF6A`. Its rows are `AA 55 AA 55 AA 55 AA 55`.
-   In **Windows → Current drawing port**, compare the fill rectangle with
+   The checkerboard beside `pat` shows how these rows alternate. Select
+   **Regions** beside `r` and compare the fill rectangle with
    the Window Manager's **Clip** region. The rectangle and the visible
    region cover the screen. The 60-byte clip at `$01267A` has bounds
    **(249,105,342,512)** in top, left, bottom, right order. Click its

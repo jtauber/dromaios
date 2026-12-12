@@ -21,6 +21,7 @@
 }
 [data-mac-laboratory] .lab-tool-registers .lab-flags { grid-template-columns: repeat(7, 30px); }
 [data-mac-laboratory] [data-code-panel] .basic-controls { align-items: end; }
+[data-trap-details] td { white-space: normal; max-width: 0; background: #1c2e45; }
 [data-mac-laboratory] [data-workspace-panel="execution"] .basic-controls { align-items: center; margin: 0; }
 [data-mac-laboratory] .basic-controls [data-command][aria-pressed=false] { background: #101c30; color: var(--ink); }
 [data-mac-mfs] fieldset { border: 0; padding: 0; min-width: 0; }
@@ -42,4 +43,6 @@
 [data-mac-toolbox-history] td:first-child { white-space: normal; width: 30%; color: var(--muted); }
 [data-mac-toolbox-history] strong { color: var(--ink); }
 [data-mac-toolbox-history] td div + div { color: #b6e4c4; }
+.mac-drawing-argument { display: flex; align-items: center; gap: 8px; margin-block: 4px; }
+.mac-drawing-argument canvas { flex: none; outline: 1px solid #71829b; }
 [data-mac-regions] input[type=number] { width: 7ch; }
