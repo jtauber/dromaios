@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { Mac400kDisk } from "../../../src/components/devices/mac-400k-disk.js";
 import { renderMac128kScreen } from "../../../src/machines/68000/mac-128k/board.js";
 import { MacFloppy } from "../../../src/machines/68000/mac-128k/floppy.js";
 import { Mac128kSession } from "../../../site/interactive/mac128k-session.js";
 import { reach } from "./mac-128k-lab.js";
-import { macSession, originalFirmware, sha256, systemDisk } from "./mac-128k-session.js";
+import { macSession, originalFirmware, sha256, systemDisk, twoDiskMedia, writePaintDisk } from "./mac-128k-session.js";
 
 test("the IWM distinguishes a disconnected external drive, an empty drive and a writable disk", () => {
   const iwm = new MacFloppy(), raw = new Uint8Array(Mac400kDisk.size);
@@ -64,12 +63,8 @@ test("an external sector write resumes on the selected head and cannot spill int
   assert.deepEqual(restored.exportImage(), raw);
 });
 
-test("Finder boots System Disk internally, mounts Write/Paint externally and shows both disks", {
-  skip: !(process.env.MAC128_ROM && process.env.MAC128_DISK && process.env.MAC128_MACPAINT_DISK)
-    && "Set MAC128_ROM, MAC128_DISK and MAC128_MACPAINT_DISK to the original ROM, System Disk and Write/Paint.",
-}, async () => {
-  const system = systemDisk(), external = readFileSync(process.env.MAC128_MACPAINT_DISK!);
-  assert.equal(sha256(external), "3e84410645da6251d2a96f1f76bc170b40015a95cbd277f84b5f62393ad400c0");
+test("Finder boots System Disk internally, mounts Write/Paint externally and shows both disks", twoDiskMedia, async () => {
+  const system = systemDisk(), external = writePaintDisk();
   const lab = new Mac128kSession();
   lab.rom = { name: "mac128.rom", image: await originalFirmware() };
   lab.mount({ name: "system1.img", bytes: system });

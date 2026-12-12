@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { inspectMacWindows } from "../../../site/interactive/mac128k-inspection.js";
-import type { Mac128kSession } from "../../../site/interactive/mac128k-session.js";
-import { inspectMfs } from "../../../site/interactive/mfs.js";
+import { Mac128kSession } from "../../../site/interactive/mac128k-session.js";
+import { compareMfsForks, inspectMfs } from "../../../site/interactive/mfs.js";
 import { advance, bootToFinder, click, drag, reach, screenRegion, typeMacKeys } from "./mac-128k-lab.js";
-import { readFork } from "./mac-128k-mfs.js";
-import { macSession, originalFirmware, sha256 } from "./mac-128k-session.js";
+import { readFork, volumeCounts } from "./mac-128k-mfs.js";
+import { macSession, originalFirmware, systemDisk, twoDiskMedia, writePaintDisk } from "./mac-128k-session.js";
 
 const diskPath = process.env.MAC128_MACPAINT_DISK; // Both applications are on Write/Paint.
 // The visible paper from (4,100) through (493,335). Editing can leave a caret immediately after “Robin”.
@@ -40,8 +39,7 @@ function documentForks(image: Buffer, name: string) {
 test("MacWrite saves a revised Sample Memo and reopens both formatted pages from the exported disk", {
   skip: !(process.env.MAC128_ROM && diskPath) && "Set MAC128_ROM and MAC128_MACPAINT_DISK to the original ROM and Write/Paint disk.",
 }, async () => {
-  const firmware = await originalFirmware(), original = readFileSync(diskPath!);
-  assert.equal(sha256(original), "3e84410645da6251d2a96f1f76bc170b40015a95cbd277f84b5f62393ad400c0");
+  const firmware = await originalFirmware(), original = writePaintDisk();
   const lab = bootToFinder(firmware, "write-paint.img", original, { writable: true });
   advance(lab, 400_000);
   click(lab, 471, 45, 2); advance(lab, 2_000_000); // Write/Paint.
@@ -84,4 +82,119 @@ test("MacWrite saves a revised Sample Memo and reopens both formatted pages from
     fresh.pointer.target = { x: 72, y: 10 };
     checkPage(fresh, title, page);
   }
+});
+
+// At Sony driver entry, the File Manager has translated a fork request into physical drive and sector numbers.
+function sonyTransfer(lab: Mac128kSession, operation: "read" | "write", drive: 1 | 2, sector: number, buffer: number, count = 1) {
+  const { word, long } = macSession(lab.board!);
+  const pb = reach(lab, 0x401822).a0;
+  assert.deepEqual([word(pb + 6), word(pb + 22), word(pb + 24), long(pb + 46), long(pb + 32), long(pb + 36)],
+    [operation === "read" ? 0xa402 : 0xa403, drive, 0xfffb, sector * 512, buffer, count * 512]);
+}
+
+function copyMemo(lab: Mac128kSession, source: Buffer) {
+  const { machine, word, long, bytes, pascalString } = macSession(lab.board!);
+  const { data, resource } = documentForks(source, "Sample Memo");
+  const forks = [
+    { pb: 0x1574a, buffer: 0x6260, payload: data, sector: 704, destination: 450, count: 3 },
+    { pb: 0x157fc, buffer: 0x6a42, payload: resource, sector: 708, destination: 454, count: 1 },
+  ];
+  click(lab, 472, 108, 2); advance(lab, 3_000_000);
+  assert.equal(inspectMacWindows(machine).windows[0]?.title, "Write/Paint");
+  drag(lab, 237, 87, 472, 44); // Sample Memo → System Disk.
+
+  for (const { pb, buffer, payload, sector, count } of forks) {
+    assert.equal(reach(lab, 0x5634).a0, pb); // _Read
+    assert.deepEqual([pascalString(long(pb + 18)), word(pb + 22), long(pb + 32), long(pb + 36)],
+      ["Sample Memo", 0xfffe, buffer, payload.length]);
+    sonyTransfer(lab, "read", 2, sector, buffer, count);
+    sonyTransfer(lab, "read", 2, sector + count, 0x2a0a); // Last partial sector via the volume buffer.
+    assert.equal(reach(lab, 0x5636).d0, 0);
+    assert.equal(long(pb + 40), payload.length);
+    assert.deepEqual(bytes(buffer, payload.length), payload);
+  }
+
+  for (const { pb, buffer, payload, destination, count } of forks) {
+    assert.equal(reach(lab, 0x56fe).a0, pb); // _Write reuses each buffer on volume −1.
+    assert.deepEqual([word(pb + 22), long(pb + 32), long(pb + 36)], [0xffff, buffer, payload.length]);
+    assert.deepEqual(bytes(buffer, payload.length), payload);
+    sonyTransfer(lab, "write", 1, destination, buffer, count);
+    if (pb === 0x1574a) sonyTransfer(lab, "write", 1, 4, 0x122c); // Directory.
+    else sonyTransfer(lab, "write", 1, 453, 0x122c); // Delayed data tail.
+    sonyTransfer(lab, "read", 1, destination + count, 0x122c);
+    assert.equal(reach(lab, 0x5700).d0, 0);
+    assert.equal(long(pb + 40), payload.length);
+  }
+  sonyTransfer(lab, "write", 1, 455, 0x122c);
+  reach(lab, 0x539c, 12_000_000); // _FlushVol
+  const before = Buffer.from(machine.iwm.exportImage());
+  assert.deepEqual(volumeCounts(before), [7, 8, 177]);
+  assert.equal(before.readUInt32BE(0x9b0 + 18), 8); // Directory already written.
+  sonyTransfer(lab, "write", 1, 2, 0x122c);
+  sonyTransfer(lab, "write", 1, 3, 0x122c);
+  assert.equal(reach(lab, 0x539e).d0, 0);
+  assert.deepEqual(Buffer.from(machine.iwm.exportImage("external")), source);
+  return Buffer.from(machine.iwm.exportImage());
+}
+
+function openCopiedMemo(lab: Mac128kSession, source: Buffer, exported: Buffer) {
+  const { machine, word, long, bytes, pascalString } = macSession(lab.board!);
+  click(lab, 472, 44, 2); advance(lab, 3_500_000);
+  assert.equal(inspectMacWindows(machine).windows[0]?.title, "System Disk");
+  click(lab, 173, 87, 2); advance(lab, 350_000);
+  lab.pointer.target = { x: 72, y: 10 };
+  const launch = reach(lab, 0x512c);
+  assert.deepEqual([word(launch.pc), pascalString(long(launch.a0)), long(0x352)], [0xa9f2, "MacWrite", 0x16f4]);
+  reach(lab, 0x404c98);
+  sonyTransfer(lab, "read", 2, 4, 0x2a0a); // Write/Paint directory.
+  sonyTransfer(lab, "read", 2, 514, 0x2a0a); // MacWrite resource fork header.
+  reach(lab, 0x40deec);
+  assert.deepEqual(bytes(0x4e50, 16), source.subarray(0x40400, 0x40410));
+
+  // Both disks contain a Sample Memo. Check each open file’s volume and first block.
+  const open = reach(lab, 0xca96, 20_000_000);
+  assert.deepEqual([word(open.pc), pascalString(long(open.a0 + 18)), word(open.a0 + 22)], [0xa000, "Sample Memo", 0xffff]);
+  reach(lab, 0x40deea, 1_000_000, cpu => word(cpu.a0 + 24) === 122);
+  const table = long(0x34e);
+  for (const [ref, file, block, volume] of [[32, 5, 251, 0x16f4], [92, 8, 219, 0x11bc], [122, 8, 221, 0x11bc]] as const) {
+    const fcb = table + ref;
+    assert.deepEqual([long(fcb), word(fcb + 6), long(fcb + 20)], [file, block, volume]);
+  }
+  sonyTransfer(lab, "read", 1, 454, 0x122c);
+  reach(lab, 0x40deec);
+  assert.deepEqual(bytes(0xdb64, 16), exported.subarray(0x38c00, 0x38c10));
+  const read = reach(lab, 0xcaca);
+  assert.deepEqual([word(read.a0 + 24), long(read.a0 + 32), long(read.a0 + 36)], [92, 0x19e14, 20]);
+  sonyTransfer(lab, "read", 1, 450, 0x122c);
+  assert.equal(reach(lab, 0xcacc).d0, 0);
+  assert.deepEqual(bytes(0x19e14, 20), exported.subarray(0x38400, 0x38414));
+  checkPage(lab, "Sample Memo", originalPage);
+}
+
+test("Finder copies Sample Memo between drives and MacWrite opens the internal copy after a cold boot", twoDiskMedia, async () => {
+  const firmware = await originalFirmware(), external = writePaintDisk();
+  function desktop(system: Buffer, writable: boolean) {
+    const lab = new Mac128kSession();
+    lab.rom = { name: "mac128.rom", image: firmware };
+    lab.mount({ name: "system1.img", bytes: system });
+    if (writable) lab.disk!.medium.enableWrites();
+    lab.mount({ name: "write-paint.img", bytes: external }, "external");
+    lab.powerOn();
+    const { word } = macSession(lab.board!);
+    reach(lab, 0x6576, 25_000_000, () => word(0x1bfba) === 0x00f9);
+    return lab;
+  }
+
+  const exported = copyMemo(desktop(systemDisk(), true), external);
+  assert.deepEqual(volumeCounts(exported), [8, 9, 174]);
+  const volume = inspectMfs(exported), copy = volume.files.find(file => file.name === "Sample Memo")!;
+  assert.deepEqual([copy.directoryOffset, copy.number], [0x9b0, 8]);
+  assert.deepEqual(readFork(exported, copy.directoryOffset, "data").blocks, [219, 220]);
+  assert.deepEqual(readFork(exported, copy.directoryOffset, "resource").blocks, [221]);
+  assert.deepEqual(documentForks(exported, "Sample Memo"), documentForks(external, "Sample Memo"));
+  assert.deepEqual(compareMfsForks(volume, copy, inspectMfs(external)), {
+    number: 13, data: { length: 2018, otherLength: 2018, firstDifference: undefined },
+    resource: { length: 719, otherLength: 719, firstDifference: undefined },
+  });
+  openCopiedMemo(desktop(exported, false), external, exported);
 });

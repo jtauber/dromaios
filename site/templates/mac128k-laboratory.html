@@ -169,7 +169,7 @@
       </div>
       {% endfor %}
       <p class="lab-hint">For a <a href="{{ calc_url(mac_url) }}#two-disks-on-the-desktop">two-disk desktop</a>, insert System Disk internally and Write/Paint externally before Fresh power-on. Choose Make writable copy before booting to allow changes. Pause and export that disk to keep saved files.</p>
-      <p class="lab-hint"><a href="{{ calc_url(mac_url) }}#drawing-a-pencil-stroke-in-macpaint">MacPaint walkthrough</a> · <a href="{{ calc_url(mac_url) }}#revising-sample-memo-in-macwrite">MacWrite walkthrough</a> · <a href="{{ calc_url(mac_url) }}#copying-a-picture-from-macpaint-to-macwrite">Copy a picture between applications</a></p>
+      <p class="lab-hint"><a href="{{ calc_url(mac_url) }}#copying-sample-memo-between-disks">Copy Sample Memo between disks</a> · <a href="{{ calc_url(mac_url) }}#drawing-a-pencil-stroke-in-macpaint">MacPaint walkthrough</a> · <a href="{{ calc_url(mac_url) }}#revising-sample-memo-in-macwrite">MacWrite walkthrough</a> · <a href="{{ calc_url(mac_url) }}#copying-a-picture-from-macpaint-to-macwrite">Copy a picture between applications</a></p>
       <p class="basic-message" data-message role="status"></p>
     </section>
     <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="mfs" data-mac-mfs data-panel-title="MFS disk">
@@ -183,6 +183,10 @@
           <label>Bytes <select data-mfs-count><option>8</option><option>16</option></select></label>
         </div>
         <p class="lab-hint" data-mfs-info></p>
+        <div data-mfs-comparison hidden>
+          <button type="button" data-mfs-compare>Compare both forks with the other disk</button>
+          <div class="basic-readout" data-mfs-match role="status"></div>
+        </div>
         <div data-mfs-resources hidden>
           <div class="basic-controls">
             <label>Type <select data-rsrc-type></select></label>

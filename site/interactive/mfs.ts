@@ -108,3 +108,18 @@ export function inspectMfs(image: DiskBytes) {
   }
   return { name: name(mdb + 36), files, blockSize, firstSector, locate, readFork, copyWithByte };
 }
+
+/** Match by name across volumes. Each fork has its own allocation chain and logical end. */
+export function compareMfsForks(volume: ReturnType<typeof inspectMfs>, file: MfsFile, other: ReturnType<typeof inspectMfs>) {
+  const copy = other.files.find(entry => entry.name === file.name);
+  if (!copy) return;
+  function compare(a: MfsFork, b: MfsFork) {
+    const left = volume.readFork(a), right = other.readFork(b);
+    const common = Math.min(left.length, right.length);
+    let offset = 0;
+    while (offset < common && left[offset] === right[offset]) offset++;
+    return { length: left.length, otherLength: right.length,
+      firstDifference: offset === left.length && offset === right.length ? undefined : offset };
+  }
+  return { number: copy.number, data: compare(file.data, copy.data), resource: compare(file.resource, copy.resource) };
+}

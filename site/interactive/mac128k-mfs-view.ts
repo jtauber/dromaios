@@ -1,7 +1,7 @@
 import type { Mac400kDisk } from "../../src/components/devices/mac-400k-disk.js";
 import { downloadDiskImage } from "./disk-download.js";
 import { hex } from "./hex.js";
-import { inspectMfs } from "./mfs.js";
+import { compareMfsForks, inspectMfs } from "./mfs.js";
 import { createResourceBrowser } from "./mac-resource-view.js";
 import { compareResidentResource, locateStackResource, type MacResourceKey, type MacResourceLocation, type MacStack } from "./mac-resources.js";
 
@@ -11,6 +11,8 @@ export function createMacMfsView(panel: HTMLElement, stack: () => MacStack | und
   const offset = at<HTMLInputElement>("offset"), count = at<HTMLSelectElement>("count");
   const fields = at<HTMLFieldSetElement>("fields"), status = at("status"), info = at("info");
   const result = at("result"), chain = at<HTMLDetailsElement>("chain");
+  const comparison = at("comparison"), match = at("match");
+  let otherImage: readonly number[] | undefined;
   let disk: Mac400kDisk | undefined, image: readonly number[] | undefined;
   let volume: ReturnType<typeof inspectMfs> | undefined;
   const emptyDrive = "Insert a Macintosh disk to inspect its files.";
@@ -31,6 +33,24 @@ export function createMacMfsView(panel: HTMLElement, stack: () => MacStack | und
       return downloadDiskImage("Macintosh-font", ".img", copy);
     },
   });
+
+  at("compare").onclick = () => {
+    const entry = volume?.files[file.selectedIndex];
+    if (!volume || !entry || !otherImage) return;
+    try {
+      const other = inspectMfs(otherImage);
+      const forks = compareMfsForks(volume, entry, other);
+      if (!forks) { match.textContent = `No file named “${entry.name}” on ${other.name}.`; return; }
+      match.replaceChildren(`${other.name} · ${entry.name} · File ${forks.number}`);
+      for (const [label, fork] of [["Data", forks.data], ["Resource", forks.resource]] as const) {
+        const length = fork.length.toLocaleString("en-US");
+        const detail = fork.firstDifference === undefined
+          ? `${length} bytes match`
+          : `first difference at $${hex(fork.firstDifference, 4)} · ${length} vs ${fork.otherLength.toLocaleString("en-US")} bytes`;
+        match.append(document.createElement("br"), `${label} · ${detail}`);
+      }
+    } catch (error) { match.textContent = (error as Error).message; }
+  };
 
   function showRange(): void {
     result.replaceChildren();
@@ -73,6 +93,7 @@ export function createMacMfsView(panel: HTMLElement, stack: () => MacStack | und
     offset.value = "$0000";
   }
   function showFork(preserve: boolean): void {
+    match.replaceChildren();
     const current = volume, entry = current?.files[file.selectedIndex];
     resources.load(current && entry?.resource.length && fork.value === "resource"
       ? () => current.readFork(entry.resource) : undefined, preserve);
@@ -84,11 +105,15 @@ export function createMacMfsView(panel: HTMLElement, stack: () => MacStack | und
   offset.oninput = () => { rangeLength = undefined; showRange(); };
   count.onchange = showRange;
 
-  function refresh(medium: Mac400kDisk | undefined, running: boolean, ramAvailable: boolean, step: number): void {
+  function refresh(medium: Mac400kDisk | undefined, other: Mac400kDisk | undefined,
+    running: boolean, ramAvailable: boolean, step: number): void {
     if (panel.hidden) return;
     resources.refreshRam(ramAvailable, step);
     fields.disabled = running || !medium || !volume?.files.length;
+    comparison.hidden = running || !other || !medium;
     if (running) { status.textContent = "Pause to inspect the mounted disk."; return; }
+    const peer = other?.snapshot();
+    if (peer !== otherImage) { otherImage = peer; match.replaceChildren(); }
     const next = medium?.snapshot(); // Stable identity until a complete sector write or a media change.
     if (next !== image || medium !== disk) {
       const previous = medium === disk ? volume?.files[file.selectedIndex]?.number : undefined;

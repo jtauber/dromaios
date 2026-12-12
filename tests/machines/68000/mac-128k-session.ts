@@ -49,6 +49,16 @@ export const systemMedia = {
   skip: !(process.env.MAC128_ROM && process.env.MAC128_DISK) && "Set MAC128_ROM and MAC128_DISK to the original ROM and System 1 image.",
 };
 
+export const twoDiskMedia = {
+  skip: systemMedia.skip || (!process.env.MAC128_MACPAINT_DISK && "Set MAC128_MACPAINT_DISK to the original Write/Paint image."),
+};
+
+export function writePaintDisk() {
+  const disk = readFileSync(process.env.MAC128_MACPAINT_DISK!);
+  assert.equal(sha256(disk), "3e84410645da6251d2a96f1f76bc170b40015a95cbd277f84b5f62393ad400c0");
+  return disk;
+}
+
 export function systemDisk() {
   const disk = readFileSync(process.env.MAC128_DISK!);
   assert.equal(sha256(disk), "3c7c39de0c830924657b075d666159e0df6513058de4a67bb6771a04e6eb31dc");

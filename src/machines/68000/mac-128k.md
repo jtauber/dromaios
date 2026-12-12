@@ -949,6 +949,82 @@ uses `MAC128_ROM`, `MAC128_DISK` and `MAC128_MACPAINT_DISK` for the three
 files above. It restores the checkpoint at the disk event and compares
 the entire redrawn screen with the first run.
 
+### Copying Sample Memo between disks
+
+Can the Macintosh run an application from one disk and open a document
+on the other? Start with a writable **System Disk** in the internal drive
+and the original, write-protected **Write/Paint** in the external drive.
+Choose **Fresh power-on**, then **See both disks in Finder**. Resume,
+double-click Write/Paint and pause when its six items appear.
+
+Choose **Read a memo fork** and **Run to stop**. Drag **Sample Memo**
+from (237,87) to the System Disk icon at (472,44) and release. Finder
+reads both forks before writing either one. Run to the same stop a
+second time for the resource fork. Then run to **Write a memo fork**
+twice and **Finish the memo copy** once.
+
+| Laboratory stop | Code | Address | Instruction bytes | When | What to inspect |
+| --- | --- | --- | --- | --- | --- |
+| Read a memo fork | RAM | `$005636` | `66 00 00 2E` | Finder | _Read has returned. A0 points to the parameter block. The data starts at RAM $006260 on the first visit and the resources at RAM $006A42 on the second. |
+| Write a memo fork | RAM | `$0056FE` | `A0 03` | Finder | _Write uses the same buffers. Compare the volume reference at RAM $015760 or RAM $015812 with the earlier read. |
+| Finish the memo copy | RAM | `$00539E` | `42 68 00 1C` | Finder, `D0 = $00000000` | _FlushVol has written the allocation map. Inspect Sample Memo on the internal disk and export that disk. |
+
+Finder’s two parameter blocks start at `$01574A` and `$0157FC`. Offset 22
+holds the volume reference. It changes from −2 (Write/Paint) to −1
+(System Disk). The buffer address at offset 32 and byte count at offset
+36 stay the same. In the Sony driver at `$401822`, offset 22 of its
+own parameter block holds a **drive number**, 2 for the reads and 1
+for the writes.
+
+| Fork | Bytes | Write/Paint blocks | Source sectors | System Disk blocks | Destination sectors |
+| --- | ---: | --- | --- | --- | --- |
+| Data | 2,018 | 346 → 347 | 704–707 | 219 → 220 | 450–453 |
+| Resource | 719 | 348 | 708–709 | 221 | 454–455 |
+
+The first 1,536 data bytes go directly into Finder’s buffer. Sector 707
+passes through the external volume buffer at `$002A0A`, since Finder needs
+only 482 of its 512 bytes. The resource fork ends with a similar 207-byte
+tail. On the way out the File Manager uses `$00122C` to preserve the
+unused part of each final sector.
+
+**When is the copy safe to export?** At `$00539C`, directory sector 4
+already contains file 8 at image offset `$09B0`. The disk still reports
+seven files and 177 free blocks. Step over `_FlushVol` to write sectors
+2 and 3. Now eight files share the disk, with 174 blocks free.
+
+1. Choose **Inspect files** on the internal drive. Select **Sample Memo**
+   in **MFS disk**, then **Compare both forks with the other disk**.
+   The inspector follows each allocation chain to its logical end. Both
+   forks match file 13 on Write/Paint, whose entry is at `$0A82`.
+2. **Export disk** from the internal drive and insert the download in
+   that drive. Leave both images write-protected. Choose **Fresh power-on**
+   and run to **See both disks in Finder**. Resume, double-click System
+   Disk and pause when you see its three items.
+3. Run to **Launch MacWrite** and double-click the third icon, **Sample
+   Memo** (173,87). Follow the next two stops to see which copy opens.
+
+| Laboratory stop | Code | Address | Instruction bytes | When | What to inspect |
+| --- | --- | --- | --- | --- | --- |
+| Launch MacWrite | RAM | `$00512C` | `A9 F2` | Finder | The _Launch block points to MacWrite at RAM $019554. The default volume pointer at RAM $000352 selects Write/Paint. |
+| Read the copied memo | RAM | `$00CACA` | `A0 02` | MacWrite | File reference 92 at RAM $018968 identifies the internal copy. Step over _Read to see its first 20 bytes at RAM $019E14. |
+| MacWrite event loop | RAM | `$00A12A` | `A9 70` | MacWrite | MacWrite has drawn the page and is ready for input. Look for Robert and the subject Finance Meeting Agenda. |
+
+Both documents have type `WORD` and creator `MACA`. Both display the
+same text. The open files tell us which disk supplied it. The file
+control block table starts at `$00104A`. Add the file reference in
+bytes and follow the pointer at offset 20 to its volume control block.
+
+| Open fork | Reference | File number | Volume | First sector |
+| --- | ---: | ---: | --- | ---: |
+| MacWrite resources | 32 | 5 | Write/Paint (`$0016F4`) | 514 |
+| Sample Memo data | 92 | 8 | System Disk (`$0011BC`) | 450 |
+| Sample Memo resources | 122 | 8 | System Disk (`$0011BC`) | 454 |
+
+The resource fork closes before MacWrite reads the document header.
+The [copy test](../../../tests/machines/68000/mac-128k-macwrite.test.ts)
+checks all three records while open, compares both exported forks with
+the source and matches the visible page against the [original memo](#revising-sample-memo-in-macwrite).
+
 ### From the F in File to one screen dot
 
 How does the character `$46` become a black dot at (43,5)? Start with

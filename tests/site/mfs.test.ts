@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { inspectMfs } from "../../site/interactive/mfs.js";
+import { compareMfsForks, inspectMfs } from "../../site/interactive/mfs.js";
 import { inspectMacMenu } from "../../site/interactive/mac-menu.js";
 import { compareResidentResource, compareStackResource, inspectMacResources, locateStackResource } from "../../site/interactive/mac-resources.js";
 
@@ -40,6 +40,28 @@ test("MFS follows packed links across fragmented blocks, splitting at sectors an
   ]);
   assert.deepEqual(volume.locate(file.data, 511, 2).spans.map(s => [s.sector, s.sectorOffset]), [[12, 511], [13, 0]]);
   assert.throws(() => volume.locate(file.data, 1028, 8), /outside/);
+});
+
+test("MFS compares both forks by name across disks independently of file number, layout and padding", () => {
+  const source = fragmentedDisk(), copy = Buffer.from(source), entry = 5 * 512;
+  const volume = inspectMfs(source), file = volume.files[0]!;
+  const compare = () => compareMfsForks(volume, file, inspectMfs(copy));
+  copy.writeUInt32BE(42, entry + 18);
+  // Move the last four logical bytes to block 3 and change only a padding byte.
+  copy.set([0, 0x10, 1, 0, 0, 3], 1024 + 64);
+  copy.set([0xb1, 0xb2, 0xb3, 0xb4, 0xff], 8 * 512);
+  assert.deepEqual(compare(), { number: 42, data: { length: 1028, otherLength: 1028, firstDifference: undefined },
+    resource: { length: 0, otherLength: 0, firstDifference: undefined } });
+  copy[8 * 512 + 2] = 0;
+  assert.equal(compare()!.data.firstDifference, 1026);
+  copy.writeUInt32BE(1026, entry + 24);
+  assert.deepEqual(compare()!.data, { length: 1028, otherLength: 1026, firstDifference: 1026 });
+  copy.writeUInt16BE(2, entry + 32);
+  copy.writeUInt32BE(1, entry + 34);
+  copy.writeUInt32BE(1024, entry + 38);
+  assert.equal(compare()!.resource.firstDifference, 0);
+  copy[entry + 51] = 0x42;
+  assert.equal(compare(), undefined);
 });
 
 test("a one-byte disk edit follows fragmented forks and leaves the original intact", () => {

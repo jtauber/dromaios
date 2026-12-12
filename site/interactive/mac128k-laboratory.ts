@@ -145,9 +145,11 @@ function mount(root: HTMLElement): void {
   const mfsDrive = at<HTMLSelectElement>("mfs-drive");
   mfsDrive.onchange = () => refreshFiles();
   function refreshFiles(): void {
-    const disk = session.diskIn(mfsDrive.value === "external" ? "external" : "internal");
+    const external = mfsDrive.value === "external";
+    const disk = session.diskIn(external ? "external" : "internal");
+    const other = session.diskIn(external ? "internal" : "external");
     const ramAvailable = !execution.running && !loading && !checkpoints.busy && !!session.board && !session.board.via.overlay();
-    files.refresh(disk?.medium, execution.running, ramAvailable, execution.steps);
+    files.refresh(disk?.medium, other?.medium, execution.running, ramAvailable, execution.steps);
   }
   function inspectDrive(drive: MacDrive): void {
     mfsDrive.value = drive;
