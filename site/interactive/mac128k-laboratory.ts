@@ -97,7 +97,7 @@ function mount(root: HTMLElement): void {
   const chooseStop = at<HTMLSelectElement>("rom-stop"), runTo = button("run-to");
   const selectedStop = () => stops[chooseStop.selectedIndex]!;
   let runTarget = selectedStop();
-  const resourceLink = button("stop-resource");
+  const resourceLink = button("stop-resource"), pixelLink = button("stop-pixel");
   function browseRam(address: number): void { workspace.show("memory"); memory.browse(address); }
   const eventStops = createMacEventStops();
   const showEvent = macEventView(at("mac-events"), browseRam, eventStops);
@@ -111,7 +111,14 @@ function mount(root: HTMLElement): void {
   function showStopDescription(): void {
     const { description, pointer, resource } = selectedStop();
     const output = at("stop-description");
-    output.replaceChildren(memoryAddressText(description, browseRam, /\bRAM \$(0[01][0-9A-F]{4})\b/g));
+    const pixel = /^Inspect pixel \((\d+),(\d+)\)/.exec(description);
+    pixelLink.hidden = !pixel;
+    if (pixel) {
+      pixelLink.textContent = pixel[0];
+      pixelLink.onclick = () => { workspace.show("screen"); pixels.inspect(Number(pixel[1]), Number(pixel[2])); };
+    }
+    const text = pixel ? description.slice(pixel[0].length) : description;
+    output.replaceChildren(memoryAddressText(text, browseRam, /\bRAM \$(0[01][0-9A-F]{4})\b/g));
     if (pointer && pointer.address < 0x20000) {
       output.append(" ", memoryLink(pointer.address, browseRam, `${pointer.register.toUpperCase()} → $${hex(pointer.address, 6)}`));
     }
@@ -240,6 +247,7 @@ function mount(root: HTMLElement): void {
     out.disabled = run.disabled || !calls.selected;
     chooseStop.disabled = trapStop.disabled = !paused;
     resourceLink.disabled = !paused || !session.disk;
+    pixelLink.disabled = !paused;
     pause.disabled = !running;
     power.disabled = !paused || !session.rom;
     loadRom.disabled = loadDisk.disabled = !paused;

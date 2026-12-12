@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { inspectMfs } from "../../site/interactive/mfs.js";
 import { inspectMacMenu } from "../../site/interactive/mac-menu.js";
-import { compareStackResource, inspectMacResources, locateStackResource } from "../../site/interactive/mac-resources.js";
+import { compareResidentResource, compareStackResource, inspectMacResources, locateStackResource } from "../../site/interactive/mac-resources.js";
 
 function fragmentedDisk() {
   const disk = Buffer.alloc(800 * 512), mdb = 1024;
@@ -117,6 +117,10 @@ test("resource references use signed IDs, 24-bit data offsets and bounds within 
   const resource = inspectMacResources(fork).get("TEST")!.resources.get(-123)!;
   assert.equal(resource.referenceOffset, map + 38);
   assert.equal(Buffer.from(resource.payload).toString(), "data");
+  assert.equal(resource.name, undefined);
+  fork.writeUInt16BE(0, map + 40);
+  assert.throws(() => inspectMacResources(fork), /name length/);
+  fork.writeUInt16BE(0xffff, map + 40);
   fork.writeUInt32BE(5, data + 0x10000);
   assert.throws(() => inspectMacResources(fork), /payload/);
   fork.writeUInt16BE(11, map + 36);
@@ -137,6 +141,7 @@ test("the stack handle identifies the open map even when an earlier map has the 
   fork.writeUInt32BE(4, 16); fork.write("data", 20);
   fork.writeUInt16BE(28, map + 24); fork.writeUInt16BE(50, map + 26);
   fork.write("TEST", map + 30); fork.writeUInt16BE(10, map + 36); fork.writeInt16BE(-123, map + 38);
+  fork.writeUInt16BE(0xffff, map + 40);
   const bytes = Buffer.alloc(0x2000), table = 0x1000, first = 0x1100, second = 0x1200;
   bytes.writeUInt32BE(table, 0x34e); bytes.writeUInt16BE(62, table);
   bytes.writeUInt32BE(9, table + 2); bytes.writeUInt16BE(5, table + 8); bytes.writeUInt32BE(1028, table + 10);
@@ -152,6 +157,13 @@ test("the stack handle identifies the open map even when an earlier map has the 
   const stack = { address: 0x1800, ram: { size: bytes.length, read: (at: number) => bytes[at]! } };
   const volume = inspectMfs(disk), find = () => locateStackResource(stack, volume, { type: "TEST", id: -123 });
   assert.deepEqual(find(), { file: "Café", type: "TEST", id: -123, offset: 0 });
+  const resident = (file: string) => compareResidentResource(stack.ram, volume, file, { type: "TEST", id: -123 });
+  bytes.writeUInt32BE(0x20001600, 0x1400);
+  bytes.write("data", 0x1600);
+  assert.equal(resident("Other"), undefined);
+  assert.deepEqual(resident("Café"), { handle: 0x1400, master: 0x20001600, start: 0x1600, mismatch: -1 });
+  bytes[0x1602] = 0;
+  assert.equal(resident("Café")?.mismatch, 2);
   bytes.writeUInt32BE(0x1600, 0x1800); // A later call reused the stack result slot.
   assert.equal(find(), undefined);
   const fromHistory = () => locateStackResource(stack, volume, { type: "TEST", id: -123 }, 0x1500);

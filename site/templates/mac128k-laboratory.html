@@ -58,7 +58,7 @@
     <section class="lab-tool lab-panel-body lab-scroll" data-code-panel data-workspace-panel="code" data-panel-title="Disassembly">
       <div class="basic-controls"><label>Stop <select data-rom-stop>{% for stop in mac_stops %}<option>{{ stop.label }}</option>{% endfor %}</select></label>
         <button data-run-to disabled>Run to stop</button></div>
-      <p class="lab-hint"><span data-stop-description></span> <button type="button" class="lab-memory-link" data-stop-resource hidden></button></p>
+      <p class="lab-hint"><button type="button" class="lab-memory-link" data-stop-pixel hidden></button><span data-stop-description></span> <button type="button" class="lab-memory-link" data-stop-resource hidden></button></p>
       <div class="basic-controls"><label>Stop on this Toolbox trap
         <select data-trap-stop><option value="">Off</option></select></label>
         <button type="button" data-show-toolbox-history>Toolbox History</button></div>
@@ -189,6 +189,21 @@
               <button data-rsrc-compare disabled title="Follow the handle at the top of the paused guest stack and compare its bytes with this resource">Compare stack handle</button>
             </div>
             <p class="basic-readout" data-rsrc-comparison role="status"></p>
+            <div data-rsrc-font hidden>
+              <div class="basic-controls">
+                <strong data-font-title></strong>
+                <label data-font-picker>Glyph <select data-font-code></select></label>
+              </div>
+              <div class="mac-glyph">
+                <canvas data-font-image tabindex="0" aria-label="Glyph bitmap. Click a dot or use arrow keys to inspect it."></canvas>
+                <div>
+                  <div data-font-info></div>
+                  <div data-font-resident></div>
+                  <div data-font-links></div>
+                  <output data-font-dot></output>
+                </div>
+              </div>
+            </div>
             <div data-rsrc-menu hidden>
               <p class="basic-readout" id="mac-menu-title" data-rsrc-menu-title></p>
               <table aria-labelledby="mac-menu-title" data-rsrc-menu-items hidden>

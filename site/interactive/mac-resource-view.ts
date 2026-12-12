@@ -1,15 +1,18 @@
 import { hex } from "./hex.js";
-import { inspectMacResources, compareStackResource, type MacResource, type MacStack } from "./mac-resources.js";
+import { inspectMacResources, compareStackResource, type compareResidentResource, type MacResource, type MacStack } from "./mac-resources.js";
+import { createMacFontView } from "./mac-font-view.js";
 import { inspectMacMenu } from "./mac-menu.js";
 import { memoryLink } from "./memory-link.js";
 
-export function createResourceBrowser(panel: HTMLElement, browseFork: (offset: number, length: number) => void,
-  stack: () => MacStack | undefined, browseRam: (address: number) => void) {
+export function createResourceBrowser(panel: HTMLElement, browseFork: (offset: number, length: number, reveal?: boolean) => void,
+  stack: () => MacStack | undefined, browseRam: (address: number) => void,
+  residentFont: (id: number) => ReturnType<typeof compareResidentResource>) {
   const at = <T extends HTMLElement>(name: string) => panel.querySelector<T>(`[data-rsrc-${name}]`)!;
   const type = at<HTMLSelectElement>("type"), id = at<HTMLSelectElement>("id"), info = at("info");
   const controls = at("selection"), compare = at<HTMLButtonElement>("compare"), result = at("comparison");
   const typeEntry = at<HTMLButtonElement>("type-entry"), reference = at<HTMLButtonElement>("reference");
   const payload = at<HTMLButtonElement>("payload");
+  const font = createMacFontView(at("font"), (offset, length) => browseFork(offset, length, true), browseRam, residentFont);
   const menu = at("menu"), menuTitle = at("menu-title"), menuTable = at<HTMLTableElement>("menu-items");
   let types: ReturnType<typeof inspectMacResources> = new Map();
   const selectedType = () => types.get(type.value);
@@ -41,11 +44,13 @@ export function createResourceBrowser(panel: HTMLElement, browseFork: (offset: n
     } catch (error) { menuTitle.textContent = (error as Error).message; }
   }
 
-  function chooseId(jump: boolean): void {
+  function chooseId(jump: boolean, glyph?: number, offset?: number): void {
     result.replaceChildren();
     const resource = selected(), group = selectedType();
     controls.hidden = !resource;
     showMenu(type.value === "MENU" ? resource : undefined);
+    font.show(type.value === "FONT" ? group?.resources : undefined, Number(id.value), glyph, offset);
+    font.refreshRam(canCompare);
     compare.disabled = !canCompare || !resource?.payload.length;
     if (!resource || !group) return;
     typeEntry.textContent = `Type entry $${hex(group.typeOffset, 4)}`;
@@ -81,12 +86,13 @@ export function createResourceBrowser(panel: HTMLElement, browseFork: (offset: n
   compare.onclick = compareSelected;
   return {
     compareSelected,
-    browse(code: string, resourceId: number, offset: number): boolean {
+    browse(code: string, resourceId: number, offset: number, glyph?: number): boolean {
       const resource = types.get(code)?.resources.get(resourceId);
       if (!resource || offset < 0 || offset >= resource.payload.length) return false;
       type.value = code;
-      chooseType(String(resourceId)); chooseId(false);
+      chooseType(String(resourceId)); chooseId(false, glyph, offset);
       browseFork(resource.payloadOffset + offset, resource.payload.length - offset);
+      if (glyph !== undefined) at("font").scrollIntoView({ block: "nearest" });
       return true;
     },
     load(read: (() => Uint8Array) | undefined, preserve: boolean): void {
@@ -108,6 +114,7 @@ export function createResourceBrowser(panel: HTMLElement, browseFork: (offset: n
     refreshRam(available: boolean, step: number): void {
       if (canCompare === available && step === previousStep) return;
       canCompare = available; previousStep = step;
+      font.refreshRam(available);
       result.replaceChildren(); compare.disabled = !canCompare || !selected()?.payload.length;
     },
   };

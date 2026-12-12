@@ -144,6 +144,16 @@ class PublishingTests(unittest.TestCase):
                              (space, pc, opcode, app))
         for label, resource_id, offset in [("Push the Finder segment ID", 0, 16), ("Jump into Finder CODE 1", 1, 4)]:
             self.assertEqual(stops[label]["resource"], dict(file="Finder", type="CODE", id=resource_id, offset=offset))
+        for label, pc, offset in [
+            ("Read the F in File", 0x40633E, 0), ("Read the F metrics", 0x406372, 0xA54),
+            ("Locate the F bitmap", 0x40637C, 0x89E), ("Read the first ink row", 0x406458, 0x1CC),
+            ("Draw the F in File", 0x40645E, 0x1CC),
+        ]:
+            stop = stops[label]
+            self.assertEqual((stop["address"], stop["application"]), (pc, "Finder"))
+            self.assertEqual(stop["resource"], dict(file="System", type="FONT", id=12, offset=offset, glyph=0x46))
+        with self.assertRaisesRegex(ValueError, "disk resource"):
+            mac_lab_stops(chapter.replace("FONT 12 +$01CC", "CODE 12 +$01CC"))
         self.assertEqual(stops["Receive the close-box press"]["ramWord"], dict(address=0x19B66, value=1))
         self.assertEqual(stops["Halfway through the beep"]["dataRegister"], dict(register="d3", value=5))
         for address in ("019B67", "020000"):

@@ -888,6 +888,58 @@ The complete desktop, including the pointer at the upper left, matches the
 reference at that return. The [desktop comparison](../../../docs/machines/mac-128k.md#comparing-the-finder-desktop)
 gives the corresponding breakpoints in both emulators.
 
+### From the F in File to one screen dot
+
+How does the character `$46` become a black dot at (43,5)? Start with
+System Disk and run to **Draw a menu title**. Step over the Apple glyph,
+then run to the same stop again. Save a checkpoint here, before
+`_DrawString` reads `04 46 69 6C 65` at `$0111F8`. The length byte is four.
+The next byte is the F in File.
+
+Run to the following stops in order. Each **System / FONT 12** link opens
+the glyph in **MFS disk**. Select a dot to see its bit in the font, then
+follow the row to disk or to the matching copy in Memory.
+
+| Laboratory stop | Code | Address | Instruction bytes | When | What to inspect | Disk bytes |
+| --- | --- | --- | --- | --- | --- | --- |
+| Read the F in File | ROM | `$40633E` | `10 18` | Finder, `A0 = $0111F9` | Step to read $46 into D0. The Chicago 12 handle at RAM $000B90 leads to RAM $0031D6. | System / `FONT 12 +$0000` · glyph `$46` |
+| Read the F metrics | ROM | `$406372` | `3A 30 00 00` | Finder, `D0 = $0000008C` | The word at RAM $003C2A is $0107. Leave one dot before the F and advance the pen by seven. | System / `FONT 12 +$0A54` · glyph `$46` |
+| Locate the F bitmap | ROM | `$40637C` | `32 31 00 00` | Finder, `D0 = $0000008C` | Step twice. The words at RAM $003A74 put columns 215 and 220 in D1 and D2. The second boundary is exclusive. | System / `FONT 12 +$089E` · glyph `$46` |
+| Read the first ink row | ROM | `$406458` | `20 14` | Finder, `A4 = $0033A0` | Step to load $F9EFBFF7. The five dots begin at bit 0 of RAM $0033A2 and continue in the high nibble of RAM $0033A3. | System / `FONT 12 +$01CC` · glyph `$46` |
+| Draw the F in File | ROM | `$40645E` | `81 5D` | Finder, `A5 = $01A844` | Inspect pixel (43,5) before stepping. OR.W D0,(A5)+ sets bit 4 of RAM $01A845 and the four bits to its right. | System / `FONT 12 +$01CC` · glyph `$46` |
+
+System’s `FONT` 0 names the Chicago family. `FONT` 12 holds its 12-point
+bitmap. At `$40610A` QuickDraw follows the handle to `$200031D6`.
+The high byte carries flags, leaving `$0031D6` as the physical address.
+All 2,940 bytes match the payload at image offset `$15BF0`.
+
+The [classic font record](https://puyoman.net/documentation/Inside_Macintosh.pdf#page=241)
+stores the characters side by side in a single wide bitmap. This font
+starts at character zero, so doubling `$46` gives the byte index `$8C`
+in both word tables. The location table gives the width, `220 − 215 = 5`.
+The metrics put the left edge at `42 + 1 = 43` and the next pen at
+`42 + 7 = 49`. The baseline is at y=14. Subtract the ascent of 12 to
+get y=2, then skip three blank rows to reach y=5.
+
+Each row spans 136 bytes. After the 26-byte header, row 3, column 215
+starts at payload offset `26 + 3 × 136 + 26 = 460` (`$01CC`). Select
+**Row 3** to find `BF F7` at fork offset `$115BC`, allocation block 81,
+sector 174 +`$1BC`, image offset `$15DBC`. Read the bits from left to right.
+The F starts at the last bit of `10111111` and continues through the first
+four bits of `11110111`. Press Right on the glyph to cross the byte boundary.
+
+| Instruction | Effect |
+| --- | --- |
+| `$406458  MOVE.L (A4),D0` | Read four bytes starting two bytes before `BF F7`. |
+| `$40645A  LSR.L D5,D0` | Shift right four places to get `$0F9EFBFF`. |
+| `$40645C  AND.W D3,D0` | Mask the low word with `$001F` to keep the five dots. |
+| `$40645E  OR.W D0,(A5)+` | The screen word at `$01A844` changes from `$0000` to `$001F`. |
+
+Restore the checkpoint and select **Draw the F in File**. Use **Inspect
+pixel (43,5)** and **Run until this pixel changes** to catch the same
+instruction just after it writes. The five dots from x=43 through x=47
+turn black together. Their immediate neighbours stay white.
+
 ## Opening System Disk with the mouse
 
 The mouse sends movement counts. The ROM turns those counts into screen

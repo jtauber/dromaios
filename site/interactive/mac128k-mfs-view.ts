@@ -2,7 +2,7 @@ import type { Mac400kDisk } from "../../src/components/devices/mac-400k-disk.js"
 import { hex } from "./hex.js";
 import { inspectMfs } from "./mfs.js";
 import { createResourceBrowser } from "./mac-resource-view.js";
-import { locateStackResource, type MacResourceKey, type MacResourceLocation, type MacStack } from "./mac-resources.js";
+import { compareResidentResource, locateStackResource, type MacResourceKey, type MacResourceLocation, type MacStack } from "./mac-resources.js";
 
 export function createMacMfsView(panel: HTMLElement, stack: () => MacStack | undefined, browseRam: (address: number) => void) {
   const at = <T extends HTMLElement>(name: string) => panel.querySelector<T>(`[data-mfs-${name}]`)!;
@@ -15,9 +15,13 @@ export function createMacMfsView(panel: HTMLElement, stack: () => MacStack | und
   const emptyDrive = "Insert a Macintosh disk to inspect its files.";
   let volumeStatus = emptyDrive;
   let rangeLength: number | undefined;
-  const resources = createResourceBrowser(at("resources"), (start, length) => {
+  const resources = createResourceBrowser(at("resources"), (start, length, reveal) => {
     offset.value = `$${hex(start, 4)}`; rangeLength = length; showRange();
-  }, stack, browseRam);
+    if (reveal) result.scrollIntoView({ block: "nearest" });
+  }, stack, browseRam, id => {
+    const context = stack(), entry = volume?.files[file.selectedIndex];
+    if (context && volume && entry) return compareResidentResource(context.ram, volume, entry.name, { type: "FONT", id });
+  });
 
   function showRange(): void {
     result.replaceChildren();
@@ -102,7 +106,7 @@ export function createMacMfsView(panel: HTMLElement, stack: () => MacStack | und
     if (index >= 0) {
       file.selectedIndex = index; fork.value = "resource"; offset.value = "$0000";
       showFork(false);
-      if (resources.browse(target.type, target.id, target.offset)) {
+      if (resources.browse(target.type, target.id, target.offset, target.glyph)) {
         status.textContent = volumeStatus;
         return true;
       }

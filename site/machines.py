@@ -181,11 +181,13 @@ def mac_lab_stop(row, has_resource=False):
     stop = dict(label=label, address=address, space=code.lower(), instruction=instruction,
                 description=description.replace("`", ""))
     if resource:
-        target = re.fullmatch(r"(.+?) / `([ -~]{4}) (-?\d+) \+\$([0-9A-F]{1,6})`", resource[0])
-        if not target or not -32768 <= int(target[3]) <= 32767:
+        target = re.fullmatch(r"(.+?) / `([ -~]{4}) (-?\d+) \+\$([0-9A-F]{1,6})`(?: · glyph `\$([0-9A-F]{2})`)?", resource[0])
+        if not target or not -32768 <= int(target[3]) <= 32767 or (target[5] and target[2] != "FONT"):
             raise ValueError(f"Invalid Macintosh disk resource: {resource[0]}")
-        file, kind, resource_id, offset = target.groups()
+        file, kind, resource_id, offset, glyph = target.groups()
         stop["resource"] = dict(file=file, type=kind, id=int(resource_id), offset=int(offset, 16))
+        if glyph:
+            stop["resource"]["glyph"] = int(glyph, 16)
     if when != "—":
         application, separator, guard = when.partition(", ")
         if not re.fullmatch(r"[A-Za-z][A-Za-z0-9 ]{0,30}", application):

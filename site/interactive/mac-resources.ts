@@ -9,10 +9,12 @@ export interface MacResourceKey {
 export interface MacResourceLocation extends MacResourceKey {
   readonly file: string;
   readonly offset: number;
+  readonly glyph?: number;
 }
 
 /** Classic Macintosh resource map. Offsets exposed to the inspector are relative to the logical fork. */
 export interface MacResource {
+  readonly name?: string;
   readonly referenceOffset: number;
   readonly payloadOffset: number;
   readonly payload: Uint8Array;
@@ -61,7 +63,16 @@ export function inspectMacResources(fork: Uint8Array): Map<string, ResourceType>
       within(prefix, 4, data, data + dataSize, "length prefix");
       const size = long(prefix), payloadOffset = prefix + 4;
       within(payloadOffset, size, data, data + dataSize, "payload");
-      resources.set(id, { referenceOffset: ref, payloadOffset, payload: fork.subarray(payloadOffset, payloadOffset + size) });
+      const nameOffset = word(ref + 2);
+      let name: string | undefined;
+      if (nameOffset !== 0xffff) {
+        const start = names + nameOffset;
+        within(start, 1, names, map + mapSize, "name length");
+        const length = fork[start]!;
+        within(start + 1, length, names, map + mapSize, "name");
+        name = decoder.decode(fork.subarray(start + 1, start + 1 + length));
+      }
+      resources.set(id, { name, referenceOffset: ref, payloadOffset, payload: fork.subarray(payloadOffset, payloadOffset + size) });
     }
     result.set(type, { typeOffset: at, resources });
   }
@@ -73,22 +84,26 @@ export interface MacStack {
   readonly address: number;
 }
 
-function stackMemory({ ram, address }: MacStack, capturedHandle?: number) {
+function resourceMemory(ram: MacStack["ram"]) {
   function word(at: number): number {
     if (at % 2 || at < 0 || at + 2 > ram.size) throw new RangeError("Pointer is outside aligned Macintosh RAM.");
     return ram.read(at) * 256 + ram.read(at + 1);
   }
   const long = (at: number) => word(at) * 65536 + word(at + 2);
   const pointer = (at: number) => long(at) & 0xffffff;
-  const handle = capturedHandle ?? pointer(address);
-  if (!handle) throw new Error("The stack result is a null handle.");
-  return { word, long, pointer, handle };
+  return { word, long, pointer };
 }
 
-/** Match the open map's handle and file control block, since different files can have the same type and ID. */
-export function locateStackResource(stack: MacStack, volume: ReturnType<typeof inspectMfs>,
-  key: MacResourceKey, capturedHandle?: number): MacResourceLocation | undefined {
-  const { word, long, pointer, handle } = stackMemory(stack, capturedHandle);
+function stackHandle({ ram, address }: MacStack, capturedHandle?: number): number {
+  const handle = capturedHandle ?? resourceMemory(ram).pointer(address);
+  if (!handle) throw new Error("The stack result is a null handle.");
+  return handle;
+}
+
+/** Match the open map and file control block, since different files can have the same type and ID. */
+function openResource(ram: MacStack["ram"], volume: ReturnType<typeof inspectMfs>,
+  key: MacResourceKey, match: { file: string } | { handle: number }) {
+  const { word, long, pointer } = resourceMemory(ram);
   const table = pointer(0x034e), seen = new Set<number>();
   if (!table) return;
   let mapHandle = pointer(0x0a50); // TopMapHndl
@@ -101,6 +116,7 @@ export function locateStackResource(stack: MacStack, volume: ReturnType<typeof i
     if (ref < 2 || ref + 12 > word(table)) continue;
     const number = long(fcb);
     const file = volume.files.find(entry => entry.number === number);
+    if ("file" in match && file?.name !== match.file) continue;
     if (!file || !file.resource.length || file.resource.firstBlock !== word(fcb + 6) || file.resource.length !== long(fcb + 8)) continue;
 
     // The disk map gives the reference's position. Only the live copy contains the handle.
@@ -112,19 +128,35 @@ export function locateStackResource(stack: MacStack, volume: ReturnType<typeof i
     const mapOffset = header.getUint32(4), reference = map + resource.referenceOffset - mapOffset;
     if (long(map + 4) === mapOffset && long(map + 12) === header.getUint32(12)
       && long(map + type.typeOffset - mapOffset) === header.getUint32(type.typeOffset)
-      && word(reference) === (key.id & 0xffff) && pointer(reference + 8) === handle) {
-      return { file: file.name, type: key.type, id: key.id, offset: 0 };
+      && word(reference) === (key.id & 0xffff)) {
+      const handle = pointer(reference + 8);
+      if (handle && (!("handle" in match) || match.handle === handle)) return { file, resource, handle };
     }
   }
 }
 
-/** Inspect the Pascal result slot and master pointer without reading the CPU bus or changing guest state. */
-export function compareStackResource(stack: MacStack, payload: Uint8Array) {
-  const { ram } = stack;
-  const { handle, long } = stackMemory(stack);
-  const master = long(handle), start = master & 0xffffff;
+export function locateStackResource(stack: MacStack, volume: ReturnType<typeof inspectMfs>,
+  key: MacResourceKey, capturedHandle?: number): MacResourceLocation | undefined {
+  const open = openResource(stack.ram, volume, key, { handle: stackHandle(stack, capturedHandle) });
+  if (open) return { file: open.file.name, type: key.type, id: key.id, offset: 0 };
+}
+
+function compareHandle(ram: MacStack["ram"], handle: number, payload: Uint8Array) {
+  const master = resourceMemory(ram).long(handle), start = master & 0xffffff;
   if (!start) throw new Error("The handle has no resident resource.");
   if (start + payload.length > ram.size) throw new RangeError("The resource would extend beyond Macintosh RAM.");
   const mismatch = payload.findIndex((byte, i) => byte !== ram.read(start + i));
   return { handle, master, start, mismatch };
+}
+
+/** Follow the live map even when the guest is no longer returning a handle on the stack. */
+export function compareResidentResource(ram: MacStack["ram"], volume: ReturnType<typeof inspectMfs>,
+  file: string, key: MacResourceKey) {
+  const open = openResource(ram, volume, key, { file });
+  if (open) return compareHandle(ram, open.handle, open.resource.payload);
+}
+
+/** Inspect the Pascal result slot and master pointer without reading the CPU bus or changing guest state. */
+export function compareStackResource(stack: MacStack, payload: Uint8Array) {
+  return compareHandle(stack.ram, stackHandle(stack), payload);
 }

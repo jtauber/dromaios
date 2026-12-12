@@ -8,6 +8,7 @@ import { Mac400kDisk } from "../../../src/components/devices/mac-400k-disk.js";
 import { create68000Mac128k } from "../../../src/machines/generated/68000/mac-128k.js";
 import { boot, sha256, systemDisk, systemMedia, type BootSession } from "./mac-128k-session.js";
 import { verifyFinderOpenShortcut } from "./mac-128k-finder-keyboard.js";
+import { verifyFileGlyph } from "./mac-128k-file-glyph.js";
 import { verifyNotePad } from "./mac-128k-note-pad.js";
 import { selectSystemDisk, verifyFinderMouse } from "./mac-128k-finder.js";
 import { inspectMfs } from "../../../site/interactive/mfs.js";
@@ -608,7 +609,7 @@ function verifyFirstDesktopPaint({ machine, step, until, word, long }: BootSessi
 }
 
 function verifyQuickDrawText({ machine, until, step, word }: BootSession, text: string, address: number,
-  x: number, y: number, endX: number, dots: number) {
+  x: number, y: number, endX: number, dots: number, trace?: () => void) {
   const { pc, a7 } = machine.cpu.snapshot();
   const args = inspectMacTrapArguments(machine, word(pc), a7, finderToolbox);
   assert.deepEqual(args.at(-2), { name: "text", value: `“${text}”`, slot: address });
@@ -616,6 +617,7 @@ function verifyQuickDrawText({ machine, until, step, word }: BootSession, text: 
   const before = renderMac128kScreen(machine);
   const call = macCall(machine, step(), false);
   assert.ok(call && call !== "unreadable");
+  trace?.();
   until(pc + 2);
   const [pen] = inspectMacTrapReturn(machine, call, machine.cpu.snapshot().a7, finderToolbox);
   assert.equal(pen?.value, `(${endX},${y})`);
@@ -630,7 +632,7 @@ function verifyQuickDrawText({ machine, until, step, word }: BootSession, text: 
   assert.equal(changed, dots, text);
 }
 
-function verifyFinderMenuBar(session: BootSession) {
+function verifyFinderMenuBar(session: BootSession, disk: Uint8Array) {
   const { machine, until, step, word, long, bytes, pascalString } = session;
   until(0x40bc90); // _InitWindows fills the rounded desktop with the pattern at $0A3C.
   assert.equal(word(0x40bc90), 0xa8b4);
@@ -655,7 +657,8 @@ function verifyFinderMenuBar(session: BootSession) {
     assert.equal(word(0x40c91c), 0xa884);
     assert.equal(long(machine.cpu.snapshot().a7), pointer);
     assert.equal(pascalString(pointer), title);
-    verifyQuickDrawText(session, title === "\x14" ? "⟨$14⟩" : title, pointer + 1, x, 14, endX, dots);
+    const trace = title === "File" ? () => verifyFileGlyph(session, disk) : undefined;
+    verifyQuickDrawText(session, title === "\x14" ? "⟨$14⟩" : title, pointer + 1, x, 14, endX, dots, trace);
   }
   until(0xe2b0, pc => assert.notEqual(pc, 0x40c91c, "only five menu titles"));
   const after = renderMac128kScreen(machine);
@@ -739,7 +742,7 @@ test("the Macintosh cold-boots Finder, opens System Disk, follows M0110 shortcut
   verifyInitLoop(session, disk);
   verifyFinderEntry(session, disk);
   verifyFirstDesktopPaint(session);
-  verifyFinderMenuBar(session);
+  verifyFinderMenuBar(session, disk);
   verifyFinderDesktop(session);
   verifyNotePad(session, disk);
   verifyFinderMouse(session);

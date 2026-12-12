@@ -32,6 +32,17 @@
 .mac-mfs-range span { white-space: nowrap; }
 .mac-mfs-range code { display: block; color: var(--ink); font: 600 13px/1.6 var(--mono); }
 [data-rsrc-menu] { max-height: 14rem; overflow: auto; }
+[data-rsrc-font] { border-block: 1px solid var(--line); padding-block: 6px; }
+[data-rsrc-font] .basic-controls { align-items: center; margin: 0 0 6px; }
+[data-rsrc-font] [data-font-picker] { display: flex; gap: 6px; align-items: center; }
+.mac-glyph { display: flex; gap: 12px; align-items: start; font: 12px/1.65 var(--mono); }
+.mac-glyph > div { min-width: 0; overflow-wrap: anywhere; }
+.mac-glyph canvas[data-font-image] { width: auto; max-width: 38%; cursor: crosshair; }
+.mac-glyph [data-font-resident] { color: var(--muted); }
+.mac-glyph [data-font-dot] { color: #ffce80; }
+.mac-glyph-bits { display: flex; flex-wrap: wrap; gap: 0 1ch; color: var(--muted); }
+.mac-glyph-bits b { color: var(--accent); background: #193e5f; }
+.mac-glyph-bits mark { color: #101c30; background: #ffce80; }
 [data-rsrc-menu-items] { border-collapse: collapse; text-align: left; }
 [data-rsrc-menu-items] :is(th, td) { padding: .12em .85em .12em 0; }
 [data-mac-windows] td:first-child { white-space: normal; overflow-wrap: anywhere; }
