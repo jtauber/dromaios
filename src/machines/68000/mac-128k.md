@@ -59,6 +59,12 @@ the following word. Finder calls a short assembly stub with `JSR`.
 Its `_GetNextEvent $AD70 (auto-pop)` returns to the address that `JSR`
 pushed. Both panels show the word the guest actually executed.
 
+In Disassembly, choose a routine under **Stop on this Toolbox trap** and
+choose **Run**. Execution pauses at the caller with the trap word still
+at the program counter. Either form of the routine triggers the same stop.
+Restoring a checkpoint keeps the selection. **Run** continues through this
+call and stops at the next matching call. Choose **Off** to clear the stop.
+
 The stack offsets below start at A7 for an inline call and at A7+4 for
 an auto-pop call. The extra four bytes hold the stub's return address.
 Pascal pushes arguments in declaration order, so the last argument sits
@@ -68,19 +74,44 @@ at offset +0 when the trap executes.
 | --- | --- | --- | --- |
 | `_SysBeep` | `duration` | +0 | signed word in ticks |
 | `_GetNextEvent` | `eventMask` | +4 | hex word |
-| `_GetNextEvent` | `theEvent` | +0 | EventRecord pointer |
+| `_GetNextEvent` | `theEvent` | +0 | address of EventRecord |
+| `_FindWindow` | `thePoint` | +4 | Point |
+| `_FindWindow` | `theWindow` | +0 | address of WindowPtr |
 
-The mask selects the event kinds Finder is willing to receive. The
-pointer names the 16-byte buffer the caller supplies for the result.
-At the trap, Disassembly links each argument to its stack slot in Memory
-and the pointer to the buffer. After the call, **Delivered event** shows
-the record the ROM filled.
+The mask selects the event kinds Finder is willing to receive. A Point
+stores two signed words, vertical first. Disassembly shows them as (x,y)
+and links each argument to its stack slot in Memory.
 
-In Disassembly, choose a routine under **Stop on this Toolbox trap** and
-choose **Run**. Execution pauses at the caller with the trap word still
-at the program counter. Either form of the routine triggers the same stop.
-Restoring a checkpoint keeps the selection. **Run** continues through this
-call and stops at the next matching call. Choose **Off** to clear the stop.
+### Toolbox results and output parameters
+
+When Finder asks which part of a window you clicked, it needs two
+answers. The function result tells it which part. The output parameter
+tells it which window.
+
+Before pushing the arguments, the caller reserves space for the function
+result. When the routine removes its arguments and returns, A7 points
+at that result. A Boolean occupies the first byte of a two-byte slot.
+Each routine below also writes through a pointer supplied by the caller.
+
+| Toolbox trap | Result at A7 | Output parameter |
+| --- | --- | --- |
+| `_GetNextEvent` | Boolean byte | `theEvent` |
+| `_FindWindow` | window part word | `theWindow` |
+
+`theEvent` points to a 16-byte EventRecord. `theWindow` points to a
+four-byte variable that receives the address of a window record. The ROM
+can reuse the argument slots before it returns, so the lab remembers
+these pointers on entry. On return, Disassembly links the result and the
+output to Memory until the caller executes its next instruction.
+
+These are the window parts used in the Finder walkthroughs. Other
+parts are shown by number.
+
+| Window part | Code | Hit location |
+| --- | --- | --- |
+| `inContent` | 3 | Inside the window |
+| `inDrag` | 4 | Title bar |
+| `inGoAway` | 6 | Close box |
 
 ## Reset places ROM at address zero
 
@@ -655,7 +686,13 @@ delivered event even when an idle poll has overwritten the bytes in RAM.
 
 ### Follow the click into Finder
 
-Restore **Finder desktop** with the trap stop **Off**. Choose **Post
+Restore **Finder desktop**, select **_GetNextEvent** under **Stop on this
+Toolbox trap**, and choose **Run** without clicking the Macintosh screen.
+At `$00DCFC`, choose **Step over**. At `$006570`, Disassembly shows
+**false** (`$00`) at `$019A34` and a `nullEvent` at `$019B66`. This is
+the current poll. **Delivered event** keeps the last successful delivery.
+
+Switch the trap stop to **Off** and restore **Finder desktop**. Choose **Post
 mouse event**, select **Run to stop**, and click System Disk once at
 (471,45). Run from there to **Read queued event** and check the queue
 tail for mouseDown. The first stop matters because the ROM also reaches
@@ -670,8 +707,8 @@ buffer across the call.
 
 Choose **Step** to enter the dispatcher, then select that trap in **Call
 Stack** and choose **Step out**. Finder resumes at `$006570`, where
-`MOVE.B (A7)+,D7` is about to read the true result (`$01`). **Delivered
-event** links back to `$019B66`. Its first word is now `$0001`
+`MOVE.B (A7)+,D7` is about to read **true** (`$01`) at `$019A34`.
+Follow `theEvent` back to `$019B66`. Its first word is now `$0001`
 (mouseDown), and the words at +10 and +12 hold vertical 45 and horizontal
 471. Switch the trap stop to **Off** before the next trial.
 
@@ -855,12 +892,15 @@ close box send Finder down different paths.
 | Decide whether to close | RAM | `$0066EE` | `67 04` | Finder | D0.B holds the result of _TrackGoAway. Step the BEQ. A zero skips the close call. A one falls through to the JSR at $0066F0. |
 
 1. Run to **Hit-test the mouse press** and click the exposed disk window at
-   (105,114). Step into the stub, then run to **Read the window part**.
-   The WindowPtr at `$019A5E` is `$019D08`. Stepping loads **3**
-   (`inContent`) into D6.W. Run to **Bring a window to the front**, step
+   (105,114). Step into the stub and check `thePoint` in Disassembly.
+   **Step over** to **Read the window part**. Follow `theWindow` to
+   the output slot at `$019A5E` and the window record at `$019D08`.
+   Step once to load `inContent` (3) from `$019A34` into D6.W.
+   Run to **Bring a window to the front**, step
    the store, and resume until System Disk’s title bar is active. Pause.
-2. Run to **Read the window part** and click the close box at (15,30),
-   releasing inside. The WindowPtr is still `$019D08`. This time D6.W
+2. Run to **Hit-test the mouse press** and click the close box at (15,30),
+   releasing inside. Step into the stub and **Step over** again.
+   The WindowPtr is still `$019D08`. This time D6.W
    receives **6** (`inGoAway`). Finder passes the press point and that
    pointer to `_TrackGoAway` at `$00DC62`. Run to **Decide whether to
    close**. The instruction just executed, `MOVE.B (A7)+,D0`, took

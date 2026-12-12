@@ -21,15 +21,17 @@ MACHINES = {
 
 def mac_toolbox_traps(source):
     """Read the canonical inline words. Bit 10 selects the auto-pop form at execution."""
-    header = "| Toolbox trap | Inline opcode | Purpose |"
-    if source.count(header) != 1:
-        raise ValueError("The Macintosh chapter needs one Toolbox trap catalogue.")
-    rows = source.split(header)[1].split("\n\n", 1)[0].splitlines()
-    if len(rows) < 3 or rows[:2] != ["", "| --- | --- | --- |"]:
-        raise ValueError("The Toolbox trap catalogue needs a header and at least one entry.")
+    def table(header):
+        if source.count(header) != 1:
+            raise ValueError(f"The Macintosh chapter needs one table headed {header}")
+        rows = source.split(header)[1].split("\n\n", 1)[0].splitlines()
+        if len(rows) < 3 or rows[:2] != ["", "| --- " * (header.count("|") - 1) + "|"]:
+            raise ValueError(f"Expected a separator and at least one entry after {header}")
+        return rows[2:]
+
     traps = {}
     opcodes = set()
-    for row in rows[2:]:
+    for row in table("| Toolbox trap | Inline opcode | Purpose |"):
         match = re.fullmatch(r"\| `(_[A-Za-z][A-Za-z0-9]*)` \| `\$(A[89AB][0-9A-F]{2})` \| ([^|]+) \|", row)
         if not match:
             raise ValueError(f"Invalid Toolbox trap or inline opcode: {row}")
@@ -39,14 +41,9 @@ def mac_toolbox_traps(source):
         traps[name] = dict(opcode=word, name=name, arguments=[])
         opcodes.add(word)
 
-    header = "| Toolbox trap | Argument | Stack offset | Representation |"
-    if source.count(header) != 1:
-        raise ValueError("The Macintosh chapter needs one Toolbox argument table.")
-    rows = source.split(header)[1].split("\n\n", 1)[0].splitlines()
-    if len(rows) < 3 or rows[:2] != ["", "| --- | --- | --- | --- |"]:
-        raise ValueError("The Toolbox argument table needs a header and at least one argument.")
-    sizes = {"signed word in ticks": 2, "hex word": 2, "EventRecord pointer": 4}
-    for row in rows[2:]:
+    sizes = {"signed word in ticks": 2, "hex word": 2, "Point": 4,
+             "address of EventRecord": 4, "address of WindowPtr": 4}
+    for row in table("| Toolbox trap | Argument | Stack offset | Representation |"):
         match = re.fullmatch(r"\| `(_\w+)` \| `([a-zA-Z]\w*)` \| \+(\d+) \| ([^|]+) \|", row)
         if not match or match[1] not in traps or match[4] not in sizes:
             raise ValueError(f"Invalid Toolbox argument: {row}")
@@ -58,6 +55,31 @@ def mac_toolbox_traps(source):
         ) for arg in args):
             raise ValueError(f"Duplicate, misaligned or overlapping Toolbox argument: {row}")
         args.append(dict(name=name, offset=offset, representation=representation))
+
+    parts = {}
+    for row in table("| Window part | Code | Hit location |"):
+        match = re.fullmatch(r"\| `(in[A-Z]\w*)` \| (\d+) \| [^|]+ \|", row)
+        if not match or int(match[2]) > 0xffff or int(match[2]) in parts or match[1] in parts.values():
+            raise ValueError(f"Invalid or duplicate window part: {row}")
+        parts[int(match[2])] = match[1]
+
+    for row in table("| Toolbox trap | Result at A7 | Output parameter |"):
+        match = re.fullmatch(r"\| `(_\w+)` \| (Boolean byte|window part word) \| `(\w+)` \|", row)
+        if not match or match[1] not in traps or "result" in traps[match[1]]:
+            raise ValueError(f"Invalid or duplicate Toolbox result: {row}")
+        trap, representation, output = match.groups()
+        args = traps[trap]["arguments"]
+        if not any(arg["name"] == output and arg["representation"].startswith("address of ") for arg in args):
+            raise ValueError(f"Expected a pointer argument for the Toolbox output: {row}")
+        offset = 0
+        for arg in sorted(args, key=lambda arg: arg["offset"]):
+            if arg["offset"] != offset:
+                raise ValueError(f"Gap in Toolbox arguments before the result: {row}")
+            offset += sizes[arg["representation"]]
+        result = dict(representation=representation, offset=offset, output=output)
+        if representation == "window part word":
+            result["parts"] = parts
+        traps[trap]["result"] = result
     return list(traps.values())
 
 

@@ -44,7 +44,9 @@ for (const root of document.querySelectorAll<HTMLElement>("[data-mac-laboratory]
 function mount(root: HTMLElement): void {
   const at = <T extends HTMLElement>(name: string) => root.querySelector<T>(`[data-${name}]`)!;
   const button = (name: string) => at<HTMLButtonElement>(name);
-  const session = new Mac128kSession(), storage = () => localStorage;
+  const trapEntries: MacToolboxTrap[] = JSON.parse(at("mac-toolbox").textContent!);
+  const toolbox = macToolboxCatalogue(trapEntries);
+  const session = new Mac128kSession(toolbox), storage = () => localStorage;
   const romStore = localMediaStorage(storage, "dromaios:mac128k:rom:1", romImages.firmware.size, file => readRomFile(file, romImages.firmware));
   const diskStore = localMediaStorage(storage, "dromaios:mac128k:disk:1", Mac400kDisk.size, readMacDisk);
   const saves = namedCheckpoints<MacCheckpoint>(storage, "dromaios:mac128k:checkpoint:1",
@@ -65,8 +67,6 @@ function mount(root: HTMLElement): void {
   const debug = createInstructionDebugger(), stops: MacLabStop[] = JSON.parse(at("mac-stops").textContent!);
   const showRegisters = macRegisters(at("register-panel"));
   const names = expand68000Names(JSON.parse(at("mac-opcodes").textContent!));
-  const trapEntries: MacToolboxTrap[] = JSON.parse(at("mac-toolbox").textContent!);
-  const toolbox = macToolboxCatalogue(trapEntries);
   const trapStop = at<HTMLSelectElement>("trap-stop");
   for (const { opcode, name } of trapEntries) trapStop.add(new Option(name, String(opcode)));
   let trapBreakpoint: ReturnType<typeof macToolboxBreakpoint> | undefined;
@@ -260,7 +260,7 @@ function mount(root: HTMLElement): void {
     memory.refresh(paused ? session.board : undefined, execution.error ? -1 : execution.steps, cpu?.physicalPc);
     if (session.board && cpu) {
       showRegisters(cpu, execution.error ? undefined : latest?.before);
-      showCode(session.board, cpu, execution.records);
+      showCode(session.board, cpu, execution.records, session.calls.returnedTrap);
       const pixels = renderMac128kScreen(session.board);
       for (let i = 0, rgb = 0; i < pixels.length; i++, rgb += 4) {
         frame.data[rgb] = frame.data[rgb + 1] = frame.data[rgb + 2] = pixels[i]!;

@@ -48,13 +48,24 @@ class PublishingTests(unittest.TestCase):
             dict(name="duration", offset=0, representation="signed word in ticks")]))
         self.assertEqual(traps[0xA970], dict(name="_GetNextEvent", opcode=0xA970, arguments=[
             dict(name="eventMask", offset=4, representation="hex word"),
-            dict(name="theEvent", offset=0, representation="EventRecord pointer")]))
+            dict(name="theEvent", offset=0, representation="address of EventRecord")],
+            result=dict(representation="Boolean byte", offset=6, output="theEvent")))
+        self.assertEqual(traps[0xA92C], dict(name="_FindWindow", opcode=0xA92C, arguments=[
+            dict(name="thePoint", offset=4, representation="Point"),
+            dict(name="theWindow", offset=0, representation="address of WindowPtr")],
+            result=dict(representation="window part word", offset=8, output="theWindow",
+                        parts={3: "inContent", 4: "inDrag", 6: "inGoAway"})))
         for invalid in ("$AD70", "$A070", "$A9C8"):
             with self.subTest(word=invalid), self.assertRaises(ValueError):
                 mac_toolbox_traps(source.replace("| `$A970` |", f"| `{invalid}` |"))
         for invalid in ("+1 | hex word", "+2 | hex word", "+4 | unknown"):
             with self.subTest(field=invalid), self.assertRaisesRegex(ValueError, "Toolbox argument"):
                 mac_toolbox_traps(source.replace("+4 | hex word", invalid))
+        for field, invalid in [("+4 | Point", "+6 | Point"), ("Boolean byte", "Boolean word"),
+                               ("| `theWindow` |\n", "| `thePoint` |\n"), ("| `theEvent` |\n", "| `missing` |\n"),
+                               ("`inContent` | 3", "`inContent` | 6"), ("`inDrag`", "`inGoAway`")]:
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                mac_toolbox_traps(source.replace(field, invalid))
 
     def test_macintosh_walkthroughs_publish_application_and_row_conditions(self):
         chapter = MAC128K.read_text()

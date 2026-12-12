@@ -9,6 +9,7 @@ import type { DataReadObserver } from "../../src/components/cpus/word-memory.js"
 import { advanceMacPointer, checkPointer, idlePointer, type MacPointerState } from "./mac128k-pointer.js";
 import { MacEventDelivery } from "./mac128k-events.js";
 import { MacCallStack, type MacCall } from "./mac128k-call-stack.js";
+import type { MacToolboxCatalogue } from "./mac128k-toolbox.js";
 
 interface MacDisk { readonly name: string; readonly bytes: Uint8Array }
 export async function readMacDisk(file: Pick<File, "name" | "size" | "arrayBuffer">): Promise<MacDisk> {
@@ -38,6 +39,9 @@ export class Mac128kSession {
   pointer = idlePointer();
   events = new MacEventDelivery();
   calls = new MacCallStack();
+  readonly toolbox?: MacToolboxCatalogue;
+
+  constructor(toolbox?: MacToolboxCatalogue) { this.toolbox = toolbox; }
 
   powerOn(): void {
     if (!this.rom) throw new Error("Load the Macintosh ROM first.");
@@ -68,7 +72,7 @@ export class Mac128kSession {
     const record = stepMac128k(board, onDataRead, onSound);
     if (record.outcome === "halted") throw new Error(`The 68000 halted at $${record.after.pc.toString(16).toUpperCase()}.`);
     this.events.observe(board, record);
-    this.calls.observe(board, record, overlay);
+    this.calls.observe(board, record, overlay, this.toolbox);
     return record;
   }
 

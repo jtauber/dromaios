@@ -88,7 +88,7 @@ interface MacWindow {
 }
 
 const macRoman = new TextDecoder("macintosh");
-const windowRecordSize = 156;
+export const windowRecordSize = 156;
 
 /** Follow WindowList in guest order, sampling only the physical RAM backing each pointer. */
 export function inspectMacWindows(board: Mac128k): { windows: MacWindow[]; notice?: string } {
@@ -125,11 +125,15 @@ export function inspectMacWindows(board: Mac128k): { windows: MacWindow[]; notic
 const eventKinds = ["nullEvent", "mouseDown", "mouseUp", "keyDown", "keyUp", "autoKey", "updateEvt", "diskEvt", "activateEvt"];
 export const macEventKind = (kind: number) => eventKinds[kind] ?? "event";
 
+export function macPoint(board: Mac128k, at: number) {
+  const signedWord = (a: number) => ramWord(board, a) << 16 >> 16;
+  return { y: signedWord(at), x: signedWord(at + 2) };
+}
+
 /** Both an EventRecord and the payload of an event queue element have these 16 bytes. */
 export function macEventFields(board: Mac128k, at: number) {
-  const signedWord = (a: number) => ramWord(board, a) << 16 >> 16;
   return { kind: ramWord(board, at), message: ramLong(board, at + 2), ticks: ramLong(board, at + 6),
-    y: signedWord(at + 10), x: signedWord(at + 12), modifiers: ramWord(board, at + 14) };
+    ...macPoint(board, at + 10), modifiers: ramWord(board, at + 14) };
 }
 
 export function macQueuedEvent(board: Mac128k) {

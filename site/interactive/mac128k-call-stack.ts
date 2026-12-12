@@ -2,6 +2,7 @@ import type { Mac128k, stepMac128k } from "../../src/machines/68000/mac-128k/boa
 import { checkUnsigned } from "../../src/components/validation.js";
 import type { createInstructionDebugger } from "./instruction-debugger.js";
 import { macRamOffset, macStorage, ramWord } from "./mac128k-inspection.js";
+import { macTrapOutputPointer, macTrapStackPrefix, type MacToolboxCatalogue } from "./mac128k-toolbox.js";
 import { hex } from "./hex.js";
 
 type Boundary = ReturnType<typeof stepMac128k>;
@@ -11,6 +12,7 @@ export interface MacCall {
   readonly name: string;
   /** Older checkpoints saved only the display name. */
   readonly trapOpcode?: number;
+  readonly outputPointer?: number;
   readonly interrupt: boolean;
   readonly caller: number;
   readonly entry: number;
@@ -39,7 +41,7 @@ export function macCall(board: Mac128k, record: Boundary, overlay: boolean): Mac
     returnPc = (before.pc + bytes.length) >>> 0;
     if ((op & 0xf800) === 0xa800 && record.exception?.source === "line-a") {
       trapOpcode = op; name = `Toolbox $${hex(op, 4)}`;
-      if (op & 0x0400) {
+      if (macTrapStackPrefix(op)) {
         // Auto-pop glue returns directly to its caller, including across a RAM mirror.
         const high = macRamOffset(board, stack, 2), low = macRamOffset(board, stack + 2, 2);
         if (high === undefined || low === undefined) return "unreadable";
@@ -68,6 +70,8 @@ const capacity = 128;
 export class MacCallStack {
   #frames: MacFrame[] = [];
   #returnPcs = new Set<number>();
+  /** Valid only while paused on the first instruction back in the caller. */
+  returnedTrap?: MacCall;
   get frames(): readonly MacFrame[] { return this.#frames; }
   snapshot(): readonly MacCall[] { return this.#frames.map(({ call }) => ({ ...call })); }
 
@@ -88,6 +92,10 @@ export class MacCallStack {
         checkUnsigned("Toolbox trap opcode", restored.trapOpcode, 0xafff);
         if (restored.trapOpcode < 0xa800 || call.interrupt) throw new TypeError("Invalid Toolbox trap frame.");
       }
+      if (restored.outputPointer !== undefined) {
+        if (restored.trapOpcode === undefined) throw new TypeError("Unexpected Toolbox output pointer.");
+        checkUnsigned("Toolbox output pointer", restored.outputPointer, 0xffffff);
+      }
       this.#push(restored);
     }
   }
@@ -97,14 +105,17 @@ export class MacCallStack {
   }
   #indexReturns(): void { this.#returnPcs = new Set(this.#frames.map(frame => frame.call.returnPc)); }
 
-  observe(board: Mac128k, record: Boundary, overlay: boolean): void {
+  observe(board: Mac128k, record: Boundary, overlay: boolean, toolbox?: MacToolboxCatalogue): void {
+    this.returnedTrap = undefined;
     const call = macCall(board, record, overlay);
     if (call) {
       if (call === "unreadable") return;
       if (this.#frames.length === capacity) {
         this.#frames.shift()!.status = "lost"; this.#indexReturns();
       }
-      this.#push(call);
+      const pointer = toolbox && call.trapOpcode !== undefined
+        ? macTrapOutputPointer(board, call.trapOpcode, call.stack, toolbox) : undefined;
+      this.#push(pointer === undefined ? call : { ...call, outputPointer: pointer });
       return;
     }
     // Most boundaries are neither a call nor any active caller's continuation.
@@ -115,6 +126,7 @@ export class MacCallStack {
     if (first < 0) return;
     for (const frame of this.#frames.splice(first)) {
       frame.status = returnedToMacCaller(frame.call, record, space) ? "returned" : "lost";
+      if (frame.status === "returned" && frame.call.trapOpcode !== undefined) this.returnedTrap = frame.call;
     }
     this.#indexReturns();
   }

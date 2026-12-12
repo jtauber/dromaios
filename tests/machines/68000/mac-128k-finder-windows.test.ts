@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { inspectMacWindows, macStorage } from "../../../site/interactive/mac128k-inspection.js";
 import { createInstructionDebugger } from "../../../site/interactive/instruction-debugger.js";
-import { macToolboxBreakpoint, macToolboxCatalogue } from "../../../site/interactive/mac128k-toolbox.js";
+import { inspectMacTrapReturn, macToolboxBreakpoint } from "../../../site/interactive/mac128k-toolbox.js";
+import { finderToolbox } from "../../site/mac128k-toolbox-fixture.js";
 import { createMacEventStops, macEventCondition } from "../../../site/interactive/mac128k-event-stops.js";
 import { queueMacButton } from "../../../site/interactive/mac128k-pointer.js";
 import type { Mac128kSession } from "../../../site/interactive/mac128k-session.js";
@@ -14,8 +15,21 @@ test("Finder keyboard and mouse gestures from desktop and two-window checkpoints
   const lab = bootToFinder(await originalFirmware(), "system1.img", systemDisk());
   advance(lab, 400_000);
   const desktop = lab.capture();
+  await t.test("an idle poll returns false and a nullEvent through the original output pointer", () => {
+    reach(lab, 0xdcfc);
+    lab.step();
+    lab.restore(lab.capture());
+    const { a7 } = reach(lab, 0x6570);
+    const board = lab.board!, { word } = macSession(board);
+    assert.deepEqual([board.ram.read(a7), word(0x19b66)], [0, 0]);
+    const [result, record] = inspectMacTrapReturn(board, lab.calls.returnedTrap!, a7, finderToolbox);
+    assert.deepEqual(result, { name: "_GetNextEvent result", value: "false ($00)", slot: 0x19a34 });
+    assert.equal(record?.slot, 0x19b66);
+    assert.match(record!.value, /^nullEvent /);
+    assert.equal(lab.events.last, undefined);
+  });
   await t.test("Finder passes a mask and EventRecord to _GetNextEvent and receives the System Disk click", () => {
-    const toolbox = macToolboxCatalogue([{ opcode: 0xa970, name: "_GetNextEvent" }]).labels;
+    const toolbox = finderToolbox.labels;
     const breakpoint = macToolboxBreakpoint(0xa970, toolbox, () => lab.board!);
     lab.restore(desktop);
     const board = lab.board!, debug = createInstructionDebugger(100_000);
@@ -43,9 +57,14 @@ test("Finder keyboard and mouse gestures from desktop and two-window checkpoints
     assert.deepEqual([debug.stop?.kind, cpu.pc], ["out", 0x6570]);
     assert.equal(board.ram.read(cpu.a7), 1, "the Pascal Boolean result is true");
     assert.deepEqual([word(buffer), word(buffer + 10), word(buffer + 12)], [1, 45, 471]);
+    assert.deepEqual(inspectMacTrapReturn(board, lab.calls.returnedTrap!, cpu.a7, finderToolbox), [
+      { name: "_GetNextEvent result", value: "true ($01)", slot: 0x19a34 },
+      { name: "theEvent", value: "mouseDown (471,45)", slot: buffer },
+    ]);
     assert.deepEqual(lab.events.last, { address: buffer, returnPc: 0x6570, kind: 1, message: 0,
       ticks: long(buffer + 6), x: 471, y: 45, modifiers: word(buffer + 14) });
     assert.deepEqual(lab.step().instruction?.bytes, [0x1e, 0x1f]);
+    assert.equal(lab.calls.returnedTrap, undefined);
   });
   lab.restore(desktop);
   await t.test("Command-I delivers its keyDown before Finder opens Get Info", () => {
@@ -133,7 +152,7 @@ function verifyWindowGesture(lab: Mac128kSession, release: "inside" | "outside")
 
   const rear = { x: 105, y: 114 }, box = { x: 15, y: 30 };
   click(lab, rear.x, rear.y);
-  verifyFindWindow(lab, rear, disk, 3); // inContent.
+  verifyFindWindow(lab, rear, disk, 3, "inContent");
   const activate = reach(lab, 0x40c262);
   assert.deepEqual([activate.a2, activate.a3, long(disk + next), long(folder + next)], [head, disk, folder, clipboard]);
   stepLongStore(head, folder, disk);
@@ -144,7 +163,7 @@ function verifyWindowGesture(lab: Mac128kSession, release: "inside" | "outside")
 
   const recordBeforePress = bytes(disk, 156);
   queueMacButton(lab.pointer, box, true);
-  verifyFindWindow(lab, box, disk, 6); // inGoAway.
+  verifyFindWindow(lab, box, disk, 6, "inGoAway");
   const track = reach(lab, 0xdc62); // _TrackGoAway(point and WindowPtr on the stack).
   assert.deepEqual([word(track.pc), long(track.a7), word(track.a7 + 4), word(track.a7 + 6), long(track.a7 + 8)],
     [0xad1e, 0x66ec, box.y, box.x, disk]);

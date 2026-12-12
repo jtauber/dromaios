@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { finderToolbox as catalogue } from "./mac128k-toolbox-fixture.js";
 import { stepMac128k } from "../../src/machines/68000/mac-128k/board.js";
 import { create68000Mac128k } from "../../src/machines/generated/68000/mac-128k.js";
 import { createInstructionDebugger } from "../../site/interactive/instruction-debugger.js";
 import { macStorage } from "../../site/interactive/mac128k-inspection.js";
 import { stepOverMac128k } from "../../site/interactive/mac128k-step-over.js";
 import { MacCallStack, macCallLabel } from "../../site/interactive/mac128k-call-stack.js";
-import { inspectMacTrapArguments, macToolboxBreakpoint, macToolboxCatalogue } from "../../site/interactive/mac128k-toolbox.js";
+import { inspectMacTrapArguments, inspectMacTrapReturn, macToolboxBreakpoint, macToolboxCatalogue } from "../../site/interactive/mac128k-toolbox.js";
 
 function machine(ssp = 0x1000) {
   const initial = create68000Mac128k({ firmware: null }).snapshot();
@@ -56,26 +57,69 @@ test("an inline Toolbox routine can consume its argument and jump back to the ca
 
 test("Toolbox arguments skip the auto-pop return PC and link only inspectable RAM", () => {
   const { board, words } = machine();
-  const catalogue = macToolboxCatalogue([{ opcode: 0xa970, name: "_GetNextEvent", arguments: [
-    { name: "mask", offset: 4, representation: "hex word" },
-    { name: "event", offset: 0, representation: "EventRecord pointer" },
-  ] }]);
   words(0x1000, 0x0000, 0x6570, 0xab02, 0x2000, 0x0002);
-  const expected = [{ name: "mask", value: "$0002", slot: 0x1008 },
-    { name: "event", value: "EventRecord $022000", slot: 0x1004, target: 0x2000 }];
+  const expected = [{ name: "eventMask", value: "$0002", slot: 0x1008 },
+    { name: "theEvent", value: "EventRecord $022000", slot: 0x1004, target: 0x2000 }];
   assert.deepEqual(inspectMacTrapArguments(board, 0xad70, 0x1000, catalogue), expected);
   assert.deepEqual(inspectMacTrapArguments(board, 0xa970, 0x21004, catalogue), expected);
   assert.deepEqual(inspectMacTrapArguments(board, 0xa971, 0x1004, catalogue), []);
   words(0x1004, 0, 0);
   assert.deepEqual(inspectMacTrapArguments(board, 0xad70, 0x1000, catalogue)[1],
-    { name: "event", value: "NIL", slot: 0x1004 });
+    { name: "theEvent", value: "NIL", slot: 0x1004 });
   words(0x1004, 0x009f, 0xfff8); // SCC control port.
   const before = board.snapshot();
   assert.equal(inspectMacTrapArguments(board, 0xad70, 0x1000, catalogue)[1]?.target, undefined);
   assert.deepEqual(inspectMacTrapArguments(board, 0xa970, 0x9ffff8, catalogue), [
-    { name: "mask", value: "unavailable" }, { name: "event", value: "unavailable" },
+    { name: "eventMask", value: "unavailable" }, { name: "theEvent", value: "unavailable" },
   ]);
   assert.deepEqual(board.snapshot(), before);
+});
+
+test("a restored Toolbox frame keeps its output pointer when the ROM reuses the arguments", () => {
+  const { board, words, calls } = machine();
+  words(0x200, 0xa970, 0x4e71);
+  words(0x28, 0, 0x300);
+  words(0x300, 0x508f, 0x588f, 0x4ef8, 0x0202); // Drop exception frame and six argument bytes.
+  words(0x1000, 0xab02, 0x2000, 0xffff, 0x00ff); // Tagged pointer, nonzero padding after false.
+  words(0x2000, 0, 0, 0, 0, 0, 12, 34, 0);
+  calls.observe(board, stepMac128k(board), false, catalogue);
+  words(0x1000, 0, 0);
+  const saved = calls.snapshot(), restored = new MacCallStack(saved);
+  assert.throws(() => new MacCallStack([{ ...saved[0]!, outputPointer: 0x1000000 }]), /output pointer/);
+  const step = () => restored.observe(board, stepMac128k(board), false, catalogue);
+  step(); step(); step();
+  const call = restored.returnedTrap!, sp = board.cpu.snapshot().a7;
+  assert.equal(sp, 0x1006);
+  assert.deepEqual(inspectMacTrapReturn(board, call, sp, catalogue), [
+    { name: "_GetNextEvent result", value: "false ($00)", slot: sp },
+    { name: "theEvent", value: "nullEvent (34,12)", slot: 0x2000 },
+  ]);
+  assert.deepEqual(inspectMacTrapReturn(board, call, sp + 2, catalogue), []);
+  const before = board.snapshot();
+  for (const outputPointer of [undefined, 0x2001, 0x1fffe, 0x9ffff8]) {
+    assert.deepEqual(inspectMacTrapReturn(board, { ...call, outputPointer }, sp, catalogue)[1],
+      { name: "theEvent", value: "unavailable" });
+  }
+  assert.deepEqual(board.snapshot(), before);
+  step();
+  assert.equal(restored.returnedTrap, undefined);
+});
+
+test("FindWindow reads a signed Point and distinguishes a NIL window from an unavailable output", () => {
+  const { board, words } = machine();
+  words(0x1000, 0, 0x2000, 0xfffe, 0xffff, 0);
+  assert.deepEqual(inspectMacTrapArguments(board, 0xad2c, 0xffc, catalogue), [
+    { name: "thePoint", value: "(-1,-2)", slot: 0x1004 },
+    { name: "theWindow", value: "WindowPtr slot $002000", slot: 0x1000, target: 0x2000 },
+  ]);
+  const call = { name: "Toolbox", trapOpcode: 0xad2c, stack: 0x1000, outputPointer: 0x2000, caller: 0x200,
+    entry: 0x300, space: "ram", returnPc: 0x220, interrupt: false, supervisor: true };
+  assert.deepEqual(inspectMacTrapReturn(board, call, 0x1008, catalogue), [
+    { name: "_FindWindow result", value: "0", slot: 0x1008 },
+    { name: "theWindow", value: "NIL", slot: 0x2000 },
+  ]);
+  words(0x2000, 0x009f, 0xfff8);
+  assert.equal(inspectMacTrapReturn(board, call, 0x1008, catalogue)[1]?.target, undefined);
 });
 
 test("a Toolbox stop ignores operand bytes and Run crosses the hit to catch the other form", () => {

@@ -30,7 +30,7 @@ export function verifyFolderDrag(lab: Mac128kSession) {
   });
   const press = { x: 307, y: 258 }, release = { x: 211, y: 72 };
   queueMacButton(lab.pointer, press, true);
-  verifyFindWindow(lab, press, folder, 4); // inDrag.
+  verifyFindWindow(lab, press, folder, 4, "inDrag");
   const drag = reach(lab, 0xdc70);
   assert.deepEqual([word(drag.pc), long(drag.a7), word(drag.a7 + 8), word(drag.a7 + 10), long(drag.a7 + 12)],
     [0xad25, 0x667c, press.y, press.x, folder]);

@@ -3,6 +3,8 @@ import { renderMac128kScreen } from "../../../src/machines/68000/mac-128k/board.
 import { macSession, sha256 } from "./mac-128k-session.js";
 import type { RomImage } from "../../../src/machines/rom-image.js";
 import { Mac128kSession } from "../../../site/interactive/mac128k-session.js";
+import { inspectMacTrapArguments, inspectMacTrapReturn } from "../../../site/interactive/mac128k-toolbox.js";
+import { finderToolbox } from "../../site/mac128k-toolbox-fixture.js";
 import { queueMacButton, type MacPoint } from "../../../site/interactive/mac128k-pointer.js";
 
 type Step = ReturnType<Mac128kSession["step"]>;
@@ -43,15 +45,23 @@ export function typeMacKeys(lab: Mac128kSession, groups: readonly (readonly [boo
   via.setKey(0x71, false);
 }
 
-export function verifyFindWindow(lab: Mac128kSession, point: MacPoint, window: number, part: number) {
+export function verifyFindWindow(lab: Mac128kSession, point: MacPoint, window: number, part: number, name: string) {
   const { long, word } = macSession(lab.board!);
   reach(lab, 0x6614); // This Finder mouseDown call excludes hit tests from the idle cursor task.
   const stub = lab.step().after;
   assert.deepEqual([stub.pc, word(stub.pc), long(stub.a7)], [0xdc7e, 0xad2c, 0x6618]);
   const output = long(stub.a7 + 4);
   assert.deepEqual([output, word(stub.a7 + 8), word(stub.a7 + 10)], [stub.a6 - 280, point.y, point.x]);
+  const args = inspectMacTrapArguments(lab.board!, word(stub.pc), stub.a7, finderToolbox);
+  assert.equal(args[0]?.value, `(${point.x},${point.y})`);
+  assert.equal(args[1]?.target, output);
   const result = reach(lab, 0x6618);
   assert.deepEqual([long(output), word(result.a7)], [window, part]);
+  const trap = lab.calls.returnedTrap;
+  assert.equal(trap?.trapOpcode, 0xad2c);
+  const [code, pointer] = inspectMacTrapReturn(lab.board!, trap!, result.a7, finderToolbox);
+  assert.deepEqual(code, { name: "_FindWindow result", value: `${name} (${part})`, slot: 0x19a34 });
+  assert.deepEqual([pointer?.name, pointer?.slot, pointer?.target], ["theWindow", 0x19a5e, window]);
   assert.equal(lab.step().after.d6 & 0xffff, part);
 }
 
@@ -71,7 +81,7 @@ export function screenRegion(lab: Mac128kSession, x: number, y: number, width: n
 }
 
 export function bootToFinder(firmware: RomImage, name: string, disk: Buffer, { writable = false } = {}) {
-  const lab = new Mac128kSession();
+  const lab = new Mac128kSession(finderToolbox);
   lab.rom = { name: "mac128.rom", image: firmware };
   lab.mount({ name, bytes: disk });
   if (writable) lab.disk!.medium.enableWrites();
