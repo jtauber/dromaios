@@ -102,6 +102,9 @@ def mac_toolbox_traps(source):
             offset += arg["size"]
         return offset
 
+    styles = codes("| Text style | Bit | Effect |", r"[a-z]+")
+    if set(styles) != set(range(7)):
+        raise ValueError("QuickDraw text styles need bits 0 through 6.")
     for row in table("| QuickDraw text trap | Pointer | First byte | Byte count |"):
         match = re.fullmatch(r"\| `(_\w+)` \| `(\w+)` \| (?:1 \| length byte|`(\w+)` \| `(\w+)`) \|", row)
         if not match or match[1] not in traps or "text" in traps[match[1]]:
@@ -111,7 +114,8 @@ def mac_toolbox_traps(source):
         args = {arg["name"]: arg for arg in trap["arguments"]}
         if args.get(pointer, {}).get("representation") != "text pointer":
             raise ValueError(f"Invalid QuickDraw text pointer: {row}")
-        text = dict(pointer=args[pointer]["offset"], stackBytes=stack_bytes(trap["arguments"], row))
+        text = dict(pointer=args[pointer]["offset"], stackBytes=stack_bytes(trap["arguments"], row),
+                    styles=[styles[i] for i in range(7)])
         if first:
             if first == count or any(args.get(key, {}).get("representation") != "signed word" for key in (first, count)):
                 raise ValueError(f"Invalid QuickDraw text range: {row}")

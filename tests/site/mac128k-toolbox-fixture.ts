@@ -1,15 +1,17 @@
 import { macToolboxCatalogue } from "../../site/interactive/mac128k-toolbox.js";
 
+const styles = ["bold", "italic", "underline", "outline", "shadow", "condense", "extend"];
+
 /** Expected layouts, independent of the site's Markdown reader. */
 export const finderToolbox = macToolboxCatalogue([
   { opcode: 0xa884, name: "_DrawString", arguments: [
     { name: "s", offset: 0, size: 4, representation: "text pointer" },
-  ], text: { pointer: 0, stackBytes: 4 } },
+  ], text: { pointer: 0, stackBytes: 4, styles } },
   { opcode: 0xa885, name: "_DrawText", arguments: [
     { name: "textBuf", offset: 4, size: 4, representation: "text pointer" },
     { name: "firstByte", offset: 2, size: 2, representation: "signed word" },
     { name: "byteCount", offset: 0, size: 2, representation: "signed word" },
-  ], text: { pointer: 4, range: { firstByte: 2, byteCount: 0 }, stackBytes: 8 } },
+  ], text: { pointer: 4, range: { firstByte: 2, byteCount: 0 }, stackBytes: 8, styles } },
   { opcode: 0xa8a2, name: "_PaintRect", arguments: [
     { name: "r", offset: 0, size: 4, representation: "address of Rect",
       drawing: { role: "Paint", bitmap: "portBits", pattern: "pnPat" } },

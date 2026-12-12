@@ -23,6 +23,9 @@
 [data-mac-laboratory] [data-code-panel] .basic-controls { align-items: end; }
 [data-trap-details] td { white-space: normal; max-width: 0; background: #1c2e45; }
 [data-trap-details] .basic-readout, [data-mac-toolbox-history] td div { white-space: pre-wrap; }
+.mac-text-glyphs { font: 600 14px/1.5 var(--mono); }
+.mac-text-glyphs button.lab-memory-link { white-space: pre; min-width: 1ch; border-radius: 0; }
+.mac-text-glyphs button.lab-memory-link:is(:hover, :focus-visible) { color: #101c30; background: #ffce80; }
 [data-mac-laboratory] [data-workspace-panel="execution"] .basic-controls { align-items: center; margin: 0; }
 [data-mac-laboratory] .basic-controls [data-command][aria-pressed=false] { background: #101c30; color: var(--ink); }
 [data-mac-mfs] fieldset { border: 0; padding: 0; min-width: 0; }

@@ -200,7 +200,8 @@ keeps both readings with the text that was present at entry.
 Select the pointer to inspect the original buffer in **Memory** or the
 address beside **text** to jump to the first character. The lab previews
 up to 255 bytes from RAM as Mac Roman and shows control bytes in hex.
-The font determines which glyph appears on screen.
+Select a character to inspect its glyph. Compare [the fonts Finder uses](#which-font-draws-the-name)
+for the same text on the desktop and in a title bar.
 
 ### Toolbox results and output parameters
 
@@ -1148,6 +1149,57 @@ string, starting with its length. [Apple’s WindowRecord layout](https://vintag
    the same addresses in the same order. This time handle `$005FE4` leads to
    **System Disk** at `$00ED46`. The directory contains **System Folder** and
    **Empty Folder**.
+
+### Which font draws the name?
+
+The same eleven bytes spell **System Disk** under the icon and in the
+window title. The caller supplies the characters. QuickDraw gets the
+[text settings](https://puyoman.net/documentation/Inside_Macintosh.pdf#page=181)
+from the current GrafPort.
+
+| Field | Offset | Meaning |
+| --- | --- | --- |
+| `txFont` | +68 | A word naming the family. Zero selects the system font, Chicago here. One asks for the application font in `ApFontID` at `$0984`. |
+| `txFace` | +70 | A byte of style bits. Zero means plain. |
+| `txSize` | +74 | A word giving the size in points. Zero requests the system size of 12 points. |
+
+| Text style | Bit | Effect |
+| --- | --- | --- |
+| `bold` | 0 | Thicken the strokes. |
+| `italic` | 1 | Slant the letters. |
+| `underline` | 2 | Draw a line under the text. |
+| `outline` | 3 | Draw the outlines of the letters. |
+| `shadow` | 4 | Add a shadow. |
+| `condense` | 5 | Reduce the spacing. |
+| `extend` | 6 | Increase the spacing. |
+
+**Disassembly** and **Toolbox History** show the settings at entry to
+`_DrawString` and `_DrawText`. Select a character to inspect its base
+bitmap in **MFS disk**. The lab follows `SysMapHndl` at `$0A54` to the
+System resource map. The family name comes from `FONT` number
+`128 × family`. Adding the size gives the ID of an exact-size bitmap.
+The links cover those bitmaps on the mounted System disk. The inspector
+leaves scaling, font substitution and style effects to QuickDraw.
+
+| Finder draws | Call site | Font | Style | Base bitmap |
+| --- | --- | --- | --- | --- |
+| Apple glyph and menu titles | `$40C91C` | Chicago 12 | plain | `FONT` 12 |
+| Labels under disk, Trash and folder icons | `$40F7C8` | Geneva 9 | plain | `FONT` 393 |
+| System Disk and System Folder window titles | `$0114B2` | Chicago 12 | plain | `FONT` 12 |
+| Item and space counts in the window | `$009720` | Geneva 9 | bold | `FONT` 393 |
+
+| Laboratory stop | Code | Address | Instruction bytes | When | What to inspect |
+| --- | --- | --- | --- | --- | --- |
+| Draw a window title | RAM | `$0114B2` | `A8 84` | Finder | Select the S in System Disk. Compare its Chicago 12 glyph with the Geneva 9 S from Draw an icon label. |
+| Draw a window count | RAM | `$009720` | `A8 84` | Finder | The first count says 2 items. The bold bit is set. Select a letter to see the plain Geneva 9 bitmap that QuickDraw starts with. |
+
+From **Finder desktop**, run to **Draw a window title** and double-click
+System Disk. Compare its S with the S in the preceding `_DrawText` call
+in **Toolbox History**. The Chicago S advances the pen by seven dots.
+The Geneva S advances it by six. Run to **Draw a window count** three
+times. Finder reuses the buffer at `$0198CD` for all three counts.
+Choose any character in the first history entry to inspect the original
+byte even after the guest has replaced the text in Memory.
 
 ### Bringing a rear window forward and closing it
 

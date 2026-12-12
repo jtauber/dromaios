@@ -10,9 +10,36 @@ import type { Mac128kSession } from "../../../site/interactive/mac128k-session.j
 import { advance, bootToFinder, click, reach, verifyFindWindow } from "./mac-128k-lab.js";
 import { verifyFolderDrag } from "./mac-128k-finder-drag.js";
 import { macSession, originalFirmware, systemDisk, systemMedia } from "./mac-128k-session.js";
+import { compareResidentResource } from "../../../site/interactive/mac-resources.js";
+import { inspectMfs } from "../../../site/interactive/mfs.js";
+
+/** Compare the recorded request with the actual handle QuickDraw dereferences in the drawing loop. */
+function openFinderWindow(lab: Mac128kSession, volume: ReturnType<typeof inspectMfs>,
+  x: number, y: number, title: string, count: string) {
+  const observed = new Set<number>();
+  click(lab, x, y, 2);
+  advance(lab, 2_000_000, ({ before, after }) => {
+    if (before.physicalPc !== 0x40610a) return;
+    const entry = lab.calls.history.matching().filter(e => e.inline === 0xa884 || e.inline === 0xa885).at(-1)!;
+    const caller = entry.frame.call.caller & 0xffffff;
+    const [text, , font, size, style] = entry.arguments.slice(-5);
+    const id = caller === 0x114b2 ? 12 : 393;
+    const bitmap = compareResidentResource(lab.board!.ram, volume, "System", { type: "FONT", id })!;
+    assert.deepEqual([bitmap.handle, bitmap.master, bitmap.mismatch], [before.a2, after.a2, -1]);
+    assert.equal(text?.glyphs?.id, id);
+    assert.deepEqual([font?.value, size?.value], id === 12 ? ["Chicago", "12 pt (default)"] : ["Geneva", "9 pt"]);
+    assert.equal(style?.value, caller === 0x9720 ? "bold" : "plain");
+    if (text?.value === `“${caller === 0x9720 ? count : title}”`) observed.add(caller);
+  });
+  assert.deepEqual(observed, new Set([0x40f7c8, 0x114b2, 0x9720]), "icon label, title and first count");
+  const counts = lab.calls.history.matching(0xa884).filter(e => e.frame.call.caller === 0x9720).slice(-3);
+  assert.deepEqual(counts.map(e => e.arguments[1]?.slot), [0x198cd, 0x198cd, 0x198cd]);
+  assert.deepEqual(counts[0]!.arguments[1]?.glyphs?.bytes, new TextEncoder().encode(count));
+}
 
 test("Finder keyboard and mouse gestures from desktop and two-window checkpoints", systemMedia, async t => {
-  const lab = bootToFinder(await originalFirmware(), "system1.img", systemDisk());
+  const disk = systemDisk();
+  const lab = bootToFinder(await originalFirmware(), "system1.img", disk);
   advance(lab, 400_000);
   const desktop = lab.capture();
   await t.test("an idle poll returns false and a nullEvent through the original output pointer", () => {
@@ -84,8 +111,9 @@ test("Finder keyboard and mouse gestures from desktop and two-window checkpoints
   });
   lab.restore(desktop);
   assert.equal(lab.events.last, undefined);
-  click(lab, 471, 45, 2); advance(lab, 2_000_000);
-  click(lab, 46, 95, 2); advance(lab, 2_000_000);
+  const volume = inspectMfs(disk);
+  openFinderWindow(lab, volume, 471, 45, "System Disk", "2 items");
+  openFinderWindow(lab, volume, 46, 95, "System Folder", "6 items");
   const checkpoint = lab.capture();
   await t.test("a saved System Disk update stop catches delivery before Finder calls _BeginUpdate", () => {
     click(lab, 471, 45, 2);

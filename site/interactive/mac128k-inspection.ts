@@ -69,8 +69,9 @@ export const ramSignedWord = (board: Mac128k, a: number) => ramWord(board, a) <<
 export const ramLong = (board: Mac128k, a: number) => ramWord(board, a) * 65536 + ramWord(board, a + 2);
 export const ramPointer = (board: Mac128k, at: number) => ramLong(board, at) & 0xffffff;
 const macRoman = new TextDecoder("macintosh");
+export const decodeMacRoman = (bytes: Uint8Array) => macRoman.decode(bytes);
 export const ramText = (board: Mac128k, at: number, length: number) =>
-  macRoman.decode(Uint8Array.from({ length }, (_, i) => board.ram.read(at + i)));
+  decodeMacRoman(Uint8Array.from({ length }, (_, i) => board.ram.read(at + i)));
 
 /** Validate a whole object before inspecting the physical RAM behind its logical address. */
 export function macRamOffset(board: Mac128k, address: number, length: number, aligned = true): number | undefined {

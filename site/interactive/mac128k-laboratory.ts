@@ -83,6 +83,9 @@ function mount(root: HTMLElement): void {
     resource(key, handle) {
       workspace.show("mfs"); files.browseStackResource(key, handle);
     },
+    disk(location) {
+      workspace.show("mfs"); files.browseResource(location);
+    },
     drawing(rect, historical) {
       regions.selectDrawing(rect, historical); workspace.show("regions"); refreshRegions();
     },
@@ -144,7 +147,7 @@ function mount(root: HTMLElement): void {
   });
   resourceLink.onclick = () => {
     const resource = selectedStop().resource;
-    if (resource) { workspace.show("mfs"); files.browseResource(resource); }
+    if (resource) trapLinks.disk(resource);
   };
   const sound = createSampledMachineSound(root, macSoundSampleRate);
   const advance = (onRead?: DataReadObserver) => session.step(onRead, sound.observer);

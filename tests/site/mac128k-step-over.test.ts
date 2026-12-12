@@ -101,12 +101,56 @@ test("QuickDraw reads a Pascal string or a counted slice, including odd addresse
   }
 });
 
-test("DrawText history saves the selected bytes and both pen positions even if the buffer is reused", () => {
+function installGeneva(words: ReturnType<typeof machine>["words"]) {
+  words(0xad8, 0x0653, 0x7973, 0x7465, 0x6d00); // SysResName = System
+  words(0xa54, 0, 0x4ff8, 2); // SysMapHndl, SysMap
+  words(0x4ff8, 0x2000, 0x5000);
+  words(0x5000 + 12, 0, 70, 0, 0, 2, 0, 28, 62);
+  words(0x5000 + 28, 0, 0x464f, 0x4e54, 1, 10); // FONT, two references
+  words(0x5000 + 38, 384, 0);
+  words(0x5000 + 50, 393, 0xffff);
+  words(0x5000 + 62, 0x0647, 0x656e, 0x6576, 0x6100); // Geneva
+}
+
+test("QuickDraw resolves the application font, Mac Roman bytes and style bits without assuming an exact size exists", () => {
+  const { board, words } = machine(0x1000, 0x2000);
+  installGeneva(words);
+  words(0x2000, 0, 0x2004, 0, 0x3000);
+  words(0x984, 3); // ApFontID
+  words(0x3044, 1, 0x05ff, 1, 9); // bold + underline, nonzero padding
+  words(0x1000, 0, 0x4000);
+  words(0x4000, 0x038e, 0x1420);
+  const read = () => inspectMacTrapArguments(board, 0xa884, 0x1000, catalogue);
+  const before = board.snapshot(), args = read();
+  assert.deepEqual(board.snapshot(), before);
+  assert.deepEqual(args.slice(-3), [
+    { name: "font", slot: 0x3044, value: "Geneva (application)" },
+    { name: "size", slot: 0x304a, value: "9 pt" },
+    { name: "style", slot: 0x3046, value: "bold + underline" },
+  ]);
+  assert.equal(args[1]?.value, "“é⟨$14⟩ ”");
+  assert.deepEqual(args[1]?.glyphs, { file: "System", id: 393, bytes: Uint8Array.of(0x8e, 0x14, 32), truncated: false });
+  words(0x304a, 0);
+  assert.equal(read().at(-2)?.value, "12 pt (default)");
+  assert.equal(read()[1]?.glyphs, undefined, "do not substitute an available bitmap at another size");
+  words(0x304a, 9);
+  words(0x5000 + 26, 0xffff); // Malformed name list
+  assert.equal(read()[1]?.glyphs, undefined);
+  assert.equal(read()[1]?.value, "“é⟨$14⟩ ”");
+  words(0xa54, 0x009f, 0xfff8); // SCC control port
+  assert.equal(read()[1]?.glyphs, undefined);
+  words(0x2004, 1, 0xffc0); // The pen fits but the text settings cross the RAM boundary.
+  assert.deepEqual(read().at(-1), { name: "font", value: "unavailable" });
+});
+
+test("DrawText history keeps the text, font, style and both pen positions across buffer and port reuse", () => {
   const { board, words, calls } = machine(0x1000, 0x2000);
   const step = () => calls.observe(board, stepMac128k(board), false, catalogue);
   words(0x904, 0xffff, 0xffff); // Startup has a live A5 before it has a saved application A5.
   words(0x2000, 0, 0x2004, 0, 0x3000);
   words(0x3030, -3, 42);
+  installGeneva(words);
+  words(0x3044, 3, 0x0100, 1, 9);
   words(0x200, 0xa885, 0x4e71);
   words(0x28, 0, 0x300);
   words(0x300, 0x508f, 0x5c8f, 0x4ef8, 0x0202); // Drop exception frame and eight argument bytes.
@@ -117,12 +161,19 @@ test("DrawText history saves the selected bytes and both pen positions even if t
   words(0x1000, 0, 0, 0, 0);
   words(0x4000, 0, 0, 0);
   words(0x3030, -3, 65);
+  words(0x3044, 0, 0, 1, 0);
+  words(0xa54, 0, 0);
   step(); step(); step();
   const entry = calls.history.matching(0xa885)[0]!;
   assert.equal(entry.frame.status, "returned");
-  assert.deepEqual(entry.arguments.slice(-2), [
-    { name: "text", value: "“File”", slot: 0x4001 },
+  assert.deepEqual(entry.arguments.slice(3), [
+    { name: "text", value: "“File”", slot: 0x4001, glyphs: {
+      file: "System", id: 393, bytes: Uint8Array.of(0x46, 0x69, 0x6c, 0x65), truncated: false,
+    } },
     { name: "pnLoc before", value: "(42,-3)", slot: 0x3030 },
+    { name: "font", value: "Geneva", slot: 0x3044 },
+    { name: "size", value: "9 pt", slot: 0x304a },
+    { name: "style", value: "bold", slot: 0x3046 },
   ]);
   assert.deepEqual(entry.result, [{ name: "pnLoc after", value: "(65,-3)", slot: 0x3030 }]);
   const call = saved.frames[0]!.call;

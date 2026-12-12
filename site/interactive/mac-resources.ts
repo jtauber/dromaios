@@ -19,60 +19,68 @@ export interface MacResource {
   readonly payloadOffset: number;
   readonly payload: Uint8Array;
 }
-interface ResourceType {
+interface ResourceType<T> {
   readonly typeOffset: number;
-  readonly resources: Map<number, MacResource>;
+  readonly resources: Map<number, T>;
 }
 
-export function inspectMacResources(fork: Uint8Array): Map<string, ResourceType> {
-  const view = new DataView(fork.buffer, fork.byteOffset, fork.byteLength);
-  const word = (at: number) => view.getUint16(at);
-  const long = (at: number) => view.getUint32(at);
-  const count = (at: number) => (word(at) + 1) & 0xffff; // Stored as count minus one, including empty lists.
-  function within(start: number, length: number, first: number, end: number, what: string): void {
-    if (start < first || start + length > end) throw new RangeError(`Invalid resource fork ${what}.`);
-  }
+function within(start: number, length: number, first: number, end: number, what: string): void {
+  if (start < first || start + length > end) throw new RangeError(`Invalid resource fork ${what}.`);
+}
 
+export function inspectMacResources(fork: Uint8Array) {
+  const view = new DataView(fork.buffer, fork.byteOffset, fork.byteLength);
+  const long = (at: number) => view.getUint32(at);
   within(0, 16, 0, fork.length, "header");
   const data = long(0), map = long(4), dataSize = long(8), mapSize = long(12);
   within(data, dataSize, 16, fork.length, "data area");
   within(map, mapSize, 16, fork.length, "map");
   if (dataSize && data < map + mapSize && map < data + dataSize) throw new Error("Overlapping resource data and map.");
+  return resourceMap(fork, map, mapSize, (ref, name): MacResource => {
+    // The reference packs attributes above a 24-bit offset to the resource's length prefix.
+    const prefix = data + (long(ref + 4) & 0xffffff);
+    within(prefix, 4, data, data + dataSize, "length prefix");
+    const size = long(prefix), payloadOffset = prefix + 4;
+    within(payloadOffset, size, data, data + dataSize, "payload");
+    return { name, referenceOffset: ref, payloadOffset, payload: fork.subarray(payloadOffset, payloadOffset + size) };
+  });
+}
+
+/** The live map has the same type, ID and name lists as the fork, but no adjacent payloads. */
+function resourceMap<T>(bytes: Uint8Array, map: number, mapSize: number, entry: (ref: number, name?: string) => T) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const word = (at: number) => view.getUint16(at);
+  const count = (at: number) => (word(at) + 1) & 0xffff; // Stored as count minus one, including empty lists.
   within(map, 28, map, map + mapSize, "map header");
   const types = map + word(map + 24), names = map + word(map + 26);
   within(names, 0, map + 28, map + mapSize, "name list");
   within(types, 2, map + 28, names, "type list");
   const typeCount = count(types), references = types + 2 + typeCount * 8;
   within(types + 2, typeCount * 8, types + 2, names, "type entries");
-  const result = new Map<string, ResourceType>(), decoder = new TextDecoder("macintosh");
+  const result = new Map<string, ResourceType<T>>(), decoder = new TextDecoder("macintosh");
   let remainingReferences = Math.floor((names - references) / 12);
   for (let i = 0; i < typeCount; i++) {
     const at = types + 2 + 8 * i;
-    const type = decoder.decode(fork.subarray(at, at + 4));
+    const type = decoder.decode(bytes.subarray(at, at + 4));
     if (result.has(type)) throw new Error("Duplicate resource type.");
     const entries = types + word(at + 6), n = count(at + 4);
     within(entries, n * 12, references, names, "reference list");
     remainingReferences -= n;
     if (remainingReferences < 0) throw new Error("Too many references for the resource map.");
-    const resources = new Map<number, MacResource>();
+    const resources = new Map<number, T>();
     for (let j = 0; j < n; j++) {
       const ref = entries + j * 12, id = view.getInt16(ref);
       if (resources.has(id)) throw new Error("Duplicate ID within a resource type.");
-      // The reference packs attributes above a 24-bit offset to the resource's length prefix.
-      const prefix = data + (long(ref + 4) & 0xffffff);
-      within(prefix, 4, data, data + dataSize, "length prefix");
-      const size = long(prefix), payloadOffset = prefix + 4;
-      within(payloadOffset, size, data, data + dataSize, "payload");
       const nameOffset = word(ref + 2);
       let name: string | undefined;
       if (nameOffset !== 0xffff) {
         const start = names + nameOffset;
         within(start, 1, names, map + mapSize, "name length");
-        const length = fork[start]!;
+        const length = bytes[start]!;
         within(start + 1, length, names, map + mapSize, "name");
-        name = decoder.decode(fork.subarray(start + 1, start + 1 + length));
+        name = decoder.decode(bytes.subarray(start + 1, start + 1 + length));
       }
-      resources.set(id, { name, referenceOffset: ref, payloadOffset, payload: fork.subarray(payloadOffset, payloadOffset + size) });
+      resources.set(id, entry(ref, name));
     }
     result.set(type, { typeOffset: at, resources });
   }
@@ -92,6 +100,23 @@ function resourceMemory(ram: MacStack["ram"]) {
   const long = (at: number) => word(at) * 65536 + word(at + 2);
   const pointer = (at: number) => long(at) & 0xffffff;
   return { word, long, pointer };
+}
+
+/** Read the guest's System map at call time. A font can be named before its bitmap is loaded. */
+export function systemFontNames(ram: MacStack["ram"]): ReadonlyMap<number, string | undefined> | undefined {
+  const { word, long, pointer } = resourceMemory(ram);
+  try {
+    const handle = pointer(0x0a54); // SysMapHndl
+    const map = handle && pointer(handle);
+    if (!map || word(map + 20) !== word(0x0a58)) return;
+    const length = long(map + 12);
+    if (length < 28 || map + length > ram.size) return;
+    const bytes = Uint8Array.from({ length }, (_, i) => ram.read(map + i));
+    return resourceMap(bytes, 0, length, (_, name) => name).get("FONT")?.resources;
+  } catch {
+    // Startup and map changes can leave only part of the list readable.
+    return;
+  }
 }
 
 function stackHandle({ ram, address }: MacStack, capturedHandle?: number): number {

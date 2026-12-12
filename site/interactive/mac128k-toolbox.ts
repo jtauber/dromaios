@@ -4,7 +4,7 @@ import type { DebugLocation } from "./instruction-debugger.js";
 import type { MacCall } from "./mac128k-call-stack.js";
 import type { MacResourceKey } from "./mac-resources.js";
 import {
-  macBitmap, macBitPreview, macDrawingPort, macDrawingText,
+  macBitmap, macBitPreview, macDrawingFont, macDrawingPort, macDrawingText, macGlyphLabels,
   type MacBitmap, type MacBitPreview, type MacDrawingRect, type MacTextLayout,
 } from "./mac128k-quickdraw.js";
 import {
@@ -73,6 +73,7 @@ export interface TrapReading {
   target?: number;
   windowTitle?: string;
   resource?: MacResourceKey;
+  glyphs?: { file: string; id: number; bytes: Uint8Array; truncated: boolean };
   bitmap?: MacBitmap;
   baseTarget?: number;
   preview?: MacBitPreview;
@@ -113,20 +114,22 @@ function bitmapAt(board: Mac128k, name: string, address: number, slot: number): 
     preview: base ? macBitPreview(board, base, rowBytes, right - left, bottom - top) : undefined };
 }
 
-function penAt(board: Mac128k, when: "before" | "after"): TrapReading {
-  // The ROM can draw before startup has set CurA5.
-  const port = macDrawingPort(board, board.cpu.snapshot().a5), name = "pnLoc " + when;
+function penAt(board: Mac128k, port: number | undefined, when: "before" | "after"): TrapReading {
+  const name = "pnLoc " + when;
   if (port === undefined || port + 52 > board.ram.size) return { name, value: "unavailable" };
   const slot = port + 48, { x, y } = macPoint(board, slot);
   return { name, slot, value: `(${x},${y})` };
 }
 
-function textAt(board: Mac128k, stack: number, layout: MacTextLayout): TrapReading {
+function textAt(board: Mac128k, stack: number, layout: MacTextLayout, font?: { file: string; id: number }): TrapReading {
   const source = macDrawingText(board, stack, layout);
   if (!source) return { name: "text", value: "unavailable" };
-  const { start, count, text } = source;
-  const visible = text.replace(/[\x00-\x1f\x7f]/g, c => `⟨$${hex(c.charCodeAt(0), 2)}⟩`);
-  return { name: "text", slot: count ? start : undefined, value: `“${visible}”` + (text.length < count ? "…" : "") };
+  const { start, count, bytes } = source;
+  const truncated = bytes.length < count;
+  const value = `“${macGlyphLabels(bytes).join("")}”` + (truncated ? "…" : "");
+  const reading: TrapReading = { name: "text", slot: count ? start : undefined, value };
+  if (font && count) reading.glyphs = { ...font, bytes, truncated };
+  return reading;
 }
 
 export function inspectMacTrapArguments(board: Mac128k, opcode: number, sp: number,
@@ -200,7 +203,14 @@ export function inspectMacTrapArguments(board: Mac128k, opcode: number, sp: numb
     }
   }
   const text = catalogue.text.get(inline);
-  if (text) readings.push(textAt(board, base, text), penAt(board, "before"));
+  if (text) {
+    // The ROM can draw before startup has set CurA5.
+    const port = macDrawingPort(board, board.cpu.snapshot().a5);
+    const settings = port === undefined ? undefined : macDrawingFont(board, port, text.styles);
+    readings.push(textAt(board, base, text, settings?.bitmap), penAt(board, port, "before"));
+    if (settings) readings.push(settings.font, settings.size, settings.style);
+    else readings.push({ name: "font", value: "unavailable" });
+  }
   return readings;
 }
 
@@ -257,7 +267,8 @@ function inspectResourceHandle(board: Mac128k, name: string, slot: number, resou
 export function inspectMacTrapReturn(board: Mac128k, call: MacCall, sp: number, catalogue: MacToolboxCatalogue): TrapReading[] {
   if (call.trapOpcode === undefined) return [];
   const inline = macInlineTrap(call.trapOpcode), text = catalogue.text.get(inline);
-  if (text) return sp === ((call.stack + text.stackBytes) >>> 0) ? [penAt(board, "after")] : [];
+  if (text) return sp === ((call.stack + text.stackBytes) >>> 0)
+    ? [penAt(board, macDrawingPort(board, board.cpu.snapshot().a5), "after")] : [];
   const layout = catalogue.returns.get(inline);
   if (!layout || sp !== ((call.stack + layout.result.offset) >>> 0)) return [];
   const { name, result, output } = layout;

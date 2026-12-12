@@ -2,16 +2,17 @@ import type { Mac128k } from "../../src/machines/68000/mac-128k/board.js";
 import { hex } from "./hex.js";
 import { macCallLabel } from "./mac128k-call-stack.js";
 import { inspectMacWindows, macWindowLabel } from "./mac128k-inspection.js";
-import type { MacBitPreview, MacDrawingRect } from "./mac128k-quickdraw.js";
+import { macGlyphLabels, type MacBitPreview, type MacDrawingRect } from "./mac128k-quickdraw.js";
 import type { MacToolboxHistory } from "./mac128k-toolbox-history.js";
 import type { MacToolboxTrap, TrapReading } from "./mac128k-toolbox.js";
-import type { MacResourceKey } from "./mac-resources.js";
+import type { MacResourceKey, MacResourceLocation } from "./mac-resources.js";
 import { memoryLink } from "./memory-link.js";
 
 export interface TrapLinks {
   ram(address: number): void;
   window(record: number): void;
   resource(key: MacResourceKey, capturedHandle?: number): void;
+  disk(location: MacResourceLocation): void;
   drawing(rect: MacDrawingRect, historical: boolean): void;
 }
 
@@ -20,6 +21,32 @@ function link(text: string, open: () => void): HTMLButtonElement {
   button.type = "button"; button.className = "lab-memory-link";
   button.textContent = text; button.onclick = open;
   return button;
+}
+
+function glyphLinks({ file, id, bytes }: NonNullable<TrapReading["glyphs"]>, links: TrapLinks): HTMLElement {
+  const text = document.createElement("span");
+  text.className = "mac-text-glyphs";
+  text.setAttribute("role", "toolbar");
+  text.setAttribute("aria-label", `Glyphs in ${file} / FONT ${id}. Use left and right arrows to choose a character.`);
+  for (const [i, label] of macGlyphLabels(bytes).entries()) {
+    const glyph = bytes[i]!;
+    const button = link(label, () => links.disk({ file, type: "FONT", id, offset: 0, glyph }));
+    button.title = `Inspect ${glyph === 32 ? "space" : label} ($${hex(glyph, 2)}) in ${file} / FONT ${id}`;
+    button.setAttribute("aria-label", button.title);
+    button.tabIndex = i === 0 ? 0 : -1;
+    text.append(button);
+  }
+  // Keep even a 255-byte preview to a single tab stop.
+  text.onkeydown = event => {
+    if (!(event.target instanceof HTMLButtonElement)) return;
+    const next = event.key === "ArrowRight" ? event.target.nextElementSibling
+      : event.key === "ArrowLeft" ? event.target.previousElementSibling : null;
+    if (!(next instanceof HTMLButtonElement)) return;
+    event.preventDefault();
+    text.querySelector<HTMLButtonElement>('[tabindex="0"]')!.tabIndex = -1;
+    next.tabIndex = 0; next.focus();
+  };
+  return text;
 }
 
 function bitPreview(name: string, { width, height, bytes }: MacBitPreview): HTMLCanvasElement {
@@ -45,16 +72,18 @@ export function showTrapReadings(container: HTMLElement, readings: readonly Trap
   container.replaceChildren();
   container.hidden = !readings.length;
   let inline = false;
-  for (const { name, value, slot, target, windowTitle, resource, bitmap, baseTarget, preview, drawing } of readings) {
+  for (const { name, value, slot, target, windowTitle, resource, glyphs, bitmap, baseTarget, preview, drawing } of readings) {
     const line = bitmap || drawing || preview ? document.createElement("span") : container;
     if (line !== container) {
       const row = document.createElement("span");
       row.className = "mac-drawing-argument";
       if (preview) row.append(bitPreview(name, preview));
       row.append(line); container.append(row);
-    } else if (inline) line.append(" · ");
+    } else if (inline) line.append(name === "font" ? "\n" : " · ");
     inline = line === container;
-    line.append(name + " = ", target === undefined ? value : memoryLink(target, links.ram, value));
+    line.append(name + " = ");
+    if (glyphs && diskAvailable) line.append("“", glyphLinks(glyphs, links), glyphs.truncated ? "”…" : "”");
+    else line.append(target === undefined ? value : memoryLink(target, links.ram, value));
     if (bitmap) {
       const address = "$" + hex(bitmap.base, 6);
       line.append(" · base ", baseTarget === undefined ? address : memoryLink(baseTarget, links.ram, address));
@@ -116,7 +145,7 @@ export function macToolboxHistoryView(panel: HTMLElement, traps: readonly MacToo
       const destination = "$" + hex(call.returnPc & 0xffffff, 6);
       source.append(frame.status === "returned" ? " → " + destination : frame.status === "active" ? " · Active" : " · Return lost");
       const args = document.createElement("div"), result = document.createElement("div");
-      showTrapReadings(args, entry.arguments, links, false, current);
+      showTrapReadings(args, entry.arguments, links, diskAvailable, current);
       showTrapReadings(result, entry.result, links, diskAvailable, current);
       details.append(args, result);
     }

@@ -70,7 +70,8 @@ export function macDisassembly(panel: HTMLElement, names: readonly (string | nul
   const stack = panel.querySelector<HTMLElement>("[data-stack-top]")!;
   const keyMap = panel.querySelector<HTMLElement>("[data-key-map]")!;
   const windowList = panel.querySelector<HTMLElement>("[data-window-list]")!;
-  function render(board: Mac128k, row: DisassemblyRow, kind: "executed" | "current" | "ahead", cpu?: Cpu68000Snapshot): HTMLTableRowElement {
+  function render(board: Mac128k, row: DisassemblyRow, kind: "executed" | "current" | "ahead", cpu?: Cpu68000Snapshot,
+    diskAvailable = false): HTMLTableRowElement {
     const tr = document.createElement("tr");
     tr.className = "is-" + kind;
     tr.insertCell().textContent = kind === "current" ? "→" : kind === "executed" ? "·" : "";
@@ -83,7 +84,7 @@ export function macDisassembly(panel: HTMLElement, names: readonly (string | nul
     const opcode = row.complete && high !== undefined && low !== undefined ? (high << 8) | low : undefined;
     tr.insertCell().textContent = (opcode === undefined ? undefined : toolbox.labels.get(opcode)) ?? row.assembly;
     if (kind === "current" && cpu) {
-      showTrapReadings(argumentsLine, opcode === undefined ? [] : inspectMacTrapArguments(board, opcode, cpu.a7, toolbox), links);
+      showTrapReadings(argumentsLine, opcode === undefined ? [] : inspectMacTrapArguments(board, opcode, cpu.a7, toolbox), links, diskAvailable);
     }
     return tr;
   }
@@ -95,7 +96,7 @@ export function macDisassembly(panel: HTMLElement, names: readonly (string | nul
     const read = (a: number) => readMacStorage(board, a);
     for (let i = 0, address = cpu.pc; i < 7; i++) {
       const row = decode68000(read, address, names);
-      rows.push(i === 0 ? render(board, row, "current", cpu) : render(board, row, "ahead"));
+      rows.push(i === 0 ? render(board, row, "current", cpu, diskAvailable) : render(board, row, "ahead"));
       if (i === 0) {
         details.hidden = argumentsLine.hidden && resultLine.hidden;
         rows.push(details);

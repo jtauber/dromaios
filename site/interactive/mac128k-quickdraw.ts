@@ -1,5 +1,7 @@
 import type { Mac128k } from "../../src/machines/68000/mac-128k/board.js";
-import { macRamOffset, macRect, ramPointer, ramSignedWord, ramText, ramWord, type MacRect } from "./mac128k-inspection.js";
+import { hex } from "./hex.js";
+import { systemFontNames } from "./mac-resources.js";
+import { decodeMacRoman, macRamOffset, macRect, ramPointer, ramSignedWord, ramText, ramWord, type MacRect } from "./mac128k-inspection.js";
 import type { MacPoint } from "./mac128k-pointer.js";
 
 /** At a QuickDraw call A5 addresses the globals. Elsewhere A5 may be scratch, so use CurA5. */
@@ -20,6 +22,37 @@ export interface MacTextLayout {
   readonly pointer: number;
   readonly range?: { readonly firstByte: number; readonly byteCount: number };
   readonly stackBytes: number;
+  readonly styles: readonly string[];
+}
+
+/** Sample the request before the caller can reuse the GrafPort. Styles modify a base bitmap. */
+export function macDrawingFont(board: Mac128k, port: number, styles: readonly string[]) {
+  if (port + 76 > board.ram.size) return;
+  const font = ramSignedWord(board, port + 68), face = board.ram.read(port + 70), size = ramSignedWord(board, port + 74);
+  const family = font === 1 ? ramSignedWord(board, 0x984) : font; // ApFontID
+  const points = size || 12;
+  const fonts = systemFontNames(board.ram);
+  const name = fonts?.get(family * 128) || `Family ${family}`;
+  const active = styles.filter((_, bit) => face & (1 << bit));
+  if (face & 0x80) active.push("$80");
+  const id = family * 128 + points;
+  const length = board.ram.read(0xad8); // SysResName is a Str19.
+  const bitmap = points > 0 && points <= 127 && fonts?.has(id) && length > 0 && length <= 19
+    ? { file: ramText(board, 0xad9, length), id } : undefined;
+  return {
+    font: { name: "font", slot: port + 68, value: font === 1 ? `${name} (application)` : name },
+    size: { name: "size", slot: port + 74, value: `${points} pt${size ? "" : " (default)"}` },
+    style: { name: "style", slot: port + 70, value: active.join(" + ") || "plain" },
+    bitmap,
+  };
+}
+
+/** Each displayed character, including a quoted control byte, is one original FONT index. */
+export function macGlyphLabels(bytes: Uint8Array): string[] {
+  return Array.from(decodeMacRoman(bytes), (char, i) => {
+    const code = bytes[i]!;
+    return code < 32 || code === 127 ? `⟨$${hex(code, 2)}⟩` : char;
+  });
 }
 
 export function macDrawingText(board: Mac128k, stack: number, layout: MacTextLayout) {
@@ -35,7 +68,8 @@ export function macDrawingText(board: Mac128k, stack: number, layout: MacTextLay
   const start = buffer + first;
   if (first < 0 || count < 0 || start + count > board.ram.size) return;
   // Keep history bounded even for large DrawText buffers.
-  return { start, count, text: ramText(board, start, Math.min(count, 255)) };
+  const bytes = Uint8Array.from({ length: Math.min(count, 255) }, (_, i) => board.ram.read(start + i));
+  return { start, count, bytes };
 }
 
 export interface MacBitmap {

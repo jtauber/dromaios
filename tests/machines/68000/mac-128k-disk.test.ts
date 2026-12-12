@@ -612,8 +612,12 @@ function verifyQuickDrawText({ machine, until, step, word }: BootSession, text: 
   x: number, y: number, endX: number, dots: number, trace?: () => void) {
   const { pc, a7 } = machine.cpu.snapshot();
   const args = inspectMacTrapArguments(machine, word(pc), a7, finderToolbox);
-  assert.deepEqual(args.at(-2), { name: "text", value: `“${text}”`, slot: address });
-  assert.equal(args.at(-1)?.value, `(${x},${y})`);
+  const [string, position, font, size, style] = args.slice(-5);
+  const icon = pc === 0x40f7c8;
+  assert.deepEqual([string?.value, string?.slot, position?.value], [`“${text}”`, address, `(${x},${y})`]);
+  assert.deepEqual([font?.value, size?.value, style?.value], icon ? ["Geneva", "9 pt", "plain"] : ["Chicago", "12 pt (default)", "plain"]);
+  const bytes = text === "⟨$14⟩" ? Uint8Array.of(0x14) : new TextEncoder().encode(text);
+  assert.deepEqual(string?.glyphs, { file: "System", id: icon ? 393 : 12, bytes, truncated: false });
   const before = renderMac128kScreen(machine);
   const call = macCall(machine, step(), false);
   assert.ok(call && call !== "unreadable");
@@ -621,7 +625,7 @@ function verifyQuickDrawText({ machine, until, step, word }: BootSession, text: 
   until(pc + 2);
   const [pen] = inspectMacTrapReturn(machine, call, machine.cpu.snapshot().a7, finderToolbox);
   assert.equal(pen?.value, `(${endX},${y})`);
-  assert.equal(pen?.slot, args.at(-1)?.slot);
+  assert.equal(pen?.slot, position?.slot);
   const after = renderMac128kScreen(machine);
   let changed = 0;
   for (let i = 0; i < after.length; i++) {

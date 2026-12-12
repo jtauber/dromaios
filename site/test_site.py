@@ -91,13 +91,15 @@ class PublishingTests(unittest.TestCase):
     def test_quickdraw_text_sources_resolve_to_stack_slots(self):
         source = MAC128K.read_text()
         traps = {trap["opcode"]: trap for trap in mac_toolbox_traps(source)}
-        self.assertEqual(traps[0xA884]["text"], dict(pointer=0, stackBytes=4))
-        self.assertEqual(traps[0xA885]["text"], dict(pointer=4, stackBytes=8, range=dict(firstByte=2, byteCount=0)))
+        styles = ["bold", "italic", "underline", "outline", "shadow", "condense", "extend"]
+        self.assertEqual(traps[0xA884]["text"], dict(pointer=0, stackBytes=4, styles=styles))
+        self.assertEqual(traps[0xA885]["text"], dict(pointer=4, stackBytes=8, styles=styles, range=dict(firstByte=2, byteCount=0)))
         for field, invalid in [("`s` | 1 | length byte", "`missing` | 1 | length byte"),
                                ("`textBuf` | `firstByte`", "`byteCount` | `firstByte`"),
                                ("`firstByte` | `byteCount`", "`firstByte` | `firstByte`"),
                                ("`firstByte` | +2 | signed word", "`firstByte` | +2 | hex word"),
-                               ("`textBuf` | +4", "`textBuf` | +6")]:
+                               ("`textBuf` | +4", "`textBuf` | +6"),
+                               ("`bold` | 0", "`bold` | 7"), ("`italic` | 1", "`italic` | 0")]:
             with self.subTest(field=field), self.assertRaises(ValueError):
                 mac_toolbox_traps(source.replace(field, invalid))
 
@@ -130,6 +132,8 @@ class PublishingTests(unittest.TestCase):
             ("Paint the top of the desktop", "rom", 0x40BC76, [0xA8, 0xA2], "Finder"),
             ("Draw a menu title", "rom", 0x40C91C, [0xA8, 0x84], "Finder"),
             ("Draw an icon label", "rom", 0x40F7C8, [0xA8, 0x85], "Finder"),
+            ("Draw a window title", "ram", 0x0114B2, [0xA8, 0x84], "Finder"),
+            ("Draw a window count", "ram", 0x009720, [0xA8, 0x84], "Finder"),
             ("Copy the icon bits", "ram", 0x00CD82, [0xA8, 0xEC], "Finder"),
             ("Read the close-box result", "ram", 0x0066EC, [0x10, 0x1F], "Finder"),
             ("Look up a startup resource", "ram", 0x01026E, [0xA9, 0xA0], None),
