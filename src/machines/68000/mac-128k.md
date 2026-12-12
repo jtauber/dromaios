@@ -59,6 +59,23 @@ the following word. Finder calls a short assembly stub with `JSR`.
 Its `_GetNextEvent $AD70 (auto-pop)` returns to the address that `JSR`
 pushed. Both panels show the word the guest actually executed.
 
+The stack offsets below start at A7 for an inline call and at A7+4 for
+an auto-pop call. The extra four bytes hold the stub's return address.
+Pascal pushes arguments in declaration order, so the last argument sits
+at offset +0 when the trap executes.
+
+| Toolbox trap | Argument | Stack offset | Representation |
+| --- | --- | --- | --- |
+| `_SysBeep` | `duration` | +0 | signed word in ticks |
+| `_GetNextEvent` | `eventMask` | +4 | hex word |
+| `_GetNextEvent` | `theEvent` | +0 | EventRecord pointer |
+
+The mask selects the event kinds Finder is willing to receive. The
+pointer names the 16-byte buffer the caller supplies for the result.
+At the trap, Disassembly links each argument to its stack slot in Memory
+and the pointer to the buffer. After the call, **Delivered event** shows
+the record the ROM filled.
+
 In Disassembly, choose a routine under **Stop on this Toolbox trap** and
 choose **Run**. Execution pauses at the caller with the trap word still
 at the program counter. Either form of the routine triggers the same stop.
@@ -638,13 +655,25 @@ delivered event even when an idle poll has overwritten the bytes in RAM.
 
 ### Follow the click into Finder
 
-To inspect an event poll, select **_GetNextEvent** under **Stop on this
-Toolbox trap**, restore **Finder desktop**, and choose **Run**.
-Disassembly shows `_GetNextEvent $AD70 (auto-pop)`
-at `$00DCFC`. Choose **Step** to enter the dispatcher, then select that
-trap in **Call Stack** and choose **Step out**. Finder resumes at
-`$006570`, where `MOVE.B (A7)+,D7` reads the Boolean result. Switch
-the trap stop to **Off** before following the mouse click.
+Restore **Finder desktop** with the trap stop **Off**. Choose **Post
+mouse event**, select **Run to stop**, and click System Disk once at
+(471,45). Run from there to **Read queued event** and check the queue
+tail for mouseDown. The first stop matters because the ROM also reaches
+`$400CA4` on vertical blanks with no button change.
+
+Select **_GetNextEvent** under **Stop on this Toolbox trap** and choose
+**Run**. At `$00DCFC`, Disassembly shows
+`_GetNextEvent $AD70 (auto-pop)`. The return address occupies (A7).
+The pointer at A7+4 names EventRecord `$019B66`, and the mask at A7+8
+is `$FFFF` (all events). Open the record in Memory to follow the same
+buffer across the call.
+
+Choose **Step** to enter the dispatcher, then select that trap in **Call
+Stack** and choose **Step out**. Finder resumes at `$006570`, where
+`MOVE.B (A7)+,D7` is about to read the true result (`$01`). **Delivered
+event** links back to `$019B66`. Its first word is now `$0001`
+(mouseDown), and the words at +10 and +12 hold vertical 45 and horizontal
+471. Switch the trap stop to **Off** before the next trial.
 
 Restore **Finder desktop** before each trial. Select **Count the click**,
 choose **Run to stop**, and click System Disk once at (471,45). At
@@ -1055,7 +1084,8 @@ to the blank second page and click in the text area. Enable **Sound** in
 Execution. In Disassembly, select **_SysBeep** under **Stop on this
 Toolbox trap**, choose **Run**, and press H once. Note Pad stops at
 `$013C1C` before executing `_SysBeep $A9C8`. The word on the stack
-requests a ten-tick beep.
+requests a ten-tick beep. Disassembly shows **duration = 10 ticks**.
+Open its stack address in Memory to see the bytes `00 0A`.
 Release the key. Run to **Write a beep sample** and follow RAM $01FD00
 in Memory. Step to see the ROM write `$FA`. The next two stores put
 `$BD` and `$43` two bytes apart. The intervening bytes still control the drive.

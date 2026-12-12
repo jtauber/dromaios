@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { inspectMacWindows, macStorage } from "../../../site/interactive/mac128k-inspection.js";
 import { createInstructionDebugger } from "../../../site/interactive/instruction-debugger.js";
-import { macToolboxBreakpoint, macToolboxLabels } from "../../../site/interactive/mac128k-toolbox.js";
+import { macToolboxBreakpoint, macToolboxCatalogue } from "../../../site/interactive/mac128k-toolbox.js";
 import { createMacEventStops, macEventCondition } from "../../../site/interactive/mac128k-event-stops.js";
 import { queueMacButton } from "../../../site/interactive/mac128k-pointer.js";
 import type { Mac128kSession } from "../../../site/interactive/mac128k-session.js";
@@ -14,19 +14,24 @@ test("Finder keyboard and mouse gestures from desktop and two-window checkpoints
   const lab = bootToFinder(await originalFirmware(), "system1.img", systemDisk());
   advance(lab, 400_000);
   const desktop = lab.capture();
-  await t.test("the armed _GetNextEvent stop survives desktop restore and Step out returns to Finder", () => {
-    const toolbox = macToolboxLabels([[0xa970, "_GetNextEvent"]]);
+  await t.test("Finder passes a mask and EventRecord to _GetNextEvent and receives the System Disk click", () => {
+    const toolbox = macToolboxCatalogue([{ opcode: 0xa970, name: "_GetNextEvent" }]).labels;
     const breakpoint = macToolboxBreakpoint(0xa970, toolbox, () => lab.board!);
     lab.restore(desktop);
     const board = lab.board!, debug = createInstructionDebugger(100_000);
-    let cpu = board.cpu.snapshot();
+    click(lab, 471, 45);
+    reach(lab, 0x400ca2); // An idle vertical blank branches around _PostEvent to $400CA4.
+    let cpu = reach(lab, 0x400ca4); // Read queued event, after the ROM posts the press.
     const location = () => macStorage(cpu.pc, board.via.overlay());
     for (let i = 0; !debug.beforeStep(location, breakpoint); i++) {
       assert.ok(i < 100_000, "Finder must call _GetNextEvent");
       cpu = lab.step().after;
     }
     assert.deepEqual(debug.stop, { kind: "breakpoint", location: { space: "ram", address: 0xdcfc }, detail: "_GetNextEvent $AD70 (auto-pop)" });
-    assert.equal(macSession(board).long(cpu.a7), 0x6570);
+    const { word, long } = macSession(board);
+    const buffer = long(cpu.a7 + 4);
+    assert.deepEqual([long(cpu.a7), buffer, word(cpu.a7 + 8)], [0x6570, 0x19b66, 0xffff]);
+    assert.equal(buffer, cpu.a6 - 16);
     const record = lab.step(), frame = lab.calls.frames.at(-1)!;
     assert.deepEqual(record.instruction?.bytes, [0xad, 0x70]);
     assert.deepEqual([frame.call.trapOpcode, frame.call.entry, frame.call.returnPc], [0xad70, 0x401018, 0x6570]);
@@ -36,6 +41,10 @@ test("Finder keyboard and mouse gestures from desktop and two-window checkpoints
       cpu = lab.step().after; debug.observeBoundary();
     }
     assert.deepEqual([debug.stop?.kind, cpu.pc], ["out", 0x6570]);
+    assert.equal(board.ram.read(cpu.a7), 1, "the Pascal Boolean result is true");
+    assert.deepEqual([word(buffer), word(buffer + 10), word(buffer + 12)], [1, 45, 471]);
+    assert.deepEqual(lab.events.last, { address: buffer, returnPc: 0x6570, kind: 1, message: 0,
+      ticks: long(buffer + 6), x: 471, y: 45, modifiers: word(buffer + 14) });
     assert.deepEqual(lab.step().instruction?.bytes, [0x1e, 0x1f]);
   });
   lab.restore(desktop);

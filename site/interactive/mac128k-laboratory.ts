@@ -21,7 +21,7 @@ import { mountWorkspaceControls } from "./workspace/controls.js";
 import { createInstructionDebugger } from "./instruction-debugger.js";
 import { stepOverMac128k } from "./mac128k-step-over.js";
 import { macCallStackView } from "./mac128k-call-stack-view.js";
-import { macToolboxBreakpoint, macToolboxLabels } from "./mac128k-toolbox.js";
+import { macToolboxBreakpoint, macToolboxCatalogue, type MacToolboxTrap } from "./mac128k-toolbox.js";
 import { expand68000Names } from "./68000-disassembly.js";
 import { macDisassembly, macRegisters, macWindows } from "./mac128k-inspector-view.js";
 import { macEventView } from "./mac128k-event-view.js";
@@ -65,15 +65,15 @@ function mount(root: HTMLElement): void {
   const debug = createInstructionDebugger(), stops: MacLabStop[] = JSON.parse(at("mac-stops").textContent!);
   const showRegisters = macRegisters(at("register-panel"));
   const names = expand68000Names(JSON.parse(at("mac-opcodes").textContent!));
-  const trapEntries: [number, string][] = JSON.parse(at("mac-toolbox").textContent!);
-  const toolbox = macToolboxLabels(trapEntries);
+  const trapEntries: MacToolboxTrap[] = JSON.parse(at("mac-toolbox").textContent!);
+  const toolbox = macToolboxCatalogue(trapEntries);
   const trapStop = at<HTMLSelectElement>("trap-stop");
-  for (const [inline, name] of trapEntries) trapStop.add(new Option(name, String(inline)));
+  for (const { opcode, name } of trapEntries) trapStop.add(new Option(name, String(opcode)));
   let trapBreakpoint: ReturnType<typeof macToolboxBreakpoint> | undefined;
   trapStop.onchange = () => {
-    trapBreakpoint = trapStop.value ? macToolboxBreakpoint(Number(trapStop.value), toolbox, () => session.board!) : undefined;
+    trapBreakpoint = trapStop.value ? macToolboxBreakpoint(Number(trapStop.value), toolbox.labels, () => session.board!) : undefined;
   };
-  const showCode = macDisassembly(at("code-panel"), names, stops, toolbox);
+  const showCode = macDisassembly(at("code-panel"), names, stops, toolbox, browseRam);
   const raster = at("raster");
   const chooseStop = at<HTMLSelectElement>("rom-stop"), runTo = button("run-to");
   const selectedStop = () => stops[chooseStop.selectedIndex]!;
@@ -101,7 +101,7 @@ function mount(root: HTMLElement): void {
   chooseStop.onchange = showStopDescription;
   showStopDescription();
   const step = button("step"), over = button("over"), out = button("out");
-  const calls = macCallStackView(at("mac-calls"), toolbox);
+  const calls = macCallStackView(at("mac-calls"), toolbox.labels);
   button("show-calls").onclick = () => workspace.show("calls");
   let latest: ReturnType<Mac128kSession["step"]> | undefined;
   const currentCpu = () => latest?.after ?? session.board!.cpu.snapshot();
@@ -276,7 +276,7 @@ function mount(root: HTMLElement): void {
     intervals.begin("over"); execution.run(); canvas.focus({ preventScroll: true });
   };
   out.onclick = () => {
-    session.calls.stepOut(session.board!, debug, calls.selected!, toolbox);
+    session.calls.stepOut(session.board!, debug, calls.selected!, toolbox.labels);
     intervals.begin("out"); execution.run(); canvas.focus({ preventScroll: true });
   };
   runTo.onclick = () => {

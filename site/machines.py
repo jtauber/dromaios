@@ -28,15 +28,37 @@ def mac_toolbox_traps(source):
     if len(rows) < 3 or rows[:2] != ["", "| --- | --- | --- |"]:
         raise ValueError("The Toolbox trap catalogue needs a header and at least one entry.")
     traps = {}
+    opcodes = set()
     for row in rows[2:]:
         match = re.fullmatch(r"\| `(_[A-Za-z][A-Za-z0-9]*)` \| `\$(A[89AB][0-9A-F]{2})` \| ([^|]+) \|", row)
         if not match:
             raise ValueError(f"Invalid Toolbox trap or inline opcode: {row}")
         name, word = match[1], int(match[2], 16)
-        if word in traps or name in traps.values():
+        if word in opcodes or name in traps:
             raise ValueError(f"Duplicate Toolbox trap: {row}")
-        traps[word] = name
-    return list(traps.items())
+        traps[name] = dict(opcode=word, name=name, arguments=[])
+        opcodes.add(word)
+
+    header = "| Toolbox trap | Argument | Stack offset | Representation |"
+    if source.count(header) != 1:
+        raise ValueError("The Macintosh chapter needs one Toolbox argument table.")
+    rows = source.split(header)[1].split("\n\n", 1)[0].splitlines()
+    if len(rows) < 3 or rows[:2] != ["", "| --- | --- | --- | --- |"]:
+        raise ValueError("The Toolbox argument table needs a header and at least one argument.")
+    sizes = {"signed word in ticks": 2, "hex word": 2, "EventRecord pointer": 4}
+    for row in rows[2:]:
+        match = re.fullmatch(r"\| `(_\w+)` \| `([a-zA-Z]\w*)` \| \+(\d+) \| ([^|]+) \|", row)
+        if not match or match[1] not in traps or match[4] not in sizes:
+            raise ValueError(f"Invalid Toolbox argument: {row}")
+        trap, name, offset, representation = match.groups()
+        offset = int(offset)
+        args = traps[trap]["arguments"]
+        if offset % 2 or any(arg["name"] == name or (
+            offset < arg["offset"] + sizes[arg["representation"]] and arg["offset"] < offset + sizes[representation]
+        ) for arg in args):
+            raise ValueError(f"Duplicate, misaligned or overlapping Toolbox argument: {row}")
+        args.append(dict(name=name, offset=offset, representation=representation))
+    return list(traps.values())
 
 
 def mac_lab_stops(source):

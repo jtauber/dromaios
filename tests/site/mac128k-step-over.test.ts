@@ -6,7 +6,7 @@ import { createInstructionDebugger } from "../../site/interactive/instruction-de
 import { macStorage } from "../../site/interactive/mac128k-inspection.js";
 import { stepOverMac128k } from "../../site/interactive/mac128k-step-over.js";
 import { MacCallStack, macCallLabel } from "../../site/interactive/mac128k-call-stack.js";
-import { macToolboxBreakpoint, macToolboxLabels } from "../../site/interactive/mac128k-toolbox.js";
+import { inspectMacTrapArguments, macToolboxBreakpoint, macToolboxCatalogue } from "../../site/interactive/mac128k-toolbox.js";
 
 function machine(ssp = 0x1000) {
   const initial = create68000Mac128k({ firmware: null }).snapshot();
@@ -54,12 +54,36 @@ test("an inline Toolbox routine can consume its argument and jump back to the ca
   assert.equal(lab.board.cpu.snapshot().a7, 0x1002);
 });
 
+test("Toolbox arguments skip the auto-pop return PC and link only inspectable RAM", () => {
+  const { board, words } = machine();
+  const catalogue = macToolboxCatalogue([{ opcode: 0xa970, name: "_GetNextEvent", arguments: [
+    { name: "mask", offset: 4, representation: "hex word" },
+    { name: "event", offset: 0, representation: "EventRecord pointer" },
+  ] }]);
+  words(0x1000, 0x0000, 0x6570, 0xab02, 0x2000, 0x0002);
+  const expected = [{ name: "mask", value: "$0002", slot: 0x1008 },
+    { name: "event", value: "EventRecord $022000", slot: 0x1004, target: 0x2000 }];
+  assert.deepEqual(inspectMacTrapArguments(board, 0xad70, 0x1000, catalogue), expected);
+  assert.deepEqual(inspectMacTrapArguments(board, 0xa970, 0x21004, catalogue), expected);
+  assert.deepEqual(inspectMacTrapArguments(board, 0xa971, 0x1004, catalogue), []);
+  words(0x1004, 0, 0);
+  assert.deepEqual(inspectMacTrapArguments(board, 0xad70, 0x1000, catalogue)[1],
+    { name: "event", value: "NIL", slot: 0x1004 });
+  words(0x1004, 0x009f, 0xfff8); // SCC control port.
+  const before = board.snapshot();
+  assert.equal(inspectMacTrapArguments(board, 0xad70, 0x1000, catalogue)[1]?.target, undefined);
+  assert.deepEqual(inspectMacTrapArguments(board, 0xa970, 0x9ffff8, catalogue), [
+    { name: "mask", value: "unavailable" }, { name: "event", value: "unavailable" },
+  ]);
+  assert.deepEqual(board.snapshot(), before);
+});
+
 test("a Toolbox stop ignores operand bytes and Run crosses the hit to catch the other form", () => {
   const { board, words, debug, step } = machine();
   words(0x200, 0x303c, 0xa9c8, 0xa9c8, 0xadc8); // MOVE.W #$A9C8,D0, inline call, auto-pop call.
   words(0x28, 0, 0x300);
   words(0x300, 0x5c8f, 0x4ef8, 0x0206); // Discard the Line-A frame and jump to the second call.
-  const labels = macToolboxLabels([[0xa9c8, "_SysBeep"]]);
+  const labels = macToolboxCatalogue([{ opcode: 0xa9c8, name: "_SysBeep" }]).labels;
   const breakpoint = macToolboxBreakpoint(0xa9c8, labels, () => board);
   const location = () => macStorage(board.cpu.snapshot().pc, board.via.overlay());
   for (const [pc, label, steps] of [[0x204, "_SysBeep $A9C8", 1], [0x206, "_SysBeep $ADC8 (auto-pop)", 3]] as const) {
@@ -131,7 +155,7 @@ test("a glue call and its auto-pop trap return together, and saved frame history
   words(0x28, 0, 0x300); words(0x300, 0x5c8f, 0x4e75);
   step(); step();
   const frames = [...calls.frames], saved = new MacCallStack(calls.snapshot());
-  const toolbox = macToolboxLabels([[0xa9c8, "_SysBeep"]]);
+  const toolbox = macToolboxCatalogue([{ opcode: 0xa9c8, name: "_SysBeep" }]).labels;
   assert.deepEqual(frames.map(f => [macCallLabel(f.call, toolbox), f.call.returnPc]), [["BSR", 0x202], ["_SysBeep $ADC8 (auto-pop)", 0x202]]);
   assert.equal(saved.frames[1]!.call.trapOpcode, 0xadc8);
   assert.equal(macCallLabel(saved.frames[1]!.call), "Toolbox $ADC8");
@@ -139,7 +163,7 @@ test("a glue call and its auto-pop trap return together, and saved frame history
   const older = new MacCallStack([{ ...legacy, name: "_SysBeep" }]);
   assert.equal(macCallLabel(older.frames[0]!.call, toolbox), "_SysBeep", "old saves have no recorded opcode");
   const savedWord = new MacCallStack([{ ...legacy, name: "Toolbox $AD25" }]);
-  assert.equal(macCallLabel(savedWord.frames[0]!.call, macToolboxLabels([[0xa925, "_DragWindow"]])), "_DragWindow $AD25 (auto-pop)");
+  assert.equal(macCallLabel(savedWord.frames[0]!.call, macToolboxCatalogue([{ opcode: 0xa925, name: "_DragWindow" }]).labels), "_DragWindow $AD25 (auto-pop)");
   step(); step();
   assert.deepEqual(frames.map(f => f.status), ["returned", "returned"]);
   assert.equal(calls.frames.length, 0);

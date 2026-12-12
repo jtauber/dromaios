@@ -4,6 +4,7 @@ import type { Mac128k, stepMac128k } from "../../src/machines/68000/mac-128k/boa
 import { decode68000, decodeCaptured68000 } from "./68000-disassembly.js";
 import { inspectMacWindows, macEventKind, readMacStorage, macQueuedEvent, macStopMatches, macWindowList, type MacLabStop } from "./mac128k-inspection.js";
 import { memoryLink } from "./memory-link.js";
+import { inspectMacTrapArguments, type macToolboxCatalogue } from "./mac128k-toolbox.js";
 import { hex } from "./hex.js";
 import { registerFields } from "./register-fields.js";
 import type { DisassemblyRow } from "./disassembly.js";
@@ -58,8 +59,9 @@ export function macWindows(panel: HTMLElement, browseRam: (address: number) => v
 }
 
 export function macDisassembly(panel: HTMLElement, names: readonly (string | null)[], stops: readonly MacLabStop[],
-  toolbox: ReadonlyMap<number, string>) {
+  toolbox: ReturnType<typeof macToolboxCatalogue>, browseRam: (address: number) => void) {
   const body = panel.querySelector("tbody")!, event = panel.querySelector<HTMLElement>("[data-event]")!;
+  const argumentsLine = panel.querySelector<HTMLElement>("[data-trap-arguments]")!;
   const stack = panel.querySelector<HTMLElement>("[data-stack-top]")!;
   const keyMap = panel.querySelector<HTMLElement>("[data-key-map]")!;
   const windowList = panel.querySelector<HTMLElement>("[data-window-list]")!;
@@ -73,8 +75,18 @@ export function macDisassembly(panel: HTMLElement, names: readonly (string | nul
     tr.insertCell().textContent = hex(row.address, 6);
     tr.insertCell().textContent = row.bytes.map(b => b === undefined ? "??" : hex(b, 2)).join(" ");
     const [high, low] = row.bytes;
-    const trap = row.complete && high !== undefined && low !== undefined ? toolbox.get((high << 8) | low) : undefined;
-    tr.insertCell().textContent = trap ?? row.assembly;
+    const opcode = row.complete && high !== undefined && low !== undefined ? (high << 8) | low : undefined;
+    tr.insertCell().textContent = (opcode === undefined ? undefined : toolbox.labels.get(opcode)) ?? row.assembly;
+    if (kind === "current" && cpu) {
+      const args = opcode === undefined ? [] : inspectMacTrapArguments(board, opcode, cpu.a7, toolbox);
+      argumentsLine.replaceChildren();
+      argumentsLine.hidden = !args.length;
+      for (const { name, value, slot, target } of args) {
+        if (argumentsLine.hasChildNodes()) argumentsLine.append(" · ");
+        argumentsLine.append(name + " = ", target === undefined ? value : memoryLink(target, browseRam, value));
+        if (slot !== undefined) argumentsLine.append(" at ", memoryLink(slot, browseRam, `$${hex(slot, 6)}`));
+      }
+    }
     return tr;
   }
   return (board: Mac128k, cpu: Cpu68000Snapshot, records: readonly ReturnType<typeof stepMac128k>[]) => {

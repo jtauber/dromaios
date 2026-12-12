@@ -43,11 +43,18 @@ class CpuBlocks(HTMLParser):
 class PublishingTests(unittest.TestCase):
     def test_toolbox_catalogue_publishes_distinct_inline_words(self):
         source = MAC128K.read_text()
-        traps = dict(mac_toolbox_traps(source))
-        self.assertEqual((traps[0xA9C8], traps[0xA970]), ("_SysBeep", "_GetNextEvent"))
+        traps = {trap["opcode"]: trap for trap in mac_toolbox_traps(source)}
+        self.assertEqual(traps[0xA9C8], dict(name="_SysBeep", opcode=0xA9C8, arguments=[
+            dict(name="duration", offset=0, representation="signed word in ticks")]))
+        self.assertEqual(traps[0xA970], dict(name="_GetNextEvent", opcode=0xA970, arguments=[
+            dict(name="eventMask", offset=4, representation="hex word"),
+            dict(name="theEvent", offset=0, representation="EventRecord pointer")]))
         for invalid in ("$AD70", "$A070", "$A9C8"):
             with self.subTest(word=invalid), self.assertRaises(ValueError):
                 mac_toolbox_traps(source.replace("| `$A970` |", f"| `{invalid}` |"))
+        for invalid in ("+1 | hex word", "+2 | hex word", "+4 | unknown"):
+            with self.subTest(field=invalid), self.assertRaisesRegex(ValueError, "Toolbox argument"):
+                mac_toolbox_traps(source.replace("+4 | hex word", invalid))
 
     def test_macintosh_walkthroughs_publish_application_and_row_conditions(self):
         chapter = MAC128K.read_text()
