@@ -39,6 +39,8 @@ this table.
 
 | Toolbox trap | Inline opcode | Purpose |
 | --- | --- | --- |
+| `_DrawString` | `$A884` | Draw a Pascal string at the pen. |
+| `_DrawText` | `$A885` | Draw a range of bytes from a text buffer. |
 | `_PaintRect` | `$A8A2` | Paint a rectangle with the current pen pattern. |
 | `_FillRect` | `$A8A5` | Fill a rectangle with a supplied pattern. |
 | `_CopyBits` | `$A8EC` | Combine a source bitmap with a destination bitmap. |
@@ -75,6 +77,10 @@ at offset +0 when the trap executes.
 
 | Toolbox trap | Argument | Stack offset | Representation |
 | --- | --- | --- | --- |
+| `_DrawString` | `s` | +0 | text pointer |
+| `_DrawText` | `textBuf` | +4 | text pointer |
+| `_DrawText` | `firstByte` | +2 | signed word |
+| `_DrawText` | `byteCount` | +0 | signed word |
 | `_PaintRect` | `r` | +0 | address of Rect |
 | `_FillRect` | `r` | +4 | address of Rect |
 | `_FillRect` | `pat` | +0 | address of Pattern |
@@ -170,6 +176,31 @@ At a pending paint or fill, Regions checks the rectangle against the live
 visible and clip regions. A historical rectangle shows its geometry at
 entry. The tint covers the area requested, including any parts that
 clipping kept QuickDraw from changing.
+
+### Drawing text at the pen
+
+The menu title **File** takes five bytes in memory. The first is `04`,
+the length. The remaining four, `46 69 6C 65`, spell the title. With
+`_DrawString`, the pointer addresses that length byte. With `_DrawText`,
+the caller chooses a range inside a buffer. Passing the same pointer
+with `firstByte` set to 1 and `byteCount` set to 4 would draw the same word.
+
+| QuickDraw text trap | Pointer | First byte | Byte count |
+| --- | --- | --- | --- |
+| `_DrawString` | `s` | 1 | length byte |
+| `_DrawText` | `textBuf` | `firstByte` | `byteCount` |
+
+Both [QuickDraw text routines](https://puyoman.net/documentation/Inside_Macintosh.pdf#page=182)
+start at the current pen position and move it to the right as they draw.
+The pen's baseline position, `pnLoc`, is a Point at byte 48 of the
+current GrafPort. **Disassembly** shows its local (x,y) coordinates.
+Choose **Step over** to see where the pen finished. **Toolbox History**
+keeps both readings with the text that was present at entry.
+
+Select the pointer to inspect the original buffer in **Memory** or the
+address beside **text** to jump to the first character. The lab previews
+up to 255 bytes from RAM as Mac Roman and shows control bytes in hex.
+The font determines which glyph appears on screen.
 
 ### Toolbox results and output parameters
 
@@ -563,6 +594,24 @@ The Resource Manager uses this header to read the map. When `_InitResources`
 returns to the boot code at `$0101C8`, the Pascal result word on the stack
 at `$00FBF8` holds the same file reference, 2.
 
+### Welcome to Macintosh
+
+The ROM draws a greeting before Finder starts. Run to **Draw the welcome
+message** with `system1.img` mounted. The pointer on the stack is
+`$A00016E6`. The 68000 places its low 24 bits on the address bus, so
+the **text** link opens RAM at `$0016E6`. Read the 21 bytes ending
+with the full stop.
+
+| Laboratory stop | Code | Address | Instruction bytes | When | What to inspect |
+| --- | --- | --- | --- | --- | --- |
+| Draw the welcome message | ROM | `$400A24` | `A8 85` | — | Follow the 21 bytes at RAM $0016E6. Step over _DrawText to see the greeting and the final pen position. |
+
+At this point `CurA5` at `$0904` still holds `$FFFFFFFF`. Follow the
+live A5 register instead. RAM at `$00FBB8` points to `$00FBB4`, which
+holds the drawing port address `$00FA62`. **Step over** returns to
+`$400A26`. The pen at `$00FA92` moves from (192,108) to (345,108)
+and 508 dots change on screen.
+
 ## Executing the first System startup resource
 
 At `$01026E` the boot code calls `_GetResource('INIT', 0)` (`$A9A0`).
@@ -763,13 +812,33 @@ reverses the black and white dots, giving the desktop its grey appearance.
 On return at `$40BC92`, all 28,897 pixels that differed between the two
 emulators at `_InitGraf` agree.
 
+### From menu titles to icon labels
+
 The Menu Manager first draws an empty bar during `_InitMenus`. Once Finder
 has installed its menus, it calls `_DrawMenuBar` (`$A937`) at `$00E2AE`.
-The 68000 enters the ROM trap dispatcher at `$401018`. Break at `$40C91C`
-inside the call to see the five Pascal strings passed to `_DrawString`.
-The first is the single byte `$14`, the Apple menu glyph. The rest read
-**File**, **Edit**, **View** and **Special**. On return to Finder at
-`$00E2B0`, 531 pixels have changed, all within the menu bar.
+The 68000 enters the ROM trap dispatcher at `$401018`.
+
+| Laboratory stop | Code | Address | Instruction bytes | When | What to inspect |
+| --- | --- | --- | --- | --- | --- |
+| Draw a menu title | ROM | `$40C91C` | `A8 84` | Finder | The first string holds $14, the Apple menu glyph. Step over _DrawString to see the pen advance. Run to this stop again for File. |
+| Draw an icon label | ROM | `$40F7C8` | `A8 85` | Finder | Compare textBuf, firstByte and byteCount with the text in Memory. Step over _DrawText to see the label appear. |
+
+From **Paint the top of the desktop**, run to **Draw a menu title**.
+Step over the first call, then repeat for the other four. At **File**,
+open `s` at `$0111F8` and compare it with **text** at `$0111F9`.
+The first black dot of the F lies to the right of the starting pen.
+The pen also leaves room after the last letter.
+
+| Menu title | Pen before | Pen after | Dots changed |
+| --- | --- | --- | --- |
+| Apple glyph (`$14`) | (18,14) | (29,14) | 63 |
+| File | (42,14) | (65,14) | 84 |
+| Edit | (78,14) | (103,14) | 96 |
+| View | (116,14) | (148,14) | 121 |
+| Special | (161,14) | (207,14) | 167 |
+
+At `$00E2B0` the five calls account for all 531 changed pixels in the
+menu bar. Filter **Toolbox History** to `_DrawString` to compare them.
 
 Finder draws the icons and their labels in separate operations. Break on
 the bitmap copy and the text call to see which object Finder is drawing.
@@ -778,10 +847,11 @@ the bitmap copy and the text call to see which object Finder is drawing.
 | --- | --- | --- | --- | --- | --- |
 | Copy the icon bits | RAM | `$00CD82` | `A8 EC` | Finder | Compare srcBits and dstBits. Step over _CopyBits, then run to this stop again for the next transfer. |
 
-Run to **Copy the icon bits** three times from the first desktop paint.
-Step over each call, then filter **Toolbox History** to `_CopyBits`.
-Finder reuses the same source bitmap record. The base address reveals
-which image the record described each time.
+After the last menu title, run to **Copy the icon bits** twice, stepping
+over each call. Stop at **Draw an icon label** and step over it. Then
+return to **Copy the icon bits** for the third pass. Step over it and
+filter **Toolbox History** to `_CopyBits`. Finder reuses the same source
+bitmap record. The base address reveals which image it described each time.
 
 | System Disk pass | Source in RAM | Mode | Dots changed |
 | --- | --- | --- | --- |
@@ -794,6 +864,19 @@ The silhouette is itself the source in the first and third passes.
 The destination starts at screen address `$01AE39` (row 28, byte 57)
 and advances 64 bytes per row. Select **Regions** beside `dstRect` to
 see the 32 × 32 destination on screen.
+
+Switch the filter to `_DrawText` to see the label between the second
+and third passes. The first call reads 11 bytes starting at `$012F1E`.
+Here `firstByte` is zero, so the pointer and the text links lead to the
+same byte, `$53` for S. Run to **Draw an icon label** twice more and
+step over each call. The last call uses a different buffer to draw the
+same label in the same place.
+
+| Icon label | Text in RAM | Byte count | Pen before | Pen after | Dots changed |
+| --- | --- | --- | --- | --- | --- |
+| System Disk | `$012F1E` | 11 | (444,70) | (500,70) | 121 |
+| Trash | `$00ED5C` | 5 | (459,326) | (485,326) | 54 |
+| System Disk | `$0106F2` | 11 | (444,70) | (500,70) | 121 |
 
 | Guest PC | What to inspect |
 | --- | --- |

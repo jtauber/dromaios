@@ -44,7 +44,8 @@ def mac_toolbox_traps(source):
     sizes = {"signed word in ticks": 2, "hex word": 2, "signed word": 2, "Boolean byte": 2,
              "Point": 4, "WindowPtr": 4, "address of Rect": 4, "address of EventRecord": 4,
              "address of WindowPtr": 4, "resource type": 4, "resource ID": 2,
-             "address of Pattern": 4, "address of BitMap": 4, "source mode": 2, "region handle": 4}
+             "address of Pattern": 4, "address of BitMap": 4, "source mode": 2, "region handle": 4,
+             "text pointer": 4}
     for row in table("| Toolbox trap | Argument | Stack offset | Representation |"):
         match = re.fullmatch(r"\| `(_\w+)` \| `([a-zA-Z]\w*)` \| \+(\d+) \| ([^|]+) \|", row)
         if not match or match[1] not in traps or match[4] not in sizes:
@@ -93,6 +94,30 @@ def mac_toolbox_traps(source):
             raise ValueError(f"Invalid QuickDraw bitmap or pattern: {row}")
         args[rect]["drawing"] = dict(role=role, bitmap=bitmap, pattern=pattern)
 
+    def stack_bytes(args, row):
+        offset = 0
+        for arg in sorted(args, key=lambda arg: arg["offset"]):
+            if arg["offset"] != offset:
+                raise ValueError(f"Gap in Toolbox arguments: {row}")
+            offset += arg["size"]
+        return offset
+
+    for row in table("| QuickDraw text trap | Pointer | First byte | Byte count |"):
+        match = re.fullmatch(r"\| `(_\w+)` \| `(\w+)` \| (?:1 \| length byte|`(\w+)` \| `(\w+)`) \|", row)
+        if not match or match[1] not in traps or "text" in traps[match[1]]:
+            raise ValueError(f"Invalid or duplicate QuickDraw text trap: {row}")
+        name, pointer, first, count = match.groups()
+        trap = traps[name]
+        args = {arg["name"]: arg for arg in trap["arguments"]}
+        if args.get(pointer, {}).get("representation") != "text pointer":
+            raise ValueError(f"Invalid QuickDraw text pointer: {row}")
+        text = dict(pointer=args[pointer]["offset"], stackBytes=stack_bytes(trap["arguments"], row))
+        if first:
+            if first == count or any(args.get(key, {}).get("representation") != "signed word" for key in (first, count)):
+                raise ValueError(f"Invalid QuickDraw text range: {row}")
+            text["range"] = dict(firstByte=args[first]["offset"], byteCount=args[count]["offset"])
+        trap["text"] = text
+
     for row in table("| Toolbox trap | Result at A7 | Output parameter |"):
         match = re.fullmatch(r"\| `(_\w+)` \| (Boolean byte|window part word|resource handle) \| (?:`(\w+)`|—) \|", row)
         if not match or match[1] not in traps or "result" in traps[match[1]]:
@@ -105,12 +130,7 @@ def mac_toolbox_traps(source):
         if representation == "resource handle":
             if sorted(arg["representation"] for arg in args) != ["resource ID", "resource type"]:
                 raise ValueError(f"A resource lookup needs a type and ID: {row}")
-        offset = 0
-        for arg in sorted(args, key=lambda arg: arg["offset"]):
-            if arg["offset"] != offset:
-                raise ValueError(f"Gap in Toolbox arguments before the result: {row}")
-            offset += arg["size"]
-        result = dict(representation=representation, offset=offset)
+        result = dict(representation=representation, offset=stack_bytes(args, row))
         if output:
             result["output"] = output
         if representation == "window part word":

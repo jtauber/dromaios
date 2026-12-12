@@ -9,10 +9,10 @@ import { stepOverMac128k } from "../../site/interactive/mac128k-step-over.js";
 import { MacCallStack, macCallLabel } from "../../site/interactive/mac128k-call-stack.js";
 import { inspectMacTrapArguments, inspectMacTrapReturn, macToolboxBreakpoint, macToolboxCatalogue } from "../../site/interactive/mac128k-toolbox.js";
 
-function machine(ssp = 0x1000) {
+function machine(ssp = 0x1000, a5 = 0) {
   const initial = create68000Mac128k({ firmware: null }).snapshot();
   const board = create68000Mac128k({ firmware: null }, { ...initial,
-    cpu: { ...initial.cpu, pc: 0x200, ssp, interruptMask: 0 } });
+    cpu: { ...initial.cpu, pc: 0x200, ssp, a5, interruptMask: 0 } });
   board.via.write(1, 0); board.via.write(3, 0x10); // RAM at zero.
   const debug = createInstructionDebugger(20);
   const calls = new MacCallStack();
@@ -22,7 +22,7 @@ function machine(ssp = 0x1000) {
     return record;
   }
   function words(address: number, ...values: number[]) {
-    for (const word of values) { board.ram.write(address++, word >>> 8); board.ram.write(address++, word & 0xff); }
+    for (const word of values) { board.ram.write(address++, (word >>> 8) & 0xff); board.ram.write(address++, word & 0xff); }
   }
   function over() {
     let record: ReturnType<typeof stepMac128k>;
@@ -73,6 +73,63 @@ test("Toolbox arguments skip the auto-pop return PC and link only inspectable RA
     { name: "eventMask", value: "unavailable" }, { name: "theEvent", value: "unavailable" },
   ]);
   assert.deepEqual(board.snapshot(), before);
+});
+
+test("QuickDraw reads a Pascal string or a counted slice, including odd addresses and auto-pop glue", () => {
+  const { board, words } = machine();
+  words(0x1000, 0, 0x1234, 3, 1, 0xab02, 0x2001);
+  words(0x2000, 0xff03, 0x438e, 0x14ff); // Pascal length 3, C, Mac Roman é and a control byte.
+  const pascal = inspectMacTrapArguments(board, 0xa884, 0x1008, catalogue);
+  const range = inspectMacTrapArguments(board, 0xac85, 0x1000, catalogue);
+  assert.equal(pascal[0]?.target, 0x2001);
+  assert.deepEqual(pascal[1], { name: "text", value: "“Cé⟨$14⟩”", slot: 0x2002 });
+  assert.deepEqual(range[3], pascal[1]);
+  assert.deepEqual(range.slice(0, 3).map(r => r.slot), [0x1008, 0x1006, 0x1004]);
+  assert.equal(range[4]?.value, "unavailable", "no drawing port");
+  words(0x1004, 0, 2);
+  assert.equal(inspectMacTrapArguments(board, 0xa885, 0x1004, catalogue)[3]?.value, "“”");
+  words(0x1004, 256, 2);
+  for (let i = 0; i < 256; i++) board.ram.write(0x2003 + i, 0x41);
+  const long = inspectMacTrapArguments(board, 0xa885, 0x1004, catalogue)[3]!;
+  assert.equal(long.slot, 0x2003);
+  assert.equal(long.value, "“" + "A".repeat(255) + "”…");
+  for (const [pointer, first, count] of [[0, 0, 1], [0x9ffff8, 0, 1], [0x1fffe, 1, 2], [0x2000, -1, 3], [0x2000, 1, -3]] as const) {
+    words(0x1004, count, first, pointer >>> 16, pointer);
+    const before = board.snapshot();
+    assert.deepEqual(inspectMacTrapArguments(board, 0xa885, 0x1004, catalogue)[3], { name: "text", value: "unavailable" });
+    assert.deepEqual(board.snapshot(), before);
+  }
+});
+
+test("DrawText history saves the selected bytes and both pen positions even if the buffer is reused", () => {
+  const { board, words, calls } = machine(0x1000, 0x2000);
+  const step = () => calls.observe(board, stepMac128k(board), false, catalogue);
+  words(0x904, 0xffff, 0xffff); // Startup has a live A5 before it has a saved application A5.
+  words(0x2000, 0, 0x2004, 0, 0x3000);
+  words(0x3030, -3, 42);
+  words(0x200, 0xa885, 0x4e71);
+  words(0x28, 0, 0x300);
+  words(0x300, 0x508f, 0x5c8f, 0x4ef8, 0x0202); // Drop exception frame and eight argument bytes.
+  words(0x1000, 4, 1, 0, 0x4000);
+  words(0x4000, 0x0446, 0x696c, 0x6500);
+  step();
+  const saved = new MacCallStack(calls.snapshot());
+  words(0x1000, 0, 0, 0, 0);
+  words(0x4000, 0, 0, 0);
+  words(0x3030, -3, 65);
+  step(); step(); step();
+  const entry = calls.history.matching(0xa885)[0]!;
+  assert.equal(entry.frame.status, "returned");
+  assert.deepEqual(entry.arguments.slice(-2), [
+    { name: "text", value: "“File”", slot: 0x4001 },
+    { name: "pnLoc before", value: "(42,-3)", slot: 0x3030 },
+  ]);
+  assert.deepEqual(entry.result, [{ name: "pnLoc after", value: "(65,-3)", slot: 0x3030 }]);
+  const call = saved.frames[0]!.call;
+  assert.deepEqual(inspectMacTrapReturn(board, call, 0x1008, catalogue), entry.result);
+  assert.deepEqual(inspectMacTrapReturn(board, call, 0x1004, catalogue), []);
+  words(0x3030, 0, 0);
+  assert.equal(entry.result[0]?.value, "(65,-3)");
 });
 
 test("a restored Toolbox frame keeps its output pointer when the ROM reuses the arguments", () => {

@@ -44,7 +44,7 @@ export class MacToolboxHistory {
     };
     if (this.#entries.length === 1024) this.#entries.shift();
     this.#entries.push(entry);
-    if (catalogue.returns.has(inline)) this.#pending.set(frame, entry);
+    if (catalogue.returns.has(inline) || catalogue.text.has(inline)) this.#pending.set(frame, entry);
   }
 
   returned(board: Mac128k, frame: MacFrame, sp: number, catalogue: MacToolboxCatalogue): void {

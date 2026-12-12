@@ -13,7 +13,8 @@ import { selectSystemDisk, verifyFinderMouse } from "./mac-128k-finder.js";
 import { inspectMfs } from "../../../site/interactive/mfs.js";
 import { inspectMacMenu } from "../../../site/interactive/mac-menu.js";
 import { compareStackResource, inspectMacResources, locateStackResource } from "../../../site/interactive/mac-resources.js";
-import { inspectMacTrapArguments } from "../../../site/interactive/mac128k-toolbox.js";
+import { macCall } from "../../../site/interactive/mac128k-call-stack.js";
+import { inspectMacTrapArguments, inspectMacTrapReturn } from "../../../site/interactive/mac128k-toolbox.js";
 import { inspectMacRegions } from "../../../site/interactive/mac128k-regions.js";
 import { finderToolbox } from "../../site/mac128k-toolbox-fixture.js";
 
@@ -606,7 +607,31 @@ function verifyFirstDesktopPaint({ machine, step, until, word, long }: BootSessi
   assert.deepEqual(painted.subarray(band), before.subarray(band));
 }
 
-function verifyFinderMenuBar({ machine, until, step, word, long, bytes, pascalString }: BootSession) {
+function verifyQuickDrawText({ machine, until, step, word }: BootSession, text: string, address: number,
+  x: number, y: number, endX: number, dots: number) {
+  const { pc, a7 } = machine.cpu.snapshot();
+  const args = inspectMacTrapArguments(machine, word(pc), a7, finderToolbox);
+  assert.deepEqual(args.at(-2), { name: "text", value: `“${text}”`, slot: address });
+  assert.equal(args.at(-1)?.value, `(${x},${y})`);
+  const before = renderMac128kScreen(machine);
+  const call = macCall(machine, step(), false);
+  assert.ok(call && call !== "unreadable");
+  until(pc + 2);
+  const [pen] = inspectMacTrapReturn(machine, call, machine.cpu.snapshot().a7, finderToolbox);
+  assert.equal(pen?.value, `(${endX},${y})`);
+  assert.equal(pen?.slot, args.at(-1)?.slot);
+  const after = renderMac128kScreen(machine);
+  let changed = 0;
+  for (let i = 0; i < after.length; i++) {
+    if (after[i] === before[i]) continue;
+    assert.ok(i % 512 >= x && i % 512 < endX && Math.abs(Math.floor(i / 512) - y) <= 12, text);
+    changed++;
+  }
+  assert.equal(changed, dots, text);
+}
+
+function verifyFinderMenuBar(session: BootSession) {
+  const { machine, until, step, word, long, bytes, pascalString } = session;
   until(0x40bc90); // _InitWindows fills the rounded desktop with the pattern at $0A3C.
   assert.equal(word(0x40bc90), 0xa8b4);
   const sp = machine.cpu.snapshot().a7, bounds = long(sp + 8);
@@ -622,20 +647,25 @@ function verifyFinderMenuBar({ machine, until, step, word, long, bytes, pascalSt
   const before = renderMac128kScreen(machine);
   assert.equal(sha256(before), "af72a7bb105df39d0dd44e6fe75cd94337fa2ce307f56865ad52b92afb8c5389");
   assert.equal(step().after.pc, 0x401018);
-  const titles: string[] = [];
-  until(0xe2b0, (pc, record) => {
-    if (pc === 0x40c91c) { // _DrawString receives a pointer to the Pascal title.
-      assert.equal(word(pc), 0xa884);
-      titles.push(pascalString(long(record.before.a7)));
-    }
-  });
-  assert.deepEqual(titles, ["\x14", "File", "Edit", "View", "Special"]); // $14 draws the Apple glyph.
+  for (const [title, pointer, x, endX, dots] of [
+    ["\x14", 0xe9a4, 18, 29, 63], ["File", 0x111f8, 42, 65, 84], ["Edit", 0xed9c, 78, 103, 96],
+    ["View", 0xee14, 116, 148, 121], ["Special", 0xee6c, 161, 207, 167],
+  ] as const) {
+    until(0x40c91c);
+    assert.equal(word(0x40c91c), 0xa884);
+    assert.equal(long(machine.cpu.snapshot().a7), pointer);
+    assert.equal(pascalString(pointer), title);
+    verifyQuickDrawText(session, title === "\x14" ? "⟨$14⟩" : title, pointer + 1, x, 14, endX, dots);
+  }
+  until(0xe2b0, pc => assert.notEqual(pc, 0x40c91c, "only five menu titles"));
   const after = renderMac128kScreen(machine);
+  assert.equal(after.reduce((n, pixel, i) => n + Number(pixel !== before[i]), 0), 531);
   assert.equal(sha256(after), "db6f6a1d0cecd3ea639a0179e4460ecaf2e284109336c3dcaeefbf12e5ad6d59");
   assert.deepEqual(after.subarray(20 * 512), before.subarray(20 * 512));
 }
 
-function verifyFinderDesktop({ machine, until, word, long, bytes }: BootSession) {
+function verifyFinderDesktop(session: BootSession) {
+  const { machine, until, word, long, bytes } = session;
   function copyIcon(top: number, mode: 1 | 2 | 3) {
     until(0xcd82);
     assert.equal(word(0xcd82), 0xa8ec); // _CopyBits
@@ -661,14 +691,18 @@ function verifyFinderDesktop({ machine, until, word, long, bytes }: BootSession)
     assert.deepEqual(icon(), before.map((b, i) => mode === 3 ? b & ~bits[i]! : mode === 1 ? b | bits[i]! : b ^ bits[i]!));
   }
 
-  for (const [label, top] of [["System Disk", 28], ["Trash", 284], ["System Disk", 28]] as const) {
+  for (const [label, top, address] of [["System Disk", 28, 0x12f1e], ["Trash", 284, 0xed5c], ["System Disk", 28, 0x106f2]] as const) {
     copyIcon(top, 3); // srcBic clears the icon silhouette.
     copyIcon(top, 1); // srcOr draws the icon bits.
     until(0x40f7c8);
     assert.equal(word(0x40f7c8), 0xa885); // _DrawText(buffer, firstByte, byteCount)
     const sp = machine.cpu.snapshot().a7, buffer = long(sp + 4) & 0xffffff;
+    assert.deepEqual([buffer, word(sp + 2), word(sp)], [address, 0, label.length]);
     assert.equal(bytes(buffer + word(sp + 2), word(sp)).toString("latin1"), label);
-    if (label === "System Disk") copyIcon(top, 2); // srcXor highlights the selected disk.
+    if (label === "System Disk") {
+      verifyQuickDrawText(session, label, address, 444, 70, 500, 121);
+      copyIcon(top, 2); // srcXor highlights the selected disk.
+    } else verifyQuickDrawText(session, label, address, 459, 326, 485, 54);
   }
 
   // Reference luminance at the matching _CopyBits return, before any mouse input.
@@ -697,6 +731,11 @@ test("the Macintosh cold-boots Finder, opens System Disk, follows M0110 shortcut
   verifyBootBlocks(session, disk);
   verifyVolumeMount(session, disk);
   verifySystemResourceFork(session, disk);
+  session.until(0x400a24);
+  const { a5, a7 } = session.machine.cpu.snapshot();
+  assert.deepEqual([session.long(0x904), a5, session.long(a5), session.long(0xfbb4)], [0xffffffff, 0xfbb8, 0xfbb4, 0xfa62]);
+  assert.deepEqual([session.long(a7 + 4), session.word(a7 + 2), session.word(a7)], [0xa00016e6, 0, 21]);
+  verifyQuickDrawText(session, "Welcome to Macintosh.", 0x16e6, 192, 108, 345, 508);
   verifyInitLoop(session, disk);
   verifyFinderEntry(session, disk);
   verifyFirstDesktopPaint(session);

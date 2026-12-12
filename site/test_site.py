@@ -88,6 +88,19 @@ class PublishingTests(unittest.TestCase):
             with self.subTest(field=field), self.assertRaises(ValueError):
                 mac_toolbox_traps(source.replace(field, invalid))
 
+    def test_quickdraw_text_sources_resolve_to_stack_slots(self):
+        source = MAC128K.read_text()
+        traps = {trap["opcode"]: trap for trap in mac_toolbox_traps(source)}
+        self.assertEqual(traps[0xA884]["text"], dict(pointer=0, stackBytes=4))
+        self.assertEqual(traps[0xA885]["text"], dict(pointer=4, stackBytes=8, range=dict(firstByte=2, byteCount=0)))
+        for field, invalid in [("`s` | 1 | length byte", "`missing` | 1 | length byte"),
+                               ("`textBuf` | `firstByte`", "`byteCount` | `firstByte`"),
+                               ("`firstByte` | `byteCount`", "`firstByte` | `firstByte`"),
+                               ("`firstByte` | +2 | signed word", "`firstByte` | +2 | hex word"),
+                               ("`textBuf` | +4", "`textBuf` | +6")]:
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                mac_toolbox_traps(source.replace(field, invalid))
+
     def test_quickdraw_rectangles_bind_to_their_own_bitmaps(self):
         source = MAC128K.read_text()
         traps = {trap["opcode"]: trap for trap in mac_toolbox_traps(source)}
@@ -113,7 +126,10 @@ class PublishingTests(unittest.TestCase):
         self.assertNotIn("application", stops["Post mouse event"])
         self.assertEqual(stops["Count the click"]["application"], "Finder")
         for label, space, pc, opcode, app in [
+            ("Draw the welcome message", "rom", 0x400A24, [0xA8, 0x85], None),
             ("Paint the top of the desktop", "rom", 0x40BC76, [0xA8, 0xA2], "Finder"),
+            ("Draw a menu title", "rom", 0x40C91C, [0xA8, 0x84], "Finder"),
+            ("Draw an icon label", "rom", 0x40F7C8, [0xA8, 0x85], "Finder"),
             ("Copy the icon bits", "ram", 0x00CD82, [0xA8, 0xEC], "Finder"),
             ("Read the close-box result", "ram", 0x0066EC, [0x10, 0x1F], "Finder"),
             ("Look up a startup resource", "ram", 0x01026E, [0xA9, 0xA0], None),

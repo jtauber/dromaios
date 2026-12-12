@@ -4,7 +4,8 @@ import type { DebugLocation } from "./instruction-debugger.js";
 import type { MacCall } from "./mac128k-call-stack.js";
 import type { MacResourceKey } from "./mac-resources.js";
 import {
-  macBitmap, macBitPreview, macDrawingPort, type MacBitmap, type MacBitPreview, type MacDrawingRect,
+  macBitmap, macBitPreview, macDrawingPort, macDrawingText,
+  type MacBitmap, type MacBitPreview, type MacDrawingRect, type MacTextLayout,
 } from "./mac128k-quickdraw.js";
 import {
   inspectMacWindows, macEventFields, macEventKind, macPoint, macRamOffset, macRect, macWindowLabel,
@@ -19,7 +20,7 @@ interface TrapArgument {
   readonly offset: number;
   readonly size: 2 | 4;
   readonly representation: "signed word in ticks" | "hex word" | "signed word" | "Boolean byte" | "Point"
-    | "address of Pattern" | "address of BitMap" | "source mode" | "region handle"
+    | "address of Pattern" | "address of BitMap" | "source mode" | "region handle" | "text pointer"
     | "WindowPtr" | "address of Rect" | "address of EventRecord" | "address of WindowPtr" | "resource type" | "resource ID";
   readonly modes?: Readonly<Record<number, string>>;
   readonly drawing?: { readonly role: MacDrawingRect["role"]; readonly bitmap: string; readonly pattern: string | null };
@@ -36,6 +37,7 @@ export interface MacToolboxTrap {
   readonly name: string;
   readonly arguments?: readonly TrapArgument[];
   readonly result?: TrapResult;
+  readonly text?: MacTextLayout;
 }
 
 export type MacToolboxCatalogue = ReturnType<typeof macToolboxCatalogue>;
@@ -45,18 +47,20 @@ export function macToolboxCatalogue(entries: readonly MacToolboxTrap[]) {
   const labels = new Map<number, string>();
   const layouts = new Map<number, readonly TrapArgument[]>();
   const returns = new Map<number, { name: string; result: TrapResult; output?: TrapArgument }>();
-  for (const { opcode: inline, name, arguments: args, result } of entries) {
+  const text = new Map<number, MacTextLayout>();
+  for (const { opcode: inline, name, arguments: args, result, text: drawing } of entries) {
     const autoPop = inline | autoPopBit;
     labels.set(inline, `${name} $${hex(inline, 4)}`);
     labels.set(autoPop, `${name} $${hex(autoPop, 4)} (auto-pop)`);
     if (args?.length) layouts.set(inline, args);
+    if (drawing) text.set(inline, drawing);
     if (result) {
       const output = result.output ? args?.find(arg => arg.name === result.output) : undefined;
       if (result.output && !output) throw new Error(`Missing Toolbox output ${name}.${result.output}`);
       returns.set(inline, { name, result, output });
     }
   }
-  return { labels, layouts, returns };
+  return { labels, layouts, returns, text };
 }
 
 /** The auto-pop stub's JSR leaves a longword above the Pascal arguments. */
@@ -109,9 +113,25 @@ function bitmapAt(board: Mac128k, name: string, address: number, slot: number): 
     preview: base ? macBitPreview(board, base, rowBytes, right - left, bottom - top) : undefined };
 }
 
+function penAt(board: Mac128k, when: "before" | "after"): TrapReading {
+  // The ROM can draw before startup has set CurA5.
+  const port = macDrawingPort(board, board.cpu.snapshot().a5), name = "pnLoc " + when;
+  if (port === undefined || port + 52 > board.ram.size) return { name, value: "unavailable" };
+  const slot = port + 48, { x, y } = macPoint(board, slot);
+  return { name, slot, value: `(${x},${y})` };
+}
+
+function textAt(board: Mac128k, stack: number, layout: MacTextLayout): TrapReading {
+  const source = macDrawingText(board, stack, layout);
+  if (!source) return { name: "text", value: "unavailable" };
+  const { start, count, text } = source;
+  const visible = text.replace(/[\x00-\x1f\x7f]/g, c => `⟨$${hex(c.charCodeAt(0), 2)}⟩`);
+  return { name: "text", slot: count ? start : undefined, value: `“${visible}”` + (text.length < count ? "…" : "") };
+}
+
 export function inspectMacTrapArguments(board: Mac128k, opcode: number, sp: number,
   catalogue: MacToolboxCatalogue): TrapReading[] {
-  const args = catalogue.layouts.get(macInlineTrap(opcode));
+  const inline = macInlineTrap(opcode), args = catalogue.layouts.get(inline);
   if (!args) return [];
   const base = sp + macTrapStackPrefix(opcode);
   const readings = args.map(({ name, offset, size, representation, modes, drawing }): TrapReading => {
@@ -136,11 +156,15 @@ export function inspectMacTrapArguments(board: Mac128k, opcode: number, sp: numb
       case "address of Rect":
       case "address of Pattern":
       case "address of BitMap":
+      case "text pointer":
       case "region handle":
       case "address of EventRecord":
       case "address of WindowPtr": {
         const address = ramPointer(board, slot);
         if (!address) return { name, slot, value: "NIL" };
+        if (representation === "text pointer") {
+          return { name, slot, value: `$${hex(address, 6)}`, target: macRamOffset(board, address, 1, false) };
+        }
         if (representation === "address of Pattern") return patternAt(board, name, address, slot);
         if (representation === "address of BitMap") return bitmapAt(board, name, address, slot);
         if (representation === "region handle") {
@@ -175,6 +199,8 @@ export function inspectMacTrapArguments(board: Mac128k, opcode: number, sp: numb
         ? patternAt(board, pattern, port + 58) : { name: pattern, value: "unavailable" });
     }
   }
+  const text = catalogue.text.get(inline);
+  if (text) readings.push(textAt(board, base, text), penAt(board, "before"));
   return readings;
 }
 
@@ -227,10 +253,12 @@ function inspectResourceHandle(board: Mac128k, name: string, slot: number, resou
     resource: address === undefined ? undefined : resource }];
 }
 
-/** Read the reserved result only at the caller's continuation, after Pascal argument cleanup. */
+/** Inspect the pen or reserved result at the caller's continuation after Pascal argument cleanup. */
 export function inspectMacTrapReturn(board: Mac128k, call: MacCall, sp: number, catalogue: MacToolboxCatalogue): TrapReading[] {
   if (call.trapOpcode === undefined) return [];
-  const layout = catalogue.returns.get(macInlineTrap(call.trapOpcode));
+  const inline = macInlineTrap(call.trapOpcode), text = catalogue.text.get(inline);
+  if (text) return sp === ((call.stack + text.stackBytes) >>> 0) ? [penAt(board, "after")] : [];
+  const layout = catalogue.returns.get(inline);
   if (!layout || sp !== ((call.stack + layout.result.offset) >>> 0)) return [];
   const { name, result, output } = layout;
   const slot = macRamOffset(board, sp, result.representation === "resource handle" ? 4 : 2);

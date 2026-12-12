@@ -1,18 +1,41 @@
 import type { Mac128k } from "../../src/machines/68000/mac-128k/board.js";
-import { macRamOffset, macRect, ramPointer, ramWord, type MacRect } from "./mac128k-inspection.js";
+import { macRamOffset, macRect, ramPointer, ramSignedWord, ramText, ramWord, type MacRect } from "./mac128k-inspection.js";
 import type { MacPoint } from "./mac128k-pointer.js";
 
-/** CurA5 → application globals → address of QuickDraw's thePort → GrafPort. */
-export function macDrawingPort(board: Mac128k): number | undefined {
+/** At a QuickDraw call A5 addresses the globals. Elsewhere A5 may be scratch, so use CurA5. */
+export function macDrawingPort(board: Mac128k, a5?: number): number | undefined {
   if (board.via.overlay()) return;
-  let at = 0x904;
-  for (const length of [4, 4, 32]) {
-    const pointer = ramPointer(board, at);
-    const next = pointer ? macRamOffset(board, pointer, length) : undefined;
-    if (next === undefined) return;
-    at = next;
-  }
-  return at;
+  const globals = (a5 ?? ramPointer(board, 0x904)) & 0xffffff;
+  const at = globals ? macRamOffset(board, globals, 4) : undefined;
+  if (at === undefined) return;
+  const thePort = ramPointer(board, at);
+  const slot = thePort ? macRamOffset(board, thePort, 4) : undefined;
+  if (slot === undefined) return;
+  const port = ramPointer(board, slot);
+  return port ? macRamOffset(board, port, 32) : undefined;
+}
+
+/** Without a separate range, the pointer addresses a Pascal length byte. */
+export interface MacTextLayout {
+  readonly pointer: number;
+  readonly range?: { readonly firstByte: number; readonly byteCount: number };
+  readonly stackBytes: number;
+}
+
+export function macDrawingText(board: Mac128k, stack: number, layout: MacTextLayout) {
+  const args = macRamOffset(board, stack, layout.stackBytes);
+  if (args === undefined) return;
+  const pointer = ramPointer(board, args + layout.pointer);
+  if (!pointer) return;
+  const buffer = macRamOffset(board, pointer, 1, false);
+  if (buffer === undefined) return;
+  const { range } = layout;
+  const first = range ? ramSignedWord(board, args + range.firstByte) : 1;
+  const count = range ? ramSignedWord(board, args + range.byteCount) : board.ram.read(buffer);
+  const start = buffer + first;
+  if (first < 0 || count < 0 || start + count > board.ram.size) return;
+  // Keep history bounded even for large DrawText buffers.
+  return { start, count, text: ramText(board, start, Math.min(count, 255)) };
 }
 
 export interface MacBitmap {
