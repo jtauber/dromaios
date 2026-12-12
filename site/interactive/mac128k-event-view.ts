@@ -7,6 +7,7 @@ import { macEventCondition, type createMacEventStops } from "./mac128k-event-sto
 
 function messageText({ kind, message }: MacDeliveredEvent): string {
   const raw = `$${hex(message, 8)}`;
+  if (kind === 7) return `${raw} · drive ${message & 0xffff} · mount result ${message >> 16}`;
   if (kind < 3 || kind > 5) return raw;
   const character = message & 255, key = (message >>> 8) & 255;
   const label = character >= 32 && character <= 126 ? ` “${String.fromCharCode(character)}”` : "";

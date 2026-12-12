@@ -1,4 +1,5 @@
 import { Mac400kDisk } from "../../src/components/devices/mac-400k-disk.js";
+import type { MacDrive } from "../../src/machines/68000/mac-128k/floppy.js";
 import { macSoundSampleRate, macViaHz } from "../../src/machines/68000/mac-128k/timing.js";
 import { createSampledMachineSound } from "./machine-sound-view.js";
 import { renderMac128kScreen } from "../../src/machines/68000/mac-128k/board.js";
@@ -49,10 +50,9 @@ function mount(root: HTMLElement): void {
   const toolbox = macToolboxCatalogue(trapEntries);
   const session = new Mac128kSession(toolbox), storage = () => localStorage;
   const romStore = localMediaStorage(storage, "dromaios:mac128k:rom:1", romImages.firmware.size, file => readRomFile(file, romImages.firmware));
-  const diskStore = localMediaStorage(storage, "dromaios:mac128k:disk:1", Mac400kDisk.size, readMacDisk);
   const saves = namedCheckpoints<MacCheckpoint>(storage, "dromaios:mac128k:checkpoint:1",
     state => compressCheckpoint(JSON.stringify(state)), async text => {
-      const limit = 3_000_000;
+      const limit = 5_000_000; // Two 400 KiB disks, sector tags and 128 KiB RAM as JSON byte arrays.
       const decoded = await expandCheckpoint(text, limit);
       if (decoded.length > limit) throw new RangeError("Macintosh checkpoint is too large.");
       return JSON.parse(decoded);
@@ -81,10 +81,10 @@ function mount(root: HTMLElement): void {
       at("mac-windows").querySelector<HTMLButtonElement>(`[data-window-record="${record}"] button`)?.focus();
     },
     resource(key, handle) {
-      workspace.show("mfs"); files.browseStackResource(key, handle);
+      inspectDrive("internal"); files.browseStackResource(key, handle);
     },
     disk(location) {
-      workspace.show("mfs"); files.browseResource(location);
+      inspectDrive("internal"); files.browseResource(location);
     },
     drawing(rect, historical) {
       regions.selectDrawing(rect, historical); workspace.show("regions"); refreshRegions();
@@ -142,8 +142,20 @@ function mount(root: HTMLElement): void {
     const board = session.board;
     if (board && !execution.running && !board.via.overlay()) return { ram: board.ram, address: currentCpu().a7 & 0xffffff };
   }, browseRam);
+  const mfsDrive = at<HTMLSelectElement>("mfs-drive");
+  mfsDrive.onchange = () => refreshFiles();
+  function refreshFiles(): void {
+    const disk = session.diskIn(mfsDrive.value === "external" ? "external" : "internal");
+    const ramAvailable = !execution.running && !loading && !checkpoints.busy && !!session.board && !session.board.via.overlay();
+    files.refresh(disk?.medium, execution.running, ramAvailable, execution.steps);
+  }
+  function inspectDrive(drive: MacDrive): void {
+    mfsDrive.value = drive;
+    workspace.show("mfs");
+    refreshFiles();
+  }
   const showClipboard = macClipboardView(at("mac-clipboard"), browseRam, (file, offset) => {
-    workspace.show("mfs"); files.browseData(file, offset);
+    inspectDrive("internal"); files.browseData(file, offset);
   });
   resourceLink.onclick = () => {
     const resource = selectedStop().resource;
@@ -226,17 +238,13 @@ function mount(root: HTMLElement): void {
     capture: () => session.capture(),
     restore(state) {
       session.restore(state); resetTools();
-      const disk = session.disk;
-      remember(() => disk ? diskStore.remember(packLocalFile(disk.name, disk.medium.exportImage())) : diskStore.forget());
+      for (const drive of drives) remember(drive.rememberDisk);
     },
     refresh,
   });
-  const run = button("run"), pause = button("pause"), power = button("power"), eject = button("eject");
-  const loadRom = button("load-rom"), loadDisk = button("load-disk");
-  const copyDisk = button("disk-copy"), exportDisk = button("disk-export");
-  const inspectDisk = button("inspect-disk");
-  inspectDisk.onclick = () => workspace.show("mfs");
-  const romName = at("rom-name"), diskName = at("disk-name"), diskMode = at("disk-mode");
+  const run = button("run"), pause = button("pause"), power = button("power");
+  const loadRom = button("load-rom"), romName = at("rom-name");
+  const drives = [driveControls("internal"), driveControls("external")];
   function refresh(): void {
     const running = execution.running, paused = !running && !loading && !checkpoints.busy;
     const unavailable = !session.board || loading || checkpoints.busy;
@@ -253,11 +261,8 @@ function mount(root: HTMLElement): void {
     pixelLink.disabled = !paused;
     pause.disabled = !running;
     power.disabled = !paused || !session.rom;
-    loadRom.disabled = loadDisk.disabled = !paused;
-    eject.disabled = !paused || !session.disk;
-    inspectDisk.disabled = eject.disabled;
-    copyDisk.disabled = eject.disabled || !!session.disk?.medium.writable;
-    exportDisk.disabled = !paused || !session.disk?.medium.writable;
+    loadRom.disabled = !paused;
+    for (const drive of drives) drive.refresh(paused);
     checkpoints.refresh(paused && !!session.board, paused);
     status.textContent = execution.error ?? (running ? "Running" : session.board ? "Paused" : "Waiting for ROM");
     if (running && debug.request === "target") status.textContent = `Running to ${runTarget.label}…`;
@@ -277,9 +282,8 @@ function mount(root: HTMLElement): void {
     command.disabled = !session.board || loading || checkpoints.busy;
     showCommand();
     romName.textContent = session.rom?.name ?? "No ROM loaded";
-    diskName.textContent = session.disk?.name ?? "Drive empty";
-    diskMode.textContent = session.disk ? (session.disk.medium.writable ? "Writable copy" : "Write-protected") : "";
-    files.refresh(session.disk?.medium, running, paused && !!session.board && !session.board.via.overlay(), execution.steps);
+    mfsDrive.disabled = !paused;
+    refreshFiles();
     showClipboard(session.board, paused);
     showWindows(session.board, running);
     showEvent(session.events.last, paused);
@@ -319,17 +323,6 @@ function mount(root: HTMLElement): void {
   };
   pause.onclick = () => { release(); pixelWatch = undefined; debug.pause(location()); execution.stop(); };
   power.onclick = () => { resetTools(); session.powerOn(); message.textContent = ""; refresh(); };
-  eject.onclick = () => { session.eject(); remember(() => diskStore.forget()); refresh(); };
-  copyDisk.onclick = () => {
-    session.disk!.medium.enableWrites();
-    message.textContent = "Choose Fresh power-on to boot with writing enabled.";
-    refresh();
-  };
-  exportDisk.onclick = () => {
-    const { name, medium } = session.disk!;
-    const filename = downloadDiskImage(name, ".img", medium.exportImage());
-    message.textContent = `Exported ${filename}.`;
-  };
 
   function loader<T>(control: HTMLButtonElement, input: HTMLInputElement,
     store: { prepare(file: File): Promise<{ media: T; stored: string }>; remember(stored: string): void }, install: (media: T) => void): void {
@@ -346,7 +339,47 @@ function mount(root: HTMLElement): void {
     };
   }
   loader(loadRom, at<HTMLInputElement>("rom-file"), romStore, rom => { session.rom = rom; session.powerOn(); resetTools(); });
-  loader(loadDisk, at<HTMLInputElement>("disk-file"), diskStore, disk => session.mount(disk));
+
+  function driveControls(drive: MacDrive) {
+    const prefix = drive === "internal" ? "" : "external-";
+    const store = localMediaStorage(storage, `dromaios:mac128k:${prefix}disk:1`, Mac400kDisk.size, readMacDisk);
+    const load = button(prefix + "load-disk"), eject = button(prefix + "eject"), inspect = button(prefix + "inspect-disk");
+    const copy = button(prefix + "disk-copy"), save = button(prefix + "disk-export");
+    const name = at(prefix + "disk-name"), mode = at(prefix + "disk-mode");
+    loader(load, at<HTMLInputElement>(prefix + "disk-file"), store, disk => session.mount(disk, drive));
+    inspect.onclick = () => inspectDrive(drive);
+    eject.onclick = () => { session.eject(drive); remember(store.forget); refresh(); };
+    copy.onclick = () => {
+      session.diskIn(drive)!.medium.enableWrites();
+      message.textContent = "Choose Fresh power-on to boot with writing enabled.";
+      refresh();
+    };
+    save.onclick = () => {
+      const disk = session.diskIn(drive)!;
+      const filename = downloadDiskImage(disk.name, ".img", disk.medium.exportImage());
+      message.textContent = `Exported ${filename}.`;
+    };
+    return {
+      refresh(paused: boolean) {
+        const disk = session.diskIn(drive);
+        load.disabled = !paused;
+        eject.disabled = inspect.disabled = !paused || !disk;
+        copy.disabled = eject.disabled || !!disk?.medium.writable;
+        save.disabled = !paused || !disk?.medium.writable;
+        name.textContent = disk?.name ?? "Drive empty";
+        mode.textContent = disk ? (disk.medium.writable ? "Writable copy" : "Write-protected") : "";
+      },
+      rememberDisk() {
+        const disk = session.diskIn(drive);
+        if (disk) store.remember(packLocalFile(disk.name, disk.medium.exportImage()));
+        else store.forget();
+      },
+      async restore() {
+        const disk = await store.restore();
+        if (disk) session.mount(disk, drive);
+      },
+    };
+  }
 
   command.onclick = () => {
     const via = session.board!.via;
@@ -394,10 +427,9 @@ function mount(root: HTMLElement): void {
   });
   mountWorkspaceControls(document.querySelector<HTMLElement>("[data-workspace-controls]")!, workspace, layoutStatus);
   refresh();
-  void Promise.allSettled([romStore.restore(), diskStore.restore()] as const).then(([rom, disk]) => {
-    if (disk.status === "fulfilled" && disk.value) session.mount(disk.value);
+  void Promise.allSettled([romStore.restore(), ...drives.map(drive => drive.restore())] as const).then(([rom, ...disks]) => {
     if (rom.status === "fulfilled" && rom.value) { session.rom = rom.value; session.powerOn(); }
-    if (rom.status === "rejected" || disk.status === "rejected") message.textContent = "Remembered media unavailable. Choose the local file again.";
+    if (rom.status === "rejected" || disks.some(disk => disk.status === "rejected")) message.textContent = "Remembered media unavailable. Choose the local file again.";
     loading = false; refresh();
   });
 }

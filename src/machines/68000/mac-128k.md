@@ -8,8 +8,10 @@ Finder drawing its desktop and opening System Disk when you double-click.
 
 ## Using the laboratory
 
-Load the original 64 KiB ROM (`mac128.rom`), insert the raw 400 KiB System
-Disk (`system1.img`), and choose **Run**. The ROM tests RAM before showing
+Load the original 64 KiB ROM (`mac128.rom`) and insert the raw 400 KiB System
+Disk (`system1.img`) in the internal drive. Leave the external drive empty
+for this first walkthrough, or follow [Two disks on the desktop](#two-disks-on-the-desktop)
+to add Write/Paint. Choose **Fresh power-on** and **Run**. The ROM tests RAM before showing
 the Happy Mac. When Finder has drawn the menu bar, System Disk and Trash,
 choose **Pause** and save a checkpoint named **Finder desktop**.
 
@@ -25,10 +27,11 @@ about 60.15 frames per second. **Unlimited** lets the browser run ahead,
 which is useful for booting or running to a distant stop. Sound plays
 during Normal Run when enabled. Both speeds advance the same scanlines.
 
-The browser remembers your local ROM and disk. **Fresh power-on** starts
-from reset with the mounted disk. Restoring a named checkpoint also recovers
-the drive position, pending mouse input, keyboard switches, outstanding
-keyboard transfer and position within the frame.
+The browser remembers your local ROM and the image in each drive.
+**Fresh power-on** starts from reset with those disks. Restoring a named
+checkpoint also recovers each drive’s position and write permission,
+pending mouse input, keyboard switches, outstanding keyboard transfer and
+position within the frame.
 
 ### Toolbox trap catalogue
 
@@ -275,7 +278,8 @@ can serve several purposes during one click. The values in the rows stay
 as they were, while the links show the current contents of Memory. A
 window title links to **Windows** while the matching record is still
 listed. **Find on disk** uses the handle returned by `_GetResource` to
-look for a matching resource in the open maps on the mounted disk.
+look for a matching resource on the internal disk. To explore the external
+disk directly, choose its **Inspect files** button in **Media**.
 
 **Hide idle polls** filters out `_GetNextEvent` calls that returned false.
 Select a trap to see its inline and auto-pop forms together, or choose
@@ -373,8 +377,11 @@ map 1000000 {
 
 The map names the documented I/O addresses used by the ROM. Successive
 registers are $200 bytes apart, the VIA on the even byte lane and the IWM on
-the odd lane. VIA PA5 routes the sixteen IWM switches through the same
-controller with SEL high or low at the drive connector. Unanswered reads return a fixed zero and unanswered writes
+the odd lane. The IWM selects the internal connector at `$DFF5FF` and
+the external one at `$DFF7FF`. VIA PA5 sets SEL, which chooses a bank of
+sense signals on the selected drive. The two drives share the IWM and
+spindle speed control. Each keeps its own head position, tachometer phase,
+track stream, pending write and disk. Unanswered reads return a fixed zero and unanswered writes
 are discarded. This boot profile omits electrical bus-hold effects, further
 I/O aliases, serial data transfer and the debugger socket.
 
@@ -902,6 +909,45 @@ same label in the same place.
 The complete desktop, including the pointer at the upper left, matches the
 reference at that return. The [desktop comparison](../../../docs/machines/mac-128k.md#comparing-the-finder-desktop)
 gives the corresponding breakpoints in both emulators.
+
+### Two disks on the desktop
+
+In **Media**, load `mac128.rom`. Insert `system1.img` in the internal
+drive and [`write-paint.img`](#drawing-a-pencil-stroke-in-macpaint) in the
+external drive. Leave both write-protected. Choose **Fresh power-on** and
+run to the stops below. You can also run straight to **See both disks in
+Finder**. Keep the pointer outside the Macintosh screen until it stops.
+
+The Macintosh boots from drive 1. At Finder’s first event poll only
+**System Disk** and **Trash** are visible. The Sony driver has a periodic
+task on the vertical blank queue. After the internal drive winds down,
+that task checks drive 2. At `$401E5E`, `A0 = $DFE1FF` and the index in
+D0 is `$1600`. The resulting read at `$DFF7FF` selects the external
+connector. The driver finds a disk and posts event 7 at `$40202E`.
+
+| Laboratory stop | Code | Address | Instruction bytes | When | What to inspect |
+| --- | --- | --- | --- | --- | --- |
+| Read the external volume | ROM | `$403A1E` | `0C 55 D2 D7` | Finder, `A5 = $002A0A` | Compare RAM $002A0A with block 2 of Write/Paint. The first word is the MFS signature. |
+| Receive the disk event | RAM | `$006572` | `2F 2E FF FA` | Finder, `RAM word $019B66 = $0007` | Events shows diskEvt with message $00000002. The volume is mounted but Finder has yet to draw the second icon. |
+| See both disks in Finder | RAM | `$006576` | `4E BA 04 4A` | Finder, `RAM word $01BFBA = $00F9` | System Disk is above Write/Paint. The word in screen RAM is part of the selected lower icon. Inspect either volume in MFS disk. |
+
+During `_GetNextEvent` the ROM mounts drive 2. Compare the 512 bytes
+at `$002A0A` with image offsets `$0400–$05FF`. The volume queue now
+links System Disk (`$0011BC`) to Write/Paint (`$0016F4`). At offset 44
+in each record you can read its length-prefixed name. At offset 72
+the drive numbers are 1 and 2. Both use the same Sony driver, −5.
+
+After the event returns, Finder redraws System Disk at (456,28), then
+draws Write/Paint at (456,92) and highlights it. Each icon spans 32 × 32
+dots. Switch **Drive** in **MFS disk** to compare the two directories
+without changing the guest’s drive selection. On a fresh power-on with
+no external image, the connector is disconnected. Ejecting the external
+disk during a session leaves its drive connected and empty.
+
+The [two-drive test](../../../tests/machines/68000/mac-128k-external.test.ts)
+uses `MAC128_ROM`, `MAC128_DISK` and `MAC128_MACPAINT_DISK` for the three
+files above. It restores the checkpoint at the disk event and compares
+the entire redrawn screen with the first run.
 
 ### From the F in File to one screen dot
 

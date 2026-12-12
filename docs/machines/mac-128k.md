@@ -15,7 +15,8 @@ and matches the reference on the desktop and inside the System Disk window.
 
 Use the original 128 KiB machine with its 64 KiB ROM, 512 × 342 monochrome
 screen, one-button mouse, M0110 keyboard, and one internal single-sided Sony
-3½-inch drive. The MC68000 runs at 7.8336 MHz. Apple's hardware chapter describes
+3½-inch drive. For the [two-disk desktop](../../src/machines/68000/mac-128k.md#two-disks-on-the-desktop),
+connect a second Sony drive with Write/Paint before power-on. The MC68000 runs at 7.8336 MHz. Apple's hardware chapter describes
 the VIA-controlled reset overlay, display fetches, vertical blank, and the IWM
 floppy interface. Use it as the authority for the board wiring. [Macintosh Hardware][hardware] · [Reference memory map][mem]
 

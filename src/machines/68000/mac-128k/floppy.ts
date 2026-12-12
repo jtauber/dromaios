@@ -24,8 +24,9 @@ function spindleRpm(widths: number): number {
   return Math.round(342.5 + (duty - 0.094) * (702.5 - 342.5) / (0.91 - 0.094));
 }
 
-interface FloppyState {
-  readonly controller: MacIwmSnapshot;
+export type MacDrive = "internal" | "external";
+
+interface DriveState {
   readonly drive: Sony400kSnapshot;
   readonly disk: readonly number[] | null;
   readonly writable?: boolean;
@@ -33,20 +34,117 @@ interface FloppyState {
   readonly shifted?: readonly number[];
   readonly position: number;
   readonly tachPhase: number;
+}
+
+// Retain the original checkpoint fields for the internal drive. No external state means no drive attached.
+interface FloppyState extends DriveState {
+  readonly controller: MacIwmSnapshot;
+  readonly external?: DriveState;
   readonly rpm: number;
   readonly widths: number;
 }
 export type StartupIwm = Pick<MacIwmSnapshot, "mode" | "motor" | "q6" | "q7">;
 
-/** Wiring between the IWM, the internal Sony drive and the board's PWM speed output. */
-export class MacFloppy {
-  readonly size = 32; // Sixteen IWM switches under each level of VIA PA5 (SEL).
-  readonly #controller: MacIwm;
-  readonly #drive: Sony400k;
+/** Each connector has its own mechanics, circular byte stream and unfinished write field. */
+class Drive {
+  readonly #sony: Sony400k;
   #disk: Mac400kDisk | null = null;
   #shifted: number[] = [];
   #position = 0;
   #tachPhase = 0;
+
+  constructor(saved?: { state: DriveState; enabled: boolean; controller: MacIwm }) {
+    if (!saved) {
+      this.#sony = new Sony400k();
+      return;
+    }
+    const { state, enabled, controller } = saved;
+    const { writable = false, tags, shifted = [], ...original } = state;
+    checkMachineSnapshot(original, ["drive", "disk", "position", "tachPhase"]);
+    this.#sony = new Sony400k(state.drive);
+    if (state.disk !== null) this.#disk = new Mac400kDisk(state.disk, { writable, tags });
+    else if (writable !== false || tags !== undefined) throw new TypeError("Disk write state requires a mounted disk.");
+    if (this.#sony.spinning() && (!this.#disk || !enabled)) throw new RangeError("Invalid spinning drive.");
+    if (!Array.isArray(shifted) || shifted.length > macSectorSpan + 1
+      || (shifted.length && !(writable && controller.writeGate() && this.#sony.spinning() && controller.phases() === 4))) {
+      throw new TypeError("Invalid pending Macintosh write field.");
+    }
+    for (const byte of shifted) checkUnsigned("Macintosh write byte", byte, 255);
+    this.#shifted = [...shifted];
+    checkUnsigned("Disk position", state.position, this.#disk ? this.#disk.trackLength(this.#sony.cylinder()) - 1 : 0);
+    checkUnsigned("Tachometer phase", state.tachPhase, macViaHz - 1);
+    this.#position = state.position;
+    this.#tachPhase = state.tachPhase;
+  }
+
+  snapshot(): DriveState {
+    const tags = this.#disk?.snapshotTags();
+    return { drive: this.#sony.snapshot(), disk: this.#disk?.snapshot() ?? null,
+      ...(this.#disk?.writable && { writable: true }), ...(tags && { tags }),
+      ...(this.#shifted.length && { shifted: [...this.#shifted] }),
+      position: this.#position, tachPhase: this.#tachPhase };
+  }
+
+  get disk(): Mac400kDisk | null { return this.#disk; }
+
+  setDisk(disk: Mac400kDisk | null): void {
+    this.#disk = disk;
+    this.#position = 0;
+    this.disable();
+  }
+
+  disable(): void {
+    this.#shifted = [];
+    this.#sony.reset();
+  }
+
+  tick(rpm: number): void {
+    if (this.#sony.spinning()) this.#tachPhase = (this.#tachPhase + rpm) % macViaHz;
+  }
+
+  sense(phases: number, sel: boolean): boolean {
+    return this.#sony.sense(phases, sel, this.#disk !== null, this.#disk?.writable ?? false, this.#tachPhase < macViaHz / 2);
+  }
+
+  command(phases: number): void {
+    const track = this.#sony.cylinder();
+    this.#sony.command(phases, this.#disk !== null);
+    if (this.#sony.cylinder() !== track) {
+      this.#shifted = [];
+      this.#position = 0;
+    }
+  }
+
+  transfer(controller: MacIwm, sel: boolean, value?: number): number | undefined {
+    const disk = this.#disk;
+    if (!disk || !this.#sony.spinning() || sel || controller.phases() !== 4) {
+      this.#shifted.length = 0;
+      return;
+    }
+    const track = this.#sony.cylinder(), length = disk.trackLength(track);
+    if (this.#shifted.length && !controller.writeGate()) {
+      const start = (length + this.#position - this.#shifted.length) % length;
+      disk.writeDataField(track, start, this.#shifted);
+      this.#shifted = [];
+    }
+    let byte: number | undefined;
+    if (value === undefined && controller.dataSelected()) {
+      byte = disk.read(track, this.#position);
+    } else if (value !== undefined && controller.writeDataSelected()) {
+      // Retain one extra byte to distinguish an oversized burst from a full sector.
+      if (disk.writable && this.#shifted.length <= macSectorSpan) this.#shifted.push(value);
+    } else return;
+    this.#position = (this.#position + 1) % length;
+    return byte;
+  }
+}
+
+/** One IWM and one PWM speed output serve two independently selected Sony drives. */
+export class MacFloppy {
+  readonly size = 32; // Sixteen IWM switches under each level of VIA PA5 (SEL).
+  readonly #controller: MacIwm;
+  readonly #internal: Drive;
+  #external?: Drive;
   #rpm = spindleRpm(0);
   #widths = 0;
 
@@ -54,71 +152,60 @@ export class MacFloppy {
     if (state === undefined || "mode" in state) {
       if (state) checkMachineSnapshot(state, ["mode", "motor", "q6", "q7"]);
       this.#controller = new MacIwm(state ? { ...state, phase: 0, strobe: false, external: false } : undefined);
-      this.#drive = new Sony400k();
+      this.#internal = new Drive();
       return;
     }
-    const { writable = false, tags, shifted = [], ...original } = state;
-    checkMachineSnapshot(original, ["controller", "drive", "disk", "position", "tachPhase", "rpm", "widths"]);
-    this.#controller = new MacIwm(state.controller);
-    this.#drive = new Sony400k(state.drive);
-    if (state.disk !== null) this.#disk = new Mac400kDisk(state.disk, { writable, tags });
-    else if (writable !== false || tags !== undefined) throw new TypeError("Disk write state requires a mounted disk.");
-    if (!Array.isArray(shifted) || shifted.length > macSectorSpan + 1
-      || (shifted.length && !(writable && this.#controller.writeGate() && this.#drive.spinning() && this.#controller.phases() === 4))) {
-      throw new TypeError("Invalid pending Macintosh write field.");
-    }
-    for (const byte of shifted) checkUnsigned("Macintosh write byte", byte, 255);
-    this.#shifted = [...shifted];
-    checkUnsigned("Disk position", state.position, this.#disk ? this.#disk.trackLength(this.#drive.cylinder()) - 1 : 0);
-    checkUnsigned("Tachometer phase", state.tachPhase, macViaHz - 1);
-    checkUnsigned("Spindle RPM", state.rpm, spindleRpm(10 * 63));
-    if (state.rpm < spindleRpm(0)) throw new RangeError("Invalid spindle speed.");
-    checkUnsigned("Accumulated pulse widths", state.widths, 9 * 63);
-    if (this.#drive.spinning() && (!this.#disk || !this.#controller.internalDrive())) throw new RangeError("Invalid spinning drive.");
-    this.#position = state.position;
-    this.#tachPhase = state.tachPhase;
-    this.#rpm = state.rpm;
-    this.#widths = state.widths;
+    const { controller, external, rpm, widths, ...internal } = state;
+    if (!controller) throw new TypeError("Missing IWM controller.");
+    const iwm = new MacIwm(controller);
+    this.#controller = iwm;
+    this.#internal = new Drive({ state: internal, enabled: iwm.internalDrive(), controller: iwm });
+    if (external !== undefined) this.#external = new Drive({ state: external, enabled: iwm.externalDrive(), controller: iwm });
+    checkUnsigned("Spindle RPM", rpm, spindleRpm(10 * 63));
+    if (rpm < spindleRpm(0)) throw new RangeError("Invalid spindle speed.");
+    checkUnsigned("Accumulated pulse widths", widths, 9 * 63);
+    this.#rpm = rpm;
+    this.#widths = widths;
   }
 
   snapshot(): FloppyState {
-    const tags = this.#disk?.snapshotTags();
-    return { controller: this.#controller.snapshot(), drive: this.#drive.snapshot(), disk: this.#disk?.snapshot() ?? null,
-      ...(this.#disk?.writable && { writable: true }), ...(tags && { tags }),
-      ...(this.#shifted.length && { shifted: [...this.#shifted] }),
-      position: this.#position, tachPhase: this.#tachPhase, rpm: this.#rpm, widths: this.#widths };
+    return { controller: this.#controller.snapshot(), ...this.#internal.snapshot(),
+      ...(this.#external && { external: this.#external.snapshot() }), rpm: this.#rpm, widths: this.#widths };
   }
 
-  mount(bytes: Uint8Array, { writable = false } = {}): void {
-    this.insert(new Mac400kDisk(bytes, { writable }));
+  mount(bytes: Uint8Array, { writable = false, drive = "internal" }: { writable?: boolean; drive?: MacDrive } = {}): void {
+    this.insert(new Mac400kDisk(bytes, { writable }), drive);
   }
 
-  get disk(): Mac400kDisk | null { return this.#disk; }
+  get disk(): Mac400kDisk | null { return this.#internal.disk; }
+  get externalDisk(): Mac400kDisk | null { return this.#external?.disk ?? null; }
 
-  insert(disk: Mac400kDisk): void {
-    this.#disk = disk;
-    this.#shifted = [];
-    this.#position = 0;
-    this.#drive.reset();
+  insert(disk: Mac400kDisk, drive: MacDrive = "internal"): void {
+    if (disk === (drive === "internal" ? this.externalDisk : this.disk)) {
+      throw new Error("A Macintosh disk cannot be in both drives at once.");
+    }
+    if (drive === "internal") this.#internal.setDisk(disk);
+    else {
+      this.#external ??= new Drive();
+      this.#external.setDisk(disk);
+    }
   }
 
   /** Export committed payload bytes in raw block order. The mounted copy retains its own storage. */
-  exportImage(): Uint8Array<ArrayBuffer> {
-    if (!this.#disk) throw new Error("No disk in the Macintosh drive.");
-    return this.#disk.exportImage();
+  exportImage(drive: MacDrive = "internal"): Uint8Array<ArrayBuffer> {
+    const disk = drive === "internal" ? this.disk : this.externalDisk;
+    if (!disk) throw new Error("No disk in the Macintosh drive.");
+    return disk.exportImage();
   }
 
-  eject(): void {
-    this.#disk = null;
-    this.#shifted = [];
-    this.#position = 0;
-    this.#drive.reset();
+  eject(drive: MacDrive = "internal"): void {
+    (drive === "internal" ? this.#internal : this.#external)?.setDisk(null);
   }
 
   reset(): void {
-    this.#shifted = [];
     this.#controller.reset();
-    this.#drive.reset();
+    this.#internal.disable();
+    this.#external?.disable();
   }
 
   /** Ten successive low bytes from the raster set the spindle speed. */
@@ -131,69 +218,33 @@ export class MacFloppy {
   }
 
   tick(): void {
-    if (this.#drive.spinning()) this.#tachPhase = (this.#tachPhase + this.#rpm) % macViaHz;
+    this.#internal.tick(this.#rpm);
+    this.#external?.tick(this.#rpm);
   }
 
-  #updateDrive(strobe: boolean, sel: boolean): void {
-    if (!this.#controller.internalDrive()) {
-      this.#drive.reset();
-    } else if (strobe && !this.#controller.strobe() && !sel) {
-      const track = this.#drive.cylinder();
-      this.#drive.command(this.#controller.phases(), this.#disk !== null);
-      if (this.#drive.cylinder() !== track) {
-        this.#shifted = [];
-        this.#position = 0;
-      }
-    }
-    if (this.#shifted.length) {
-      if (!this.#lowerHead(sel)) this.#shifted = [];
-      else if (!this.#controller.writeGate()) {
-        const track = this.#drive.cylinder(), length = this.#disk!.trackLength(track);
-        const start = (length + this.#position - this.#shifted.length) % length;
-        this.#disk!.writeDataField(track, start, this.#shifted);
-        this.#shifted = [];
-      }
-    }
+  #enabled(): Drive | undefined {
+    if (this.#controller.internalDrive()) return this.#internal;
+    if (this.#controller.externalDrive()) return this.#external;
   }
 
-  #lowerHead(sel: boolean): boolean {
-    return this.#drive.spinning() && !sel && this.#controller.phases() === 4;
-  }
-
-  #advanceByte(track: number): void {
-    this.#position = (this.#position + 1) % this.#disk!.trackLength(track);
-  }
-
-  read(address: number): number {
+  #access(address: number, value?: number): number {
     checkUnsigned("Floppy register", address, this.size - 1);
-    const sel = address >= 16, strobe = this.#controller.strobe();
-    const status = this.#controller.read(address & 15);
-    this.#updateDrive(strobe, sel);
-    if (this.#controller.statusSelected()) {
-      const sense = this.#controller.internalDrive()
-        ? this.#drive.sense(this.#controller.phases(), sel, this.#disk !== null, this.#disk?.writable ?? false, this.#tachPhase < macViaHz / 2)
-        : Boolean(status & 0x20); // Enabled external connector floats high.
-      return status | (sense ? 0x80 : 0);
+    const sel = address >= 16, controller = this.#controller;
+    const previous = this.#enabled(), strobe = controller.strobe();
+    let status = 0;
+    if (value === undefined) status = controller.read(address & 15);
+    else controller.write(address & 15, value);
+    const drive = this.#enabled();
+    if (drive !== previous) previous?.disable();
+    if (strobe && !controller.strobe() && !sel) drive?.command(controller.phases());
+    const byte = drive?.transfer(controller, sel, value);
+    if (controller.statusSelected()) {
+      const sense = drive ? drive.sense(controller.phases(), sel) : controller.externalDrive();
+      if (sense) status |= 0x80;
     }
-    if (this.#disk && this.#lowerHead(sel) && this.#controller.dataSelected()) {
-      const track = this.#drive.cylinder();
-      const byte = this.#disk.read(track, this.#position);
-      this.#advanceByte(track);
-      return byte;
-    }
-    return status;
+    return byte ?? status;
   }
 
-  write(address: number, value: number): void {
-    checkUnsigned("Floppy register", address, this.size - 1);
-    const strobe = this.#controller.strobe();
-    this.#controller.write(address & 15, value);
-    const sel = address >= 16;
-    this.#updateDrive(strobe, sel);
-    if (this.#disk && this.#controller.writeDataSelected() && this.#lowerHead(sel)) {
-      // Retain one extra byte to distinguish an oversized burst from a full sector.
-      if (this.#disk.writable && this.#shifted.length <= macSectorSpan) this.#shifted.push(value);
-      this.#advanceByte(this.#drive.cylinder());
-    }
-  }
+  read(address: number): number { return this.#access(address); }
+  write(address: number, value: number): void { this.#access(address, value); }
 }

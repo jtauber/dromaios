@@ -28,8 +28,13 @@
 .mac-text-glyphs button.lab-memory-link:is(:hover, :focus-visible) { color: #101c30; background: #ffce80; }
 [data-mac-laboratory] [data-workspace-panel="execution"] .basic-controls { align-items: center; margin: 0; }
 [data-mac-laboratory] .basic-controls [data-command][aria-pressed=false] { background: #101c30; color: var(--ink); }
+.mac-drive { display: grid; gap: 5px; margin-top: 12px; }
+.mac-drive .basic-controls { align-items: center; }
+.mac-drive h2 { margin: 0 6px 0 0; font: 600 14px/1.4 system-ui, sans-serif; }
+.mac-drive h2 + span { color: var(--muted); }
 [data-mac-mfs] fieldset { border: 0; padding: 0; min-width: 0; }
 [data-mac-mfs] label { display: grid; gap: 2px; min-width: 0; }
+[data-mac-mfs] > label { display: flex; align-items: center; gap: 6px; }
 [data-mac-mfs] select { max-width: 100%; }
 .mac-mfs-range { margin: 6px 0; }
 .mac-mfs-range span { white-space: nowrap; }

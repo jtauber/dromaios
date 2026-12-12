@@ -161,13 +161,19 @@
     <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="media" data-panel-title="Media">
       <h2>64 KiB ROM</h2>
       <div class="basic-controls"><button data-load-rom disabled>Load ROM</button><input data-rom-file type="file" hidden><span data-rom-name></span></div>
-      <h2>Internal 400 KiB drive</h2>
-      <div class="basic-controls"><button data-load-disk disabled>Insert disk</button><input data-disk-file type="file" hidden><button data-eject disabled>Eject</button><span data-disk-name></span></div>
-      <div class="basic-controls"><span data-disk-mode></span><button data-inspect-disk disabled>Inspect files</button><button data-disk-copy disabled>Make writable copy</button><button data-disk-export disabled>Export disk</button></div>
-      <p class="lab-hint">Insert a raw 400 KiB image. Choose Make writable copy before booting to let the Macintosh write to the disk. Pause and export the disk to keep saved files. <a href="{{ calc_url(mac_url) }}#drawing-a-pencil-stroke-in-macpaint">MacPaint walkthrough</a> · <a href="{{ calc_url(mac_url) }}#revising-sample-memo-in-macwrite">MacWrite walkthrough</a> · <a href="{{ calc_url(mac_url) }}#copying-a-picture-from-macpaint-to-macwrite">Copy a picture between applications</a></p>
+      {% for prefix, name in [("", "Internal"), ("external-", "External")] %}
+      <div class="mac-drive" role="group" aria-label="{{ name }} drive">
+        <div class="basic-controls"><h2>{{ name }} 400 KiB drive</h2><span data-{{ prefix }}disk-mode></span></div>
+        <div class="basic-controls"><button data-{{ prefix }}load-disk disabled>Insert disk</button><input data-{{ prefix }}disk-file type="file" hidden><button data-{{ prefix }}eject disabled>Eject</button><span data-{{ prefix }}disk-name></span></div>
+        <div class="basic-controls"><button data-{{ prefix }}inspect-disk disabled>Inspect files</button><button data-{{ prefix }}disk-copy disabled>Make writable copy</button><button data-{{ prefix }}disk-export disabled>Export disk</button></div>
+      </div>
+      {% endfor %}
+      <p class="lab-hint">For a <a href="{{ calc_url(mac_url) }}#two-disks-on-the-desktop">two-disk desktop</a>, insert System Disk internally and Write/Paint externally before Fresh power-on. Choose Make writable copy before booting to allow changes. Pause and export that disk to keep saved files.</p>
+      <p class="lab-hint"><a href="{{ calc_url(mac_url) }}#drawing-a-pencil-stroke-in-macpaint">MacPaint walkthrough</a> · <a href="{{ calc_url(mac_url) }}#revising-sample-memo-in-macwrite">MacWrite walkthrough</a> · <a href="{{ calc_url(mac_url) }}#copying-a-picture-from-macpaint-to-macwrite">Copy a picture between applications</a></p>
       <p class="basic-message" data-message role="status"></p>
     </section>
     <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="mfs" data-mac-mfs data-panel-title="MFS disk">
+      <label>Drive <select data-mfs-drive><option value="internal">Internal</option><option value="external">External</option></select></label>
       <p class="lab-hint" data-mfs-status role="status"></p>
       <fieldset aria-label="Inspect file bytes" data-mfs-fields disabled>
         <div class="basic-controls">

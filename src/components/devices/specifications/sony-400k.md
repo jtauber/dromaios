@@ -1,6 +1,6 @@
 # Sony 400K single-sided Macintosh drive
 
-The internal Sony drive presents one read line to the IWM. The three CA
+Each Sony drive presents one read line to the IWM. The three CA
 lines and the VIA's SEL pin determine what that line carries. At one
 address it reports disk insertion, at another it pulses with spindle speed,
 and at another it carries the magnetic recording from the lower head.

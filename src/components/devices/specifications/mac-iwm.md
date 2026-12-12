@@ -95,6 +95,12 @@ source internalDrive "Internal drive enable output" : flag {
   return and(enabled, not(external))
 }
 
+source externalDrive "External drive enable output" : flag {
+  enabled = latch MOTOR
+  external = latch EXTERNAL
+  return and(enabled, external)
+}
+
 source strobe "LSTRB line" : flag {
   high = latch STROBE
   return high
@@ -111,8 +117,8 @@ source statusSelected "The sense input appears in status bit 7" : flag {
   return and(q6, not(q7))
 }
 
-source writeGate "Q7 enables writing on the selected internal drive" : flag {
-  enabled = source internalDrive()
+source writeGate "Q7 enables writing on the selected drive" : flag {
+  enabled = latch MOTOR
   q7 = latch Q7
   return and(enabled, q7)
 }
@@ -135,6 +141,7 @@ interface MacIwm {
   reset reset
   validate validState
   view internalDrive
+  view externalDrive
   view phases
   view strobe
   view statusSelected
@@ -147,12 +154,17 @@ interface MacIwm {
 ```
 
 The IWM enable line (historically called MOTOR) enables the selected drive.
+Switch 10 chooses the internal connector and switch 11 the external one.
+With MOTOR low both enable outputs are low. With MOTOR high exactly one
+drive can answer. A disconnected external connector reads high on the
+sense line. A connected drive with no disk can still answer the installed
+drive test.
 A separate command starts the Sony spindle. The
 [drive chapter](sony-400k.md) defines those commands and sense signals.
 The board combines the selected sense bit with IWM status, and connects the
 data register to the selected head. An empty drive supplies no data bytes.
 
-With the internal drive enabled, raising Q7 opens the write gate. Q6 high
+With either drive enabled, raising Q7 opens the write gate. Q6 high
 selects the data register for a CPU write. Q6 low selects the handshake
 register for a CPU read. The Sony driver polls bit 7 for room for another
 byte and checks bit 6 for an underrun at the end of the field. This
