@@ -885,8 +885,8 @@ because the entry still contains the push instruction.
 How can Finder keep using a menu if the Memory Manager moves it? Start
 with the internal `system1.img` and an empty external drive. Run to
 **Return from Finder CODE lookup** and save **Finder before the jump
-table**. Open **Heap** from Disassembly. The panel reads physical RAM
-while paused. Each underlined address opens **Memory**.
+table**. Open **Heap** from Disassembly. The block list shows physical
+RAM while paused. Each underlined address opens **Memory**.
 
 Choose **Application**. The first 52 bytes at the zone base describe
 the heap. The first longword points to the trailer. Between those two
@@ -919,16 +919,45 @@ in place while the lock is held.
 
 Try reading the chain backwards. The second longword of the `CODE` 0
 header is `$00000094`. Add it to the zone base to recover handle
-`$004D94`. Run to **Push the Finder segment ID**. The launcher has
-copied the jump table and released `CODE` 0. Its map slot is zero and
-the free count has risen by 440 bytes. The old handle can now be reused.
-**Follow** looks up the resource by file, type and ID each time you
-pause, so it leaves the released resource unselected in the block list.
+`$004D94`. Follow **Finder / CODE 0**, select **History** and check
+**Stop when this resource moves**. Run to **Push the Finder segment ID**.
+The launcher has copied the jump table and released `CODE` 0. The free
+count has risen by 440 bytes. Why didn't the move stop fire?
+
+At `$403286` the ROM writes `$004D90` into the old handle. That address
+links free master pointers. A move requires a new relocatable block whose
+header points back to the same handle. History keeps the last valid
+pointer and records **Released** when `CLR.L 8(A2)` at `$40E026` clears
+map slot `$005FB4`. Later writes to the recycled handle belong to another
+allocation. A **Purged** entry means the slot still holds the handle but
+its data address has become zero.
 
 Now follow **Finder / MENU 2**, the File menu. The same 125 bytes
 occupy two locations briefly during startup. The physical block takes
 134 bytes, including one unused byte after the menu. The disk links
 below open the original menu in **MFS disk**.
+
+Check **Stop when this resource moves** for the menu. Restore **Finder
+before the jump table** and choose **Run**. Execution pauses just after
+`$4033B4`. In **History**, compare the two data addresses, `$005D24`
+and `$007A40`. Both lead to the same 125 bytes at this instant. Choose
+**Step** once. The next **Flags** entry restores the resource bit without
+moving the menu again.
+
+Keep choosing **Run** to see a different order during compaction. On
+the sixth move, `MOVE.L A4,(A3)` at `$403094` redirects the handle from
+`$00F218` to `$00E9CE` **before** copying the block. The stop waits until
+`$403496` copies the header that confirms the move. History still names
+the instruction that wrote the pointer. Uncheck the move stop and
+restore the checkpoint before trying the stops below.
+
+History keeps the latest 64 changes to the selected resource, newest
+first. Its links open the current contents of RAM at the recorded
+addresses. Changing resources starts a new history. Restoring a checkpoint
+starts a new history too, keeping the selection and move stop if the same
+resource is present. The inspector checks the live map and destination
+header after relevant instructions. It can miss a move if the map is
+unreadable or the header never points back to the handle.
 
 | Laboratory stop | Code | Address | Instruction bytes | When | What to inspect | Disk bytes |
 | --- | --- | --- | --- | --- | --- | --- |

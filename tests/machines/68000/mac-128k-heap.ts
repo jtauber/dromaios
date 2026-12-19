@@ -3,6 +3,9 @@ import { restoreMac128k } from "../../../src/machines/68000/mac-128k/checkpoint.
 import { createInstructionDebugger } from "../../../site/interactive/instruction-debugger.js";
 import { macBreakpointRegister } from "../../../site/interactive/mac128k-breakpoints.js";
 import { diskHeapResource, heapResources, inspectMacHeap } from "../../../site/interactive/mac128k-heap.js";
+import { MacHeapHistory } from "../../../site/interactive/mac128k-heap-history.js";
+import { expand68000Names } from "../../../site/interactive/68000-disassembly.js";
+import { macOpcodeRuns } from "../../../site/mac-instructions.js";
 import { macStorage } from "../../../site/interactive/mac128k-inspection.js";
 import { macSession, type BootSession } from "./mac-128k-session.js";
 
@@ -35,7 +38,15 @@ export function verifyFinderHeap(session: BootSession, disk: Uint8Array) {
   const { step, until, bytes, long } = macSession(replay);
   const heap = () => inspectMacHeap(replay, "application")!;
   const menu = () => heap().blocks.find(block => block.handle === 0x4e10)!;
-  until(0x1a562);
+  const history = new MacHeapHistory(expand68000Names(macOpcodeRuns()));
+  const follow = (type: string, id: number) => {
+    history.follow(replay, heapResources(replay).find(r => r.file === "Finder" && r.type === type && r.id === id));
+    history.stopOnMove = true;
+  };
+  follow("CODE", 0);
+  until(0x1a562, (_, record) => assert.equal(history.observe(replay, record), undefined));
+  assert.deepEqual(history.entries.map(e => [e.kind, e.instruction, e.before.slot, e.before.master?.value, e.after.handle]),
+    [["Released", "$40E026 CLR.L 8(A2)", 0x5fb4, 0x600079e0, 0]]);
   assert.equal(long(0x5fb4), 0); // CODE 0's reference has been cleared.
   assert.equal(heap().blocks.find(block => block.header === 0x79d8)?.kind, "free");
   assert.equal(heap().free, 796);
@@ -44,6 +55,7 @@ export function verifyFinderHeap(session: BootSession, disk: Uint8Array) {
     { file: "Finder", ref: 32, type: "MENU", id: 2, slot: 0x5f6c, handle: 0x4e10 });
   assert.deepEqual([menu().header, menu().size, menu().length, menu().master?.value], [0x5d1c, 134, 125, 0x20005d24]);
   assert.deepEqual(bytes(menu().data, 125), file);
+  follow("MENU", 2);
   // The Memory Manager uses the same store for FNDR 0, MENU 1 and MENU 2.
   let cpu = replay.cpu.snapshot();
   const debug = createInstructionDebugger(100_000, name => macBreakpointRegister(cpu, name));
@@ -55,7 +67,9 @@ export function verifyFinderHeap(session: BootSession, disk: Uint8Array) {
   debug.runTo(location(), 0xe2ae, "ram"); // Stop at the menu bar if the breakpoint misses.
   while (!debug.beforeStep(location)) {
     if (cpu.physicalPc === store.address) visits.push(cpu.a2);
-    cpu = step().after;
+    const record = step();
+    assert.equal(history.observe(replay, record), undefined);
+    cpu = record.after;
     debug.observeBoundary();
   }
   assert.deepEqual(visits, [0x4e18, 0x4e14]);
@@ -63,9 +77,15 @@ export function verifyFinderHeap(session: BootSession, disk: Uint8Array) {
   assert.deepEqual([cpu.a2, cpu.a1], [0x4e10, 0x7a40]);
   assert.deepEqual([menu().header, menu().master?.target], [0x7a38, 0x5d24]);
   assert.deepEqual(bytes(menu().data, 125), file); // Both copies exist before the master changes.
-  assert.deepEqual(step().instruction?.bytes, [0x24, 0x89]);
+  const redirect = step();
+  assert.deepEqual(redirect.instruction?.bytes, [0x24, 0x89]);
+  assert.equal(history.observe(replay, redirect), "Finder / MENU 2 moved · $005D24 → $007A40 · $4033B4 MOVE.L A1,(A2)");
   assert.equal(menu().master?.value, 0x7a40);
-  assert.deepEqual(step().instruction?.bytes, [0x14, 0x81]);
+  const flags = step();
+  assert.deepEqual(flags.instruction?.bytes, [0x14, 0x81]);
+  assert.equal(history.observe(replay, flags), undefined);
+  assert.deepEqual(history.entries.map(e => [e.kind, e.before.master?.value, e.after.master?.value]),
+    [["Moved", 0x20005d24, 0x7a40], ["Flags", 0x7a40, 0x20007a40]]);
   assert.equal(menu().master?.value, 0x20007a40);
   until(0x4033bc);
   assert.equal(heap().blocks.find(block => block.header === 0x5d1c)?.kind, "free");

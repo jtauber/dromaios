@@ -1,21 +1,22 @@
 import type { Mac128k } from "../../src/machines/68000/mac-128k/board.js";
 import { hex } from "./hex.js";
-import { heapResources, inspectMacHeap, type HeapResource, type MacHeapBlock } from "./mac128k-heap.js";
+import {
+  heapResourceKey as key, heapResourceLabel as label, heapResources, inspectMacHeap, type HeapResource, type MacHeapBlock,
+} from "./mac128k-heap.js";
+import type { MacHeapHistory, MacHeapChange } from "./mac128k-heap-history.js";
 import { ramLong } from "./mac128k-inspection.js";
 import { memoryLink } from "./memory-link.js";
 
 const address = (n: number) => "$" + hex(n, 6);
-const label = (r: HeapResource) => `${r.file} / ${r.type} ${r.id}`;
-const key = (r: HeapResource) => `${r.ref}:${label(r)}`;
 const count = (n: number) => n.toLocaleString("en-US");
 
-function flags({ master }: MacHeapBlock): string {
+function flags({ master }: Pick<MacHeapBlock, "master">): string {
   if (!master) return "";
   return [master.locked && "Locked", master.purgeable && "Purgeable", master.resource && "Resource"]
     .filter(Boolean).join(" · ") || "—";
 }
 
-export function macHeapView(panel: HTMLElement, browse: (address: number) => void) {
+export function macHeapView(panel: HTMLElement, browse: (address: number) => void, history: MacHeapHistory) {
   const zone = panel.querySelector<HTMLSelectElement>("[data-heap-zone]")!;
   const choice = panel.querySelector<HTMLSelectElement>("[data-heap-resource]")!;
   const status = panel.querySelector<HTMLElement>("[data-heap-status]")!;
@@ -24,7 +25,48 @@ export function macHeapView(panel: HTMLElement, browse: (address: number) => voi
   const list = panel.querySelector<HTMLElement>("[data-heap-blocks]")!;
   const body = list.querySelector("tbody")!;
   const link = (at: number) => memoryLink(at, browse, address(at));
-  let following = "";
+  const stop = panel.querySelector<HTMLInputElement>("[data-heap-stop-move]")!;
+  const tools = panel.querySelector<HTMLElement>("[data-heap-tools]")!;
+  const blocksButton = panel.querySelector<HTMLButtonElement>("[data-heap-show-blocks]")!;
+  const historyButton = panel.querySelector<HTMLButtonElement>("[data-heap-show-history]")!;
+  const total = panel.querySelector<HTMLElement>("[data-heap-count]")!;
+  const clear = panel.querySelector<HTMLButtonElement>("[data-heap-clear]")!;
+  const changes = panel.querySelector<HTMLElement>("[data-heap-history]")!;
+  const table = changes.querySelector("table")!, empty = changes.querySelector<HTMLElement>("[data-heap-empty]")!;
+  let showHistory = false;
+  stop.onchange = () => { history.stopOnMove = stop.checked; };
+
+  function state(cell: HTMLTableCellElement, state: MacHeapChange["before"]) {
+    const { handle, master } = state;
+    if (!master) { cell.textContent = "No handle"; return; }
+    cell.append(link(handle), " → ", master.target ? link(master.target) : "Empty");
+    const raw = document.createElement("div");
+    raw.textContent = `$${hex(master.value, 8)} · ${flags(state)}`;
+    cell.append(raw);
+  }
+
+  function renderHistory() {
+    total.textContent = String(history.entries.length);
+    clear.hidden = !showHistory;
+    clear.disabled = !history.entries.length;
+    blocksButton.setAttribute("aria-pressed", String(!showHistory));
+    historyButton.setAttribute("aria-pressed", String(showHistory));
+    changes.hidden = !showHistory;
+    if (!showHistory) return;
+    empty.hidden = !!history.entries.length;
+    table.hidden = !history.entries.length;
+    const body = table.tBodies[0]!;
+    body.replaceChildren();
+    for (const change of [...history.entries].reverse()) {
+      const row = body.insertRow();
+      row.insertCell().textContent = change.kind;
+      row.insertCell().textContent = change.instruction;
+      row.insertCell().append(link(change.after.slot));
+      state(row.insertCell(), change.before);
+      state(row.insertCell(), change.after);
+    }
+  }
+  clear.onclick = () => { history.clear(); renderHistory(); };
 
   function centre(row: HTMLTableRowElement) {
     list.scrollTop += row.getBoundingClientRect().top - list.getBoundingClientRect().top - list.clientHeight / 2;
@@ -38,6 +80,9 @@ export function macHeapView(panel: HTMLElement, browse: (address: number) => voi
     band.style.flex = String(block.size);
     band.title = `${address(block.header)} · ${title} · ${count(block.size)} bytes`;
     band.onclick = () => {
+      if (showHistory) {
+        showHistory = false; renderHistory(); list.hidden = false;
+      }
       centre(row);
       row.querySelector("button")!.focus({ preventScroll: true });
     };
@@ -64,8 +109,14 @@ export function macHeapView(panel: HTMLElement, browse: (address: number) => voi
   }
 
   function render(board: Mac128k, resources: HeapResource[]) {
+    const following = history.resource ? key(history.resource) : "";
     const selected = resources.find(r => key(r) === following);
-    choice.value = selected ? following : "";
+    choice.value = following;
+    stop.disabled = !selected;
+    stop.checked = history.stopOnMove;
+    tools.hidden = !following;
+    if (!following) showHistory = false;
+    renderHistory();
     detail.hidden = true;
     list.hidden = map.hidden = true;
     try {
@@ -83,7 +134,8 @@ export function macHeapView(panel: HTMLElement, browse: (address: number) => voi
         ` · ${blocks.length} blocks · ${count(free)} bytes free · largest free block ${count(largest)}`);
       const byHandle = new Map(resources.map(r => [r.handle, r]));
       body.replaceChildren(); map.replaceChildren();
-      list.hidden = map.hidden = false;
+      map.hidden = false;
+      list.hidden = showHistory;
       let active: HTMLTableRowElement | undefined;
       for (const block of blocks) {
         const { header, kind, size, handle, master, data, length } = block;
@@ -104,7 +156,10 @@ export function macHeapView(panel: HTMLElement, browse: (address: number) => voi
         if (resource) {
           const button = document.createElement("button");
           button.type = "button"; button.className = "lab-memory-link"; button.textContent = label(resource);
-          button.onclick = () => { following = key(resource); render(board, resources); };
+          button.onclick = () => {
+            if (resource !== selected) history.follow(board, resource);
+            render(board, resources);
+          };
           cell.append(button);
           if (resource === selected) {
             row.className = "is-followed"; band.classList.add("is-followed"); active = row;
@@ -112,15 +167,15 @@ export function macHeapView(panel: HTMLElement, browse: (address: number) => voi
         }
       }
       if (selected) follow(board, selected, blocks.find(b => b.handle === selected.handle));
-      if (active) centre(active);
+      if (active && !showHistory) centre(active);
     } catch (error) { status.textContent = (error as Error).message; }
   }
 
   function refresh(board: Mac128k | undefined, paused: boolean) {
     if (panel.hidden) return;
-    zone.disabled = choice.disabled = !board || !paused;
+    zone.disabled = choice.disabled = stop.disabled = !board || !paused;
     if (!board || !paused) {
-      detail.hidden = list.hidden = map.hidden = true;
+      detail.hidden = list.hidden = map.hidden = tools.hidden = changes.hidden = true;
       status.textContent = board ? "Pause to inspect the heap." : "Load the Macintosh ROM to inspect the heap.";
       return;
     }
@@ -128,15 +183,21 @@ export function macHeapView(panel: HTMLElement, browse: (address: number) => voi
     try { resources = heapResources(board); }
     catch { /* The Memory Manager can operate while a resource map is incomplete. */ }
     choice.replaceChildren(new Option("Choose resource", ""), ...resources.map(r => new Option(label(r), key(r))));
-    choice.disabled = !resources.length;
-    zone.onchange = () => { following = ""; list.scrollTop = 0; render(board, resources); };
-    choice.onchange = () => { following = choice.value; render(board, resources); };
+    const selected = history.resource;
+    if (selected && !resources.some(r => key(r) === key(selected))) {
+      choice.add(new Option(label(selected) + " (unavailable)", key(selected)));
+    }
+    choice.disabled = !resources.length && !selected;
+    zone.onchange = () => { history.follow(); list.scrollTop = 0; render(board, resources); };
+    choice.onchange = () => { history.follow(board, resources.find(r => key(r) === choice.value)); render(board, resources); };
+    blocksButton.onclick = () => { showHistory = false; render(board, resources); };
+    historyButton.onclick = () => { showHistory = true; render(board, resources); };
     render(board, resources);
   }
   return {
     refresh,
     select(board: Mac128k, resource: HeapResource) {
-      following = key(resource);
+      history.follow(board, resource);
       refresh(board, true);
     },
   };

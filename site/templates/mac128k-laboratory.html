@@ -65,6 +65,21 @@
       <p class="lab-hint" data-heap-status role="status"></p>
       <div data-heap-map role="group" aria-label="Heap blocks by physical size, from low to high addresses" hidden></div>
       <p class="basic-readout" data-heap-follow hidden></p>
+      <div class="lab-inspector-controls" data-heap-tools hidden>
+        <span class="lab-inspector-choices" role="group" aria-label="Heap view">
+          <button type="button" data-heap-show-blocks aria-pressed="true">Blocks</button>
+          <button type="button" data-heap-show-history aria-pressed="false">History (<span data-heap-count>0</span>)</button>
+        </span>
+        <label><input type="checkbox" data-heap-stop-move disabled> Stop when this resource moves</label>
+        <button type="button" data-heap-clear hidden>Clear history</button>
+      </div>
+      <div class="lab-scroll" data-heap-history hidden>
+        <p class="lab-hint" data-heap-empty>No changes observed for this resource.</p>
+        <table class="lab-hardware-map" aria-label="Resource changes, newest first" hidden>
+          <thead><tr><th>Change</th><th>Instruction</th><th>Map slot</th><th>Before</th><th>After</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
       <div class="lab-scroll" data-heap-blocks hidden>
         <table class="lab-hardware-map" aria-label="Heap blocks in address order">
           <thead><tr><th>Header</th><th>Block bytes</th><th>Kind</th><th>Handle</th><th>Data</th><th>Data bytes</th><th>Flags</th><th>Resource</th></tr></thead>

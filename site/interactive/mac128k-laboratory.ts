@@ -35,6 +35,7 @@ import { createMacPixelInspector } from "./mac128k-pixel-view.js";
 import { createMacRegionView } from "./mac128k-region-view.js";
 import { createMacMemoryView } from "./mac128k-memory-view.js";
 import { diskHeapResource } from "./mac128k-heap.js";
+import { MacHeapHistory } from "./mac128k-heap-history.js";
 import { macHeapView } from "./mac128k-heap-view.js";
 import { macClipboardView } from "./mac128k-clipboard-view.js";
 import { createMacMfsView } from "./mac128k-mfs-view.js";
@@ -102,7 +103,8 @@ function mount(root: HTMLElement): void {
   };
   const showCode = macDisassembly(at("code-panel"), names, stops, catalogue, trapLinks, debug);
   const showHistory = macTrapHistoryView(at("mac-toolbox-history"), catalogue, trapLinks);
-  const heap = macHeapView(at("mac-heap"), browseRam);
+  const heapHistory = new MacHeapHistory(names);
+  const heap = macHeapView(at("mac-heap"), browseRam, heapHistory);
   function showHeap() {
     if (workspace.isOpen("heap")) workspace.show("heap");
     else workspace.move("heap", "tab", workspace.isOpen("registers") ? "registers" : "code");
@@ -204,6 +206,7 @@ function mount(root: HTMLElement): void {
       const deliveryDetail = eventStops.hit(previousEvent, session.events.last);
       const completed = session.diskIO.completed;
       const diskDetail = completed && stopCompletion.checked ? diskCompletionText(completed, names) : undefined;
+      const heapDetail = heapHistory.observe(session.board!, record);
       if (read || write) {
         const operation = macBoundaryText(record, names), details: string[] = [];
         if (read) {
@@ -215,13 +218,15 @@ function mount(root: HTMLElement): void {
           const detail = `RAM $${hex(write.address, 6)} · $${hex(write.before, 2)} → $${hex(write.value, 2)}`;
           memory.showHit(write, caller, `${detail} · ${operation}`); details.push(detail);
         }
-        details.push(pixelDetail ?? operation);
+        if (pixelDetail) details.push(pixelDetail);
+        else if (!heapDetail) details.push(operation); // The move already identifies the writer.
         if (deliveryDetail) details.push(deliveryDetail);
         if (diskDetail) details.push(diskDetail);
+        if (heapDetail) details.push(heapDetail);
         debug.watchpoint(location(), details.join(" · "));
         pixelWatch = undefined;
-      } else if (deliveryDetail || pixelDetail || diskDetail) {
-        debug.event(location(), [deliveryDetail, pixelDetail, diskDetail].filter(Boolean).join(" · "));
+      } else if (deliveryDetail || pixelDetail || diskDetail || heapDetail) {
+        debug.event(location(), [deliveryDetail, pixelDetail, diskDetail, heapDetail].filter(Boolean).join(" · "));
         pixelWatch = undefined;
       }
       return capture;
@@ -245,8 +250,9 @@ function mount(root: HTMLElement): void {
   function refreshRegions(): void {
     regions.refresh(session.board, execution.running || loading || checkpoints.busy, pixels.point);
   }
-  function resetTools(): void {
+  function resetTools(restored = false): void {
     forgetHostKeys(); execution.reset(); debug.reset(); comparison.clear(); regions.reset();
+    heapHistory.follow(session.board, restored ? heapHistory.resource : undefined);
     latest = undefined; pixelWatch = undefined;
   }
   function remember(action: () => void): void {
@@ -269,7 +275,7 @@ function mount(root: HTMLElement): void {
     },
     capture: () => session.capture(),
     restore(state) {
-      session.restore(state); resetTools();
+      session.restore(state); resetTools(true);
       for (const drive of drives) remember(drive.rememberDisk);
     },
     refresh,
