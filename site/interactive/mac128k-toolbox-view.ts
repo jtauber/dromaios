@@ -3,8 +3,8 @@ import { hex } from "./hex.js";
 import { macCallLabel } from "./mac128k-call-stack.js";
 import { inspectMacWindows, macWindowLabel } from "./mac128k-inspection.js";
 import { macGlyphLabels, type MacBitPreview, type MacDrawingRect } from "./mac128k-quickdraw.js";
-import type { MacToolboxHistory } from "./mac128k-toolbox-history.js";
-import type { MacToolboxTrap, TrapReading } from "./mac128k-toolbox.js";
+import type { MacTrapHistory } from "./mac128k-toolbox-history.js";
+import type { MacTrapCatalogue, TrapReading } from "./mac128k-toolbox.js";
 import type { MacResourceKey, MacResourceLocation } from "./mac-resources.js";
 import { memoryLink } from "./memory-link.js";
 
@@ -111,19 +111,18 @@ export function showTrapReadings(container: HTMLElement, readings: readonly Trap
 
 const pageSize = 32;
 
-export function macToolboxHistoryView(panel: HTMLElement, traps: readonly MacToolboxTrap[],
-  labels: ReadonlyMap<number, string>, links: TrapLinks) {
+export function macTrapHistoryView(panel: HTMLElement, { traps, labels }: MacTrapCatalogue, links: TrapLinks) {
   const at = <T extends HTMLElement>(name: string) => panel.querySelector<T>(`[data-trap-${name}]`)!;
   const filter = at<HTMLSelectElement>("filter"), hideIdle = at<HTMLInputElement>("hide-idle");
   const older = at<HTMLButtonElement>("older"), newer = at<HTMLButtonElement>("newer");
   const clear = at<HTMLButtonElement>("clear"), status = at("status"), scroll = at("scroll");
   const body = panel.querySelector("tbody")!;
   for (const { opcode, name } of traps) filter.add(new Option(name, String(opcode)));
-  let history: MacToolboxHistory, board: Mac128k | undefined, diskAvailable = false, steps = -1, page = 0;
+  let history: MacTrapHistory, board: Mac128k | undefined, diskAvailable = false, steps = -1, page = 0;
 
   function display(): void {
     const choice = filter.value;
-    const entries = history.matching(choice === "all" || choice === "windows" ? choice : Number(choice), hideIdle.checked);
+    const entries = history.matching(choice === "all" || choice === "windows" || choice === "files" ? choice : Number(choice), hideIdle.checked);
     const end = entries.length - page * pageSize, start = Math.max(0, end - pageSize);
     older.disabled = start === 0;
     newer.disabled = page === 0;
@@ -156,12 +155,12 @@ export function macToolboxHistoryView(panel: HTMLElement, traps: readonly MacToo
   older.onclick = () => { page++; display(); };
   newer.onclick = () => { page--; display(); };
   clear.onclick = () => { history.clear(); latest(); };
-  return (calls: MacToolboxHistory, machine: Mac128k | undefined, paused: boolean, disk: boolean, step: number) => {
+  return (calls: MacTrapHistory, machine: Mac128k | undefined, paused: boolean, disk: boolean, step: number) => {
     if (panel.hidden) return;
     filter.disabled = hideIdle.disabled = !paused;
     if (!paused) {
       clear.disabled = older.disabled = newer.disabled = scroll.hidden = true;
-      status.textContent = "Pause to inspect Toolbox calls.";
+      status.textContent = "Pause to inspect trap calls.";
       steps = -1;
       return;
     }

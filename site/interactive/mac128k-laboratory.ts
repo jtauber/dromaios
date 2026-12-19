@@ -22,8 +22,9 @@ import { mountWorkspaceControls } from "./workspace/controls.js";
 import { createInstructionDebugger } from "./instruction-debugger.js";
 import { stepOverMac128k } from "./mac128k-step-over.js";
 import { macCallStackView } from "./mac128k-call-stack-view.js";
-import { macToolboxBreakpoint, macToolboxCatalogue, type MacToolboxTrap } from "./mac128k-toolbox.js";
-import { macToolboxHistoryView, type TrapLinks } from "./mac128k-toolbox-view.js";
+import { macTrapBreakpoint, macTrapCatalogue, type MacToolboxTrap } from "./mac128k-toolbox.js";
+import type { MacFileTrap } from "./mac128k-file-manager.js";
+import { macTrapHistoryView, type TrapLinks } from "./mac128k-toolbox-view.js";
 import { expand68000Names } from "./68000-disassembly.js";
 import { macDisassembly, macRegisters, macWindows } from "./mac128k-inspector-view.js";
 import { macEventView } from "./mac128k-event-view.js";
@@ -46,9 +47,10 @@ for (const root of document.querySelectorAll<HTMLElement>("[data-mac-laboratory]
 function mount(root: HTMLElement): void {
   const at = <T extends HTMLElement>(name: string) => root.querySelector<T>(`[data-${name}]`)!;
   const button = (name: string) => at<HTMLButtonElement>(name);
-  const trapEntries: MacToolboxTrap[] = JSON.parse(at("mac-toolbox").textContent!);
-  const toolbox = macToolboxCatalogue(trapEntries);
-  const session = new Mac128kSession(toolbox), storage = () => localStorage;
+  const toolboxEntries: MacToolboxTrap[] = JSON.parse(at("mac-toolbox").textContent!);
+  const fileEntries: MacFileTrap[] = JSON.parse(at("mac-files").textContent!);
+  const catalogue = macTrapCatalogue(toolboxEntries, fileEntries);
+  const session = new Mac128kSession(catalogue), storage = () => localStorage;
   const romStore = localMediaStorage(storage, "dromaios:mac128k:rom:1", romImages.firmware.size, file => readRomFile(file, romImages.firmware));
   const saves = namedCheckpoints<MacCheckpoint>(storage, "dromaios:mac128k:checkpoint:1",
     state => compressCheckpoint(JSON.stringify(state)), async text => {
@@ -65,14 +67,15 @@ function mount(root: HTMLElement): void {
   frame.data.fill(255);
   const message = at("message"), status = at("execution"), notice = at("screen-notice");
   let loading = true, lastDraw = -Infinity, captured: number | null = null;
-  const debug = createInstructionDebugger(), stops: MacLabStop[] = JSON.parse(at("mac-stops").textContent!);
+  // Stepping through a disk request can take as long as running to a named stop.
+  const debug = createInstructionDebugger(20_000_000), stops: MacLabStop[] = JSON.parse(at("mac-stops").textContent!);
   const showRegisters = macRegisters(at("register-panel"));
   const names = expand68000Names(JSON.parse(at("mac-opcodes").textContent!));
   const trapStop = at<HTMLSelectElement>("trap-stop");
-  for (const { opcode, name } of trapEntries) trapStop.add(new Option(name, String(opcode)));
-  let trapBreakpoint: ReturnType<typeof macToolboxBreakpoint> | undefined;
+  for (const { opcode, name } of catalogue.traps) trapStop.add(new Option(name, String(opcode)));
+  let trapBreakpoint: ReturnType<typeof macTrapBreakpoint> | undefined;
   trapStop.onchange = () => {
-    trapBreakpoint = trapStop.value ? macToolboxBreakpoint(Number(trapStop.value), toolbox.labels, () => session.board!) : undefined;
+    trapBreakpoint = trapStop.value ? macTrapBreakpoint(Number(trapStop.value), catalogue.labels, () => session.board!) : undefined;
   };
   const trapLinks: TrapLinks = {
     ram: browseRam,
@@ -90,8 +93,8 @@ function mount(root: HTMLElement): void {
       regions.selectDrawing(rect, historical); workspace.show("regions"); refreshRegions();
     },
   };
-  const showCode = macDisassembly(at("code-panel"), names, stops, toolbox, trapLinks);
-  const showHistory = macToolboxHistoryView(at("mac-toolbox-history"), trapEntries, toolbox.labels, trapLinks);
+  const showCode = macDisassembly(at("code-panel"), names, stops, catalogue, trapLinks);
+  const showHistory = macTrapHistoryView(at("mac-toolbox-history"), catalogue, trapLinks);
   button("show-toolbox-history").onclick = () => {
     if (workspace.isOpen("toolbox-history")) workspace.show("toolbox-history");
     else workspace.move("toolbox-history", "tab", "code");
@@ -105,7 +108,7 @@ function mount(root: HTMLElement): void {
   const eventStops = createMacEventStops();
   const showEvent = macEventView(at("mac-events"), browseRam, eventStops);
   button("show-events").onclick = () => workspace.show("events");
-  const regions = createMacRegionView(at("mac-regions"), at("region-overlay"), button("region-clear"), toolbox,
+  const regions = createMacRegionView(at("mac-regions"), at("region-overlay"), button("region-clear"), catalogue,
     browseRam, (x, y) => pixels.select(x, y));
   const showWindows = macWindows(at("mac-windows"), browseRam, record => {
     regions.select(record); workspace.show("regions"); refreshRegions();
@@ -131,7 +134,7 @@ function mount(root: HTMLElement): void {
   chooseStop.onchange = showStopDescription;
   showStopDescription();
   const step = button("step"), over = button("over"), out = button("out");
-  const calls = macCallStackView(at("mac-calls"), toolbox.labels);
+  const calls = macCallStackView(at("mac-calls"), catalogue, browseRam);
   button("show-calls").onclick = () => workspace.show("calls");
   let latest: ReturnType<Mac128kSession["step"]> | undefined;
   const currentCpu = () => latest?.after ?? session.board!.cpu.snapshot();
@@ -256,7 +259,7 @@ function mount(root: HTMLElement): void {
     sound.refresh({ running, normal: speed.normal, unavailable });
     run.disabled = !paused || !session.board || !!execution.error;
     step.disabled = over.disabled = runTo.disabled = run.disabled;
-    calls.refresh(session.calls.frames, paused);
+    calls.refresh(session.calls.frames, paused, session.board);
     showHistory(session.calls.history, session.board, paused, !!session.disk, execution.steps);
     out.disabled = run.disabled || !calls.selected;
     chooseStop.disabled = trapStop.disabled = !paused;
@@ -315,12 +318,12 @@ function mount(root: HTMLElement): void {
     intervals.begin("over"); execution.run(); canvas.focus({ preventScroll: true });
   };
   out.onclick = () => {
-    session.calls.stepOut(session.board!, debug, calls.selected!, toolbox.labels);
+    session.calls.stepOut(session.board!, debug, calls.selected!, catalogue.labels);
     intervals.begin("out"); execution.run(); canvas.focus({ preventScroll: true });
   };
   runTo.onclick = () => {
     runTarget = selectedStop();
-    debug.runTo(location(), runTarget.address, runTarget.space, { limit: 20_000_000,
+    debug.runTo(location(), runTarget.address, runTarget.space, {
       when: () => macStopMatches(session.board!, runTarget, { cpu: currentCpu() }) });
     execution.run(); canvas.focus({ preventScroll: true });
   };

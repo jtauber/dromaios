@@ -2,10 +2,10 @@ import type { Mac128k } from "../../src/machines/68000/mac-128k/board.js";
 import type { MacFrame } from "./mac128k-call-stack.js";
 import { macRamOffset } from "./mac128k-inspection.js";
 import {
-  inspectMacTrapArguments, inspectMacTrapReturn, macInlineTrap, type MacToolboxCatalogue, type TrapReading,
+  inspectMacTrapArguments, inspectMacTrapReturn, macInlineTrap, type MacTrapCatalogue, type TrapReading,
 } from "./mac128k-toolbox.js";
 
-interface ToolboxEntry {
+interface TrapEntry {
   readonly frame: MacFrame;
   readonly inline: number;
   readonly callerRam?: number;
@@ -15,42 +15,46 @@ interface ToolboxEntry {
   idle: boolean;
 }
 
-export type ToolboxFilter = number | "windows" | "all";
+export type TrapFilter = number | "windows" | "files" | "all";
 
 // The System Disk walkthrough records about 1,900 calls with text measurement enabled.
 const capacity = 2048;
 
 /** Entry order survives nested returns. The dispatcher can reuse every argument slot. */
-export class MacToolboxHistory {
-  #entries: ToolboxEntry[] = [];
-  #pending = new WeakMap<MacFrame, ToolboxEntry>();
+export class MacTrapHistory {
+  #entries: TrapEntry[] = [];
+  #pending = new WeakMap<MacFrame, TrapEntry>();
 
   clear(): void {
     this.#entries = [];
     this.#pending = new WeakMap();
   }
 
-  matching(filter: ToolboxFilter = "all", hideIdle = false): readonly ToolboxEntry[] {
-    return this.#entries.filter(entry => !(hideIdle && entry.idle)
-      && (filter === "all" || (filter === "windows" ? entry.windowCall : filter === entry.inline)));
+  matching(filter: TrapFilter = "all", hideIdle = false): readonly TrapEntry[] {
+    return this.#entries.filter(entry => {
+      if (hideIdle && entry.idle) return false;
+      if (filter === "windows") return entry.windowCall;
+      if (filter === "files") return entry.frame.call.parameterBlock !== undefined;
+      return filter === "all" || filter === entry.inline;
+    });
   }
 
-  enter(board: Mac128k, frame: MacFrame, sp: number, catalogue: MacToolboxCatalogue): void {
+  enter(board: Mac128k, frame: MacFrame, sp: number, catalogue: MacTrapCatalogue): void {
     const opcode = frame.call.trapOpcode;
     if (opcode === undefined || !catalogue.labels.has(opcode)) return;
     const inline = macInlineTrap(opcode);
     const windowCall = catalogue.layouts.get(inline)?.some(arg =>
       arg.representation === "WindowPtr" || arg.representation === "address of WindowPtr") ?? false;
-    const entry: ToolboxEntry = {
+    const entry: TrapEntry = {
       frame, inline, windowCall, callerRam: macRamOffset(board, frame.call.caller, 2),
-      arguments: inspectMacTrapArguments(board, opcode, sp, catalogue), result: [], idle: false,
+      arguments: inspectMacTrapArguments(board, opcode, sp, catalogue, frame.call.parameterBlock), result: [], idle: false,
     };
     if (this.#entries.length === capacity) this.#entries.shift();
     this.#entries.push(entry);
-    if (catalogue.returns.has(inline) || catalogue.text.has(inline)) this.#pending.set(frame, entry);
+    if (catalogue.returns.has(inline) || catalogue.text.has(inline) || catalogue.files.has(opcode)) this.#pending.set(frame, entry);
   }
 
-  returned(board: Mac128k, frame: MacFrame, sp: number, catalogue: MacToolboxCatalogue): void {
+  returned(board: Mac128k, frame: MacFrame, sp: number, catalogue: MacTrapCatalogue): void {
     const entry = this.#pending.get(frame);
     if (!entry) return;
     this.#pending.delete(frame);

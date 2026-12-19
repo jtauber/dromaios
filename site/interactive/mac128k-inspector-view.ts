@@ -8,7 +8,7 @@ import {
 import { memoryLink } from "./memory-link.js";
 import type { MacCall } from "./mac128k-call-stack.js";
 import { showTrapReadings, type TrapLinks } from "./mac128k-toolbox-view.js";
-import { inspectMacTrapArguments, inspectMacTrapReturn, type MacToolboxCatalogue } from "./mac128k-toolbox.js";
+import { inspectMacTrapArguments, inspectMacTrapReturn, type MacTrapCatalogue } from "./mac128k-toolbox.js";
 import { hex } from "./hex.js";
 import { registerFields } from "./register-fields.js";
 import type { DisassemblyRow } from "./disassembly.js";
@@ -62,7 +62,7 @@ export function macWindows(panel: HTMLElement, browseRam: (address: number) => v
 }
 
 export function macDisassembly(panel: HTMLElement, names: readonly (string | null)[], stops: readonly MacLabStop[],
-  toolbox: MacToolboxCatalogue, links: TrapLinks) {
+  catalogue: MacTrapCatalogue, links: TrapLinks) {
   const body = panel.querySelector("tbody")!, event = panel.querySelector<HTMLElement>("[data-event]")!;
   const details = panel.querySelector<HTMLTableRowElement>("[data-trap-details]")!;
   const argumentsLine = panel.querySelector<HTMLElement>("[data-trap-arguments]")!;
@@ -82,15 +82,15 @@ export function macDisassembly(panel: HTMLElement, names: readonly (string | nul
     tr.insertCell().textContent = row.bytes.map(b => b === undefined ? "??" : hex(b, 2)).join(" ");
     const [high, low] = row.bytes;
     const opcode = row.complete && high !== undefined && low !== undefined ? (high << 8) | low : undefined;
-    tr.insertCell().textContent = (opcode === undefined ? undefined : toolbox.labels.get(opcode)) ?? row.assembly;
+    tr.insertCell().textContent = (opcode === undefined ? undefined : catalogue.labels.get(opcode)) ?? row.assembly;
     if (kind === "current" && cpu) {
-      showTrapReadings(argumentsLine, opcode === undefined ? [] : inspectMacTrapArguments(board, opcode, cpu.a7, toolbox), links, diskAvailable);
+      showTrapReadings(argumentsLine, opcode === undefined ? [] : inspectMacTrapArguments(board, opcode, cpu.a7, catalogue, cpu.a0), links, diskAvailable);
     }
     return tr;
   }
   return (board: Mac128k, cpu: Cpu68000Snapshot, records: readonly ReturnType<typeof stepMac128k>[],
     returnedTrap?: MacCall, diskAvailable = false) => {
-    showTrapReadings(resultLine, returnedTrap ? inspectMacTrapReturn(board, returnedTrap, cpu.a7, toolbox) : [], links, diskAvailable);
+    showTrapReadings(resultLine, returnedTrap ? inspectMacTrapReturn(board, returnedTrap, cpu.a7, catalogue) : [], links, diskAvailable);
     const history = records.filter(record => record.instruction).slice(-3);
     const rows = history.map(record => render(board, decodeCaptured68000(record.instruction!, names), "executed", record.before));
     const read = (a: number) => readMacStorage(board, a);

@@ -3,6 +3,7 @@ import { renderMac128kScreen } from "../../../src/machines/68000/mac-128k/board.
 import { inspectMacWindows } from "../../../site/interactive/mac128k-inspection.js";
 import type { Mac128kSession } from "../../../site/interactive/mac128k-session.js";
 import { compareMfsForks, inspectMfs } from "../../../site/interactive/mfs.js";
+import { verifyMemoSteps } from "./mac-128k-file-traps.js";
 import { advance, click, drag, reach, screenRegion } from "./mac-128k-lab.js";
 import { readFork, volumeCounts } from "./mac-128k-mfs.js";
 import { macSession, sha256 } from "./mac-128k-session.js";
@@ -128,9 +129,11 @@ export function readCopiedMemo(lab: Mac128kSession, exported: Buffer, applicatio
   assert.deepEqual(bytes(0xdb64, 16), exported.subarray(0x38c00, 0x38c10));
   const read = reach(lab, 0xcaca);
   assert.deepEqual([word(read.a0 + 24), long(read.a0 + 32), long(read.a0 + 36)], [92, 0x19e14, 20]);
+  const start = applicationDrive === 1 ? lab.capture() : undefined;
   sonyTransfer(lab, "read", 1, 450, buffer);
   assert.equal(reach(lab, 0xcacc).d0, 0);
   assert.deepEqual(bytes(0x19e14, 20), exported.subarray(0x38400, 0x38414));
+  if (start) verifyMemoSteps(lab, start);
   for (const sector of [451, 452, 453]) sonyTransfer(lab, "read", 1, sector, buffer);
 }
 

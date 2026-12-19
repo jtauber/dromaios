@@ -37,7 +37,7 @@ position within the frame.
 
 The 68000 takes a Line-A exception when it fetches a Toolbox trap word.
 The Macintosh ROM dispatcher at `$401018` uses that word to select the
-routine. Disassembly, Call Stack and Toolbox History take their names from
+routine. Disassembly, Call Stack and Trap History take their names from
 this table.
 
 | Toolbox trap | Inline opcode | Purpose |
@@ -67,9 +67,9 @@ Bit 10 (`$0400`) selects the auto-pop form. Both forms call the same
 routine. An inline call such as Note Pad's `_SysBeep $A9C8` resumes at
 the following word. Finder calls a short assembly stub with `JSR`.
 Its `_GetNextEvent $AD70 (auto-pop)` returns to the address that `JSR`
-pushed. Both panels show the word the guest actually executed.
+pushed. All three panels show the word the guest actually executed.
 
-In Disassembly, choose a routine under **Stop on this Toolbox trap** and
+In Disassembly, choose a routine under **Stop on this trap** and
 choose **Run**. Execution pauses at the caller with the trap word still
 at the program counter. Either form of the routine triggers the same stop.
 Restoring a checkpoint keeps the selection. **Run** continues through this
@@ -174,7 +174,7 @@ combine one source bit and one destination bit at a time.
 | `notSrcXor` | 6 | Invert where the source is zero. |
 | `notSrcBic` | 7 | Clear where the source is zero. |
 
-In Disassembly or Toolbox History, select a bitmap record or its base
+In Disassembly or Trap History, select a bitmap record or its base
 address to open Memory. The lab copies patterns and small bitmaps (up to
 32 × 32) from RAM at entry so their previews survive reuse of the buffer.
 A set bit appears black. Select **Regions** beside a rectangle to
@@ -207,7 +207,7 @@ would advance, in pixels. They leave the pen where it is. `_DrawString`
 and `_DrawText` move the pen to the right as they draw.
 The pen's baseline position, `pnLoc`, is a Point at byte 48 of the
 current GrafPort. **Disassembly** shows its local (x,y) coordinates.
-Choose **Step over** to see where the pen finished. **Toolbox History**
+Choose **Step over** to see where the pen finished. **Trap History**
 keeps both readings with the text that was present at entry.
 
 Select the pointer to inspect the original buffer in **Memory** or the
@@ -263,9 +263,69 @@ parts are shown by number.
 | `inDrag` | 4 | Title bar |
 | `inGoAway` | 6 | Close box |
 
-### Toolbox History
+### Operating-system traps
 
-Run a gesture to completion, pause, then open **Toolbox History** from
+When MacWrite reads a document, how does it tell the Macintosh where
+to put the bytes? A0 points to a **parameter block** in RAM. The caller
+fills in the inputs. The operating system writes the results back into
+the same block. In Disassembly, follow the A0 link to the block, a field
+address to its slot or the buffer address to the bytes themselves.
+
+The Macintosh uses the same Line-A vector for both kinds of trap.
+Bit 11 is clear for an operating-system call. The low byte selects the
+routine. For the file transfers below, bit 10 requests asynchronous
+I/O. Both `_Read $A002` and `_Read $A402` return to the next instruction
+with A7 restored. Only the Toolbox form uses bit 10 for auto-pop.
+[Inside Macintosh, Using Assembly Language](https://vintageapple.org/inside_o/pdf/Inside_Macintosh_Volume_I_1985.pdf#page=101)
+and [Device Manager Routines](https://puyoman.net/documentation/Inside_Macintosh.pdf#page=748)
+describe the two conventions.
+
+The lab reads the following tables to name the calls and select which
+fields to show. **Stop on this trap** offers separate stops for the
+ordinary and asynchronous forms. **Step over** follows a call until
+the caller resumes. From inside the dispatcher or driver, select the
+call in **Call Stack** and choose **Step out**. Other operating-system
+traps retain their hexadecimal words and can also be stepped through.
+
+| File Manager trap | Opcode | Async | Inputs | Outputs |
+| --- | --- | --- | --- | --- |
+| `_Open` | `$A000` | — | ioNamePtr, ioVRefNum | ioResult, ioRefNum |
+| `_Close` | `$A001` | — | ioRefNum | ioResult |
+| `_Read` | `$A002` | yes | ioRefNum, ioBuffer, ioReqCount, ioPosMode, ioPosOffset | ioResult, ioActCount, ioPosOffset, ioBuffer |
+| `_Write` | `$A003` | yes | ioRefNum, ioBuffer, ioReqCount, ioPosMode, ioPosOffset | ioResult, ioActCount, ioPosOffset |
+| `_Create` | `$A008` | — | ioNamePtr, ioVRefNum | ioResult |
+| `_OpenRF` | `$A00A` | — | ioNamePtr, ioVRefNum | ioResult, ioRefNum |
+| `_MountVol` | `$A00F` | — | ioVRefNum | ioResult, ioVRefNum |
+| `_FlushVol` | `$A013` | — | ioNamePtr, ioVRefNum | ioResult |
+| `_Eject` | `$A017` | — | ioNamePtr, ioVRefNum | ioResult |
+
+| Parameter block field | Offset from A0 | Representation |
+| --- | --- | --- |
+| `ioResult` | +16 | result word |
+| `ioNamePtr` | +18 | string pointer |
+| `ioVRefNum` | +22 | signed word |
+| `ioRefNum` | +24 | file reference |
+| `ioBuffer` | +32 | buffer pointer |
+| `ioReqCount` | +36 | byte count |
+| `ioActCount` | +40 | byte count |
+| `ioPosMode` | +44 | position mode |
+| `ioPosOffset` | +46 | signed offset |
+
+A positive file reference is a byte offset into the open file table at
+the pointer in `$034E`. Its record identifies the MFS file and volume.
+A negative reference selects a driver. The caller can reuse a block, so
+a name left behind by `_Open` would be misleading on a later `_Read`.
+The lab follows the file reference for that read.
+
+The low word of D0 reports the result at return. For an asynchronous
+request D0 can be zero while `ioResult` is still 1 (in progress). The
+lab waits for neither the drive nor a completion callback. History
+captures the return as it happened. The [Sample Memo read](#stepping-through-the-memo-read)
+shows this distinction for an actual sector transfer.
+
+### Trap History
+
+Run a gesture to completion, pause, then open **Trap History** from
 Disassembly. The lab records the last 2,048 calls named in the catalogue,
 even when the panel is closed. Each row shows the trap word and its address
 in the caller. The arrow points to the instruction where execution resumed.
@@ -282,8 +342,9 @@ look for a matching resource on the internal disk. To explore the external
 disk directly, choose its **Inspect files** button in **Media**.
 
 **Hide idle polls** filters out `_GetNextEvent` calls that returned false.
-Select a trap to see its inline and auto-pop forms together, or choose
+Select a Toolbox trap to see its inline and auto-pop forms together, or choose
 **Window calls** to follow routines with a `WindowPtr` argument or output.
+Choose **File Manager calls** to include the asynchronous driver requests.
 **Clear**, fresh power-on and checkpoint restore each start a new history.
 
 ## Reset places ROM at address zero
@@ -661,7 +722,7 @@ uses its low 24 bits to address the bus.
 ### Follow a resource handle from the stack to disk
 
 With `system1.img` mounted, choose **Fresh power-on**. Leave **Stop on
-this Toolbox trap** off and run to **Look up a startup resource**. The
+this trap** off and run to **Look up a startup resource**. The
 ROM has already used `_GetResource` for several other types. This stop
 takes you straight to the boot loop. Check `theType` and `theID`, then
 choose **Step over**. The dispatcher has overwritten the four type bytes
@@ -860,7 +921,7 @@ The pen also leaves room after the last letter.
 | Special | (161,14) | (207,14) | 167 |
 
 At `$00E2B0` the five calls account for all 531 changed pixels in the
-menu bar. Filter **Toolbox History** to `_DrawString` to compare them.
+menu bar. Filter **Trap History** to `_DrawString` to compare them.
 
 Finder draws the icons and their labels in separate operations. Break on
 the bitmap copy and the text call to see which object Finder is drawing.
@@ -872,7 +933,7 @@ the bitmap copy and the text call to see which object Finder is drawing.
 After the last menu title, run to **Copy the icon bits** twice, stepping
 over each call. Stop at **Draw an icon label** and step over it. Then
 return to **Copy the icon bits** for the third pass. Step over it and
-filter **Toolbox History** to `_CopyBits`. Finder reuses the same source
+filter **Trap History** to `_CopyBits`. Finder reuses the same source
 bitmap record. The base address reveals which image it described each time.
 
 | System Disk pass | Source in RAM | Mode | Dots changed |
@@ -1223,6 +1284,35 @@ checks each disk request and all 208 package bytes. With the pointer
 parked at (72,10), the [two runs](../../../tests/machines/68000/mac-128k-memo.ts)
 match across the 490 × 236 paper area and the entire 512 × 342 display.
 
+### Stepping through the memo read
+
+Follow [Opening the copied memo with one drive](#opening-the-copied-memo-with-one-drive)
+to **Read the copied memo** at `$00CACA`. Leave trap stops off and save
+a checkpoint here. MacWrite has put the address `$018950` in A0. The
+block asks to read 20 bytes from the current mark of file reference 92.
+Follow the reference to file 8 on System Disk and the buffer to `$019E14`.
+
+1. Choose **Step over**. At `$00CACC` the low word of D0 and `ioResult`
+   both read zero. The actual count and the file mark are both 20.
+   The buffer begins `00 03 01 DA`.
+2. Restore the checkpoint. Choose **_Read (async)** under **Stop on this
+   trap** and run. The ROM stops at `$4045E4`. Its second block at
+   `$0003A4` asks driver −5 for 512 bytes at disk offset `$038400`
+   (sector 450) into `$0012F8`.
+3. Switch the trap stop off and choose **Step over**. At `$4045E6`
+   the driver request is still in progress. In **Call Stack**, follow
+   **A0 $018950** to MacWrite's original block, even though the ROM
+   has reused A0. Select **_Read $A002** and choose **Step out**. The
+   outer read returns to `$00CACC` with the same 20 bytes. In **Trap
+   History**, look under **File Manager calls** to compare the two requests.
+
+How can one drive have two volumes? At either **MacWrite disk request**,
+reinsert the requested disk, select **_MountVol** under **Stop on this
+trap** and choose **Run**. At `$001AC0`, `ioVRefNum` holds the drive
+number, 1. Switch the stop off and choose **Step over**. At `$001AC2`
+the same field holds a volume reference, −1 for System Disk or −2 for
+Write/Paint. In the recorded run each mount made 14 asynchronous reads.
+
 ### From the F in File to one screen dot
 
 How does the character `$46` become a black dot at (43,5)? Start with
@@ -1369,7 +1459,7 @@ delivered event even when an idle poll has overwritten the bytes in RAM.
 ### Follow the click into Finder
 
 Restore **Finder desktop**, select **_GetNextEvent** under **Stop on this
-Toolbox trap**, and choose **Run** without clicking the Macintosh screen.
+trap**, and choose **Run** without clicking the Macintosh screen.
 At `$00DCFC`, choose **Step over**. At `$006570`, Disassembly shows
 **false** (`$00`) at `$019A34` and a `nullEvent` at `$019B66`. This is
 the current poll. **Delivered event** keeps the last successful delivery.
@@ -1380,7 +1470,7 @@ mouse event**, select **Run to stop**, and click System Disk once at
 tail for mouseDown. The first stop matters because the ROM also reaches
 `$400CA4` on vertical blanks with no button change.
 
-Select **_GetNextEvent** under **Stop on this Toolbox trap** and choose
+Select **_GetNextEvent** under **Stop on this trap** and choose
 **Run**. At `$00DCFC`, Disassembly shows
 `_GetNextEvent $AD70 (auto-pop)`. The return address occupies (A7).
 The pointer at A7+4 names EventRecord `$019B66`, and the mask at A7+8
@@ -1543,7 +1633,7 @@ from the current GrafPort.
 | `condense` | 5 | Reduce the spacing. |
 | `extend` | 6 | Increase the spacing. |
 
-**Disassembly** and **Toolbox History** show the settings when QuickDraw
+**Disassembly** and **Trap History** show the settings when QuickDraw
 measures or draws text. Select a character to inspect its base
 bitmap in **MFS disk**. The lab follows `SysMapHndl` at `$0A54` to the
 System resource map. The family name comes from `FONT` number
@@ -1565,7 +1655,7 @@ leaves scaling, font substitution and style effects to QuickDraw.
 
 From **Finder desktop**, run to **Draw a window title** and double-click
 System Disk. Compare its S with the S in the preceding `_DrawText` call
-in **Toolbox History**. The Chicago S advances the pen by seven dots.
+in **Trap History**. The Chicago S advances the pen by seven dots.
 The Geneva S advances it by six. Run to **Draw a window count** three
 times. Finder reuses the buffer at `$0198CD` for all three counts.
 Choose any character in the first history entry to inspect the original
@@ -1608,7 +1698,7 @@ under its centre at x=472 before it has drawn a single letter?
 ### Change the spacing without changing the ink
 
 After stepping over the window title, save a checkpoint named
-**Original spacing**. In **Toolbox History**, filter by `_TextWidth`
+**Original spacing**. In **Trap History**, filter by `_TextWidth`
 and select the S in an
 eleven-character **System Disk** row. In **MFS disk**, change **Advance**
 from 6 to 8 and choose **Export disk with this advance**. Insert the
@@ -1672,7 +1762,7 @@ Folder (`$019DB2`), System Disk (`$019D08`) and the hidden Clipboard
 (`$019C5E`). The disk window has room above the folder for a click at (105,114).
 
 For an overview, turn off trap stops and try each gesture from **Two Finder
-windows**. Let Finder finish before pausing. In **Toolbox History**, choose
+windows**. Let Finder finish before pausing. In **Trap History**, choose
 **Window calls**. Finder uses the same `_FindWindow` stub at `$00DC7E` to
 check the cursor and to handle a press. The cursor check returns to
 `$006A02`. Look for the press returning to `$006618`.
@@ -1743,7 +1833,7 @@ close box send Finder down different paths.
 2. Run to **Hit-test the mouse press** and click the close box at (15,30),
    releasing inside. Step into the stub and **Step over** again.
    The WindowPtr is still `$019D08`. This time D6.W receives **6**
-   (`inGoAway`). Choose `_TrackGoAway` under **Stop on this Toolbox trap**
+   (`inGoAway`). Choose `_TrackGoAway` under **Stop on this trap**
    and run. At `$00DC62`, Disassembly shows **System Disk** and the
    original press point (15,30). **Step over** to `$0066EC`. The result
    is `true ($01)` at `$019A34`. Turn the trap stop off and step once.
@@ -1973,7 +2063,7 @@ The original page on disk still contains 256 zero bytes.
 In the laboratory, open Note Pad on the write-protected System Disk, turn
 to the blank second page and click in the text area. Enable **Sound** in
 Execution. In Disassembly, select **_SysBeep** under **Stop on this
-Toolbox trap**, choose **Run**, and press H once. Note Pad stops at
+trap**, choose **Run**, and press H once. Note Pad stops at
 `$013C1C` before executing `_SysBeep $A9C8`. The word on the stack
 requests a ten-tick beep. Disassembly shows **duration = 10 ticks**.
 Open its stack address in Memory to see the bytes `00 0A`.
@@ -2002,6 +2092,7 @@ and produce the same CPU state, screen and 4,093 sound samples.
 Step over also follows `JSR` and `BSR` through nested calls and interrupts.
 An inline Toolbox trap resumes at the following word. The auto-pop form,
 used in assembly glue, resumes at the return address on the caller's stack.
+[Operating-system traps](#operating-system-traps) resume at the next word.
 For other instructions, Step over executes the selected instruction once.
 
 Choose **Halfway through the beep** and run to the stop. D3 holds the
@@ -2027,7 +2118,7 @@ clock and choose **Step out** in Execution. Five interrupts run before Note
 Pad regains control. From the recorded midpoint, the named return stop and
 Step out scan the same 1,834 remaining speaker samples in 64,561 VIA E periods.
 
-The panel lists observed subroutine calls, Toolbox traps and hardware
+The panel lists observed subroutine calls, Line-A traps and hardware
 interrupts, innermost first. Choose an outer frame to run until its caller
 resumes. Checkpoints retain their observed frames across a page reload.
 For an older checkpoint without call history, restore a point before the

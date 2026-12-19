@@ -7,7 +7,7 @@ import { createInstructionDebugger } from "../../site/interactive/instruction-de
 import { macStorage } from "../../site/interactive/mac128k-inspection.js";
 import { stepOverMac128k } from "../../site/interactive/mac128k-step-over.js";
 import { MacCallStack, macCallLabel } from "../../site/interactive/mac128k-call-stack.js";
-import { inspectMacTrapArguments, inspectMacTrapReturn, macToolboxBreakpoint, macToolboxCatalogue } from "../../site/interactive/mac128k-toolbox.js";
+import { inspectMacTrapArguments, inspectMacTrapReturn, macTrapBreakpoint, macTrapCatalogue } from "../../site/interactive/mac128k-toolbox.js";
 
 function machine(ssp = 0x1000, a5 = 0) {
   const initial = create68000Mac128k({ firmware: null }).snapshot();
@@ -53,6 +53,92 @@ test("an inline Toolbox routine can consume its argument and jump back to the ca
   lab.words(0x300, 0x508f, 0x4ef8, 0x0202); // ADDQ.L #8,A7 skips frame and argument, JMP $202.
   assert.deepEqual(lab.over(), { visited: [0x200, 0x300, 0x302], pc: 0x202, stop: "over" });
   assert.equal(lab.board.cpu.snapshot().a7, 0x1002);
+});
+
+test("OS calls return inline with the original stack, even for asynchronous I/O", () => {
+  for (const word of [0xa002, 0xa402, 0xa123]) {
+    const lab = machine();
+    lab.words(0x200, word);
+    lab.words(0x1000, 0, 0x1234); // Would be the return PC for auto-pop glue.
+    lab.words(0x28, 0, 0x300);
+    lab.words(0x300, 0x5c8f, 0x4ef8, 0x0202); // Drop only the exception frame, JMP $202.
+    assert.deepEqual(lab.over(), { visited: [0x200, 0x300, 0x302], pc: 0x202, stop: "over" });
+    assert.equal(lab.calls.returnedTrap?.trapOpcode, word);
+    const stop = macTrapBreakpoint(0xa002, catalogue.labels, () => lab.board);
+    assert.equal(stop(macStorage(0x200, false)), word === 0xa002 ? "_Read $A002" : undefined);
+  }
+});
+
+test("a restored OS frame follows the original A0, including a partial read at EOF", () => {
+  const { board, words, calls, debug, step } = machine();
+  words(0x200, 0x207c, 0xab02, 0x1200, 0xa002); // MOVEA.L #$AB021200,A0 then _Read.
+  words(0x28, 0, 0x300);
+  words(0x300, 0x207c, 0, 0x3000, 0x70d9, 0x5c8f, 0x4ef8, 0x0208); // Reuse A0, return -39 in D0.
+  words(0x1220, 0, 0x2101, 0, 20, 0, 5, 1, 0, 5);
+  step(); step(); step();
+  const saved = calls.snapshot()[0]!;
+  assert.equal(saved.parameterBlock, 0x21200);
+  assert.equal(board.cpu.snapshot().a0, 0x3000);
+  assert.throws(() => new MacCallStack([{ ...saved, parameterBlock: 0x1000000 }]), /parameter block/);
+  assert.throws(() => new MacCallStack([{ ...saved, trapOpcode: 0xa970 }]), /parameter block/);
+  assert.throws(() => new MacCallStack([{ ...saved, outputPointer: 0x1000 }]), /output pointer/);
+  const restored = new MacCallStack([saved]);
+  restored.stepOut(board, debug, restored.frames[0]!, catalogue.labels);
+  words(0x1210, -39);
+  while (!debug.beforeStep(macStorage(board.cpu.snapshot().pc, false))) {
+    restored.observe(board, stepMac128k(board), false, catalogue);
+    debug.observeBoundary();
+  }
+  assert.equal(debug.stop?.kind, "out");
+  assert.equal(board.cpu.snapshot().pc, 0x208);
+  const result = () => inspectMacTrapReturn(board, restored.returnedTrap!, 0x1000, catalogue);
+  assert.deepEqual(result().map(r => r.value), ["-39", "$021200", "-39", "5 bytes", "5 ($00000005)", "$002101"]);
+  for (const status of [1, -43]) {
+    words(0x1210, status);
+    assert.deepEqual(result().map(r => r.name), ["_Read D0.w", "A0", "ioResult"]);
+  }
+});
+
+test("Trap History preserves a pending driver request after the block is reused", () => {
+  const { board, words, calls } = machine();
+  const step = () => calls.observe(board, stepMac128k(board), false, catalogue);
+  words(0x200, 0x207c, 0, 0x1200, 0xa402);
+  words(0x28, 0, 0x300);
+  words(0x300, 0x5c8f, 0x4ef8, 0x0208);
+  words(0x1218, -5);
+  words(0x1220, 0, 0x2100, 0, 512, 0, 20, 1, 3, 0x8400);
+  step(); step();
+  words(0x1210, 1);
+  step(); step();
+  words(0x1210, 0);
+  words(0x1218, 2);
+  words(0x1228, 0, 512);
+  const [entry] = calls.history.matching("files", true);
+  assert.deepEqual(entry?.arguments.map(r => r.value),
+    ["$001200", "-5 (driver)", "$002100", "512 bytes", "1 (from start)", "230400 ($00038400)"]);
+  assert.deepEqual(entry?.result.map(r => r.value), ["0 (noErr)", "$001200", "1 (in progress)"]);
+  assert.equal(calls.history.matching(0xa402)[0], entry);
+  assert.deepEqual(calls.history.matching(0xa002), []);
+});
+
+test("File Manager names use Pascal strings and only link complete RAM objects", () => {
+  const { board, words } = machine();
+  const open = (address: number) => inspectMacTrapArguments(board, 0xa000, 0x1000, catalogue, address);
+  words(0x1212, 0xab02, 0x2001, -1);
+  words(0x2000, 0xff03, 0x438e, 0x41ff);
+  assert.deepEqual(open(0x1200), [
+    { name: "A0", value: "$001200", target: 0x1200 },
+    { name: "ioNamePtr", value: "“CéA”", slot: 0x1212, target: 0x2001 },
+    { name: "ioVRefNum", value: "-1", slot: 0x1216 },
+  ]);
+  words(0x1212, 0x009f, 0xfff8);
+  const before = board.snapshot();
+  assert.equal(open(0x1200)[1]?.target, undefined);
+  for (const pointer of [0, 0x1201, 0x1fffe, 0x9ffff8]) {
+    assert.equal(open(pointer).length, 1);
+    assert.equal(open(pointer)[0]?.target, undefined);
+  }
+  assert.deepEqual(board.snapshot(), before);
 });
 
 test("Toolbox arguments skip the auto-pop return PC and link only inspectable RAM", () => {
@@ -394,8 +480,8 @@ test("a Toolbox stop ignores operand bytes and Run crosses the hit to catch the 
   words(0x200, 0x303c, 0xa9c8, 0xa9c8, 0xadc8); // MOVE.W #$A9C8,D0, inline call, auto-pop call.
   words(0x28, 0, 0x300);
   words(0x300, 0x5c8f, 0x4ef8, 0x0206); // Discard the Line-A frame and jump to the second call.
-  const labels = macToolboxCatalogue([{ opcode: 0xa9c8, name: "_SysBeep" }]).labels;
-  const breakpoint = macToolboxBreakpoint(0xa9c8, labels, () => board);
+  const labels = macTrapCatalogue([{ opcode: 0xa9c8, name: "_SysBeep" }]).labels;
+  const breakpoint = macTrapBreakpoint(0xa9c8, labels, () => board);
   const location = () => macStorage(board.cpu.snapshot().pc, board.via.overlay());
   for (const [pc, label, steps] of [[0x204, "_SysBeep $A9C8", 1], [0x206, "_SysBeep $ADC8 (auto-pop)", 3]] as const) {
     debug.run(location());
@@ -466,7 +552,7 @@ test("a glue call and its auto-pop trap return together, and saved frame history
   words(0x28, 0, 0x300); words(0x300, 0x5c8f, 0x4e75);
   step(); step();
   const frames = [...calls.frames], saved = new MacCallStack(calls.snapshot());
-  const toolbox = macToolboxCatalogue([{ opcode: 0xa9c8, name: "_SysBeep" }]).labels;
+  const toolbox = macTrapCatalogue([{ opcode: 0xa9c8, name: "_SysBeep" }]).labels;
   assert.deepEqual(frames.map(f => [macCallLabel(f.call, toolbox), f.call.returnPc]), [["BSR", 0x202], ["_SysBeep $ADC8 (auto-pop)", 0x202]]);
   assert.equal(saved.frames[1]!.call.trapOpcode, 0xadc8);
   assert.equal(macCallLabel(saved.frames[1]!.call), "Toolbox $ADC8");
@@ -474,7 +560,7 @@ test("a glue call and its auto-pop trap return together, and saved frame history
   const older = new MacCallStack([{ ...legacy, name: "_SysBeep" }]);
   assert.equal(macCallLabel(older.frames[0]!.call, toolbox), "_SysBeep", "old saves have no recorded opcode");
   const savedWord = new MacCallStack([{ ...legacy, name: "Toolbox $AD25" }]);
-  assert.equal(macCallLabel(savedWord.frames[0]!.call, macToolboxCatalogue([{ opcode: 0xa925, name: "_DragWindow" }]).labels), "_DragWindow $AD25 (auto-pop)");
+  assert.equal(macCallLabel(savedWord.frames[0]!.call, macTrapCatalogue([{ opcode: 0xa925, name: "_DragWindow" }]).labels), "_DragWindow $AD25 (auto-pop)");
   step(); step();
   assert.deepEqual(frames.map(f => f.status), ["returned", "returned"]);
   assert.equal(calls.frames.length, 0);

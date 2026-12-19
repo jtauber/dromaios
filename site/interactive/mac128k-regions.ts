@@ -4,7 +4,7 @@ import {
 } from "./mac128k-inspection.js";
 import type { MacPoint } from "./mac128k-pointer.js";
 import { macBitmap, macDrawingPort, type MacDrawingRect } from "./mac128k-quickdraw.js";
-import { inspectMacTrapArguments, macInlineTrap, type MacToolboxCatalogue } from "./mac128k-toolbox.js";
+import { inspectMacTrapArguments, macInlineTrap, type MacTrapCatalogue } from "./mac128k-toolbox.js";
 
 interface Shape {
   readonly address?: number;
@@ -79,7 +79,7 @@ function region(board: Mac128k, field: number): Shape {
 }
 
 /** Only port-relative drawing calls share the current port's visible and clip regions. */
-function pendingPortRect(board: Mac128k, catalogue: MacToolboxCatalogue) {
+function pendingPortRect(board: Mac128k, catalogue: MacTrapCatalogue) {
   const { physicalPc, a7 } = board.cpu.snapshot();
   const high = readMacStorage(board, physicalPc), low = readMacStorage(board, physicalPc + 1);
   if (high === undefined || low === undefined) return;
@@ -92,7 +92,7 @@ function pendingPortRect(board: Mac128k, catalogue: MacToolboxCatalogue) {
 
 /** A captured rectangle keeps its original coordinate system even if the guest reuses its port. */
 export function inspectMacRegions(board: Mac128k, record: number | MacDrawingRect | undefined, point: MacPoint,
-  catalogue?: MacToolboxCatalogue): PortInspection {
+  catalogue?: MacTrapCatalogue): PortInspection {
   const rows: MacRegionRow[] = [];
   // Bitmap bounds give the local coordinates of the screen's top-left pixel.
   function row(name: string, coordinates: MacRegionRow["coordinates"], { inversions, ...header }: Shape, origin?: MacPoint): MacRegionRow {

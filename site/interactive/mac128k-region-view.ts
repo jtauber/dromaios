@@ -2,11 +2,11 @@ import type { Mac128k } from "../../src/machines/68000/mac-128k/board.js";
 import type { MacPoint } from "./mac128k-pointer.js";
 import { inspectMacRegions, type MacRegionRow } from "./mac128k-regions.js";
 import type { MacDrawingRect } from "./mac128k-quickdraw.js";
-import type { MacToolboxCatalogue } from "./mac128k-toolbox.js";
+import type { MacTrapCatalogue } from "./mac128k-toolbox.js";
 import { memoryLink } from "./memory-link.js";
 import { hex } from "./hex.js";
 
-export function createMacRegionView(panel: HTMLElement, overlay: HTMLCanvasElement, hideOverlay: HTMLButtonElement, toolbox: MacToolboxCatalogue,
+export function createMacRegionView(panel: HTMLElement, overlay: HTMLCanvasElement, hideOverlay: HTMLButtonElement, catalogue: MacTrapCatalogue,
   browse: (address: number) => void, selectPixel: (x: number, y: number) => void) {
   const x = panel.querySelector<HTMLInputElement>("[data-region-x]")!, y = panel.querySelector<HTMLInputElement>("[data-region-y]")!;
   const status = panel.querySelector<HTMLElement>("[data-region-status]")!;
@@ -49,7 +49,7 @@ export function createMacRegionView(panel: HTMLElement, overlay: HTMLCanvasEleme
     },
     reset() { selected = undefined; show(); },
     refresh(board: Mac128k | undefined, busy: boolean, point: MacPoint): void {
-      const result = board && !busy && (shown || !panel.hidden) ? inspectMacRegions(board, selected, point, toolbox) : undefined;
+      const result = board && !busy && (shown || !panel.hidden) ? inspectMacRegions(board, selected, point, catalogue) : undefined;
       if (shown) {
         const active = result?.rows.find(shape => shape.name === shown);
         if (result && !active?.screenInversions) shown = undefined;

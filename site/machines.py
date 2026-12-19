@@ -19,15 +19,58 @@ MACHINES = {
 }
 
 
+def _mac_table(source, header):
+    if source.count(header) != 1:
+        raise ValueError(f"The Macintosh chapter needs one table headed {header}")
+    rows = source.split(header)[1].split("\n\n", 1)[0].splitlines()
+    if len(rows) < 3 or rows[:2] != ["", "| --- " * (header.count("|") - 1) + "|"]:
+        raise ValueError(f"Expected a separator and at least one entry after {header}")
+    return rows[2:]
+
+
+def mac_file_traps(source):
+    """Resolve each routine's input and output fields against the shared A0 layout."""
+    sizes = {"result word": 2, "string pointer": 4, "signed word": 2, "file reference": 2,
+             "buffer pointer": 4, "byte count": 4, "position mode": 2, "signed offset": 4}
+    fields, occupied = {}, set()
+    for row in _mac_table(source, "| Parameter block field | Offset from A0 | Representation |"):
+        match = re.fullmatch(r"\| `(io\w+)` \| \+(\d+) \| ([^|]+) \|", row)
+        if not match or match[3] not in sizes:
+            raise ValueError(f"Invalid parameter block field: {row}")
+        name, offset, kind = match[1], int(match[2]), match[3]
+        end = offset + sizes[kind]
+        if name in fields or offset % 2 or end > 50 or occupied.intersection(range(offset, end)):
+            raise ValueError(f"Duplicate, misaligned or overlapping parameter block field: {row}")
+        fields[name] = dict(name=name, offset=offset, size=sizes[kind], representation=kind)
+        occupied.update(range(offset, end))
+
+    def resolve(text):
+        names = text.split(", ")
+        if len(set(names)) != len(names) or any(name not in fields for name in names):
+            raise ValueError(f"Unknown or repeated File Manager field: {text}")
+        return [fields[name] for name in names]
+
+    traps, names = {}, set()
+    for row in _mac_table(source, "| File Manager trap | Opcode | Async | Inputs | Outputs |"):
+        match = re.fullmatch(r"\| `(_[A-Za-z]\w*)` \| `\$(A0[0-9A-F]{2})` \| (yes|—) \| ([^|]+) \| ([^|]+) \|", row)
+        if not match:
+            raise ValueError(f"Invalid File Manager trap: {row}")
+        name, opcode = match[1], int(match[2], 16)
+        inputs, outputs = resolve(match[4]), resolve(match[5])
+        if opcode in traps or name in names or outputs[0]["representation"] != "result word":
+            raise ValueError(f"Duplicate File Manager trap or missing result: {row}")
+        names.add(name)
+        traps[opcode] = dict(name=name, opcode=opcode, inputs=inputs, outputs=outputs)
+        if match[3] == "yes":
+            word = opcode | 0x0400
+            traps[word] = dict(name=f"{name} (async)", opcode=word, inputs=inputs, outputs=outputs)
+    return list(traps.values())
+
+
 def mac_toolbox_traps(source):
     """Read the canonical inline words. Bit 10 selects the auto-pop form at execution."""
     def table(header):
-        if source.count(header) != 1:
-            raise ValueError(f"The Macintosh chapter needs one table headed {header}")
-        rows = source.split(header)[1].split("\n\n", 1)[0].splitlines()
-        if len(rows) < 3 or rows[:2] != ["", "| --- " * (header.count("|") - 1) + "|"]:
-            raise ValueError(f"Expected a separator and at least one entry after {header}")
-        return rows[2:]
+        return _mac_table(source, header)
 
     traps = {}
     opcodes = set()

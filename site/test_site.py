@@ -13,7 +13,7 @@ from markdown import Markdown
 from check import check_site
 from diagrams import state_diagram
 from rendering import CHAPTERS, REPOSITORY, ChapterRendering, chapter_link, github_slug
-from machines import ALTAIR, APPLE2, COCO, MAC128K, MACHINES, mac_lab_stops, mac_toolbox_traps, media_record, rom_container_record
+from machines import ALTAIR, APPLE2, COCO, MAC128K, MACHINES, mac_file_traps, mac_lab_stops, mac_toolbox_traps, media_record, rom_container_record
 from lessons import BASIC_LESSONS
 from lesson_rendering import basic_lesson_catalogue, lesson_markdown
 from apple2_rom import APPLE2_ROM, rom_annotations, explorer_catalogue, dos_walkthroughs
@@ -41,6 +41,29 @@ class CpuBlocks(HTMLParser):
 
 
 class PublishingTests(unittest.TestCase):
+    def test_file_manager_catalogue_resolves_parameter_blocks_and_async_words(self):
+        source = MAC128K.read_text()
+        traps = {trap["opcode"]: trap for trap in mac_file_traps(source)}
+        self.assertEqual({word: trap["name"] for word, trap in traps.items()}, {
+            0xA000: "_Open", 0xA001: "_Close", 0xA002: "_Read", 0xA402: "_Read (async)",
+            0xA003: "_Write", 0xA403: "_Write (async)", 0xA008: "_Create", 0xA00A: "_OpenRF",
+            0xA00F: "_MountVol", 0xA013: "_FlushVol", 0xA017: "_Eject",
+        })
+        self.assertEqual(traps[0xA002]["inputs"], traps[0xA402]["inputs"])
+        self.assertEqual(traps[0xA003]["outputs"], traps[0xA403]["outputs"])
+        for word, direction, expected in [
+            (0xA000, "inputs", [(18, 4), (22, 2)]), (0xA000, "outputs", [(16, 2), (24, 2)]),
+            (0xA002, "inputs", [(24, 2), (32, 4), (36, 4), (44, 2), (46, 4)]),
+            (0xA002, "outputs", [(16, 2), (40, 4), (46, 4), (32, 4)]),
+        ]:
+            self.assertEqual([(field["offset"], field["size"]) for field in traps[word][direction]], expected)
+        for field, invalid in [("$A003", "$A002"), ("$A002", "$A402"), ("$A002", "$A802"),
+                               ("+46 | signed offset", "+42 | signed offset"), ("+32 | buffer pointer", "+31 | buffer pointer"),
+                               ("ioBuffer, ioReqCount", "ioBuffer, ioBuffer"), ("ioResult, ioActCount", "ioActCount"),
+                               ("ioResult, ioActCount", "ioResult, typo")]:
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                mac_file_traps(source.replace(field, invalid))
+
     def test_toolbox_catalogue_publishes_distinct_inline_words(self):
         source = MAC128K.read_text()
         traps = {trap["opcode"]: trap for trap in mac_toolbox_traps(source)}

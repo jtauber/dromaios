@@ -20,7 +20,7 @@ from check import check_site
 from diagrams import state_diagram
 from lessons import BASIC_LESSONS, LESSON_GROUPS
 from lesson_rendering import basic_lesson_catalogue, lesson_markdown
-from machines import ALTAIR, APPLE2, COCO, XT, MAC128K, MACHINES, mac_lab_stops, mac_toolbox_traps, media_record, rom_container_record
+from machines import ALTAIR, APPLE2, COCO, XT, MAC128K, MACHINES, mac_file_traps, mac_lab_stops, mac_toolbox_traps, media_record, rom_container_record
 from apple2_rom import APPLE2_ROM, explorer_catalogue, dos_walkthroughs
 from apple2_software import MYSTERY_HOUSE, ULTIMA_IV, software_walkthroughs
 from coco_rom import coco_annotations
@@ -168,6 +168,7 @@ def build(base):
     site.render_template("mac128k-laboratory.html", f"{mac_lab}index.html",
                          {"mac_url": MACHINES[MAC128K], "title": "Macintosh 128K laboratory",
                           "mac_stops": mac_lab_stops(mac_source), "mac_toolbox": mac_toolbox_traps(mac_source),
+                          "mac_files": mac_file_traps(mac_source),
                           "mac_opcodes": json.loads(subprocess.run(["node", "site/mac-instructions.ts"], cwd=ROOT,
                                                                    check=True, capture_output=True, text=True).stdout)})
     xt_lab = machine_guide(XT, "Intel 8088", "XT",

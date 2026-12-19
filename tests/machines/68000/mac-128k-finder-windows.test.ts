@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { inspectMacWindows, macStorage } from "../../../site/interactive/mac128k-inspection.js";
 import { createInstructionDebugger } from "../../../site/interactive/instruction-debugger.js";
-import { inspectMacTrapArguments, inspectMacTrapReturn, macToolboxBreakpoint } from "../../../site/interactive/mac128k-toolbox.js";
+import { inspectMacTrapArguments, inspectMacTrapReturn, macTrapBreakpoint } from "../../../site/interactive/mac128k-toolbox.js";
 import { finderToolbox } from "../../site/mac128k-toolbox-fixture.js";
 import { createMacEventStops, macEventCondition } from "../../../site/interactive/mac128k-event-stops.js";
 import { queueMacButton } from "../../../site/interactive/mac128k-pointer.js";
@@ -59,7 +59,7 @@ test("Finder keyboard and mouse gestures from desktop and two-window checkpoints
   });
   await t.test("Finder passes a mask and EventRecord to _GetNextEvent and receives the System Disk click", () => {
     const toolbox = finderToolbox.labels;
-    const breakpoint = macToolboxBreakpoint(0xa970, toolbox, () => lab.board!);
+    const breakpoint = macTrapBreakpoint(0xa970, toolbox, () => lab.board!);
     lab.restore(desktop);
     const board = lab.board!, debug = createInstructionDebugger(100_000);
     click(lab, 471, 45);

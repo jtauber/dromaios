@@ -36,6 +36,9 @@ function checkRemount(lab: Mac128kSession, volume: number, image: Buffer) {
   assert.deepEqual(bytes(a5, 512), image.subarray(0x400, 0x600));
   assert.equal(reach(lab, 0x1ac2).d0, 0);
   assert.equal(word(volume + 72), 1);
+  const mount = lab.calls.history.matching(0xa00f).at(-1)!;
+  assert.equal(mount.arguments.at(-1)?.value, "1");
+  assert.equal(mount.result.at(-1)?.value, volume === system ? "-1" : "-2");
 }
 
 function exchangeForWritePaint(lab: Mac128kSession, applications: Buffer) {
@@ -154,11 +157,17 @@ test("Finder copies Sample Memo through one drive and MacWrite opens the copy af
   assert.deepEqual(Buffer.from(restored.machine.iwm.exportImage()), startup);
   checkRemount(lab, system, startup);
   writeMemo(lab, forks, 0x12f8);
+  const writes = lab.calls.history.matching(0xa003).filter(entry => entry.frame.call.caller === 0x56fe);
+  assert.deepEqual(writes.map(entry => [entry.arguments[0]?.target, entry.arguments[2]?.target,
+    entry.arguments[3]?.value, entry.result[3]?.value]), [
+    [0x15102, 0xe092, "2018 bytes", "2018 bytes"], [0x151b4, 0xe874, "719 bytes", "719 bytes"],
+  ]);
 
   // Ejecting the destination flushes its allocation map before Finder asks for the source again.
   reach(lab, 0x1bd6);
   verifyMemoFlush(lab, 0x12f8);
   assert.equal(reach(lab, 0x1bd8).d0, 0);
+  assert.equal(lab.calls.returnedTrap?.trapOpcode, 0xa013);
   assert.equal(restored.word(system + 72), 1);
   const flushed = Buffer.from(restored.machine.iwm.exportImage());
   checkPrompt(lab, writePaint, "d4520ad8995d7aa63f18f7d4d82b79cb211cc4fe6b7044d8bd3f8a9a8608112c");
@@ -188,6 +197,12 @@ test("Finder copies Sample Memo through one drive and MacWrite opens the copy af
   launchMacWrite(fresh, source, 1);
   macWriteRequest(fresh, system, exported, "aacee3ba4fac2782e1940545830c5fc920bc3f0e6c8b721cc21dace33da78027");
   readCopiedMemo(fresh, exported, 1);
+  const files = fresh.calls.history;
+  const open = files.matching(0xa000).find(entry => entry.frame.call.caller === 0xca96)!;
+  assert.deepEqual(open.arguments.map(field => field.value), ["$018950", "“Sample Memo”", "-1"]);
+  assert.equal(open.result.at(-1)?.value, "92 (file 8 on System Disk)");
+  assert.equal(files.matching(0xa00a).at(-1)?.result.at(-1)?.value, "122 (file 8 on System Disk)");
+  assert.equal(files.matching(0xa001).at(-1)?.arguments.at(-1)?.value, "122 (file 8 on System Disk)");
   verifyPackageRead(fresh, source);
   verifyMemoPage(fresh);
   assert.deepEqual(Buffer.from(fresh.board!.iwm.exportImage()), source);

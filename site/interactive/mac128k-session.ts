@@ -10,7 +10,7 @@ import type { DataReadObserver } from "../../src/components/cpus/word-memory.js"
 import { advanceMacPointer, checkPointer, idlePointer, type MacPointerState } from "./mac128k-pointer.js";
 import { MacEventDelivery } from "./mac128k-events.js";
 import { MacCallStack, type MacCall } from "./mac128k-call-stack.js";
-import type { MacToolboxCatalogue } from "./mac128k-toolbox.js";
+import type { MacTrapCatalogue } from "./mac128k-toolbox.js";
 
 interface MacDisk { readonly name: string; readonly bytes: Uint8Array }
 export interface LabDisk { readonly name: string; readonly medium: Mac400kDisk }
@@ -67,9 +67,9 @@ export class Mac128kSession {
   pointer = idlePointer();
   events = new MacEventDelivery();
   calls = new MacCallStack();
-  readonly toolbox?: MacToolboxCatalogue;
+  readonly catalogue?: MacTrapCatalogue;
 
-  constructor(toolbox?: MacToolboxCatalogue) { this.toolbox = toolbox; }
+  constructor(catalogue?: MacTrapCatalogue) { this.catalogue = catalogue; }
 
   get disk(): LabDisk | undefined { return this.diskIn("internal"); }
 
@@ -138,7 +138,7 @@ export class Mac128kSession {
     const record = stepMac128k(board, onDataRead, onSound);
     if (record.outcome === "halted") throw new Error(`The 68000 halted at $${record.after.pc.toString(16).toUpperCase()}.`);
     this.events.observe(board, record);
-    this.calls.observe(board, record, overlay, this.toolbox);
+    this.calls.observe(board, record, overlay, this.catalogue);
     return record;
   }
 

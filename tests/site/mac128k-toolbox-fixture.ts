@@ -1,4 +1,5 @@
-import { macToolboxCatalogue } from "../../site/interactive/mac128k-toolbox.js";
+import { fileTraps } from "./mac128k-file-fixture.js";
+import { macTrapCatalogue } from "../../site/interactive/mac128k-toolbox.js";
 
 const styles = ["bold", "italic", "underline", "outline", "shadow", "condense", "extend"];
 const pascal = {
@@ -15,7 +16,7 @@ const range = {
 } as const;
 
 /** Expected layouts, independent of the site's Markdown reader. */
-export const finderToolbox = macToolboxCatalogue([
+export const finderToolbox = macTrapCatalogue([
   { opcode: 0xa884, name: "_DrawString", ...pascal },
   { opcode: 0xa885, name: "_DrawText", ...range },
   { opcode: 0xa886, name: "_TextWidth", ...range, result: { representation: "signed width in pixels", offset: 8 } },
@@ -71,4 +72,4 @@ export const finderToolbox = macToolboxCatalogue([
     { name: "vGlobal", offset: 2, size: 2, representation: "signed word" },
     { name: "front", offset: 0, size: 2, representation: "Boolean byte" },
   ] },
-]);
+], fileTraps);

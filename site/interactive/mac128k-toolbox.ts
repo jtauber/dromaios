@@ -2,6 +2,7 @@ import type { Mac128k } from "../../src/machines/68000/mac-128k/board.js";
 import { hex } from "./hex.js";
 import type { DebugLocation } from "./instruction-debugger.js";
 import type { MacCall } from "./mac128k-call-stack.js";
+import { inspectFileRequest, inspectFileResult, type MacFileTrap } from "./mac128k-file-manager.js";
 import type { MacResourceKey } from "./mac-resources.js";
 import {
   macBitmap, macBitPreview, macDrawingFont, macDrawingPort, macDrawingText, macGlyphLabels,
@@ -12,8 +13,10 @@ import {
   ramLong, ramPointer, ramSignedWord, ramText, ramWord, readMacStorage, windowRecordSize,
 } from "./mac128k-inspection.js";
 
+// Bit 10 on an OS file transfer means asynchronous I/O. Only Toolbox glue pops a return PC.
 const autoPopBit = 0x0400;
-export const macInlineTrap = (opcode: number) => opcode & ~autoPopBit;
+const isAutoPop = (opcode: number) => (opcode & 0xfc00) === 0xac00;
+export const macInlineTrap = (opcode: number) => isAutoPop(opcode) ? opcode & ~autoPopBit : opcode;
 
 interface TrapArgument {
   readonly name: string;
@@ -41,10 +44,10 @@ export interface MacToolboxTrap {
   readonly text?: MacTextLayout;
 }
 
-export type MacToolboxCatalogue = ReturnType<typeof macToolboxCatalogue>;
+export type MacTrapCatalogue = ReturnType<typeof macTrapCatalogue>;
 
-/** Both forms of a trap share a stack layout and keep distinct disassembly labels. */
-export function macToolboxCatalogue(entries: readonly MacToolboxTrap[]) {
+/** Toolbox forms share a stack layout. File Manager words select their own A0 layout. */
+export function macTrapCatalogue(entries: readonly MacToolboxTrap[], fileTraps: readonly MacFileTrap[] = []) {
   const labels = new Map<number, string>();
   const layouts = new Map<number, readonly TrapArgument[]>();
   const returns = new Map<number, { name: string; result: TrapResult; output?: TrapArgument }>();
@@ -61,11 +64,16 @@ export function macToolboxCatalogue(entries: readonly MacToolboxTrap[]) {
       returns.set(inline, { name, result, output });
     }
   }
-  return { labels, layouts, returns, text };
+  const files = new Map<number, MacFileTrap>();
+  for (const trap of fileTraps) {
+    files.set(trap.opcode, trap);
+    labels.set(trap.opcode, `${trap.name} $${hex(trap.opcode, 4)}`);
+  }
+  return { traps: [...entries, ...fileTraps], labels, layouts, returns, text, files };
 }
 
 /** The auto-pop stub's JSR leaves a longword above the Pascal arguments. */
-export const macTrapStackPrefix = (opcode: number) => opcode & autoPopBit ? 4 : 0;
+export const macTrapStackPrefix = (opcode: number) => isAutoPop(opcode) ? 4 : 0;
 
 export interface TrapReading {
   name: string;
@@ -134,7 +142,9 @@ function textAt(board: Mac128k, stack: number, layout: MacTextLayout, font?: { f
 }
 
 export function inspectMacTrapArguments(board: Mac128k, opcode: number, sp: number,
-  catalogue: MacToolboxCatalogue): TrapReading[] {
+  catalogue: MacTrapCatalogue, parameterBlock?: number): TrapReading[] {
+  const file = catalogue.files.get(opcode);
+  if (file) return inspectFileRequest(board, file, parameterBlock ?? board.cpu.snapshot().a0);
   const inline = macInlineTrap(opcode), args = catalogue.layouts.get(inline);
   if (!args) return [];
   const base = sp + macTrapStackPrefix(opcode);
@@ -217,7 +227,7 @@ export function inspectMacTrapArguments(board: Mac128k, opcode: number, sp: numb
 }
 
 /** Keep only the inputs needed on return. The dispatcher can reuse the argument slots. */
-export function captureMacTrapInputs(board: Mac128k, call: MacCall, catalogue: MacToolboxCatalogue): MacCall {
+export function captureMacTrapInputs(board: Mac128k, call: MacCall, catalogue: MacTrapCatalogue): MacCall {
   if (call.trapOpcode === undefined) return call;
   const inline = macInlineTrap(call.trapOpcode), layout = catalogue.returns.get(inline);
   if (!layout) return call;
@@ -265,9 +275,11 @@ function inspectResourceHandle(board: Mac128k, name: string, slot: number, resou
     resource: address === undefined ? undefined : resource }];
 }
 
-/** Inspect the pen or reserved result at the caller's continuation after Pascal argument cleanup. */
-export function inspectMacTrapReturn(board: Mac128k, call: MacCall, sp: number, catalogue: MacToolboxCatalogue): TrapReading[] {
+/** Inspect the caller's parameter block or the Toolbox result after Pascal argument cleanup. */
+export function inspectMacTrapReturn(board: Mac128k, call: MacCall, sp: number, catalogue: MacTrapCatalogue): TrapReading[] {
   if (call.trapOpcode === undefined) return [];
+  const file = catalogue.files.get(call.trapOpcode);
+  if (file && call.parameterBlock !== undefined && sp === call.stack) return inspectFileResult(board, file, call.parameterBlock);
   const inline = macInlineTrap(call.trapOpcode), text = catalogue.text.get(inline);
   const layout = catalogue.returns.get(inline);
   if (!layout) {
@@ -294,7 +306,7 @@ export function inspectMacTrapReturn(board: Mac128k, call: MacCall, sp: number, 
 }
 
 /** Inspect the pending instruction in the current mapping, without reading any devices. */
-export function macToolboxBreakpoint(inline: number, labels: ReadonlyMap<number, string>, currentBoard: () => Mac128k) {
+export function macTrapBreakpoint(inline: number, labels: ReadonlyMap<number, string>, currentBoard: () => Mac128k) {
   return ({ address }: DebugLocation): string | undefined => {
     if (address & 1) return;
     const board = currentBoard(), high = readMacStorage(board, address);
