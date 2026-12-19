@@ -252,7 +252,8 @@ handle points to a master pointer, which in turn points to the data.
 If the Memory Manager moves the data it can update that one pointer
 and leave the handle alone. A `NIL` handle means the call returned
 no resource. A valid handle with a zero data address means the bytes
-are not resident in RAM.
+are not resident in RAM. [Watch the File menu move](#following-a-handle-through-the-heap)
+while Finder starts up.
 
 These are the window parts used in the Finder walkthroughs. Other
 parts are shown by number.
@@ -858,6 +859,83 @@ because the entry still contains the push instruction.
    `4E BA 0E 5C` at `$004E48`, four bytes into `CODE` 1, matching
    image offset `$266BC`. This PC-relative `JSR` pushes `$004E4C`
    and enters Finder’s subroutine at `$005CA6`.
+
+### Following a handle through the heap
+
+How can Finder keep using a menu if the Memory Manager moves it? Start
+with the internal `system1.img` and an empty external drive. Run to
+**Return from Finder CODE lookup** and save **Finder before the jump
+table**. Open **Heap** from Disassembly. The panel reads physical RAM
+while paused. Each underlined address opens **Memory**.
+
+Choose **Application**. The first 52 bytes at the zone base describe
+the heap. The first longword points to the trailer. Between those two
+records the inspector walks from one header to the next by adding each
+block's physical size. This includes the eight-byte header and any
+unused bytes at the end. At this stop the application zone at `$004D00`
+has 38 blocks with 356 bytes free. Switch to **System** to see a
+separate zone at `$000B00`. The two zone pointers live at `$02AA`
+and `$02A6` respectively. `TheZone` at `$0118` tells us which is current.
+[Inside Macintosh, Volume II, Memory Manager data structures][heap-layout]
+
+The strip above the table runs from low addresses to high. Each band
+represents a block, sized by the space it occupies. Green marks free
+space, blue marks relocatable blocks and grey marks fixed blocks.
+Click a band to find its row. Gold marks the resource you are following.
+
+In **Follow**, select **Finder / CODE 0**, then **Finder / CODE 1**.
+You can also select a resource in **MFS disk** and choose **Follow in
+Heap**. The inspector checks the open file's drive and file number.
+The Resource Manager's live map holds the handle in a four-byte slot.
+Read the master pointer at that handle. Its low 24 bits give the data
+address. In its high byte, `$80` locks the block, `$40` marks it
+purgeable and `$20` marks a resource. A lock keeps a purgeable block
+in place while the lock is held.
+
+| Resource | Map slot | Handle | Master pointer | Block header | Data | Data bytes |
+| --- | --- | --- | --- | --- | --- | ---: |
+| `CODE` 0 | `$005FB4` | `$004D94` | `$600079E0` | `$0079D8` | `$0079E0` | 432 |
+| `CODE` 1 | `$005FC0` | `$004E1C` | `$E0004E44` | `$004E3C` | `$004E44` | 3,704 |
+
+Try reading the chain backwards. The second longword of the `CODE` 0
+header is `$00000094`. Add it to the zone base to recover handle
+`$004D94`. Run to **Push the Finder segment ID**. The launcher has
+copied the jump table and released `CODE` 0. Its map slot is zero and
+the free count has risen by 440 bytes. The old handle can now be reused.
+**Follow** looks up the resource by file, type and ID each time you
+pause, so it leaves the released resource unselected in the block list.
+
+Now follow **Finder / MENU 2**, the File menu. The same 125 bytes
+occupy two locations briefly during startup. The physical block takes
+134 bytes, including one unused byte after the menu. The disk links
+below open the original menu in **MFS disk**.
+
+| Laboratory stop | Code | Address | Instruction bytes | When | What to inspect | Disk bytes |
+| --- | --- | --- | --- | --- | --- | --- |
+| Before moving the File menu | ROM | `$403388` | `08 92 00 06` | Finder, `A2 = $004E10`, `RAM long $004E10 = $20005D24` | In Heap follow Finder / MENU 2. Its handle at RAM $004E10 points to RAM $005D24. | Finder / `MENU 2 +$0000` |
+| Redirect the File menu handle | ROM | `$4033B4` | `24 89` | Finder, `A2 = $004E10`, `RAM long $004E10 = $20005D24` | The new header at RAM $007A38 already names the handle. Step twice to redirect the master pointer and restore the resource flag. | Finder / `MENU 2 +$0000` |
+| Free the old File menu block | ROM | `$4033BC` | `70 00` | Finder, `A2 = $004E10`, `RAM long $004E10 = $20007A40` | The old header at RAM $005D1C now marks a free block. Follow the same handle to RAM $007A40. | Finder / `MENU 2 +$0000` |
+| Inspect Finder's loaded segments | RAM | `$00E2AE` | `A9 37` | Finder | Follow CODE 1, 2 and 3 in Heap just before Finder draws the menu bar. | Finder / `CODE 3 +$0000` |
+
+At **Redirect the File menu handle**, Heap reports a pointer mismatch.
+The new header identifies the handle, but the master still points to
+the old bytes. `MOVE.L A1,(A2)` writes `$00007A40` at `$004E10`.
+The next instruction, `MOVE.B D1,(A2)`, restores the high byte to
+give `$20007A40`. The map slot at `$005F6C` holds `$004E10` throughout.
+This is a relocation. The menu remains available through the same handle.
+At **Free the old File menu block** the old bytes can still be read,
+but their block is available for reuse.
+
+To catch the move independently of the named stops, select `$004E12`
+in **Memory** and enable **Watch writes**. Restore **Finder before the
+jump table** and choose **Run**. The watch catches `$5D` changing to
+`$7A` at `$4033B4`. The watch leaves you just after the store. Step
+once to see the resource flag return and turn off the watch.
+
+Continue to **Inspect Finder's loaded segments**. `CODE` 1 is still at
+`$004E44`. `CODE` 2 and 3 now have handles `$00624C` and `$006250`,
+with data at `$00E092` and `$006260`. All three match their on-disk
+payloads byte for byte.
 
 ## Finder’s first desktop rectangle
 
@@ -2677,6 +2755,7 @@ MAC128_ROM=media/mac-128k/mac128.rom MAC128_DISK=media/mac-128k/system1.img npm 
 ```
 
 [hardware]: https://mirrors.apple2.org.za/www.bitsavers.org/pdf/apple/mac/Inside_Macintosh_Hardware_198502.pdf
+[heap-layout]: https://mirrors.apple2.org.za/www.bitsavers.org/pdf/apple/mac/Inside_Macintosh_Vol_2_1984.pdf#page=114
 [globals]: https://mirrors.apple2.org.za/www.bitsavers.org/pdf/apple/mac/a_ux/aux_2.0/030-0787-A_AUX_Toolbox_Macintosh_ROM_Interface_1990.pdf
 
 [drive-signals]: https://mirrors.apple2.org.za/www.bitsavers.org/pdf/apple/disk/sony/699-0285-A_400K_Disk_Dec84.pdf#page=19

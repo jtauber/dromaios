@@ -33,6 +33,8 @@ import { describeMacPixelChange, watchMacPixel } from "./mac128k-pixel.js";
 import { createMacPixelInspector } from "./mac128k-pixel-view.js";
 import { createMacRegionView } from "./mac128k-region-view.js";
 import { createMacMemoryView } from "./mac128k-memory-view.js";
+import { diskHeapResource } from "./mac128k-heap.js";
+import { macHeapView } from "./mac128k-heap-view.js";
 import { macClipboardView } from "./mac128k-clipboard-view.js";
 import { createMacMfsView } from "./mac128k-mfs-view.js";
 import { diskCompletionText, macDiskIOView } from "./mac128k-disk-io-view.js";
@@ -96,6 +98,12 @@ function mount(root: HTMLElement): void {
   };
   const showCode = macDisassembly(at("code-panel"), names, stops, catalogue, trapLinks);
   const showHistory = macTrapHistoryView(at("mac-toolbox-history"), catalogue, trapLinks);
+  const heap = macHeapView(at("mac-heap"), browseRam);
+  function showHeap() {
+    if (workspace.isOpen("heap")) workspace.show("heap");
+    else workspace.move("heap", "tab", workspace.isOpen("registers") ? "registers" : "code");
+  }
+  button("show-heap").onclick = showHeap;
   for (const id of ["toolbox-history", "disk-io"]) {
     button("show-" + id).onclick = () => {
       if (workspace.isOpen(id)) workspace.show(id);
@@ -147,7 +155,12 @@ function mount(root: HTMLElement): void {
   const files = createMacMfsView(at("mac-mfs"), () => {
     const board = session.board;
     if (board && !execution.running && !board.via.overlay()) return { ram: board.ram, address: currentCpu().a7 & 0xffffff };
-  }, browseRam);
+  }, browseRam, (fileNumber, key) => {
+    const resource = diskHeapResource(session.board!, mfsDrive.value === "external" ? 2 : 1, fileNumber, key);
+    if (!resource) throw new Error("No matching resource in the open maps on this drive.");
+    heap.select(session.board!, resource);
+    showHeap();
+  });
   const mfsDrive = at<HTMLSelectElement>("mfs-drive");
   mfsDrive.onchange = () => refreshFiles();
   function refreshFiles(): void {
@@ -272,6 +285,7 @@ function mount(root: HTMLElement): void {
     calls.refresh(session.calls.frames, paused, session.board);
     showHistory(session.calls.history, session.board, paused, !!session.disk, execution.steps);
     showDiskIO(session.diskIO, session.board, paused);
+    heap.refresh(session.board, paused);
     out.disabled = run.disabled || !calls.selected;
     chooseStop.disabled = trapStop.disabled = !paused;
     resourceLink.disabled = !paused || !session.disk;

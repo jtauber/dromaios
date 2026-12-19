@@ -104,6 +104,28 @@ function resourceMemory(ram: MacStack["ram"]) {
   return { word, long, pointer };
 }
 
+/** A map in RAM can move or grow independently of the original resource fork. */
+export function liveResourceMaps(ram: MacStack["ram"]) {
+  const { word, long, pointer } = resourceMemory(ram);
+  const maps = [], seen = new Set<number>();
+  let handle = pointer(0x0a50), remaining = ram.size;
+  while (handle && !seen.has(handle)) {
+    seen.add(handle);
+    const map = pointer(handle);
+    if (!map) break;
+    const length = long(map + 12);
+    if (length < 28 || length > remaining || map + length > ram.size) throw new RangeError("Invalid live resource map.");
+    remaining -= length;
+    const bytes = Uint8Array.from({ length }, (_, i) => ram.read(map + i));
+    const types = resourceMap(bytes, 0, length, ref => ({
+      slot: map + ref + 8, handle: pointer(map + ref + 8),
+    }));
+    maps.push({ handle, ref: word(map + 20), types });
+    handle = pointer(map + 16);
+  }
+  return maps;
+}
+
 /** Read the guest's System map at call time. A font can be named before its bitmap is loaded. */
 export function systemFontNames(ram: MacStack["ram"]): ReadonlyMap<number, string | undefined> | undefined {
   const { word, long, pointer } = resourceMemory(ram);

@@ -5,7 +5,8 @@ import { compareMfsForks, inspectMfs } from "./mfs.js";
 import { createResourceBrowser } from "./mac-resource-view.js";
 import { compareResidentResource, locateStackResource, type MacResourceKey, type MacResourceLocation, type MacStack } from "./mac-resources.js";
 
-export function createMacMfsView(panel: HTMLElement, stack: () => MacStack | undefined, browseRam: (address: number) => void) {
+export function createMacMfsView(panel: HTMLElement, stack: () => MacStack | undefined, browseRam: (address: number) => void,
+  follow: (fileNumber: number, key: MacResourceKey) => void) {
   const at = <T extends HTMLElement>(name: string) => panel.querySelector<T>(`[data-mfs-${name}]`)!;
   const file = at<HTMLSelectElement>("file"), fork = at<HTMLSelectElement>("fork");
   const offset = at<HTMLInputElement>("offset"), count = at<HTMLSelectElement>("count");
@@ -31,7 +32,7 @@ export function createMacMfsView(panel: HTMLElement, stack: () => MacStack | und
       const copy = volume.copyWithByte(entry.resource, offset, value);
       return downloadDiskImage("Macintosh-font", ".img", copy);
     },
-  });
+  }, key => follow(volume!.files[file.selectedIndex]!.number, key));
 
   function compare(otherImage: readonly number[]) {
     const entry = volume?.files[file.selectedIndex];

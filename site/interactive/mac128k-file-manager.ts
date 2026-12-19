@@ -26,16 +26,22 @@ function stringAt(board: Mac128k, address: number): string | undefined {
 }
 
 /** A file reference is a byte offset. Drivers use negative references and have no MFS record. */
-function fileReference(board: Mac128k, name: string, slot: number): TrapReading {
-  const ref = ramSignedWord(board, slot);
-  const reading = { name, slot, value: ref < 0 ? `${ref} (driver)` : String(ref) };
-  if (ref < 2 || (ref - 2) % 30) return reading;
+export function macOpenFile(board: Mac128k, ref: number) {
+  if (ref < 2 || (ref - 2) % 30) return;
   const table = ramPointer(board, 0x34e);
   const base = table ? macRamOffset(board, table, ref + 30) : undefined;
-  if (base === undefined || ref + 30 > ramWord(board, base)) return reading;
+  if (base === undefined || ref + 30 > ramWord(board, base)) return;
   const record = base + ref, number = ramLong(board, record);
-  if (!number) return reading;
+  if (!number) return;
   const volume = ramPointer(board, record + 20);
+  return { record, number, volume };
+}
+
+function fileReference(board: Mac128k, name: string, slot: number): TrapReading {
+  const ref = ramSignedWord(board, slot);
+  const open = macOpenFile(board, ref);
+  if (!open) return { name, slot, value: ref < 0 ? `${ref} (driver)` : String(ref) };
+  const { record, number, volume } = open;
   const title = volume && macRamOffset(board, volume, 45) !== undefined ? stringAt(board, volume + 44) : undefined;
   const file = title ? `file ${number} on ${title}` : `file ${number}`;
   return { name, slot, value: `${ref} (${file})`, target: record };

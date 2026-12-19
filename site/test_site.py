@@ -207,12 +207,21 @@ class PublishingTests(unittest.TestCase):
             ("Return from Finder CODE lookup", "rom", 0x404BB6, [0x20, 0x5F], "Finder"),
             ("Push the Finder segment ID", "ram", 0x01A562, [0x3F, 0x3C, 0, 1], "Finder"),
             ("Jump into Finder CODE 1", "ram", 0x01A562, [0x4E, 0xF9, 0, 0, 0x4E, 0x48], "Finder"),
+            ("Before moving the File menu", "rom", 0x403388, [0x08, 0x92, 0, 6], "Finder"),
+            ("Redirect the File menu handle", "rom", 0x4033B4, [0x24, 0x89], "Finder"),
+            ("Free the old File menu block", "rom", 0x4033BC, [0x70, 0], "Finder"),
+            ("Inspect Finder's loaded segments", "ram", 0x00E2AE, [0xA9, 0x37], "Finder"),
         ]:
             stop = stops[label]
             self.assertEqual((stop["space"], stop["address"], stop["instruction"], stop.get("application")),
                              (space, pc, opcode, app))
         for label, resource_id, offset in [("Push the Finder segment ID", 0, 16), ("Jump into Finder CODE 1", 1, 4)]:
             self.assertEqual(stops[label]["resource"], dict(file="Finder", type="CODE", id=resource_id, offset=offset))
+        for label, master in [("Before moving the File menu", 0x20005D24), ("Redirect the File menu handle", 0x20005D24),
+                              ("Free the old File menu block", 0x20007A40)]:
+            self.assertEqual(stops[label]["resource"], dict(file="Finder", type="MENU", id=2, offset=0))
+            self.assertEqual(stops[label]["pointer"], dict(register="a2", address=0x4E10))
+            self.assertEqual(stops[label]["ramLong"], dict(address=0x4E10, value=master))
         for label, pc, offset in [
             ("Read the F in File", 0x40633E, 0), ("Read the F metrics", 0x406372, 0xA54),
             ("Locate the F bitmap", 0x40637C, 0x89E), ("Read the first ink row", 0x406458, 0x1CC),

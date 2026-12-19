@@ -1,17 +1,18 @@
 import { hex } from "./hex.js";
-import { inspectMacResources, compareStackResource, type MacResource, type MacResourceLocation, type MacStack } from "./mac-resources.js";
+import { inspectMacResources, compareStackResource, type MacResource, type MacResourceKey, type MacResourceLocation, type MacStack } from "./mac-resources.js";
 import { createMacFontView, type MacFontActions } from "./mac-font-view.js";
 import { inspectMacMenu } from "./mac-menu.js";
 import { memoryLink } from "./memory-link.js";
 
 export function createResourceBrowser(panel: HTMLElement, browseFork: (offset: number, length: number, reveal?: boolean) => void,
   stack: () => MacStack | undefined, browseRam: (address: number) => void,
-  fontActions: MacFontActions) {
+  fontActions: MacFontActions, follow: (key: MacResourceKey) => void) {
   const at = <T extends HTMLElement>(name: string) => panel.querySelector<T>(`[data-rsrc-${name}]`)!;
   const type = at<HTMLSelectElement>("type"), id = at<HTMLSelectElement>("id"), info = at("info");
   const controls = at("selection"), compare = at<HTMLButtonElement>("compare"), result = at("comparison");
   const typeEntry = at<HTMLButtonElement>("type-entry"), reference = at<HTMLButtonElement>("reference");
   const payload = at<HTMLButtonElement>("payload");
+  const heap = at<HTMLButtonElement>("heap");
   const font = createMacFontView(at("font"), (offset, length) => browseFork(offset, length, true), browseRam, fontActions);
   const menu = at("menu"), menuTitle = at("menu-title"), menuTable = at<HTMLTableElement>("menu-items");
   let types: ReturnType<typeof inspectMacResources> = new Map();
@@ -84,6 +85,11 @@ export function createResourceBrowser(panel: HTMLElement, browseFork: (offset: n
     } catch (error) { result.textContent = (error as Error).message; }
   }
   compare.onclick = compareSelected;
+  heap.onclick = () => {
+    result.replaceChildren();
+    try { follow({ type: type.value, id: Number(id.value) }); }
+    catch (error) { result.textContent = (error as Error).message; }
+  };
   return {
     compareSelected,
     browse(target: MacResourceLocation): boolean {
@@ -115,6 +121,7 @@ export function createResourceBrowser(panel: HTMLElement, browseFork: (offset: n
     refreshRam(available: boolean, step: number): void {
       if (canCompare === available && step === previousStep) return;
       canCompare = available; previousStep = step;
+      heap.disabled = !available;
       font.refreshRam(available);
       result.replaceChildren(); compare.disabled = !canCompare || !selected()?.payload.length;
     },

@@ -9,6 +9,7 @@ import { create68000Mac128k } from "../../../src/machines/generated/68000/mac-12
 import { boot, sha256, systemDisk, systemMedia, type BootSession } from "./mac-128k-session.js";
 import { verifyFinderOpenShortcut } from "./mac-128k-finder-keyboard.js";
 import { verifyFileGlyph } from "./mac-128k-file-glyph.js";
+import { verifyFinderHeap, verifyLoadedSegments } from "./mac-128k-heap.js";
 import { verifyNotePad } from "./mac-128k-note-pad.js";
 import { selectSystemDisk, verifyFinderMouse } from "./mac-128k-finder.js";
 import { inspectMfs } from "../../../site/interactive/mfs.js";
@@ -516,6 +517,7 @@ function verifyFinderEntry(session: BootSession, disk: Buffer) {
   assert.equal(locateStackResource(stack, inspectMfs(disk), { type: "CODE", id: 1 }), undefined);
   assert.deepEqual(compareStackResource(stack, code0.payload),
     { handle: 0x4d94, master: 0x600079e0, start: 0x79e0, mismatch: -1 });
+  verifyFinderHeap(session, disk);
   until(0x404cec); // Copy the CODE 0 jump table into the application's A5 world.
   const { a0: source, a1: table, a3: stub, a5, d0: count } = machine.cpu.snapshot();
   assert.equal(long(0x930), code0.handle);
@@ -662,6 +664,7 @@ function verifyFinderMenuBar(session: BootSession, disk: Uint8Array, firstDot: "
 
   until(0xe2ae); // Finder asks the Menu Manager to draw its installed menus.
   assert.equal(word(0xe2ae), 0xa937);
+  verifyLoadedSegments(session, disk);
   const before = renderMac128kScreen(machine);
   assert.equal(sha256(before), "af72a7bb105df39d0dd44e6fe75cd94337fa2ce307f56865ad52b92afb8c5389");
   assert.equal(step().after.pc, 0x401018);
