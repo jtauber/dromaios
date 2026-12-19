@@ -287,12 +287,12 @@ the caller resumes. From inside the dispatcher or driver, select the
 call in **Call Stack** and choose **Step out**. Other operating-system
 traps retain their hexadecimal words and can also be stepped through.
 
-| File Manager trap | Opcode | Async | Inputs | Outputs |
+| File Manager trap | Opcode | Extra async inputs | Inputs | Outputs |
 | --- | --- | --- | --- | --- |
 | `_Open` | `$A000` | — | ioNamePtr, ioVRefNum | ioResult, ioRefNum |
 | `_Close` | `$A001` | — | ioRefNum | ioResult |
-| `_Read` | `$A002` | yes | ioRefNum, ioBuffer, ioReqCount, ioPosMode, ioPosOffset | ioResult, ioActCount, ioPosOffset, ioBuffer |
-| `_Write` | `$A003` | yes | ioRefNum, ioBuffer, ioReqCount, ioPosMode, ioPosOffset | ioResult, ioActCount, ioPosOffset |
+| `_Read` | `$A002` | ioVRefNum, ioCompletion | ioRefNum, ioBuffer, ioReqCount, ioPosMode, ioPosOffset | ioResult, ioActCount, ioPosOffset, ioBuffer |
+| `_Write` | `$A003` | ioVRefNum, ioCompletion | ioRefNum, ioBuffer, ioReqCount, ioPosMode, ioPosOffset | ioResult, ioActCount, ioPosOffset |
 | `_Create` | `$A008` | — | ioNamePtr, ioVRefNum | ioResult |
 | `_OpenRF` | `$A00A` | — | ioNamePtr, ioVRefNum | ioResult, ioRefNum |
 | `_MountVol` | `$A00F` | — | ioVRefNum | ioResult, ioVRefNum |
@@ -301,6 +301,7 @@ traps retain their hexadecimal words and can also be stepped through.
 
 | Parameter block field | Offset from A0 | Representation |
 | --- | --- | --- |
+| `ioCompletion` | +12 | code pointer |
 | `ioResult` | +16 | result word |
 | `ioNamePtr` | +18 | string pointer |
 | `ioVRefNum` | +22 | signed word |
@@ -318,10 +319,10 @@ a name left behind by `_Open` would be misleading on a later `_Read`.
 The lab follows the file reference for that read.
 
 The low word of D0 reports the result at return. For an asynchronous
-request D0 can be zero while `ioResult` is still 1 (in progress). The
-lab waits for neither the drive nor a completion callback. History
-captures the return as it happened. The [Sample Memo read](#stepping-through-the-memo-read)
-shows this distinction for an actual sector transfer.
+request D0 can be zero while `ioResult` is still 1 (in progress).
+**Trap History** preserves that return. **Disk I/O** follows the driver
+until it replaces the 1 with a result. The [Sample Memo read](#following-sector-450)
+shows both moments in a single sector transfer.
 
 ### Trap History
 
@@ -1312,6 +1313,54 @@ trap** and choose **Run**. At `$001AC0`, `ioVRefNum` holds the drive
 number, 1. Switch the stop off and choose **Step over**. At `$001AC2`
 the same field holds a volume reference, −1 for System Disk or −2 for
 Write/Paint. In the recorded run each mount made 14 asynchronous reads.
+
+### Following sector 450
+
+MacWrite asked for 20 bytes. Why did the Sony driver read 512?
+The drive reads a whole sector into a buffer owned by the File Manager.
+The ROM then copies the part MacWrite requested into a different buffer.
+
+Restore **Read the copied memo** at `$00CACA` in the
+[single-drive run](#opening-the-copied-memo-with-one-drive). Leave trap
+stops off. Run to **Halfway through sector 450** and save a checkpoint.
+Open **Disk I/O** from Disassembly. The first 256 bytes are already in
+RAM at `$0012F8–$0013F7`, yet `ioActCount` is still zero. The ROM
+updates that count only after it has decoded and checked the sector.
+
+| Laboratory stop | Code | Address | Instruction bytes | When | What to inspect |
+| --- | --- | --- | --- | --- | --- |
+| Halfway through sector 450 | ROM | `$40224A` | `10 C2` | MacWrite, `A0 = $0013F8`, `RAM long $0003D2 = $00038400` | The next store writes byte 257. The first half starts at RAM $0012F8. In Disk I/O enable Stop on completion and run. |
+| Copy the memo header | ROM | `$403454` | `23 20` | MacWrite, `A0 = $00130C`, `RAM long $0003D2 = $00038400` | Five longword moves copy 20 bytes backwards from RAM $0012F8 to RAM $019E14. A0 and A1 start just past the two ranges. |
+
+1. Select **Stop on completion** and choose **Run**. At `$401AE2`
+   the driver adds 512 to the count at `$0003CC`. At `$401170`,
+   `MOVE.W D0,16(A0)` changes `ioResult` at `$0003B4` from 1 to 0.
+   The stop leaves the PC at `$401174`, before the ROM calls the
+   completion routine at `$4045E8`. Restore the halfway checkpoint and
+   repeat. Both runs fill `$0012F8–$0014F7` with the same sector.
+2. Choose **Find in MFS**. Sector 450 starts at image offset `$38400`,
+   the first byte of allocation block 219 and of Sample Memo's data
+   fork on System Disk. Follow **ioBuffer** to compare the bytes in RAM.
+3. Turn off **Stop on completion**. Run to **Copy the memo header**.
+   Step once. `MOVE.L -(A0),-(A1)` copies the last four bytes first,
+   from `$001308` to `$019E24`. Four more visits to the same instruction
+   work back to the start. In **Disk I/O**, watch **Caller RAM now**
+   from right to left. The first two moves write values already in RAM,
+   so the preview first changes on the third move.
+4. Run to **See the memo header** at `$00CACC`. The 20 bytes at
+   `$019E14` now match the start of the data fork, in five groups of four.
+
+   ```text
+   00 03 01 DA   00 19 00 02   00 02 00 00   00 00 00 00   00 00 00 01
+   ```
+
+The inspector follows asynchronous reads and writes to driver −5 with
+absolute disk offsets on drives 1 and 2. A request enters the panel
+when its trap returns in progress. The stop catches both success and
+error results. The panel retains the last 32 completions. A checkpoint
+keeps pending requests and starts a fresh completion history. The byte
+previews show up to 32 bytes at the start of each range as it stands
+now. Later transfers can reuse the same addresses.
 
 ### From the F in File to one screen dot
 

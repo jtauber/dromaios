@@ -73,6 +73,21 @@ export function inspectMfs(image: DiskBytes) {
     return blocks;
   }
 
+  /** Resolve a driver byte through the allocation chain, excluding metadata and fork padding. */
+  function fileAt(imageOffset: number) {
+    const position = imageOffset - firstSector * sectorSize;
+    if (!Number.isInteger(imageOffset) || position < 0 || position >= blockCount * blockSize) return;
+    const block = 2 + Math.floor(position / blockSize);
+    for (const file of files) {
+      for (const fork of ["data", "resource"] as const) {
+        const index = allocationChain(file[fork]).indexOf(block);
+        if (index < 0) continue;
+        const offset = index * blockSize + position % blockSize;
+        if (offset < file[fork].length) return { file, fork, offset };
+      }
+    }
+  }
+
   function locate(fork: MfsFork, offset: number, count: number) {
     const blocks = allocationChain(fork), spans: MfsSpan[] = [];
     if (!Number.isSafeInteger(offset) || offset < 0 || offset >= Math.max(1, fork.length)) {
@@ -106,7 +121,7 @@ export function inspectMfs(image: DiskBytes) {
     copy[span.imageOffset] = value;
     return copy;
   }
-  return { name: name(mdb + 36), files, blockSize, firstSector, locate, readFork, copyWithByte };
+  return { name: name(mdb + 36), files, blockSize, firstSector, locate, fileAt, readFork, copyWithByte };
 }
 
 /** Match by name across volumes. Each fork has its own allocation chain and logical end. */

@@ -64,6 +64,13 @@
 [data-mac-toolbox-history] td:first-child { white-space: normal; width: 30%; color: var(--muted); }
 [data-mac-toolbox-history] strong { color: var(--ink); }
 [data-mac-toolbox-history] td div + div { color: #b6e4c4; }
+[data-mac-disk-io] .basic-controls { align-items: center; }
+[data-mac-disk-io] label { display: inline-flex; gap: 5px; align-items: center; }
+[data-mac-disk-io] select { max-width: 100%; }
+[data-mac-disk-io] table { font-size: 13px; }
+[data-mac-disk-io] code { font: 12px/1.6 var(--mono); color: var(--accent); }
+[data-mac-disk-io] td { white-space: normal; overflow-wrap: anywhere; }
+[data-mac-disk-io] th { width: 1%; white-space: nowrap; text-align: left; vertical-align: top; }
 .mac-drawing-argument { display: flex; align-items: center; gap: 8px; margin-block: 4px; }
 .mac-drawing-argument canvas { flex: none; outline: 1px solid #71829b; }
 [data-mac-regions] input[type=number] { width: 7ch; }

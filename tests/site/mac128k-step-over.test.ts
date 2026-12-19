@@ -115,7 +115,7 @@ test("Trap History preserves a pending driver request after the block is reused"
   words(0x1228, 0, 512);
   const [entry] = calls.history.matching("files", true);
   assert.deepEqual(entry?.arguments.map(r => r.value),
-    ["$001200", "-5 (driver)", "$002100", "512 bytes", "1 (from start)", "230400 ($00038400)"]);
+    ["$001200", "-5 (driver)", "$002100", "512 bytes", "1 (from start)", "230400 ($00038400)", "0", "NIL"]);
   assert.deepEqual(entry?.result.map(r => r.value), ["0 (noErr)", "$001200", "1 (in progress)"]);
   assert.equal(calls.history.matching(0xa402)[0], entry);
   assert.deepEqual(calls.history.matching(0xa002), []);

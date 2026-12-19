@@ -76,7 +76,7 @@ export function macDisassembly(panel: HTMLElement, names: readonly (string | nul
     tr.className = "is-" + kind;
     tr.insertCell().textContent = kind === "current" ? "→" : kind === "executed" ? "·" : "";
     const stop = stops.find(stop => stop.address === (row.address & 0xffffff)
-      && (!stop.ramWord || kind === "current") && macStopMatches(board, stop, { cpu, bytes: row.bytes }));
+      && (kind === "current" || !(stop.ramWord || stop.ramLong)) && macStopMatches(board, stop, { cpu, bytes: row.bytes }));
     const label = tr.insertCell(); label.textContent = stop?.label ?? ""; label.title = stop?.description ?? "";
     tr.insertCell().textContent = hex(row.address, 6);
     tr.insertCell().textContent = row.bytes.map(b => b === undefined ? "??" : hex(b, 2)).join(" ");

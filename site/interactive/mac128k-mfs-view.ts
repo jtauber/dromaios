@@ -170,11 +170,24 @@ export function createMacMfsView(panel: HTMLElement, stack: () => MacStack | und
       } else if (browseResource(location) && capturedHandle === undefined) resources.compareSelected();
     } catch (error) { status.textContent = (error as Error).message; }
   }
+  function browseImageOffset(address: number): void {
+    if (!volume) return;
+    try {
+      const target = volume.fileAt(address);
+      if (!target) {
+        status.textContent = `Image $${hex(address, 5)} is outside the contents of any file fork on ${volume.name}.`;
+        return;
+      }
+      file.selectedIndex = volume.files.indexOf(target.file);
+      fork.value = target.fork; offset.value = `$${hex(target.offset, 4)}`; count.value = "32";
+      showFork(false);
+    } catch (error) { status.textContent = (error as Error).message; }
+  }
   function browseData(name: string, start: number): void {
     const index = volume?.files.findIndex(entry => entry.name === name) ?? -1;
     if (index < 0) { status.textContent = `Cannot locate ${name} on the mounted disk.`; return; }
     file.selectedIndex = index; fork.value = "data"; offset.value = `$${hex(start, 4)}`;
     showFork(false);
   }
-  return { refresh, browseResource, browseStackResource, browseData };
+  return { refresh, browseResource, browseStackResource, browseData, browseImageOffset };
 }

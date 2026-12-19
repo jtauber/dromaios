@@ -49,7 +49,11 @@ class PublishingTests(unittest.TestCase):
             0xA003: "_Write", 0xA403: "_Write (async)", 0xA008: "_Create", 0xA00A: "_OpenRF",
             0xA00F: "_MountVol", 0xA013: "_FlushVol", 0xA017: "_Eject",
         })
-        self.assertEqual(traps[0xA002]["inputs"], traps[0xA402]["inputs"])
+        for word in (0xA002, 0xA003):
+            self.assertEqual(traps[word | 0x400]["inputs"], traps[word]["inputs"] + [
+                dict(name="ioVRefNum", offset=22, size=2, representation="signed word"),
+                dict(name="ioCompletion", offset=12, size=4, representation="code pointer"),
+            ])
         self.assertEqual(traps[0xA003]["outputs"], traps[0xA403]["outputs"])
         for word, direction, expected in [
             (0xA000, "inputs", [(18, 4), (22, 2)]), (0xA000, "outputs", [(16, 2), (24, 2)]),
@@ -187,6 +191,8 @@ class PublishingTests(unittest.TestCase):
             ("MacWrite disk request", "ram", 0x001AA4, [0x9E, 0xFC, 0, 0x10], "MacWrite"),
             ("Check both memo forks", "rom", 0x40DEEA, [0xA0, 0x02], "MacWrite"),
             ("Read the copied memo", "ram", 0x00CACA, [0xA0, 0x02], "MacWrite"),
+            ("Halfway through sector 450", "rom", 0x40224A, [0x10, 0xC2], "MacWrite"),
+            ("Copy the memo header", "rom", 0x403454, [0x23, 0x20], "MacWrite"),
             ("See the memo header", "ram", 0x00CACC, [0x1B, 0x5F, 0xFE, 0x28], "MacWrite"),
             ("Load PACK 7", "rom", 0x40DEEC, [0x60, 0x0A], "MacWrite"),
             ("MacWrite event loop", "ram", 0x00A12A, [0xA9, 0x70], "MacWrite"),
@@ -241,6 +247,12 @@ class PublishingTests(unittest.TestCase):
         self.assertEqual(stops["Hold both memo forks in RAM"]["ramWord"], dict(address=0x151DE, value=719))
         self.assertEqual(stops["Flush System Disk on eject"]["ramWord"], dict(address=0x1204, value=1))
         self.assertEqual(stops["Check both memo forks"]["ramWord"], dict(address=0x10C6, value=8))
+        for label, pointer in [("Halfway through sector 450", 0x13F8), ("Copy the memo header", 0x130C)]:
+            self.assertEqual(stops[label]["pointer"], dict(register="a0", address=pointer))
+            self.assertEqual(stops[label]["ramLong"], dict(address=0x3D2, value=0x38400))
+        for address in ("0003D1", "01FFFE", "020000"):
+            with self.assertRaisesRegex(ValueError, "condition"):
+                mac_lab_stops(chapter.replace("RAM long $0003D2", f"RAM long ${address}"))
         self.assertEqual(stops["Load PACK 7"]["ramWord"], dict(address=0x18844, value=0x9868))
         self.assertEqual(stops["Load PACK 7"]["resource"], dict(file="System", type="PACK", id=7, offset=0))
         self.assertEqual(stops["Halfway through the beep"]["dataRegister"], dict(register="d3", value=5))

@@ -62,7 +62,8 @@
       <p class="lab-hint"><button type="button" class="lab-memory-link" data-stop-pixel hidden></button><span data-stop-description></span> <button type="button" class="lab-memory-link" data-stop-resource hidden></button></p>
       <div class="basic-controls"><label>Stop on this trap
         <select data-trap-stop><option value="">Off</option></select></label>
-        <button type="button" data-show-toolbox-history>Trap History</button></div>
+        <button type="button" data-show-toolbox-history>Trap History</button>
+        <button type="button" data-show-disk-io>Disk I/O</button></div>
       <table class="lab-code">
         <thead><tr><th aria-label="Execution position"></th><th>Label</th><th>Address</th><th>Bytes</th><th>Instruction</th></tr></thead>
         <tbody>
@@ -92,6 +93,14 @@
           <tbody></tbody>
         </table>
       </div>
+    </section>
+    <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="disk-io" data-mac-disk-io data-panel-title="Disk I/O">
+      <div class="basic-controls">
+        <label><input type="checkbox" data-stop-completion> Stop on completion</label>
+        <select data-io-request aria-label="Asynchronous disk request" hidden></select>
+      </div>
+      <p class="lab-hint" data-io-status role="status"></p>
+      <table class="lab-hardware-map" data-io-fields hidden aria-label="Sony disk request"><tbody></tbody></table>
     </section>
     <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="events" data-mac-events data-panel-title="Events">
       <p class="basic-readout" data-event-delivery>Waiting for a delivered event.</p>
@@ -189,7 +198,7 @@
           <label>File <select data-mfs-file></select></label>
           <label>Fork <select data-mfs-fork><option value="data">Data</option><option value="resource">Resource</option></select></label>
           <label>Offset (hex) <input data-mfs-offset size="7" value="$0000" spellcheck="false" autocomplete="off"></label>
-          <label>Bytes <select data-mfs-count><option>8</option><option>16</option></select></label>
+          <label>Bytes <select data-mfs-count><option>8</option><option>16</option><option>32</option></select></label>
         </div>
         <p class="lab-hint" data-mfs-info></p>
         <div data-mfs-comparison hidden>

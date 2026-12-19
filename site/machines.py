@@ -30,7 +30,7 @@ def _mac_table(source, header):
 
 def mac_file_traps(source):
     """Resolve each routine's input and output fields against the shared A0 layout."""
-    sizes = {"result word": 2, "string pointer": 4, "signed word": 2, "file reference": 2,
+    sizes = {"code pointer": 4, "result word": 2, "string pointer": 4, "signed word": 2, "file reference": 2,
              "buffer pointer": 4, "byte count": 4, "position mode": 2, "signed offset": 4}
     fields, occupied = {}, set()
     for row in _mac_table(source, "| Parameter block field | Offset from A0 | Representation |"):
@@ -51,8 +51,8 @@ def mac_file_traps(source):
         return [fields[name] for name in names]
 
     traps, names = {}, set()
-    for row in _mac_table(source, "| File Manager trap | Opcode | Async | Inputs | Outputs |"):
-        match = re.fullmatch(r"\| `(_[A-Za-z]\w*)` \| `\$(A0[0-9A-F]{2})` \| (yes|—) \| ([^|]+) \| ([^|]+) \|", row)
+    for row in _mac_table(source, "| File Manager trap | Opcode | Extra async inputs | Inputs | Outputs |"):
+        match = re.fullmatch(r"\| `(_[A-Za-z]\w*)` \| `\$(A0[0-9A-F]{2})` \| ([^|]+) \| ([^|]+) \| ([^|]+) \|", row)
         if not match:
             raise ValueError(f"Invalid File Manager trap: {row}")
         name, opcode = match[1], int(match[2], 16)
@@ -61,9 +61,10 @@ def mac_file_traps(source):
             raise ValueError(f"Duplicate File Manager trap or missing result: {row}")
         names.add(name)
         traps[opcode] = dict(name=name, opcode=opcode, inputs=inputs, outputs=outputs)
-        if match[3] == "yes":
+        if match[3] != "—":
             word = opcode | 0x0400
-            traps[word] = dict(name=f"{name} (async)", opcode=word, inputs=inputs, outputs=outputs)
+            traps[word] = dict(name=f"{name} (async)", opcode=word,
+                               inputs=resolve(f"{match[4]}, {match[3]}"), outputs=outputs)
     return list(traps.values())
 
 
@@ -238,20 +239,23 @@ def mac_lab_stop(row, has_resource=False):
         if glyph:
             stop["resource"]["glyph"] = int(glyph, 16)
     if when != "—":
-        application, separator, guard = when.partition(", ")
+        application, *guards = when.split(", ")
         if not re.fullmatch(r"[A-Za-z][A-Za-z0-9 ]{0,30}", application):
             raise ValueError(f"Invalid Macintosh stop condition: {when}")
         stop["application"] = application
-        if separator:
+        for guard in guards:
             pointer = re.fullmatch(r"`(A[0-7]) = \$([0-9A-F]{6})`", guard)
             data = re.fullmatch(r"`(D[0-7]) = \$([0-9A-F]{8})`", guard)
             word = re.fullmatch(r"`RAM word \$([0-9A-F]{6}) = \$([0-9A-F]{4})`", guard)
-            if pointer:
+            longword = re.fullmatch(r"`RAM long \$([0-9A-F]{6}) = \$([0-9A-F]{8})`", guard)
+            if pointer and "pointer" not in stop:
                 stop["pointer"] = dict(register=pointer[1].lower(), address=int(pointer[2], 16))
-            elif data:
+            elif data and "dataRegister" not in stop:
                 stop["dataRegister"] = dict(register=data[1].lower(), value=int(data[2], 16))
-            elif word and int(word[1], 16) in range(0, 0x20000, 2):
+            elif word and "ramWord" not in stop and int(word[1], 16) in range(0, 0x20000, 2):
                 stop["ramWord"] = dict(address=int(word[1], 16), value=int(word[2], 16))
+            elif longword and "ramLong" not in stop and int(longword[1], 16) in range(0, 0x1FFFE, 2):
+                stop["ramLong"] = dict(address=int(longword[1], 16), value=int(longword[2], 16))
             else:
                 raise ValueError(f"Invalid Macintosh stop condition: {when}")
     return stop

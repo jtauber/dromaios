@@ -42,6 +42,19 @@ test("MFS follows packed links across fragmented blocks, splitting at sectors an
   assert.throws(() => volume.locate(file.data, 1028, 8), /outside/);
 });
 
+test("driver offsets resolve through a fragmented MFS fork and exclude metadata and slack", () => {
+  const disk = fragmentedDisk(), volume = inspectMfs(disk), file = volume.files[0]!;
+  for (const offset of [0, 511, 512, 1022, 1024, 1027]) {
+    const { imageOffset } = volume.locate(file.data, offset, 1).spans[0]!;
+    assert.deepEqual(volume.fileAt(imageOffset), { file, fork: "data", offset });
+  }
+  for (const at of [-1, 0, 5 * 512, 6 * 512 + 4, 8 * 512, disk.length]) assert.equal(volume.fileAt(at), undefined);
+  disk.copyWithin(5 * 512 + 32, 5 * 512 + 22, 5 * 512 + 32);
+  disk.fill(0, 5 * 512 + 22, 5 * 512 + 32);
+  const other = inspectMfs(disk);
+  assert.deepEqual(other.fileAt(6 * 512 + 2), { file: other.files[0], fork: "resource", offset: 1026 });
+});
+
 test("MFS compares both forks by name across disks independently of file number, layout and padding", () => {
   const source = fragmentedDisk(), copy = Buffer.from(source), entry = 5 * 512;
   const volume = inspectMfs(source), file = volume.files[0]!;

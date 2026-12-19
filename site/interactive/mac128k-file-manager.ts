@@ -7,7 +7,7 @@ interface FileField {
   readonly name: string;
   readonly offset: number;
   readonly size: 2 | 4;
-  readonly representation: "result word" | "string pointer" | "signed word" | "file reference"
+  readonly representation: "code pointer" | "result word" | "string pointer" | "signed word" | "file reference"
     | "buffer pointer" | "byte count" | "position mode" | "signed offset";
 }
 
@@ -41,13 +41,18 @@ function fileReference(board: Mac128k, name: string, slot: number): TrapReading 
   return { name, slot, value: `${ref} (${file})`, target: record };
 }
 
-function resultCode(value: number): string {
+export function resultCode(value: number): string {
   return value === 0 ? "0 (noErr)" : value === 1 ? "1 (in progress)" : String(value);
 }
 
 function fieldAt(board: Mac128k, base: number, { name, offset, representation }: FileField): TrapReading {
   const slot = base + offset;
   switch (representation) {
+    case "code pointer": {
+      const address = ramPointer(board, slot);
+      return address ? { name, slot, value: `$${hex(address, 6)}`, target: macRamOffset(board, address, 2) }
+        : { name, slot, value: "NIL" };
+    }
     case "result word": return { name, slot, value: resultCode(ramSignedWord(board, slot)) };
     case "signed word": return { name, slot, value: String(ramSignedWord(board, slot)) };
     case "file reference": return fileReference(board, name, slot);

@@ -1,0 +1,116 @@
+import type { Mac400kDisk } from "../../src/components/devices/mac-400k-disk.js";
+import { checkUnsigned } from "../../src/components/validation.js";
+import type { Mac128k, stepMac128k } from "../../src/machines/68000/mac-128k/board.js";
+import type { MacDrive } from "../../src/machines/68000/mac-128k/floppy.js";
+import type { MacCallStack } from "./mac128k-call-stack.js";
+import { fileBlockOffset, type MacFileTrap } from "./mac128k-file-manager.js";
+import { ramLong, ramPointer, ramSignedWord, ramWord } from "./mac128k-inspection.js";
+import type { MacTrapCatalogue } from "./mac128k-toolbox.js";
+
+type Boundary = ReturnType<typeof stepMac128k>;
+export interface PendingDiskCall {
+  readonly opcode: number;
+  readonly caller: number;
+  readonly pointer: number;
+}
+
+function transfer(board: Mac128k, trap: MacFileTrap, pointer: number) {
+  const fields = [...trap.inputs, ...trap.outputs];
+  const block = fileBlockOffset(board, pointer, fields);
+  if (block === undefined) return;
+  const slots = new Map(fields.map(field => [field.name, block + field.offset]));
+  const buffer = slots.get("ioBuffer"), count = slots.get("ioReqCount");
+  if (buffer === undefined || count === undefined) return;
+  return { block, slots, buffer: ramPointer(board, buffer), requested: ramLong(board, count) };
+}
+
+/** Keep the enclosing file buffer distinct from the driver's sector buffer. */
+function enclosingTransfer(board: Mac128k, stack: MacCallStack, catalogue: MacTrapCatalogue) {
+  for (let i = stack.frames.length - 1; i >= 0; i--) {
+    const { trapOpcode, parameterBlock, caller } = stack.frames[i]!.call;
+    if (trapOpcode === undefined || parameterBlock === undefined) continue;
+    const trap = catalogue.files.get(trapOpcode);
+    if (!trap) continue;
+    const file = transfer(board, trap, parameterBlock);
+    if (!file || file.slots.has("ioCompletion")) return;
+    return { caller, name: trap.name, block: file.block, buffer: file.buffer, requested: file.requested };
+  }
+}
+
+function pendingRequest(board: Mac128k, stack: MacCallStack, catalogue: MacTrapCatalogue, call: PendingDiskCall) {
+  const trap = catalogue.files.get(call.opcode);
+  if (!trap || !(call.opcode & 0x0400)) return;
+  const io = transfer(board, trap, call.pointer);
+  if (!io) return;
+  const { slots, block, buffer, requested } = io;
+  // Only the Sony driver's absolute byte positions identify offsets in a disk image.
+  const result = slots.get("ioResult"), actual = slots.get("ioActCount");
+  const reference = slots.get("ioRefNum"), driveNumber = slots.get("ioVRefNum");
+  const position = slots.get("ioPosOffset"), mode = slots.get("ioPosMode"), completion = slots.get("ioCompletion");
+  if (result === undefined || actual === undefined || reference === undefined || driveNumber === undefined
+    || position === undefined || mode === undefined || completion === undefined) return;
+  if (ramSignedWord(board, reference) !== -5 || ramWord(board, result) !== 1 || ramWord(board, mode) !== 1) return;
+  const number = ramWord(board, driveNumber);
+  if (number !== 1 && number !== 2) return;
+  const drive: MacDrive = number === 1 ? "internal" : "external";
+  const medium: Mac400kDisk | null = number === 1 ? board.iwm.disk : board.iwm.externalDisk;
+  return { call, name: trap.name, drive, medium, block, buffer, requested, result, actual,
+    callback: ramPointer(board, completion), offset: ramLong(board, position),
+    file: enclosingTransfer(board, stack, catalogue) };
+}
+
+export type DiskRequest = NonNullable<ReturnType<typeof pendingRequest>>;
+export interface DiskCompletion {
+  readonly request: DiskRequest;
+  readonly status: number;
+  readonly count: number;
+  readonly instruction: Boundary["instruction"];
+  readonly pc: number;
+}
+
+/** Trap History records the return. The driver finishes later by replacing ioInProgress in RAM. */
+export class MacDiskIO {
+  #pending: DiskRequest[] = [];
+  #recent: DiskCompletion[] = [];
+  get pending(): readonly DiskRequest[] { return this.#pending; }
+  get recent(): readonly DiskCompletion[] { return this.#recent; }
+  completed?: DiskCompletion;
+
+  snapshot(): PendingDiskCall[] {
+    return this.#pending.map(({ call }) => ({ ...call }));
+  }
+
+  restore(board: Mac128k, stack: MacCallStack, catalogue: MacTrapCatalogue, saved: readonly PendingDiskCall[]): void {
+    if (!Array.isArray(saved)) throw new TypeError("Invalid pending Macintosh disk requests.");
+    for (const { opcode, caller, pointer } of saved) {
+      checkUnsigned("Disk trap opcode", opcode, 0xffff);
+      checkUnsigned("Disk caller", caller, 0xffffffff);
+      checkUnsigned("Disk parameter block", pointer, 0xffffff);
+      const request = pendingRequest(board, stack, catalogue, { opcode, caller, pointer });
+      if (!request || this.#pending.some(other => other.block === request.block)) {
+        throw new TypeError("Invalid pending Macintosh disk request.");
+      }
+      this.#pending.push(request);
+    }
+  }
+
+  observe(board: Mac128k, record: Boundary, stack: MacCallStack, catalogue: MacTrapCatalogue): void {
+    this.completed = undefined;
+    for (let i = this.#pending.length - 1; i >= 0; i--) {
+      const request = this.#pending[i]!;
+      const status = ramSignedWord(board, request.result);
+      if (status === 1) continue;
+      this.#pending.splice(i, 1);
+      this.completed = { request, status, count: ramLong(board, request.actual),
+        instruction: record.instruction, pc: record.before.physicalPc };
+      this.#recent.unshift(this.completed);
+      if (this.#recent.length > 32) this.#recent.pop();
+    }
+    const call = stack.returnedTrap;
+    if (call?.parameterBlock === undefined || call.trapOpcode === undefined) return;
+    const request = pendingRequest(board, stack, catalogue, {
+      pointer: call.parameterBlock, opcode: call.trapOpcode, caller: call.caller,
+    });
+    if (request && !this.#pending.some(other => other.block === request.block)) this.#pending.push(request);
+  }
+}

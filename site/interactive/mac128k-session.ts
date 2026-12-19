@@ -9,6 +9,7 @@ import type { RomFile } from "./rom-file.js";
 import type { DataReadObserver } from "../../src/components/cpus/word-memory.js";
 import { advanceMacPointer, checkPointer, idlePointer, type MacPointerState } from "./mac128k-pointer.js";
 import { MacEventDelivery } from "./mac128k-events.js";
+import { MacDiskIO, type PendingDiskCall } from "./mac128k-disk-io.js";
 import { MacCallStack, type MacCall } from "./mac128k-call-stack.js";
 import type { MacTrapCatalogue } from "./mac128k-toolbox.js";
 
@@ -55,6 +56,7 @@ export interface MacCheckpoint {
   pointer: MacPointerState;
   /** Observed debugger frames, separate from the hardware snapshot. Older saves omit them. */
   calls?: readonly MacCall[];
+  pendingDiskCalls?: readonly PendingDiskCall[];
 }
 
 export class Mac128kSession {
@@ -67,6 +69,7 @@ export class Mac128kSession {
   pointer = idlePointer();
   events = new MacEventDelivery();
   calls = new MacCallStack();
+  diskIO = new MacDiskIO();
   readonly catalogue?: MacTrapCatalogue;
 
   constructor(catalogue?: MacTrapCatalogue) { this.catalogue = catalogue; }
@@ -101,6 +104,7 @@ export class Mac128kSession {
     this.pointer = idlePointer();
     this.events = new MacEventDelivery();
     this.calls = new MacCallStack();
+    this.diskIO = new MacDiskIO();
   }
 
   mount(disk: MacDisk, drive: MacDrive = "internal"): void {
@@ -139,6 +143,7 @@ export class Mac128kSession {
     if (record.outcome === "halted") throw new Error(`The 68000 halted at $${record.after.pc.toString(16).toUpperCase()}.`);
     this.events.observe(board, record);
     this.calls.observe(board, record, overlay, this.catalogue);
+    if (this.catalogue) this.diskIO.observe(board, record, this.calls, this.catalogue);
     return record;
   }
 
@@ -155,6 +160,7 @@ export class Mac128kSession {
       externalDiskName: this.#disks.external?.name ?? null,
       ...((ejected.internal || ejected.external) && { ejected }),
       ...((setAside.internal || setAside.external) && { setAside }),
+      ...(this.diskIO.pending.length && { pendingDiskCalls: this.diskIO.snapshot() }),
       pointer: structuredClone(this.pointer), calls: this.calls.snapshot() };
   }
 
@@ -165,6 +171,10 @@ export class Mac128kSession {
     checkPointer(state.pointer);
     const calls = new MacCallStack(state.calls);
     const board = restoreMac128k(this.rom.image, state.hardware);
+    const diskIO = new MacDiskIO();
+    if (this.catalogue && state.pendingDiskCalls !== undefined) {
+      diskIO.restore(board, calls, this.catalogue, state.pendingDiskCalls);
+    }
     if (state.ejected?.external && !state.hardware.iwm.external) throw new TypeError("Missing external drive for ejected disk.");
     const setAside: Partial<Record<MacDrive, LabDisk>> = {};
     for (const drive of ["internal", "external"] as const) {
@@ -181,5 +191,6 @@ export class Mac128kSession {
     this.pointer = structuredClone(state.pointer);
     this.events = new MacEventDelivery();
     this.calls = calls;
+    this.diskIO = diskIO;
   }
 }

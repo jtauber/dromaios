@@ -35,6 +35,7 @@ import { createMacRegionView } from "./mac128k-region-view.js";
 import { createMacMemoryView } from "./mac128k-memory-view.js";
 import { macClipboardView } from "./mac128k-clipboard-view.js";
 import { createMacMfsView } from "./mac128k-mfs-view.js";
+import { diskCompletionText, macDiskIOView } from "./mac128k-disk-io-view.js";
 import { createMacMemoryWatches } from "./mac128k-memory-watches.js";
 import type { DataReadObserver } from "../../src/components/cpus/word-memory.js";
 import { macBoundaryText, macStorage, macStopMatches, type MacLabStop } from "./mac128k-inspection.js";
@@ -95,10 +96,12 @@ function mount(root: HTMLElement): void {
   };
   const showCode = macDisassembly(at("code-panel"), names, stops, catalogue, trapLinks);
   const showHistory = macTrapHistoryView(at("mac-toolbox-history"), catalogue, trapLinks);
-  button("show-toolbox-history").onclick = () => {
-    if (workspace.isOpen("toolbox-history")) workspace.show("toolbox-history");
-    else workspace.move("toolbox-history", "tab", "code");
-  };
+  for (const id of ["toolbox-history", "disk-io"]) {
+    button("show-" + id).onclick = () => {
+      if (workspace.isOpen(id)) workspace.show(id);
+      else workspace.move(id, "tab", "code");
+    };
+  }
   const raster = at("raster");
   const chooseStop = at<HTMLSelectElement>("rom-stop"), runTo = button("run-to");
   const selectedStop = () => stops[chooseStop.selectedIndex]!;
@@ -160,6 +163,10 @@ function mount(root: HTMLElement): void {
     workspace.show("mfs");
     refreshFiles();
   }
+  const stopCompletion = at<HTMLInputElement>("stop-completion");
+  const showDiskIO = macDiskIOView(at("mac-disk-io"), names, browseRam, (drive, offset) => {
+    inspectDrive(drive); files.browseImageOffset(offset);
+  });
   const showClipboard = macClipboardView(at("mac-clipboard"), browseRam, (file, offset) => {
     inspectDrive("internal"); files.browseData(file, offset);
   });
@@ -179,6 +186,8 @@ function mount(root: HTMLElement): void {
       const change = pixelWatch?.observe();
       const pixelDetail = change && describeMacPixelChange(change, latest, names);
       const deliveryDetail = eventStops.hit(previousEvent, session.events.last);
+      const completed = session.diskIO.completed;
+      const diskDetail = completed && stopCompletion.checked ? diskCompletionText(completed, names) : undefined;
       if (read || write) {
         const operation = macBoundaryText(record, names), details: string[] = [];
         if (read) {
@@ -192,10 +201,11 @@ function mount(root: HTMLElement): void {
         }
         details.push(pixelDetail ?? operation);
         if (deliveryDetail) details.push(deliveryDetail);
+        if (diskDetail) details.push(diskDetail);
         debug.watchpoint(location(), details.join(" · "));
         pixelWatch = undefined;
-      } else if (deliveryDetail || pixelDetail) {
-        debug.event(location(), [deliveryDetail, pixelDetail].filter(Boolean).join(" · "));
+      } else if (deliveryDetail || pixelDetail || diskDetail) {
+        debug.event(location(), [deliveryDetail, pixelDetail, diskDetail].filter(Boolean).join(" · "));
         pixelWatch = undefined;
       }
       return latest;
@@ -261,6 +271,7 @@ function mount(root: HTMLElement): void {
     step.disabled = over.disabled = runTo.disabled = run.disabled;
     calls.refresh(session.calls.frames, paused, session.board);
     showHistory(session.calls.history, session.board, paused, !!session.disk, execution.steps);
+    showDiskIO(session.diskIO, session.board, paused);
     out.disabled = run.disabled || !calls.selected;
     chooseStop.disabled = trapStop.disabled = !paused;
     resourceLink.disabled = !paused || !session.disk;
