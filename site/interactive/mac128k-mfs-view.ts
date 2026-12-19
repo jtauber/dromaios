@@ -12,7 +12,6 @@ export function createMacMfsView(panel: HTMLElement, stack: () => MacStack | und
   const fields = at<HTMLFieldSetElement>("fields"), status = at("status"), info = at("info");
   const result = at("result"), chain = at<HTMLDetailsElement>("chain");
   const comparison = at("comparison"), match = at("match");
-  let otherImage: readonly number[] | undefined;
   let disk: Mac400kDisk | undefined, image: readonly number[] | undefined;
   let volume: ReturnType<typeof inspectMfs> | undefined;
   const emptyDrive = "Insert a Macintosh disk to inspect its files.";
@@ -34,9 +33,9 @@ export function createMacMfsView(panel: HTMLElement, stack: () => MacStack | und
     },
   });
 
-  at("compare").onclick = () => {
+  function compare(otherImage: readonly number[]) {
     const entry = volume?.files[file.selectedIndex];
-    if (!volume || !entry || !otherImage) return;
+    if (!volume || !entry) return;
     try {
       const other = inspectMfs(otherImage);
       const forks = compareMfsForks(volume, entry, other);
@@ -50,7 +49,20 @@ export function createMacMfsView(panel: HTMLElement, stack: () => MacStack | und
         match.append(document.createElement("br"), `${label} · ${detail}`);
       }
     } catch (error) { match.textContent = (error as Error).message; }
-  };
+  }
+
+  function comparisonButton(name: string) {
+    const button = at<HTMLButtonElement>(name);
+    let target: readonly number[] | undefined;
+    button.onclick = () => { if (target) compare(target); };
+    return (medium?: Mac400kDisk) => {
+      button.hidden = !medium;
+      const next = medium?.snapshot();
+      if (target !== next) match.replaceChildren();
+      target = next;
+    };
+  }
+  const otherDrive = comparisonButton("compare"), setAside = comparisonButton("compare-aside");
 
   function showRange(): void {
     result.replaceChildren();
@@ -105,15 +117,15 @@ export function createMacMfsView(panel: HTMLElement, stack: () => MacStack | und
   offset.oninput = () => { rangeLength = undefined; showRange(); };
   count.onchange = showRange;
 
-  function refresh(medium: Mac400kDisk | undefined, other: Mac400kDisk | undefined,
+  function refresh(medium: Mac400kDisk | undefined, peers: { otherDrive?: Mac400kDisk; setAside?: Mac400kDisk },
     running: boolean, ramAvailable: boolean, step: number): void {
     if (panel.hidden) return;
     resources.refreshRam(ramAvailable, step);
     fields.disabled = running || !medium || !volume?.files.length;
-    comparison.hidden = running || !other || !medium;
+    comparison.hidden = running || !medium || !(peers.otherDrive || peers.setAside);
     if (running) { status.textContent = "Pause to inspect the mounted disk."; return; }
-    const peer = other?.snapshot();
-    if (peer !== otherImage) { otherImage = peer; match.replaceChildren(); }
+    otherDrive(peers.otherDrive);
+    setAside(peers.setAside);
     const next = medium?.snapshot(); // Stable identity until a complete sector write or a media change.
     if (next !== image || medium !== disk) {
       const previous = medium === disk ? volume?.files[file.selectedIndex]?.number : undefined;

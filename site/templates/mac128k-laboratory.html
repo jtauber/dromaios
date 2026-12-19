@@ -176,7 +176,7 @@
       {% endfor %}
       <p class="lab-hint">For a <a href="{{ calc_url(mac_url) }}#two-disks-on-the-desktop">two-disk desktop</a>, insert System Disk internally and Write/Paint externally before Fresh power-on. Choose Make writable copy before booting to allow changes. Pause and export that disk to keep saved files.</p>
       <p class="lab-hint">Use <a href="{{ calc_url(mac_url) }}#ejecting-and-reinserting-writepaint">Command-E in Finder</a> to flush and eject the selected disk. To <a href="{{ calc_url(mac_url) }}#swapping-disks-in-one-drive">swap disks in one drive</a>, insert the next image here. A checkpoint keeps both disks.</p>
-      <p class="lab-hint"><a href="{{ calc_url(mac_url) }}#copying-sample-memo-between-disks">Copy Sample Memo between disks</a> · <a href="{{ calc_url(mac_url) }}#drawing-a-pencil-stroke-in-macpaint">MacPaint walkthrough</a> · <a href="{{ calc_url(mac_url) }}#revising-sample-memo-in-macwrite">MacWrite walkthrough</a> · <a href="{{ calc_url(mac_url) }}#copying-a-picture-from-macpaint-to-macwrite">Copy a picture between applications</a></p>
+      <p class="lab-hint">Copy Sample Memo with <a href="{{ calc_url(mac_url) }}#copying-sample-memo-with-one-drive">one drive</a> or <a href="{{ calc_url(mac_url) }}#copying-sample-memo-between-disks">two drives</a> · <a href="{{ calc_url(mac_url) }}#drawing-a-pencil-stroke-in-macpaint">MacPaint walkthrough</a> · <a href="{{ calc_url(mac_url) }}#revising-sample-memo-in-macwrite">MacWrite walkthrough</a> · <a href="{{ calc_url(mac_url) }}#copying-a-picture-from-macpaint-to-macwrite">Copy a picture between applications</a></p>
       <p class="basic-message" data-message role="status"></p>
     </section>
     <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="mfs" data-mac-mfs data-panel-title="MFS disk">
@@ -192,6 +192,7 @@
         <p class="lab-hint" data-mfs-info></p>
         <div data-mfs-comparison hidden>
           <button type="button" data-mfs-compare>Compare both forks with the other disk</button>
+          <button type="button" data-mfs-compare-aside>Compare both forks with the disk set aside</button>
           <div class="basic-readout" data-mfs-match role="status"></div>
         </div>
         <div data-mfs-resources hidden>

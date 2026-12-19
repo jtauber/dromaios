@@ -1013,7 +1013,7 @@ draws the request and ejects Write/Paint itself.
 | Open the offline directory | RAM | `$006564` | `3F 3C FF FF` | Finder, `RAM word $01BE04 = $4444` | The grey System Folder is visible. Drive number $001204 remains zero. |
 | Wait for System Disk | RAM | `$001AAE` | `A0 31` | Finder, `A2 = $0011BC` | The disk event mask in D0 is $0080. A2 + 44 points to the requested volume name. Save the prompt here. |
 | Recognise System Disk | RAM | `$001AC2` | `0C 40 FF 94` | Finder, `RAM word $001204 = $0001` | _MountVol returned zero in D0. The original System Disk record once again names drive 1. |
-| Wait for Write/Paint | RAM | `$001AA8` | `30 3C 00 80` | Finder, `A2 = $001222` | Note Pad has opened. The same polling loop now asks for Write/Paint. |
+| Wait for Write/Paint | RAM | `$001AA8` | `30 3C 00 80` | Finder, `A2 = $001222` | The drive is empty. Follow the volume name at RAM $00124E and reinsert Write/Paint. |
 | Resume Finder after the swap | RAM | `$006568` | `48 6E FF F0` | Finder, `RAM word $01BC06 = $0008` | Finder has redrawn System Folder at full contrast. Note Pad shows its first page and Write/Paint is dim. |
 
 Save a checkpoint at the first **Wait for System Disk**. Try reinserting
@@ -1052,9 +1052,9 @@ twice and **Finish the memo copy** once.
 
 | Laboratory stop | Code | Address | Instruction bytes | When | What to inspect |
 | --- | --- | --- | --- | --- | --- |
-| Read a memo fork | RAM | `$005636` | `66 00 00 2E` | Finder | _Read has returned. A0 points to the parameter block. The data starts at RAM $006260 on the first visit and the resources at RAM $006A42 on the second. |
-| Write a memo fork | RAM | `$0056FE` | `A0 03` | Finder | _Write uses the same buffers. Compare the volume reference at RAM $015760 or RAM $015812 with the earlier read. |
-| Finish the memo copy | RAM | `$00539E` | `42 68 00 1C` | Finder, `D0 = $00000000` | _FlushVol has written the allocation map. Inspect Sample Memo on the internal disk and export that disk. |
+| Read a memo fork | RAM | `$005636` | `66 00 00 2E` | Finder | _Read has returned. A0 + 32 holds the buffer address and A0 + 40 the byte count. With two drives the buffers start at RAM $006260 and RAM $006A42. |
+| Write a memo fork | RAM | `$0056FE` | `A0 03` | Finder | _Write reuses each buffer. The volume reference at A0 + 22 has changed from −2 to −1. |
+| Finish the memo copy | RAM | `$00539E` | `42 68 00 1C` | Finder, `D0 = $00000000` | Finder’s _FlushVol has returned. Export System Disk from its drive or, after a single-drive exchange, from the disk set aside. |
 
 Finder’s two parameter blocks start at `$01574A` and `$0157FC`. Offset 22
 holds the volume reference. It changes from −2 (Write/Paint) to −1
@@ -1111,6 +1111,61 @@ The resource fork closes before MacWrite reads the document header.
 The [copy test](../../../tests/machines/68000/mac-128k-macwrite.test.ts)
 checks all three records while open, compares both exported forks with
 the source and matches the visible page against the [original memo](#revising-sample-memo-in-macwrite).
+
+### Copying Sample Memo with one drive
+
+Where is the memo while the drive is empty? Load `mac128.rom` and insert
+`system1.img` in the internal drive. Leave the external drive empty.
+Choose **Make writable copy**, then **Fresh power-on**. Run to **Enter
+Finder's event trap**. Run to **Dim System Disk** and use [Command-E in
+Finder](#swapping-disks-in-one-drive). Insert the write-protected
+`write-paint.img` in the same drive and run to **See both disks in Finder**.
+
+Run to **Find the source memo** and double-click Write/Paint at (472,108).
+Choose **Hold both memo forks in RAM**, start **Run to stop** and drag
+Sample Memo from (237,87) to the dimmed System Disk at (472,44). With
+**Files remaining to copy** still showing 1, the Macintosh ejects
+Write/Paint and asks for System Disk. Save a checkpoint named **Memo in
+RAM**. Both disks are outside the drive.
+
+| Laboratory stop | Code | Address | Instruction bytes | When | What to inspect |
+| --- | --- | --- | --- | --- | --- |
+| Find the source memo | RAM | `$00657C` | `48 6E FF F0` | Finder, `RAM word $01C29C = $A548` | Sample Memo is the fourth icon in Write/Paint. Drag it to System Disk. |
+| Hold both memo forks in RAM | RAM | `$001AAC` | `20 4F` | Finder, `RAM word $0151DE = $02CF` | Save the prompt. RAM $00E092 holds 2,018 data bytes and RAM $00E874 holds 719 resource bytes. The two parameter blocks start at RAM $015102 and RAM $0151B4. |
+| Flush System Disk on eject | RAM | `$001BD8` | `61 72` | Finder, `RAM word $001204 = $0001` | The eject routine has flushed sectors 2 and 3. System Disk is still in drive 1. Inspect file 8 and compare both forks with Write/Paint. |
+| See the memo after reboot | RAM | `$00657A` | `42 67` | Finder, `RAM word $01C294 = $A548` | Finder has drawn the Sample Memo label under the third icon in System Disk. Inspect the exported image in MFS disk. |
+
+The two buffers touch. Add `$07E2` to `$00E092` to find the start of the
+resource fork. Its actual byte count at `$0151DC` is `$000002CF`. The
+[sector numbers](#copying-sample-memo-between-disks) are the same as in
+the two-drive copy. This time the Sony driver reads **and** writes on
+drive 1. The source’s partial sectors pass through `$001292` and the
+destination’s through `$0012F8`.
+
+1. Reinsert `system1.img` and run to **Write a memo fork** twice. The
+   first fork has now been written. Restore **Memo in RAM**. Check that
+   the drive is empty again and both buffers still contain the memo.
+2. Reinsert `system1.img` and run to **Flush System Disk on eject**.
+   The Macintosh already asks for Write/Paint. Before releasing System
+   Disk, the eject routine calls `_FlushVol` at `$001BD6`. This writes
+   the allocation map that connects the directory entry to both forks.
+3. Run to **Wait for Write/Paint**, reinsert `write-paint.img`, then
+   run to **Finish the memo copy**. In **Media** use **Export copy**
+   beside the set-aside System Disk. Keep the download.
+4. Restore **Memo in RAM** again. Choose **Remove** beside the original,
+   pre-copy `system1.img` to make room for the download. **Insert disk**
+   with the exported image. Write/Paint is now set aside. Choose **Fresh
+   power-on** and run to **Enter Finder's event trap**.
+5. Run to **See the memo after reboot** and double-click System Disk.
+   Choose **Inspect files**, select **Sample Memo**, then **Compare both
+   forks with the disk set aside**. File 8 on System Disk and file 13 on
+   Write/Paint match for all 2,018 data bytes and 719 resource bytes.
+
+The [single-drive test](../../../tests/machines/68000/mac-128k-swap.test.ts)
+restores the checkpoint after a write, checks both buffers, follows the
+sector transfers and boots the export in a new Macintosh with only one
+disk. The [fork checks](../../../tests/machines/68000/mac-128k-memo.ts)
+follow both allocation chains independently of Finder.
 
 ### From the F in File to one screen dot
 

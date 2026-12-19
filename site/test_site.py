@@ -156,6 +156,10 @@ class PublishingTests(unittest.TestCase):
             ("Read a memo fork", "ram", 0x005636, [0x66, 0x00, 0x00, 0x2E], "Finder"),
             ("Write a memo fork", "ram", 0x0056FE, [0xA0, 0x03], "Finder"),
             ("Finish the memo copy", "ram", 0x00539E, [0x42, 0x68, 0, 0x1C], "Finder"),
+            ("Find the source memo", "ram", 0x00657C, [0x48, 0x6E, 0xFF, 0xF0], "Finder"),
+            ("Hold both memo forks in RAM", "ram", 0x001AAC, [0x20, 0x4F], "Finder"),
+            ("Flush System Disk on eject", "ram", 0x001BD8, [0x61, 0x72], "Finder"),
+            ("See the memo after reboot", "ram", 0x00657A, [0x42, 0x67], "Finder"),
             ("Launch MacWrite", "ram", 0x00512C, [0xA9, 0xF2], "Finder"),
             ("Read the copied memo", "ram", 0x00CACA, [0xA0, 0x02], "MacWrite"),
             ("MacWrite event loop", "ram", 0x00A12A, [0xA9, 0x70], "MacWrite"),
@@ -207,6 +211,8 @@ class PublishingTests(unittest.TestCase):
         self.assertEqual(stops["Wait for System Disk"]["pointer"], dict(register="a2", address=0x11BC))
         self.assertEqual(stops["Wait for Write/Paint"]["pointer"], dict(register="a2", address=0x1222))
         self.assertEqual(stops["Recognise System Disk"]["ramWord"], dict(address=0x1204, value=1))
+        self.assertEqual(stops["Hold both memo forks in RAM"]["ramWord"], dict(address=0x151DE, value=719))
+        self.assertEqual(stops["Flush System Disk on eject"]["ramWord"], dict(address=0x1204, value=1))
         self.assertEqual(stops["Halfway through the beep"]["dataRegister"], dict(register="d3", value=5))
         for address in ("019B67", "020000"):
             with self.assertRaisesRegex(ValueError, "condition"):
