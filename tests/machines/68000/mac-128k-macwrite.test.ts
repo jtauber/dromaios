@@ -3,12 +3,13 @@ import { test } from "node:test";
 import { inspectMacWindows } from "../../../site/interactive/mac128k-inspection.js";
 import { Mac128kSession } from "../../../site/interactive/mac128k-session.js";
 import { advance, bootToFinder, click, drag, reach, screenRegion, typeMacKeys } from "./mac-128k-lab.js";
-import { documentForks, readMemo, sonyTransfer, verifyCopiedMemo, verifyMemoFlush, writeMemo } from "./mac-128k-memo.js";
+import {
+  documentForks, launchMacWrite, originalPage, readCopiedMemo, readMemo, verifyCopiedMemo, verifyMemoFlush,
+  verifyMemoPage, writeMemo,
+} from "./mac-128k-memo.js";
 import { macSession, originalFirmware, systemDisk, twoDiskMedia, writePaintDisk } from "./mac-128k-session.js";
 
 const diskPath = process.env.MAC128_MACPAINT_DISK; // Both applications are on Write/Paint.
-// The visible paper from (4,100) through (493,335). Editing can leave a caret immediately after “Robin”.
-const originalPage = "fb152b711228e8d3fc5f0e61b4b47c215deadd806b4593a28be7e8e645b9cb2d";
 const revisedPage = "6ecfaa024e28db8accb66b11ad1d357806b5db9e37c6c9f00fd50dc75c5fb6d4";
 const revisedWithCaret = "fade1c2d30cee74db6b0d49980bd3856ffeb296b4f503e4bc8ba9d6c6abe4200";
 
@@ -75,40 +76,6 @@ test("MacWrite saves a revised Sample Memo and reopens both formatted pages from
   }
 });
 
-function openCopiedMemo(lab: Mac128kSession, source: Buffer, exported: Buffer) {
-  const { machine, word, long, bytes, pascalString } = macSession(lab.board!);
-  click(lab, 472, 44, 2); advance(lab, 3_500_000);
-  assert.equal(inspectMacWindows(machine).windows[0]?.title, "System Disk");
-  click(lab, 173, 87, 2); advance(lab, 350_000);
-  lab.pointer.target = { x: 72, y: 10 };
-  const launch = reach(lab, 0x512c);
-  assert.deepEqual([word(launch.pc), pascalString(long(launch.a0)), long(0x352)], [0xa9f2, "MacWrite", 0x16f4]);
-  reach(lab, 0x404c98);
-  sonyTransfer(lab, "read", 2, 4, 0x2a0a); // Write/Paint directory.
-  sonyTransfer(lab, "read", 2, 514, 0x2a0a); // MacWrite resource fork header.
-  reach(lab, 0x40deec);
-  assert.deepEqual(bytes(0x4e50, 16), source.subarray(0x40400, 0x40410));
-
-  // Both disks contain a Sample Memo. Check each open file’s volume and first block.
-  const open = reach(lab, 0xca96, 20_000_000);
-  assert.deepEqual([word(open.pc), pascalString(long(open.a0 + 18)), word(open.a0 + 22)], [0xa000, "Sample Memo", 0xffff]);
-  reach(lab, 0x40deea, 1_000_000, cpu => word(cpu.a0 + 24) === 122);
-  const table = long(0x34e);
-  for (const [ref, file, block, volume] of [[32, 5, 251, 0x16f4], [92, 8, 219, 0x11bc], [122, 8, 221, 0x11bc]] as const) {
-    const fcb = table + ref;
-    assert.deepEqual([long(fcb), word(fcb + 6), long(fcb + 20)], [file, block, volume]);
-  }
-  sonyTransfer(lab, "read", 1, 454, 0x122c);
-  reach(lab, 0x40deec);
-  assert.deepEqual(bytes(0xdb64, 16), exported.subarray(0x38c00, 0x38c10));
-  const read = reach(lab, 0xcaca);
-  assert.deepEqual([word(read.a0 + 24), long(read.a0 + 32), long(read.a0 + 36)], [92, 0x19e14, 20]);
-  sonyTransfer(lab, "read", 1, 450, 0x122c);
-  assert.equal(reach(lab, 0xcacc).d0, 0);
-  assert.deepEqual(bytes(0x19e14, 20), exported.subarray(0x38400, 0x38414));
-  checkPage(lab, "Sample Memo", originalPage);
-}
-
 test("Finder copies Sample Memo between drives and MacWrite opens the internal copy after a cold boot", twoDiskMedia, async () => {
   const firmware = await originalFirmware(), external = writePaintDisk();
   function desktop(system: Buffer, writable: boolean) {
@@ -132,5 +99,8 @@ test("Finder copies Sample Memo between drives and MacWrite opens the internal c
   assert.deepEqual(Buffer.from(lab.board!.iwm.exportImage("external")), external);
   const exported = Buffer.from(lab.board!.iwm.exportImage());
   verifyCopiedMemo(exported, external);
-  openCopiedMemo(desktop(exported, false), external, exported);
+  const fresh = desktop(exported, false);
+  launchMacWrite(fresh, external, 2);
+  readCopiedMemo(fresh, exported, 2);
+  verifyMemoPage(fresh);
 });

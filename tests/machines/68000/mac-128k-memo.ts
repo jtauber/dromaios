@@ -1,10 +1,14 @@
 import assert from "node:assert/strict";
+import { renderMac128kScreen } from "../../../src/machines/68000/mac-128k/board.js";
 import { inspectMacWindows } from "../../../site/interactive/mac128k-inspection.js";
 import type { Mac128kSession } from "../../../site/interactive/mac128k-session.js";
 import { compareMfsForks, inspectMfs } from "../../../site/interactive/mfs.js";
-import { advance, click, drag, reach } from "./mac-128k-lab.js";
+import { advance, click, drag, reach, screenRegion } from "./mac-128k-lab.js";
 import { readFork, volumeCounts } from "./mac-128k-mfs.js";
-import { macSession } from "./mac-128k-session.js";
+import { macSession, sha256 } from "./mac-128k-session.js";
+
+// The visible paper from (4,100) through (493,335). Editing can leave a caret immediately after “Robin”.
+export const originalPage = "fb152b711228e8d3fc5f0e61b4b47c215deadd806b4593a28be7e8e645b9cb2d";
 
 export function documentForks(image: Buffer, name: string) {
   const file = inspectMfs(image).files.find(file => file.name === name);
@@ -86,4 +90,55 @@ export function verifyCopiedMemo(exported: Buffer, source: Buffer) {
     number: 13, data: { length: 2018, otherLength: 2018, firstDifference: undefined },
     resource: { length: 719, otherLength: 719, firstDifference: undefined },
   });
+}
+
+export function launchMacWrite(lab: Mac128kSession, source: Buffer, drive: 1 | 2) {
+  const { machine, word, long, bytes, pascalString } = macSession(lab.board!);
+  click(lab, 472, 44, 2);
+  if (drive === 1) reach(lab, 0x6564, 2_000_000, () => word(0x1be04) === 0x4444); // Offline directory.
+  else advance(lab, 3_500_000);
+  assert.equal(inspectMacWindows(machine).windows[0]?.title, "System Disk");
+  click(lab, 173, 87, 2); advance(lab, 350_000);
+  lab.pointer.target = { x: 72, y: 10 };
+  const volume = drive === 1 ? 0x1222 : 0x16f4, buffer = drive === 1 ? 0x1292 : 0x2a0a;
+  const launch = reach(lab, 0x512c);
+  assert.deepEqual([word(launch.pc), pascalString(long(launch.a0)), long(0x352)], [0xa9f2, "MacWrite", volume]);
+  reach(lab, 0x404c98);
+  sonyTransfer(lab, "read", drive, 4, buffer); // Write/Paint directory.
+  sonyTransfer(lab, "read", drive, 514, buffer); // MacWrite resource fork header.
+  reach(lab, 0x40deec);
+  assert.deepEqual(bytes(0x4e50, 16), source.subarray(0x40400, 0x40410));
+}
+
+export function readCopiedMemo(lab: Mac128kSession, exported: Buffer, applicationDrive: 1 | 2) {
+  const { word, long, bytes, pascalString } = macSession(lab.board!);
+  const writePaint = applicationDrive === 1 ? 0x1222 : 0x16f4;
+  const buffer = applicationDrive === 1 ? 0x12f8 : 0x122c;
+  // Both disks contain a Sample Memo. Check each open file’s volume and first block.
+  const open = reach(lab, 0xca96, 20_000_000);
+  assert.deepEqual([word(open.pc), pascalString(long(open.a0 + 18)), word(open.a0 + 22)], [0xa000, "Sample Memo", 0xffff]);
+  reach(lab, 0x40deea, 1_000_000, cpu => word(cpu.a0 + 24) === 122);
+  const table = long(0x34e);
+  for (const [ref, file, block, volume] of [[32, 5, 251, writePaint], [92, 8, 219, 0x11bc], [122, 8, 221, 0x11bc]] as const) {
+    const fcb = table + ref;
+    assert.deepEqual([long(fcb), word(fcb + 6), long(fcb + 20)], [file, block, volume]);
+  }
+  sonyTransfer(lab, "read", 1, 454, buffer);
+  reach(lab, 0x40deec);
+  assert.deepEqual(bytes(0xdb64, 16), exported.subarray(0x38c00, 0x38c10));
+  const read = reach(lab, 0xcaca);
+  assert.deepEqual([word(read.a0 + 24), long(read.a0 + 32), long(read.a0 + 36)], [92, 0x19e14, 20]);
+  sonyTransfer(lab, "read", 1, 450, buffer);
+  assert.equal(reach(lab, 0xcacc).d0, 0);
+  assert.deepEqual(bytes(0x19e14, 20), exported.subarray(0x38400, 0x38414));
+  for (const sector of [451, 452, 453]) sonyTransfer(lab, "read", 1, sector, buffer);
+}
+
+// Compare both drive arrangements at the first event poll, with the pointer parked in the menu bar.
+export function verifyMemoPage(lab: Mac128kSession) {
+  reach(lab, 0xa12a, 10_000_000);
+  assert.equal(macSession(lab.board!).pascalString(0x910), "MacWrite");
+  assert.equal(inspectMacWindows(lab.board!).windows[0]?.title, "Sample Memo");
+  assert.equal(screenRegion(lab, 4, 100, 490, 236), originalPage);
+  assert.equal(sha256(renderMac128kScreen(lab.board!)), "f979778ae7209085a8cddf1722ded512b79d900819018d4661804872bcbcb45c");
 }

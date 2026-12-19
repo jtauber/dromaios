@@ -1088,12 +1088,13 @@ seven files and 177 free blocks. Step over `_FlushVol` to write sectors
    and run to **See both disks in Finder**. Resume, double-click System
    Disk and pause when you see its three items.
 3. Run to **Launch MacWrite** and double-click the third icon, **Sample
-   Memo** (173,87). Follow the next two stops to see which copy opens.
+   Memo** (173,87). Follow the next three stops to see which copy opens.
 
 | Laboratory stop | Code | Address | Instruction bytes | When | What to inspect |
 | --- | --- | --- | --- | --- | --- |
 | Launch MacWrite | RAM | `$00512C` | `A9 F2` | Finder | The _Launch block points to MacWrite at RAM $019554. The default volume pointer at RAM $000352 selects Write/Paint. |
-| Read the copied memo | RAM | `$00CACA` | `A0 02` | MacWrite | File reference 92 at RAM $018968 identifies the internal copy. Step over _Read to see its first 20 bytes at RAM $019E14. |
+| Read the copied memo | RAM | `$00CACA` | `A0 02` | MacWrite | File reference 92 at RAM $018968 identifies the internal copy. Run to See the memo header for the return from _Read. |
+| See the memo header | RAM | `$00CACC` | `1B 5F FE 28` | MacWrite | D0 is zero. Compare the first 20 bytes at RAM $019E14 with the start of Sample Memo’s data fork on System Disk. |
 | MacWrite event loop | RAM | `$00A12A` | `A9 70` | MacWrite | MacWrite has drawn the page and is ready for input. Look for Robert and the subject Finance Meeting Agenda. |
 
 Both documents have type `WORD` and creator `MACA`. Both display the
@@ -1166,6 +1167,61 @@ restores the checkpoint after a write, checks both buffers, follows the
 sector transfers and boots the export in a new Macintosh with only one
 disk. The [fork checks](../../../tests/machines/68000/mac-128k-memo.ts)
 follow both allocation chains independently of Finder.
+
+### Opening the copied memo with one drive
+
+Boot the [exported System Disk](#copying-sample-memo-with-one-drive)
+in the internal drive with the external drive empty. Leave both images
+write-protected. Run to **Enter Finder's event trap** and save a checkpoint.
+Try opening System Disk and double-clicking Sample Memo. Finder reports
+“An application can't be found to open this file.” The document names
+its creator, `MACA`, but Finder has yet to see MacWrite.
+
+1. Restore the checkpoint. Run to **Dim System Disk** and use
+   [Command-E](#swapping-disks-in-one-drive). In **Media** reinsert
+   Write/Paint if it is set aside, or insert `write-paint.img`. Run to
+   **See both disks in Finder**.
+2. Run to **Open the offline directory** and double-click the dimmed
+   System Disk at (472,44). Run to **Launch MacWrite** and double-click
+   the third icon, Sample Memo at (173,87). Finder launches MacWrite
+   from Write/Paint. The pointer at `$000352` is now `$001222`.
+3. Run to **MacWrite disk request**. A2 points to System Disk. Choose
+   **Reinsert** beside the exported disk set aside, then run to
+   **Check both memo forks**.
+
+| Laboratory stop | Code | Address | Instruction bytes | When | What to inspect |
+| --- | --- | --- | --- | --- | --- |
+| MacWrite disk request | RAM | `$001AA4` | `9E FC 00 10` | MacWrite | The drive is empty. A2 points to the requested volume. Read its name at RAM $0011E8 for System Disk or RAM $00124E for Write/Paint. Reinsert the disk set aside. |
+| Check both memo forks | ROM | `$40DEEA` | `A0 02` | MacWrite, `RAM word $0010C6 = $0008` | Before the resource header read, compare the data record at RAM $0010A6 and resource record at RAM $0010C4. Both start with file number 8. |
+
+Both disks contain the same letter. Which one did MacWrite open?
+At `$00CA96` it called `_Open` for Sample Memo on volume −1. Each open
+fork now points to System Disk (`$0011BC`) at offset 20 in its record.
+The [two-drive file references](#copying-sample-memo-between-disks)
+still apply. File 13 on Write/Paint is the original.
+
+Run to **Read the copied memo**. MacWrite has read sectors 454 and 455
+and closed the resource fork. Run to **See the memo header** for the
+first 20 bytes from sector 450. Run to **MacWrite disk request** again.
+After reading through sector 453, the Macintosh asks for Write/Paint.
+Why does it need another disk when it has already read the letter?
+
+The Resource Manager wants a package from the open **System** file.
+File reference 2 at `$00104C` points to Write/Paint (`$001222`) at
+offset 20. The pending read at `$018814` asks for the four-byte length
+at resource fork offset `$019794`. Reinsert Write/Paint and run to
+**Load PACK 7**.
+
+| Laboratory stop | Code | Address | Instruction bytes | When | What to inspect | Disk bytes |
+| --- | --- | --- | --- | --- | --- | --- |
+| Load PACK 7 | ROM | `$40DEEC` | `60 0A` | MacWrite, `RAM word $018844 = $9868` | Compare RAM $01009E with the 208 bytes at fork offset $019798 in sectors 239 and 240. The file position at RAM $018842 has advanced to $019868. | System / `PACK 7 +$0000` |
+
+Run to **MacWrite event loop**. The first page shows “Finance Meeting
+Agenda” with Write/Paint in the drive and System Disk set aside. The
+[single-drive test](../../../tests/machines/68000/mac-128k-swap.test.ts)
+checks each disk request and all 208 package bytes. With the pointer
+parked at (72,10), the [two runs](../../../tests/machines/68000/mac-128k-memo.ts)
+match across the 490 × 236 paper area and the entire 512 × 342 display.
 
 ### From the F in File to one screen dot
 

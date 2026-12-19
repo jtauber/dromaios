@@ -1,19 +1,27 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { renderMac128kScreen } from "../../../src/machines/68000/mac-128k/board.js";
+import { inspectMacResources } from "../../../site/interactive/mac-resources.js";
 import { inspectMacWindows } from "../../../site/interactive/mac128k-inspection.js";
 import { Mac128kSession } from "../../../site/interactive/mac128k-session.js";
+import { inspectMfs } from "../../../site/interactive/mfs.js";
 import { verifyFrontWindow } from "./mac-128k-finder-keyboard.js";
-import { bootToFinder, click, command, drag, reach } from "./mac-128k-lab.js";
-import { readMemo, verifyCopiedMemo, verifyMemoFlush, writeMemo } from "./mac-128k-memo.js";
+import { advance, bootToFinder, click, command, drag, reach } from "./mac-128k-lab.js";
+import {
+  launchMacWrite, readCopiedMemo, readMemo, sonyTransfer, verifyCopiedMemo, verifyMemoFlush, verifyMemoPage, writeMemo,
+} from "./mac-128k-memo.js";
 import { macSession, originalFirmware, sha256, systemDisk, twoDiskMedia, writePaintDisk } from "./mac-128k-session.js";
 
 const system = 0x11bc, writePaint = 0x1222; // Volume control blocks in the single-drive run.
 
 function checkPrompt(lab: Mac128kSession, volume: number, screen: string) {
-  const { machine, word } = macSession(lab.board!);
   const poll = volume === system ? 0x1aae : 0x1aa8;
   reach(lab, poll, 6_000_000, cpu => cpu.a2 === volume);
+  verifyEmptyDrive(lab, screen);
+}
+
+function verifyEmptyDrive(lab: Mac128kSession, screen: string) {
+  const { machine, word } = macSession(lab.board!);
   assert.equal(machine.iwm.disk, null);
   assert.equal(machine.iwm.snapshot().external, undefined);
   assert.deepEqual([word(system + 72), word(writePaint + 72)], [0, 0]);
@@ -32,10 +40,11 @@ function checkRemount(lab: Mac128kSession, volume: number, image: Buffer) {
 
 function exchangeForWritePaint(lab: Mac128kSession, applications: Buffer) {
   const desktop = macSession(lab.board!);
+  const startup = lab.disk!;
   command(lab, 0x1d); // Command-E on System Disk.
   assert.equal(desktop.word(reach(lab, 0xcf32).a0 + 22), 0xffff);
   reach(lab, 0x6562, 1_000_000, () => desktop.word(0x1afba) === 0x0071);
-  assert.equal(lab.ejectedDisk("internal")?.name, "system1.img");
+  assert.equal(lab.ejectedDisk("internal"), startup);
   lab.mount({ name: "write-paint.img", bytes: applications });
   reach(lab, 0x6572, 5_000_000, () => desktop.word(0x19b66) === 7);
   assert.equal(lab.events.last?.message, 1);
@@ -88,7 +97,38 @@ test("one drive keeps two Finder volumes and resumes the Note Pad exchange from 
   assert.deepEqual(Buffer.from(lab.setAsideDisk("internal")!.medium.exportImage()), applications);
 });
 
-test("Finder copies both Sample Memo forks through one drive across a checkpoint and a cold boot", twoDiskMedia, async () => {
+function macWriteRequest(lab: Mac128kSession, volume: number, image: Buffer, screen: string) {
+  const { word, pascalString } = macSession(lab.board!);
+  const request = reach(lab, 0x1aa4, 18_000_000); // Once per ejection, just before the disk-event loop.
+  assert.deepEqual([word(request.pc), pascalString(0x910), request.a2], [0x9efc, "MacWrite", volume]);
+  verifyEmptyDrive(lab, screen);
+  lab.reinsert("internal", "setAside");
+  checkRemount(lab, volume, image);
+}
+
+function verifyPackageRead(lab: Mac128kSession, source: Buffer) {
+  const { long, word, bytes } = macSession(lab.board!);
+  const disk = inspectMfs(source), file = disk.files.find(f => f.name === "System")!;
+  const pack = inspectMacResources(disk.readFork(file.resource)).get("PACK")!.resources.get(7)!;
+  assert.deepEqual([pack.payloadOffset, pack.payload.length], [0x19798, 208]);
+
+  // The Resource Manager needs the length prefix on Write/Paint. Both disks have a System file.
+  const pb = reach(lab, 0x40deea).a0;
+  assert.deepEqual([word(pb + 24), long(pb + 46), long(pb + 36)], [2, pack.payloadOffset - 4, 4]);
+  const fcb = long(0x34e) + 2;
+  assert.deepEqual([long(fcb), long(fcb + 20)], [file.number, writePaint]);
+  macWriteRequest(lab, writePaint, source, "906fe1db466ea9e68b46714c34adcc860b968a5acc98c06861511675e7104b90");
+  sonyTransfer(lab, "read", 1, 239, 0x12f8);
+  assert.equal(reach(lab, 0x40deec).d0, 0);
+  assert.equal(long(long(pb + 32)), pack.payload.length);
+  sonyTransfer(lab, "read", 1, 240, 0x12f8);
+  const loaded = reach(lab, 0x40deec);
+  assert.deepEqual([loaded.a0, loaded.d0, long(pb + 32), long(pb + 40), long(pb + 46)],
+    [0x18814, 0, 0x1009e, pack.payload.length, pack.payloadOffset + pack.payload.length]);
+  assert.deepEqual(bytes(0x1009e, pack.payload.length), Buffer.from(pack.payload));
+}
+
+test("Finder copies Sample Memo through one drive and MacWrite opens the copy after a cold boot", twoDiskMedia, async () => {
   const firmware = await originalFirmware(), startup = systemDisk(), source = writePaintDisk();
   const lab = bootToFinder(firmware, "system1.img", startup, { writable: true });
   const desktop = exchangeForWritePaint(lab, source);
@@ -131,6 +171,7 @@ test("Finder copies both Sample Memo forks through one drive across a checkpoint
   verifyCopiedMemo(exported, source);
 
   const fresh = bootToFinder(firmware, "system1-saved.img", exported);
+  const finder = fresh.capture();
   const rebooted = macSession(fresh.board!);
   assert.equal(rebooted.machine.iwm.snapshot().external, undefined);
   click(fresh, 472, 44, 2);
@@ -138,4 +179,17 @@ test("Finder copies both Sample Memo forks through one drive across a checkpoint
   verifyFrontWindow(rebooted, "System Disk");
   assert.equal(sha256(renderMac128kScreen(rebooted.machine)), "c54679697377fa43bdb6c4e3e61f2c753dab599d2dacebac030496f0231387f8");
   verifyCopiedMemo(Buffer.from(rebooted.machine.iwm.exportImage()), source);
+
+  // Finder has yet to see the application. Opening the document alone produces an alert.
+  click(fresh, 173, 87, 2); advance(fresh, 2_000_000);
+  assert.equal(sha256(renderMac128kScreen(rebooted.machine)), "714f6187f448abff51e5db473d38cccce062441797a8bfa67555426e48e07a81");
+  fresh.restore(finder);
+  exchangeForWritePaint(fresh, source);
+  launchMacWrite(fresh, source, 1);
+  macWriteRequest(fresh, system, exported, "aacee3ba4fac2782e1940545830c5fc920bc3f0e6c8b721cc21dace33da78027");
+  readCopiedMemo(fresh, exported, 1);
+  verifyPackageRead(fresh, source);
+  verifyMemoPage(fresh);
+  assert.deepEqual(Buffer.from(fresh.board!.iwm.exportImage()), source);
+  assert.deepEqual(Buffer.from(fresh.setAsideDisk("internal")!.medium.exportImage()), exported);
 });
