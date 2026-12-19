@@ -7,7 +7,7 @@ import { romImages } from "../../src/machines/generated/68000/mac-128k.js";
 import { readRomFile } from "./rom-file.js";
 import { localMediaStorage, packLocalFile } from "./rom-storage.js";
 import { downloadDiskImage } from "./disk-download.js";
-import { Mac128kSession, readMacDisk, type MacCheckpoint } from "./mac128k-session.js";
+import { Mac128kSession, readMacDisk, type LabDisk, type MacCheckpoint } from "./mac128k-session.js";
 import { bindMacKeyboard, commandKey } from "./mac128k-keyboard.js";
 import { queueMacButton } from "./mac128k-pointer.js";
 import { createExecutionController } from "./execution-controller.js";
@@ -52,7 +52,7 @@ function mount(root: HTMLElement): void {
   const romStore = localMediaStorage(storage, "dromaios:mac128k:rom:1", romImages.firmware.size, file => readRomFile(file, romImages.firmware));
   const saves = namedCheckpoints<MacCheckpoint>(storage, "dromaios:mac128k:checkpoint:1",
     state => compressCheckpoint(JSON.stringify(state)), async text => {
-      const limit = 5_000_000; // Two 400 KiB disks, sector tags and 128 KiB RAM as JSON byte arrays.
+      const limit = 8_000_000; // Up to four 400 KiB disks, sector tags and 128 KiB RAM as JSON byte arrays.
       const decoded = await expandCheckpoint(text, limit);
       if (decoded.length > limit) throw new RangeError("Macintosh checkpoint is too large.");
       return JSON.parse(decoded);
@@ -348,6 +348,8 @@ function mount(root: HTMLElement): void {
     const load = button(prefix + "load-disk"), eject = button(prefix + "eject"), inspect = button(prefix + "inspect-disk");
     const copy = button(prefix + "disk-copy"), save = button(prefix + "disk-export");
     const name = at(prefix + "disk-name"), mode = at(prefix + "disk-mode");
+    const aside = at(prefix + "set-aside"), asideName = at(prefix + "aside-name");
+    const insert = button(prefix + "aside-insert"), remove = button(prefix + "aside-remove"), exportCopy = button(prefix + "aside-export");
     let wasEjected = false;
     function rememberDisk() {
       const disk = session.diskIn(drive);
@@ -356,10 +358,19 @@ function mount(root: HTMLElement): void {
     }
     loader(load, at<HTMLInputElement>(prefix + "disk-file"), store, disk => session.mount(disk, drive));
     inspect.onclick = () => inspectDrive(drive);
-    eject.onclick = () => {
-      if (session.ejectedDisk(drive)) session.reinsert(drive);
+    function changeDisk(choice?: "ejected" | "setAside") {
+      if (choice) session.reinsert(drive, choice);
       else session.eject(drive);
+      message.textContent = "";
       remember(rememberDisk);
+      refresh();
+    }
+    eject.onclick = () => changeDisk(session.ejectedDisk(drive) ? "ejected" : undefined);
+    insert.onclick = () => changeDisk("setAside");
+    remove.onclick = () => {
+      const other = session.setAsideDisk(drive)!;
+      if (other.medium.writable && !confirm(`Remove the writable copy of ${other.name}? Unexported edits will be lost.`)) return;
+      session.forgetSetAside(drive);
       refresh();
     };
     copy.onclick = () => {
@@ -367,25 +378,39 @@ function mount(root: HTMLElement): void {
       message.textContent = "Choose Fresh power-on to boot with writing enabled.";
       refresh();
     };
-    save.onclick = () => {
-      const disk = (session.diskIn(drive) ?? session.ejectedDisk(drive))!;
+    function exportDisk(disk: LabDisk) {
       const filename = downloadDiskImage(disk.name, ".img", disk.medium.exportImage());
       message.textContent = `Exported ${filename}.`;
-    };
+    }
+    save.onclick = () => exportDisk((session.diskIn(drive) ?? session.ejectedDisk(drive))!);
+    exportCopy.onclick = () => exportDisk(session.setAsideDisk(drive)!);
     return {
       refresh(paused: boolean) {
         const inserted = session.diskIn(drive), ejected = session.ejectedDisk(drive);
-        const disk = inserted ?? ejected;
-        if (ejected && !wasEjected) remember(store.forget);
+        const disk = inserted ?? ejected, other = session.setAsideDisk(drive);
+        if (ejected && !wasEjected) {
+          message.textContent = "";
+          remember(store.forget);
+        }
         wasEjected = !!ejected;
-        load.disabled = !paused;
+        load.disabled = !paused || !!(disk && other);
         eject.textContent = ejected ? "Reinsert" : "Eject";
+        eject.setAttribute("aria-label", ejected ? `Reinsert ${ejected.name}` : "Eject");
         eject.disabled = !paused || !disk;
         inspect.disabled = !paused || !inserted;
         copy.disabled = inspect.disabled || !!inserted?.medium.writable;
         save.disabled = !paused || !disk?.medium.writable;
         name.textContent = ejected ? `Ejected ${ejected.name}` : inserted?.name ?? "Drive empty";
         mode.textContent = disk ? (disk.medium.writable ? "Writable copy" : "Write-protected") : "";
+        aside.hidden = !other;
+        if (other) {
+          asideName.textContent = `Set aside · ${other.name}`;
+          insert.setAttribute("aria-label", `Reinsert ${other.name}`);
+          insert.disabled = !paused || !!inserted;
+          remove.disabled = !paused;
+          exportCopy.hidden = !other.medium.writable;
+          exportCopy.disabled = !paused;
+        }
       },
       rememberDisk,
       async restore() {

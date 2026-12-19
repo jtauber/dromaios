@@ -12,13 +12,37 @@ import { createRamWriteCapture } from "../../site/interactive/ram-write-capture.
 import { createMacMemoryWatches } from "../../site/interactive/mac128k-memory-watches.js";
 import { parseMemoryAddress } from "../../site/interactive/memory-window.js";
 import { advanceMacPointer, checkPointer, idlePointer, queueMacButton } from "../../site/interactive/mac128k-pointer.js";
-import { readMacDisk } from "../../site/interactive/mac128k-session.js";
+import { Mac128kSession, readMacDisk } from "../../site/interactive/mac128k-session.js";
 import { inspectMacWindows } from "../../site/interactive/mac128k-inspection.js";
 import { localMediaStorage } from "../../site/interactive/rom-storage.js";
 import { macWorkspaceKey, migrateMacWorkspace } from "../../site/interactive/mac128k-workspace.js";
 import { decodeWorkspaceState, encodeWorkspaceState } from "../../site/interactive/workspace/state.js";
 import { groups } from "../../site/interactive/workspace/layout.js";
 import { memoryStorage } from "../helpers/browser-storage.js";
+
+test("a guest eject keeps both choices for the same drive without replacing the other drive's disk", () => {
+  const lab = new Mac128kSession(), bytes = new Uint8Array(Mac400kDisk.size);
+  lab.board = create68000Mac128k({ firmware: null });
+  const { iwm } = lab.board;
+  lab.mount({ name: "first.img", bytes });
+  lab.mount({ name: "external.img", bytes }, "external");
+  const first = iwm.disk, external = iwm.externalDisk;
+  iwm.eject();
+  lab.mount({ name: "second.img", bytes });
+  const second = iwm.disk;
+  iwm.eject();
+  assert.throws(() => lab.mount({ name: "third.img", bytes }), /third image/);
+  assert.equal(iwm.disk, null);
+  lab.reinsert("internal");
+  assert.equal(iwm.disk, second);
+  iwm.eject();
+  lab.reinsert("internal", "setAside");
+  assert.equal(iwm.disk, first);
+  assert.equal(lab.setAsideDisk("internal")?.medium, second);
+  lab.forgetSetAside("internal");
+  assert.equal(lab.capture().setAside, undefined);
+  assert.equal(iwm.externalDisk, external);
+});
 
 test("the Windows inspector follows nextWindow and movable Pascal titles in physical RAM", () => {
   const board = create68000Mac128k({ firmware: null });

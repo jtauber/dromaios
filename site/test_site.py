@@ -147,6 +147,12 @@ class PublishingTests(unittest.TestCase):
             ("Start the eject pulse", "rom", 0x4017B4, [0x4A, 0x28, 0x0E, 0x00], "Finder"),
             ("Release the disk", "rom", 0x4017C6, [0x4A, 0x28, 0x0C, 0x00], "Finder"),
             ("See the offline disk", "ram", 0x00656C, [0x4E, 0xBA, 0x77, 0x8E], "Finder"),
+            ("Dim System Disk", "ram", 0x006562, [0x42, 0x67], "Finder"),
+            ("Open the offline directory", "ram", 0x006564, [0x3F, 0x3C, 0xFF, 0xFF], "Finder"),
+            ("Wait for System Disk", "ram", 0x001AAE, [0xA0, 0x31], "Finder"),
+            ("Recognise System Disk", "ram", 0x001AC2, [0x0C, 0x40, 0xFF, 0x94], "Finder"),
+            ("Wait for Write/Paint", "ram", 0x001AA8, [0x30, 0x3C, 0, 0x80], "Finder"),
+            ("Resume Finder after the swap", "ram", 0x006568, [0x48, 0x6E, 0xFF, 0xF0], "Finder"),
             ("Read a memo fork", "ram", 0x005636, [0x66, 0x00, 0x00, 0x2E], "Finder"),
             ("Write a memo fork", "ram", 0x0056FE, [0xA0, 0x03], "Finder"),
             ("Finish the memo copy", "ram", 0x00539E, [0x42, 0x68, 0, 0x1C], "Finder"),
@@ -198,6 +204,9 @@ class PublishingTests(unittest.TestCase):
             mac_lab_stops(chapter.replace("FONT 12 +$01CC", "CODE 12 +$01CC"))
         self.assertEqual(stops["Receive the close-box press"]["ramWord"], dict(address=0x19B66, value=1))
         self.assertEqual(stops["See the offline disk"]["ramWord"], dict(address=0x1BFBA, value=0x0071))
+        self.assertEqual(stops["Wait for System Disk"]["pointer"], dict(register="a2", address=0x11BC))
+        self.assertEqual(stops["Wait for Write/Paint"]["pointer"], dict(register="a2", address=0x1222))
+        self.assertEqual(stops["Recognise System Disk"]["ramWord"], dict(address=0x1204, value=1))
         self.assertEqual(stops["Halfway through the beep"]["dataRegister"], dict(register="d3", value=5))
         for address in ("019B67", "020000"):
             with self.assertRaisesRegex(ValueError, "condition"):

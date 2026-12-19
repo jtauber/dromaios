@@ -64,7 +64,9 @@ test("the lab keeps an edited disk outside the drive through power-on and checkp
   lab.rom = { name: "mac128.rom", image: await originalFirmware() };
   const original = systemDisk(), edited = Buffer.from(original);
   edited.fill(0x5a, 0, 512);
-  const source = new Mac400kDisk(edited);
+  const tags = Array(800 * 12).fill(0);
+  tags[0] = 0x37;
+  const source = new Mac400kDisk(edited, { writable: true, tags });
   lab.mount({ name: "system1.img", bytes: original });
   lab.powerOn();
   const { iwm } = lab.board!;
@@ -77,6 +79,17 @@ test("the lab keeps an edited disk outside the drive through power-on and checkp
   const saved = lab.capture();
   lab.mount({ name: "other.img", bytes: original });
   assert.equal(lab.ejectedDisk("internal"), undefined);
+  const swapped = lab.capture();
+  lab.forgetSetAside("internal");
+  lab.restore(swapped);
+  assert.equal(lab.diskIn("internal")?.name, "other.img");
+  assert.throws(() => lab.reinsert("internal", "setAside"), /Eject/);
+  lab.eject();
+  lab.reinsert("internal", "setAside");
+  assert.ok(lab.diskIn("internal")?.medium.writable);
+  assert.deepEqual(lab.diskIn("internal")?.medium.snapshotTags(), tags);
+  assert.deepEqual(Buffer.from(lab.board!.iwm.exportImage()), edited);
+  assert.equal(lab.setAsideDisk("internal"), undefined);
   lab.restore(saved);
   lab.powerOn();
   assert.equal(lab.board!.iwm.disk, null);

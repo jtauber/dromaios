@@ -928,8 +928,8 @@ connector. The driver finds a disk and posts event 7 at `$40202E`.
 | Laboratory stop | Code | Address | Instruction bytes | When | What to inspect |
 | --- | --- | --- | --- | --- | --- |
 | Read the external volume | ROM | `$403A1E` | `0C 55 D2 D7` | Finder, `A5 = $002A0A` | Compare RAM $002A0A with block 2 of Write/Paint. The first word is the MFS signature. |
-| Receive the disk event | RAM | `$006572` | `2F 2E FF FA` | Finder, `RAM word $019B66 = $0007` | Events shows diskEvt with message $00000002. The volume is mounted but Finder has yet to draw the second icon. |
-| See both disks in Finder | RAM | `$006576` | `4E BA 04 4A` | Finder, `RAM word $01BFBA = $00F9` | System Disk is above Write/Paint. The word in screen RAM is part of the selected lower icon. Inspect either volume in MFS disk. |
+| Receive the disk event | RAM | `$006572` | `2F 2E FF FA` | Finder, `RAM word $019B66 = $0007` | Events shows diskEvt. The message identifies the drive, 1 for internal or 2 for external. Finder has yet to redraw the icons. |
+| See both disks in Finder | RAM | `$006576` | `4E BA 04 4A` | Finder, `RAM word $01BFBA = $00F9` | System Disk is above Write/Paint. The word in screen RAM is part of the selected lower icon. With one drive the upper icon is dim. |
 
 During `_GetNextEvent` the ROM mounts drive 2. Compare the 512 bytes
 at `$002A0A` with image offsets `$0400–$05FF`. The volume queue now
@@ -958,9 +958,9 @@ the pointer outside the screen so you can compare the desktop on return.
 
 | Laboratory stop | Code | Address | Instruction bytes | When | What to inspect |
 | --- | --- | --- | --- | --- | --- |
-| Ask Finder to eject | RAM | `$00CF32` | `A0 17` | Finder | Finder calls _Eject. The word at A0 + 22 is the volume reference $FFFE (−2) for Write/Paint. |
-| Start the eject pulse | ROM | `$4017B4` | `4A 28 0E 00` | Finder | The drive number at RAM $00173C is already zero. Step to read $DFEFFF and raise LSTRB. |
-| Release the disk | ROM | `$4017C6` | `4A 28 0C 00` | Finder | Step to read $DFEDFF and lower LSTRB. Media now offers Reinsert on the external drive. |
+| Ask Finder to eject | RAM | `$00CF32` | `A0 17` | Finder | Finder calls _Eject. The volume reference at A0 + 22 is $FFFF (−1) for System Disk or $FFFE (−2) for Write/Paint. |
+| Start the eject pulse | ROM | `$4017B4` | `4A 28 0E 00` | Finder | The volume's drive number is already zero. Step to read $DFEFFF and raise LSTRB. |
+| Release the disk | ROM | `$4017C6` | `4A 28 0C 00` | Finder | Step to read $DFEDFF and lower LSTRB. Media now offers Reinsert on the selected drive. |
 | See the offline disk | RAM | `$00656C` | `4E BA 77 8E` | Finder, `RAM word $01BFBA = $0071` | Finder has dimmed Write/Paint and is about to poll for another event. The volume record at RAM $0016F4 still names the disk. |
 
 Why does the icon stay on screen? The File Manager flushes the volume
@@ -977,10 +977,64 @@ is still dim. Run to **See both disks in Finder** to watch it light
 up again. Restore the checkpoint to repeat the exchange.
 
 The lab keeps the ejected image available for **Reinsert** or, for a
-writable copy, **Export disk**. Export changes before inserting a different
-image or leaving the page. A checkpoint keeps the ejected copy and its
-write permission. The **Eject** button in Media removes a disk directly
-and bypasses Finder’s flush.
+writable copy, **Export disk**. The **Eject** button in Media removes a
+disk directly and bypasses Finder’s flush. Use Command-E for the exchange
+below.
+
+### Swapping disks in one drive
+
+How can Finder show two disks when the Macintosh has only one drive?
+Start with `mac128.rom` and `system1.img` in the internal drive. Leave
+the external drive empty and both images write-protected. Choose **Fresh
+power-on** and run to **Enter Finder's event trap**. Run to **Dim System
+Disk** and type Command-E as above.
+
+In the internal drive choose **Insert disk** and load `write-paint.img`.
+The lab sets `system1.img` aside. Run to **Receive the disk event** and
+check the message is 1. Run to **See both disks in Finder**. The volume
+queue at `$0358` still starts with System Disk at `$0011BC`. Its drive
+number at `$001204` is zero. Write/Paint follows at `$001222`, with 1
+at `$00126A`. These two records share a physical drive over time.
+
+Choose **Open the offline directory**, start **Run to stop** and
+double-click the dimmed System Disk icon at (472,44). Finder already has
+enough information in RAM to show System Folder and Empty Folder. Check
+**Windows** for System Disk and **Media** for Write/Paint, still in the
+drive. Opening this window alone needs no disk exchange.
+
+Choose **Wait for System Disk**, start **Run to stop** and drag from the
+Apple menu at (20,10) to [Note Pad](#opening-and-closing-note-pad) at
+(62,91). Release there. This time the Macintosh needs System Disk. It
+draws the request and ejects Write/Paint itself.
+
+| Laboratory stop | Code | Address | Instruction bytes | When | What to inspect |
+| --- | --- | --- | --- | --- | --- |
+| Dim System Disk | RAM | `$006562` | `42 67` | Finder, `RAM word $01AFBA = $0071` | The upper icon is dim and selected. Insert Write/Paint in the same drive. |
+| Open the offline directory | RAM | `$006564` | `3F 3C FF FF` | Finder, `RAM word $01BE04 = $4444` | The grey System Folder is visible. Drive number $001204 remains zero. |
+| Wait for System Disk | RAM | `$001AAE` | `A0 31` | Finder, `A2 = $0011BC` | The disk event mask in D0 is $0080. A2 + 44 points to the requested volume name. Save the prompt here. |
+| Recognise System Disk | RAM | `$001AC2` | `0C 40 FF 94` | Finder, `RAM word $001204 = $0001` | _MountVol returned zero in D0. The original System Disk record once again names drive 1. |
+| Wait for Write/Paint | RAM | `$001AA8` | `30 3C 00 80` | Finder, `A2 = $001222` | Note Pad has opened. The same polling loop now asks for Write/Paint. |
+| Resume Finder after the swap | RAM | `$006568` | `48 6E FF F0` | Finder, `RAM word $01BC06 = $0008` | Finder has redrawn System Folder at full contrast. Note Pad shows its first page and Write/Paint is dim. |
+
+Save a checkpoint at the first **Wait for System Disk**. Try reinserting
+`write-paint.img` and run to **Release the disk**. The Macintosh has
+recognised the wrong volume and is ejecting it again. Restore the
+checkpoint. Both images are outside the drive, just as they were when
+you saved it.
+
+1. Reinsert the image set aside, `system1.img`. Run to **Recognise System
+   Disk**. The prompt is still visible at the return from `_MountVol`.
+2. Run to **Wait for Write/Paint**. Reinsert `write-paint.img` and run
+   to **Wait for System Disk** again.
+3. Reinsert `system1.img` and run to **Resume Finder after the swap**.
+   The System Disk window is behind Note Pad. The two drive numbers
+   now read 1 and 0.
+
+The [single-drive test](../../../tests/machines/68000/mac-128k-swap.test.ts)
+checks each mount against block 2 of the inserted image and compares the
+three prompts and the final screen. The lab keeps one disk set aside per
+drive. Checkpoints retain both images, including writes and sector tags.
+Export edits before removing a copy or leaving the page.
 
 ### Copying Sample Memo between disks
 

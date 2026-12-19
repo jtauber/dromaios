@@ -166,10 +166,16 @@
         <div class="basic-controls"><h2>{{ name }} 400 KiB drive</h2><span data-{{ prefix }}disk-mode></span></div>
         <div class="basic-controls"><button data-{{ prefix }}load-disk disabled>Insert disk</button><input data-{{ prefix }}disk-file type="file" hidden><button data-{{ prefix }}eject disabled>Eject</button><span data-{{ prefix }}disk-name></span></div>
         <div class="basic-controls"><button data-{{ prefix }}inspect-disk disabled>Inspect files</button><button data-{{ prefix }}disk-copy disabled>Make writable copy</button><button data-{{ prefix }}disk-export disabled>Export disk</button></div>
+        <div class="basic-controls" data-{{ prefix }}set-aside hidden>
+          <span data-{{ prefix }}aside-name></span>
+          <button data-{{ prefix }}aside-insert disabled>Reinsert</button>
+          <button data-{{ prefix }}aside-export disabled>Export copy</button>
+          <button data-{{ prefix }}aside-remove disabled>Remove</button>
+        </div>
       </div>
       {% endfor %}
       <p class="lab-hint">For a <a href="{{ calc_url(mac_url) }}#two-disks-on-the-desktop">two-disk desktop</a>, insert System Disk internally and Write/Paint externally before Fresh power-on. Choose Make writable copy before booting to allow changes. Pause and export that disk to keep saved files.</p>
-      <p class="lab-hint">Use <a href="{{ calc_url(mac_url) }}#ejecting-and-reinserting-writepaint">Command-E in Finder</a> to flush and eject the selected disk. Pause to reinsert it here.</p>
+      <p class="lab-hint">Use <a href="{{ calc_url(mac_url) }}#ejecting-and-reinserting-writepaint">Command-E in Finder</a> to flush and eject the selected disk. To <a href="{{ calc_url(mac_url) }}#swapping-disks-in-one-drive">swap disks in one drive</a>, insert the next image here. A checkpoint keeps both disks.</p>
       <p class="lab-hint"><a href="{{ calc_url(mac_url) }}#copying-sample-memo-between-disks">Copy Sample Memo between disks</a> · <a href="{{ calc_url(mac_url) }}#drawing-a-pencil-stroke-in-macpaint">MacPaint walkthrough</a> · <a href="{{ calc_url(mac_url) }}#revising-sample-memo-in-macwrite">MacWrite walkthrough</a> · <a href="{{ calc_url(mac_url) }}#copying-a-picture-from-macpaint-to-macwrite">Copy a picture between applications</a></p>
       <p class="basic-message" data-message role="status"></p>
     </section>

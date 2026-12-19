@@ -13,11 +13,15 @@ import { MacCallStack, type MacCall } from "./mac128k-call-stack.js";
 import type { MacToolboxCatalogue } from "./mac128k-toolbox.js";
 
 interface MacDisk { readonly name: string; readonly bytes: Uint8Array }
-interface LabDisk { readonly name: string; readonly medium: Mac400kDisk }
+export interface LabDisk { readonly name: string; readonly medium: Mac400kDisk }
 interface EjectedImage {
   readonly bytes: readonly number[];
   readonly writable: boolean;
   readonly tags?: readonly number[];
+}
+
+function snapshotDisk({ medium }: LabDisk): EjectedImage {
+  return { bytes: medium.snapshot(), writable: medium.writable, tags: medium.snapshotTags() };
 }
 
 function restoredDisk(name: string | null, medium: Mac400kDisk | null, ejected?: EjectedImage): LabDisk | undefined {
@@ -44,6 +48,8 @@ export interface MacCheckpoint {
   externalDiskName?: string | null;
   /** After guest ejection the lab retains the image outside the empty drive. */
   ejected?: Partial<Record<MacDrive, EjectedImage>>;
+  /** The other disk in a single-drive exchange, never part of the IWM state. */
+  setAside?: Partial<Record<MacDrive, EjectedImage & { name: string }>>;
   /** Only early saves carried an independent VBL timer. Raster position is authoritative. */
   framePhase?: number;
   pointer: MacPointerState;
@@ -54,6 +60,7 @@ export interface MacCheckpoint {
 export class Mac128kSession {
   rom?: RomFile;
   #disks: Partial<Record<MacDrive, LabDisk>> = {};
+  #setAside: Partial<Record<MacDrive, LabDisk>> = {};
   board?: Mac128k;
   /** VIA E periods elapsed since the last power-on or checkpoint restore. */
   clock = new InstructionClock(undefined, macViaHz);
@@ -77,6 +84,10 @@ export class Mac128kSession {
     return this.diskIn(drive) ? undefined : this.#disks[drive];
   }
 
+  setAsideDisk(drive: MacDrive): LabDisk | undefined { return this.#setAside[drive]; }
+
+  forgetSetAside(drive: MacDrive): void { delete this.#setAside[drive]; }
+
   powerOn(): void {
     if (!this.rom) throw new Error("Load the Macintosh ROM first.");
     const board = powerOnMac128k(this.rom.image).machine;
@@ -93,9 +104,18 @@ export class Mac128kSession {
   }
 
   mount(disk: MacDisk, drive: MacDrive = "internal"): void {
-    const medium = new Mac400kDisk(disk.bytes);
-    this.board?.iwm.insert(medium, drive);
-    this.#disks[drive] = { name: disk.name, medium };
+    if (this.#disks[drive] && this.#setAside[drive]) {
+      throw new Error("Remove the disk set aside before adding a third image.");
+    }
+    this.#insert(drive, { name: disk.name, medium: new Mac400kDisk(disk.bytes) });
+  }
+
+  #insert(drive: MacDrive, disk: LabDisk): void {
+    const ejected = this.ejectedDisk(drive);
+    this.board?.iwm.insert(disk.medium, drive);
+    if (disk === this.#setAside[drive]) delete this.#setAside[drive];
+    if (ejected && disk !== ejected) this.#setAside[drive] = ejected;
+    this.#disks[drive] = disk;
   }
 
   eject(drive: MacDrive = "internal"): void {
@@ -103,10 +123,11 @@ export class Mac128kSession {
     delete this.#disks[drive];
   }
 
-  reinsert(drive: MacDrive): void {
-    const disk = this.ejectedDisk(drive);
+  reinsert(drive: MacDrive, choice: "ejected" | "setAside" = "ejected"): void {
+    if (this.diskIn(drive)) throw new Error("Eject the mounted disk first.");
+    const disk = choice === "setAside" ? this.#setAside[drive] : this.ejectedDisk(drive);
     if (!disk) throw new Error("No ejected disk to reinsert.");
-    this.board!.iwm.insert(disk.medium, drive);
+    this.#insert(drive, disk);
   }
 
   step(onDataRead?: DataReadObserver, onSound?: MacSoundObserver) {
@@ -123,15 +144,17 @@ export class Mac128kSession {
 
   capture(): MacCheckpoint {
     const ejected: MacCheckpoint["ejected"] = {};
+    const setAside: MacCheckpoint["setAside"] = {};
     for (const drive of ["internal", "external"] as const) {
       const disk = this.ejectedDisk(drive);
-      if (!disk) continue;
-      const { medium } = disk;
-      ejected[drive] = { bytes: medium.snapshot(), writable: medium.writable, tags: medium.snapshotTags() };
+      if (disk) ejected[drive] = snapshotDisk(disk);
+      const other = this.#setAside[drive];
+      if (other) setAside[drive] = { name: other.name, ...snapshotDisk(other) };
     }
     return { version: 1, hardware: this.board!.snapshot(), diskName: this.#disks.internal?.name ?? null,
       externalDiskName: this.#disks.external?.name ?? null,
       ...((ejected.internal || ejected.external) && { ejected }),
+      ...((setAside.internal || setAside.external) && { setAside }),
       pointer: structuredClone(this.pointer), calls: this.calls.snapshot() };
   }
 
@@ -143,10 +166,16 @@ export class Mac128kSession {
     const calls = new MacCallStack(state.calls);
     const board = restoreMac128k(this.rom.image, state.hardware);
     if (state.ejected?.external && !state.hardware.iwm.external) throw new TypeError("Missing external drive for ejected disk.");
+    const setAside: Partial<Record<MacDrive, LabDisk>> = {};
+    for (const drive of ["internal", "external"] as const) {
+      const image = state.setAside?.[drive];
+      if (image !== undefined) setAside[drive] = restoredDisk(image.name, null, image);
+    }
     this.#disks = {
       internal: restoredDisk(state.diskName, board.iwm.disk, state.ejected?.internal),
       external: restoredDisk(state.externalDiskName ?? null, board.iwm.externalDisk, state.ejected?.external),
     };
+    this.#setAside = setAside;
     this.board = board;
     this.clock = new InstructionClock(undefined, macViaHz);
     this.pointer = structuredClone(state.pointer);
