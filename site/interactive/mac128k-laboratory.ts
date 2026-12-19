@@ -20,7 +20,7 @@ import { compareMacScreens } from "./mac128k-screen-comparison.js";
 import { createWorkspace } from "./workspace/dock.js";
 import { mountWorkspaceControls } from "./workspace/controls.js";
 import { createInstructionDebugger } from "./instruction-debugger.js";
-import { macCodeAddress } from "./mac128k-breakpoints.js";
+import { macBreakpointRegister, macCodeAddress } from "./mac128k-breakpoints.js";
 import { stepOverMac128k } from "./mac128k-step-over.js";
 import { macCallStackView } from "./mac128k-call-stack-view.js";
 import { macTrapBreakpoint, macTrapCatalogue, type MacToolboxTrap } from "./mac128k-toolbox.js";
@@ -72,7 +72,10 @@ function mount(root: HTMLElement): void {
   const message = at("message"), status = at("execution"), notice = at("screen-notice");
   let loading = true, lastDraw = -Infinity, captured: number | null = null;
   // Stepping through a disk request can take as long as running to a named stop.
-  const debug = createInstructionDebugger(20_000_000), stops: MacLabStop[] = JSON.parse(at("mac-stops").textContent!);
+  let latest: ReturnType<Mac128kSession["step"]> | undefined;
+  const currentCpu = () => latest?.after ?? session.board!.cpu.snapshot();
+  const debug = createInstructionDebugger(20_000_000, name => macBreakpointRegister(currentCpu(), name));
+  const stops: MacLabStop[] = JSON.parse(at("mac-stops").textContent!);
   const showRegisters = macRegisters(at("register-panel"));
   const names = expand68000Names(JSON.parse(at("mac-opcodes").textContent!));
   const trapStop = at<HTMLSelectElement>("trap-stop");
@@ -148,8 +151,6 @@ function mount(root: HTMLElement): void {
   const step = button("step"), over = button("over"), out = button("out");
   const calls = macCallStackView(at("mac-calls"), catalogue, browseRam);
   button("show-calls").onclick = () => workspace.show("calls");
-  let latest: ReturnType<Mac128kSession["step"]> | undefined;
-  const currentCpu = () => latest?.after ?? session.board!.cpu.snapshot();
   const location = () => macStorage(currentCpu().physicalPc, session.board!.via.overlay());
   const watches = createMacMemoryWatches(() => session.board!);
   const memory = createMacMemoryView(at("mac-memory"), watches);
@@ -305,7 +306,7 @@ function mount(root: HTMLElement): void {
     const stop = debug.stop;
     if (stop?.kind === "breakpoint") status.textContent = stop.detail
       ? `Stopped before ${stop.detail} · $${hex(stop.location.address, 6)}`
-      : `Breakpoint at ${macCodeAddress(stop.location)}`;
+      : `Breakpoint at ${macCodeAddress({ ...stop.location, condition: stop.condition })}`;
     if (stop?.kind === "target") {
       status.textContent = `Stopped at ${runTarget.label} · $${hex(stop.location.address, 6)}`;
     }

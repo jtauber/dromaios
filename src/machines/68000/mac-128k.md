@@ -35,15 +35,23 @@ position within the frame.
 
 In **Disassembly**, click an instruction address to toggle a breakpoint.
 To enter an address yourself, expand **Breakpoints**, enter an even
-hexadecimal address, choose **ROM** or **RAM** and click **Add breakpoint**.
+hexadecimal address, choose **ROM** or **RAM** and click **Set breakpoint**.
 The low addresses read from ROM at reset and from RAM after the VIA removes
 the overlay. A breakpoint matches both the 24-bit address and the chosen
 mapping. Each mirror has its own address.
 
+Leave **When** at **Always** to stop on every visit. To stop only when a
+register has a particular value, choose D0–D7 or A0–A7 and enter the value
+in hexadecimal. The comparison uses all 32 bits, including the high byte
+of an address register. A diamond marks a conditional breakpoint. **Edit**
+loads its settings back into the form. Setting a breakpoint again at the
+same address and mapping replaces its condition.
+
 **Run** pauses before the instruction. **Step** executes it once.
 **Run** from a breakpoint continues through that visit and stops on the
-next one. The browser remembers which breakpoints are enabled separately
-from the machine, so you can set one and restore an earlier checkpoint.
+next match. The browser remembers breakpoints and their conditions
+separately from the machine, so you can set one and restore an earlier
+checkpoint.
 
 ### Toolbox trap catalogue
 
@@ -942,8 +950,13 @@ To catch the store yourself, add a **ROM** breakpoint at `$4033B4`.
 Restore **Finder before the jump table** and choose **Run**. Check A2
 each time the ROM pauses at `MOVE.L A1,(A2)`. The first two visits move
 `FNDR` 0 (`$004E18`) and `MENU` 1 (`$004E14`). On the third visit A2
-holds the File menu handle `$004E10`. Check the old pointer in **Heap**,
-step twice to see it change, then disable the breakpoint.
+holds the File menu handle `$004E10`.
+
+To skip straight to that third visit, **Edit** the breakpoint. Choose
+**A2** under **When**, enter `$004E10` under **Equals** and click **Set
+breakpoint**. Restore **Finder before the jump table** and choose **Run**
+once. A1 holds `$007A40`, but the master pointer in **Heap** still reads
+`$20005D24`. Step twice to see it change, then disable the breakpoint.
 
 To catch the write from the other end, select `$004E12` in **Memory**
 and enable **Watch writes**. Restore **Finder before the

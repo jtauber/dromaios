@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { restoreMac128k } from "../../../src/machines/68000/mac-128k/checkpoint.js";
+import { createInstructionDebugger } from "../../../site/interactive/instruction-debugger.js";
+import { macBreakpointRegister } from "../../../site/interactive/mac128k-breakpoints.js";
 import { diskHeapResource, heapResources, inspectMacHeap } from "../../../site/interactive/mac128k-heap.js";
+import { macStorage } from "../../../site/interactive/mac128k-inspection.js";
 import { macSession, type BootSession } from "./mac-128k-session.js";
 
 type Session = ReturnType<typeof macSession>;
@@ -41,14 +44,23 @@ export function verifyFinderHeap(session: BootSession, disk: Uint8Array) {
     { file: "Finder", ref: 32, type: "MENU", id: 2, slot: 0x5f6c, handle: 0x4e10 });
   assert.deepEqual([menu().header, menu().size, menu().length, menu().master?.value], [0x5d1c, 134, 125, 0x20005d24]);
   assert.deepEqual(bytes(menu().data, 125), file);
-  for (const handle of [0x4e18, 0x4e14]) { // Finder moves FNDR 0 and MENU 1 first.
-    until(0x4033b4);
-    assert.equal(replay.cpu.snapshot().a2, handle);
-    step();
+  // The Memory Manager uses the same store for FNDR 0, MENU 1 and MENU 2.
+  let cpu = replay.cpu.snapshot();
+  const debug = createInstructionDebugger(100_000, name => macBreakpointRegister(cpu, name));
+  const condition = { register: "a2", value: 0x4e10 };
+  const store = { space: "rom", address: 0x4033b4 };
+  debug.setBreakpoints([{ ...store, condition, enabled: true }]);
+  const visits: number[] = [];
+  const location = () => macStorage(cpu.pc, replay.via.overlay());
+  debug.runTo(location(), 0xe2ae, "ram"); // Stop at the menu bar if the breakpoint misses.
+  while (!debug.beforeStep(location)) {
+    if (cpu.physicalPc === store.address) visits.push(cpu.a2);
+    cpu = step().after;
+    debug.observeBoundary();
   }
-  until(0x4033b4);
-  assert.equal(replay.cpu.snapshot().a2, 0x4e10);
-  assert.equal(replay.cpu.snapshot().a1, 0x7a40);
+  assert.deepEqual(visits, [0x4e18, 0x4e14]);
+  assert.deepEqual(debug.stop, { kind: "breakpoint", location: store, condition });
+  assert.deepEqual([cpu.a2, cpu.a1], [0x4e10, 0x7a40]);
   assert.deepEqual([menu().header, menu().master?.target], [0x7a38, 0x5d24]);
   assert.deepEqual(bytes(menu().data, 125), file); // Both copies exist before the master changes.
   assert.deepEqual(step().instruction?.bytes, [0x24, 0x89]);

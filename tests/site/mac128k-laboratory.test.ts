@@ -11,7 +11,7 @@ import { changedDotAt } from "../../site/interactive/screen-comparison-view.js";
 import { createRamWriteCapture } from "../../site/interactive/ram-write-capture.js";
 import { createMacMemoryWatches } from "../../site/interactive/mac128k-memory-watches.js";
 import { createInstructionDebugger } from "../../site/interactive/instruction-debugger.js";
-import { macBreakpoints, macCodeAddress } from "../../site/interactive/mac128k-breakpoints.js";
+import { macBreakpointRegister, macBreakpoints, macCodeAddress } from "../../site/interactive/mac128k-breakpoints.js";
 import { parseMemoryAddress } from "../../site/interactive/memory-window.js";
 import { advanceMacPointer, checkPointer, idlePointer, queueMacButton } from "../../site/interactive/mac128k-pointer.js";
 import { Mac128kSession, readMacDisk } from "../../site/interactive/mac128k-session.js";
@@ -85,6 +85,44 @@ test("Macintosh breakpoints accept only even bus addresses with a possible ROM o
   assert.deepEqual(macBreakpoints.decode(JSON.stringify(saved)), valid);
   assert.equal(macCodeAddress(rom), "ROM $4033B4");
   assert.equal(macCodeAddress(macStorage(0xab000200, false)), "RAM $000200");
+});
+
+test("saved Macintosh breakpoint conditions preserve exact register values and reject malformed tests", () => {
+  const parse = macBreakpoints.registers.parse;
+  assert.equal(parse(" $004e10 "), 0x4e10);
+  assert.equal(parse("0xffffffff"), 0xffffffff);
+  assert.equal(parse("0"), 0);
+  for (const invalid of ["", "$", "-1", "100000000", "xyz"]) assert.throws(() => parse(invalid), RangeError);
+  const point = { address: 0x4033b4, space: "rom", enabled: true, condition: { register: "a2", value: 0x4e10 } };
+  const disabled = { address: 0x200, space: "ram", enabled: false, condition: { register: "d7", value: 0xffffffff } };
+  assert.deepEqual(macBreakpoints.decode(JSON.stringify([point, disabled])), [point, disabled]);
+  assert.equal(macCodeAddress(point), "ROM $4033B4 when A2 = $004E10");
+  assert.equal(macCodeAddress(disabled), "RAM $000200 when D7 = $FFFFFFFF");
+  for (const condition of [null, {}, { register: "pc", value: 0 }, { register: "a8", value: 0 },
+    ...[-1, 0x100000000, 1.5, "4E10"].map(value => ({ register: "a2", value }))]) {
+    assert.deepEqual(macBreakpoints.decode(JSON.stringify([{ ...point, condition }])), []);
+  }
+});
+
+test("Macintosh register equality compares all 32 bits before the store and reads the restored CPU", () => {
+  const initial = create68000Mac128k({ firmware: null }).snapshot();
+  const load = (a2: number) => restoreMac128k(null, { ...initial, cpu: { ...initial.cpu, pc: 0x4033b4, a2, d0: 0xffffffff } });
+  let board = load(0xab004e10);
+  const debug = createInstructionDebugger(20, name => macBreakpointRegister(board.cpu.snapshot(), name));
+  const location = () => macStorage(board.cpu.snapshot().pc, board.via.overlay());
+  const point = { ...location(), enabled: true, condition: { register: "a2", value: 0x4e10 } };
+  debug.setBreakpoints([point]);
+  assert.equal(debug.beforeStep(location), false, "same pointer on the bus, different high byte");
+  board = load(0x4e10); debug.reset();
+  assert.ok(debug.beforeStep(location));
+  assert.deepEqual(debug.stop?.condition, point.condition);
+  debug.run(location());
+  assert.equal(debug.beforeStep(location), false, "continue crosses this visit once");
+  debug.observeBoundary();
+  assert.ok(debug.beforeStep(location));
+  debug.reset();
+  debug.setBreakpoints([{ ...point, condition: { register: "d0", value: 0xffffffff } }]);
+  assert.ok(debug.beforeStep(location));
 });
 
 test("a RAM breakpoint passes the startup ROM, survives restore and stops before each redirected pointer store", () => {

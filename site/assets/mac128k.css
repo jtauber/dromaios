@@ -26,6 +26,8 @@
 .lab-code .mac-code-address::before { display: inline-block; content: "○"; margin-right: .5ch; }
 .lab-code .mac-code-address[aria-pressed=true] { color: #ff879c; }
 .lab-code .mac-code-address[aria-pressed=true]::before { content: "●"; }
+.lab-code .mac-code-address.is-conditional::before { content: "◇"; }
+.lab-code .mac-code-address.is-conditional[aria-pressed=true]::before { content: "◆"; }
 [data-trap-details] td { white-space: normal; max-width: 0; background: #1c2e45; }
 [data-trap-details] .basic-readout, [data-mac-toolbox-history] td div { white-space: pre-wrap; }
 .mac-text-glyphs { font: 600 14px/1.5 var(--mono); }

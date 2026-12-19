@@ -183,6 +183,23 @@ test("a breakpoint interrupts Step over, retains callers, and cancels the tempor
   assert.equal(p.cpu.snapshot().pc, 0x303); assert.equal(p.debug.stop?.kind, "out");
 });
 
+test("only matching enabled breakpoints read registers and a failed condition leaves other stops active", () => {
+  const reads: string[] = [];
+  const debug = createInstructionDebugger(20, name => { reads.push(name); return 42; });
+  const site = at(0x200), point = { ...site, enabled: true, condition: { register: "a", value: 0 } };
+  debug.setBreakpoints([{ ...point, enabled: false }, { ...point, space: "rom" }, { ...point, address: 0x300 }]);
+  assert.equal(debug.beforeStep(site), false);
+  assert.deepEqual(reads, []);
+  debug.setBreakpoints([point]);
+  assert.ok(debug.beforeStep(site, () => "trap"));
+  assert.deepEqual(reads, ["a"]);
+  assert.equal(debug.stop?.detail, "trap");
+  debug.reset(); debug.runTo(site, site.address);
+  assert.ok(debug.beforeStep(site));
+  assert.equal(debug.stop?.kind, "target");
+  assert.deepEqual(decodeInstructionBreakpoints(JSON.stringify([point]), ["ram"], 0xffff), []);
+});
+
 test("mapping filters, disabled stops, and same-address remapping do not bypass breakpoints", () => {
   const debug = createInstructionDebugger();
   debug.setBreakpoints([{ address: 0xd000, space: "rom", enabled: true }, { address: 0x200, enabled: false }]);

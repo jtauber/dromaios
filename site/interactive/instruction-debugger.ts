@@ -1,6 +1,12 @@
 /** A mapped instruction boundary. Space names belong to the machine adapter. */
 export interface DebugLocation { readonly address: number; readonly space: string }
-export interface InstructionBreakpoint { readonly address: number; readonly space?: string; readonly enabled: boolean }
+export interface RegisterCondition { readonly register: string; readonly value: number }
+export interface InstructionBreakpoint {
+  readonly address: number;
+  readonly space?: string;
+  readonly enabled: boolean;
+  readonly condition?: RegisterCondition;
+}
 // Pulling PC through a chosen stack can return from either kind of observed frame.
 export type StackFlow = "call" | "return" | "interrupt" | "interrupt-return" | "stack-return";
 export interface DebugStep {
@@ -20,6 +26,7 @@ export interface DebugStop {
   readonly kind: "breakpoint" | "watchpoint" | "event" | "step" | "over" | "out" | "target" | "limit" | "pause" | "error" | "tracking-lost";
   readonly location: DebugLocation;
   readonly detail?: string;
+  readonly condition?: RegisterCondition;
 }
 export interface ObservedFrame {
   readonly id: number;
@@ -42,14 +49,15 @@ const matches = (point: { readonly address: number; readonly space?: string }, l
   point.address === location.address && (point.space === undefined || point.space === location.space);
 
 /** Execution policy only: no CPU, memory, scheduling, storage, labels, or DOM access. */
-export function createInstructionDebugger(budget = 2_000_000) {
+export function createInstructionDebugger(budget = 2_000_000, readRegister?: (name: string) => number | undefined) {
   if (!Number.isSafeInteger(budget) || budget < 1) throw new RangeError("The instruction limit must be positive.");
   let breakpoints: readonly InstructionBreakpoint[] = [], plan: Plan | undefined, stop: DebugStop | undefined;
   let skip: DebugLocation | undefined, completed = false, remaining = budget, nextFrame = 0;
   const frames: ObservedFrame[] = [];
   let trackingNote: string | undefined;
-  function finish(kind: DebugStop["kind"], location: DebugLocation, detail?: string): void {
-    stop = { kind, location, ...(detail && { detail }) }; plan = undefined; skip = undefined; completed = false;
+  function finish(kind: DebugStop["kind"], location: DebugLocation, detail?: string, condition?: RegisterCondition): void {
+    stop = { kind, location, ...(detail && { detail }), ...(condition && { condition }) };
+    plan = undefined; skip = undefined; completed = false;
   }
   function start(location: DebugLocation, request?: Plan, crossCurrent = false): void {
     // Continue crosses the breakpoint that stopped us once; a loop back stops again.
@@ -73,7 +81,9 @@ export function createInstructionDebugger(budget = 2_000_000) {
     get canStepOut() { return frames.length > 0; },
     get frames(): readonly ObservedFrame[] { return frames.map(frame => ({ ...frame, caller: { ...frame.caller }, entry: { ...frame.entry } })); },
     get trackingNote() { return trackingNote; },
-    setBreakpoints(values: readonly InstructionBreakpoint[]): void { breakpoints = values.map(value => ({ ...value })); },
+    setBreakpoints(values: readonly InstructionBreakpoint[]): void {
+      breakpoints = values.map(point => ({ ...point, ...(point.condition && { condition: { ...point.condition } }) }));
+    },
     run(location: DebugLocation): void { start(location); },
     step(location: DebugLocation): void { start(location, { kind: "step" }, true); },
     over(location: DebugLocation, flow?: StackFlow): void { start(location, { kind: flow === "call" ? "over" : "step" }, true); },
@@ -105,7 +115,9 @@ export function createInstructionDebugger(budget = 2_000_000) {
       const location = typeof current === "function" ? current() : current;
       const bypass = skip !== undefined && sameLocation(skip, location); skip = undefined;
       if (!bypass) {
-        if (breakpoints.some(point => point.enabled && matches(point, location))) { finish("breakpoint", location); return true; }
+        const hit = breakpoints.find(point => point.enabled && matches(point, location)
+          && (!point.condition || readRegister?.(point.condition.register) === point.condition.value));
+        if (hit) { finish("breakpoint", location, undefined, hit.condition); return true; }
         const detail = softwareBreakpoint?.(location);
         if (detail !== undefined) { finish("breakpoint", location, detail); return true; }
       }
@@ -146,9 +158,10 @@ export function createInstructionDebugger(budget = 2_000_000) {
   };
 }
 
-/** Preferences contain addresses and mapping filters, never machine state. */
+/** A malformed condition must never turn a saved breakpoint into an unconditional stop. */
 export function decodeInstructionBreakpoints(saved: string | null,
-  spaces: readonly string[] | ((space: string, address: number) => boolean), maximumAddress: number): readonly InstructionBreakpoint[] {
+  spaces: readonly string[] | ((space: string, address: number) => boolean), maximumAddress: number,
+  acceptsCondition?: (condition: RegisterCondition) => boolean): readonly InstructionBreakpoint[] {
   const acceptsSpace = typeof spaces === "function" ? spaces : (space: string) => spaces.includes(space);
   try {
     const values: unknown = JSON.parse(saved ?? "[]");
@@ -158,9 +171,15 @@ export function decodeInstructionBreakpoints(saved: string | null,
       if (!value || typeof value !== "object" || !Number.isSafeInteger(value.address) || value.address < 0 || value.address > maximumAddress
         || typeof value.enabled !== "boolean" || value.space !== undefined
           && (typeof value.space !== "string" || !acceptsSpace(value.space, value.address))) return false;
+      const condition = value.condition;
+      if (condition !== undefined && (!condition || typeof condition.register !== "string"
+        || !Number.isSafeInteger(condition.value) || !acceptsCondition?.(condition))) return false;
       const key = `${value.address}:${value.space ?? ""}`;
       if (seen.has(key)) return false;
       seen.add(key); return true;
-    }).map(({ address, space, enabled }) => ({ address, ...(space !== undefined && { space }), enabled }));
+    }).map(({ address, space, enabled, condition }) => ({
+      address, ...(space !== undefined && { space }), enabled,
+      ...(condition && { condition: { register: condition.register, value: condition.value } }),
+    }));
   } catch { return []; }
 }

@@ -4,7 +4,7 @@ import type { Mac128k, stepMac128k } from "../../src/machines/68000/mac-128k/boa
 import { decode68000, decodeCaptured68000 } from "./68000-disassembly.js";
 import { createBreakpointView } from "./breakpoint-view.js";
 import type { createInstructionDebugger, DebugLocation } from "./instruction-debugger.js";
-import { macBreakpoints, macCodeAddress } from "./mac128k-breakpoints.js";
+import { macBreakpoints, macCodeAddress, macGeneralRegisters } from "./mac128k-breakpoints.js";
 import {
   inspectMacWindows, macEventKind, macQueuedEvent, macStopMatches, macStorage, macWindowLabel, macWindowList, readMacStorage, type MacLabStop,
 } from "./mac128k-inspection.js";
@@ -18,7 +18,7 @@ import type { DisassemblyRow } from "./disassembly.js";
 
 export function macRegisters(panel: HTMLElement) {
   const { field, show } = registerFields<Cpu68000Snapshot>(panel);
-  for (const key of ["d0","d1","d2","d3","d4","d5","d6","d7","a0","a1","a2","a3","a4","a5","a6","a7","usp","ssp","pc"] as const) {
+  for (const key of [...macGeneralRegisters, "usp", "ssp", "pc"] as const) {
     field(key.toUpperCase(), state => state[key], 8);
   }
   field("IR", state => state.ir, 4);
@@ -80,16 +80,18 @@ export function macDisassembly(panel: HTMLElement, names: readonly (string | nul
     values: () => debug.breakpoints, set: debug.setBreakpoints, changed: showMarkers,
   })!;
   function showMarkers(): void {
-    for (const [button, { address, space }] of markers) {
-      button.setAttribute("aria-pressed", String(!!breakpoints.at(address, space)?.enabled));
+    for (const [button, location] of markers) {
+      const point = breakpoints.at(location.address, location.space);
+      button.setAttribute("aria-pressed", String(!!point?.enabled));
+      button.title = "Toggle breakpoint at " + macCodeAddress(point ?? location);
+      button.setAttribute("aria-label", button.title);
+      button.classList.toggle("is-conditional", !!point?.condition);
     }
   }
   function addressButton(location: DebugLocation): HTMLButtonElement {
     const button = document.createElement("button");
     button.type = "button"; button.className = "mac-code-address";
     button.textContent = macCodeAddress(location);
-    button.title = "Toggle breakpoint at " + button.textContent;
-    button.setAttribute("aria-label", button.title);
     button.onclick = () => breakpoints.toggle(location.address, location.space);
     markers.set(button, location);
     return button;
