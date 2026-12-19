@@ -46,16 +46,17 @@ export function createMacMemoryWatches(current: () => Mac128k) {
       updateAddresses();
     },
     capture<T extends ReturnType<typeof stepMac128k>>(advance: (onRead?: DataReadObserver) => T) {
-      if (!readAddresses.size && !writes.armed) return { record: advance() };
-      reads.length = 0; stores.length = 0;
+      // Disassembly needs the fetch mapping even when this instruction switches the overlay.
       const overlay = current().via.overlay();
+      if (!readAddresses.size && !writes.armed) return { record: advance(), overlay };
+      reads.length = 0; stores.length = 0;
       const onRead = readAddresses.size ? observeRead : undefined;
       const record = writes.armed ? writes.captureEach(() => advance(onRead), observeWrite) : advance(onRead);
-      if (!reads.length && !stores.length) return { record };
+      if (!reads.length && !stores.length) return { record, overlay };
       const caller = record.instruction ? macStorage(record.instruction.address, overlay) : undefined;
       const hit = <A extends MacRamAccess>(transfers: readonly A[], general: number | undefined) =>
         (caller && stops.match(caller, transfers)) ?? transfers.find(access => access.address === general);
-      return { record, caller, read: hit(reads, watched.read), write: hit(stores, watched.write) };
+      return { record, overlay, caller, read: hit(reads, watched.read), write: hit(stores, watched.write) };
     },
   };
 }

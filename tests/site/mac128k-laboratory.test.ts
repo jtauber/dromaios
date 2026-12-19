@@ -10,10 +10,12 @@ import { pixelColour } from "../../site/interactive/screen-comparison.js";
 import { changedDotAt } from "../../site/interactive/screen-comparison-view.js";
 import { createRamWriteCapture } from "../../site/interactive/ram-write-capture.js";
 import { createMacMemoryWatches } from "../../site/interactive/mac128k-memory-watches.js";
+import { createInstructionDebugger } from "../../site/interactive/instruction-debugger.js";
+import { macBreakpoints, macCodeAddress } from "../../site/interactive/mac128k-breakpoints.js";
 import { parseMemoryAddress } from "../../site/interactive/memory-window.js";
 import { advanceMacPointer, checkPointer, idlePointer, queueMacButton } from "../../site/interactive/mac128k-pointer.js";
 import { Mac128kSession, readMacDisk } from "../../site/interactive/mac128k-session.js";
-import { inspectMacWindows } from "../../site/interactive/mac128k-inspection.js";
+import { inspectMacWindows, macStorage, ramLong } from "../../site/interactive/mac128k-inspection.js";
 import { localMediaStorage } from "../../site/interactive/rom-storage.js";
 import { macWorkspaceKey, migrateMacWorkspace } from "../../site/interactive/mac128k-workspace.js";
 import { decodeWorkspaceState, encodeWorkspaceState } from "../../site/interactive/workspace/state.js";
@@ -72,6 +74,47 @@ test("the Windows inspector follows nextWindow and movable Pascal titles in phys
   assert.deepEqual(inspectMacWindows(board), { windows: [] });
 });
 
+test("Macintosh breakpoints accept only even bus addresses with a possible ROM or RAM mapping", () => {
+  assert.deepEqual(macBreakpoints.parseAddress("$4033b4"), { address: 0x4033b4 });
+  for (const invalid of ["4033B5", "1000000", "-2", "xyz"]) assert.throws(() => macBreakpoints.parseAddress(invalid), RangeError);
+  const rom = { address: 0x4033b4, space: "rom", enabled: true };
+  const ram = { address: 0x600100, space: "ram", enabled: false };
+  const valid = [rom, ram, { ...rom, address: 0x200 }, { ...ram, address: 0x200 }];
+  const saved = [...valid, rom, { ...rom, space: "ram" }, { ...ram, space: "rom" }, { ...rom, space: undefined },
+    { ...rom, address: 0x4033b5 }, { ...ram, address: 0x900000 }, { ...rom, address: 0x14033b4 }];
+  assert.deepEqual(macBreakpoints.decode(JSON.stringify(saved)), valid);
+  assert.equal(macCodeAddress(rom), "ROM $4033B4");
+  assert.equal(macCodeAddress(macStorage(0xab000200, false)), "RAM $000200");
+});
+
+test("a RAM breakpoint passes the startup ROM, survives restore and stops before each redirected pointer store", () => {
+  const initial = create68000Mac128k({ firmware: null }).snapshot();
+  let board = restoreMac128k(null, { ...initial, cpu: { ...initial.cpu, pc: 0x200, a1: 0x7a40, a2: 0x4e10 } });
+  [0x24, 0x89, 0x60, 0xfc].forEach((value, i) => board.ram.write(0x200 + i, value)); // MOVE.L A1,(A2) then BRA.S back.
+  const debug = createInstructionDebugger();
+  const location = () => macStorage(board.cpu.snapshot().physicalPc, board.via.overlay());
+  const point = { address: 0x200, space: "ram", enabled: true };
+  debug.setBreakpoints([point]);
+  assert.equal(debug.beforeStep(location), false);
+  board.via.write(1, 0); board.via.write(3, 0x10);
+  const saved = board.snapshot();
+  for (let visit = 0; visit < 2; visit++) {
+    board = restoreMac128k(null, saved);
+    debug.reset(); debug.run(location());
+    assert.ok(debug.beforeStep(location));
+    assert.deepEqual(debug.stop, { kind: "breakpoint", location: { address: 0x200, space: "ram" } });
+    assert.equal(ramLong(board, 0x4e10), 0);
+    debug.run(location());
+    for (const pc of [0x200, 0x202]) {
+      assert.equal(debug.beforeStep(location), false);
+      assert.equal(stepMac128k(board).before.pc, pc);
+      debug.observeBoundary();
+    }
+    assert.equal(ramLong(board, 0x4e10), 0x7a40);
+    assert.ok(debug.beforeStep(location));
+  }
+});
+
 test("the read watch distinguishes operand reads from fetches and resolves RAM at the time of the transfer", () => {
   const initial = create68000Mac128k({ firmware: null }).snapshot();
   const board = restoreMac128k(null, { ...initial, cpu: { ...initial.cpu, pc: 0x600100, a0: 0x620102 } });
@@ -92,6 +135,7 @@ test("the read watch distinguishes operand reads from fetches and resolves RAM a
   assert.equal(step().read, undefined);
   assert.deepEqual(step().read, { ...mirror, busAddress: 0x600102 });
   const last = step();
+  assert.equal(last.overlay, true, "history uses the mapping at fetch time");
   assert.deepEqual(last.read, mirror);
   assert.deepEqual(last.caller, { space: "ram", address: 0x600110 }, "capture the mapping before the store drops the overlay");
   assert.equal(board.via.overlay(), false);

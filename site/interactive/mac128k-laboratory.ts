@@ -20,6 +20,7 @@ import { compareMacScreens } from "./mac128k-screen-comparison.js";
 import { createWorkspace } from "./workspace/dock.js";
 import { mountWorkspaceControls } from "./workspace/controls.js";
 import { createInstructionDebugger } from "./instruction-debugger.js";
+import { macCodeAddress } from "./mac128k-breakpoints.js";
 import { stepOverMac128k } from "./mac128k-step-over.js";
 import { macCallStackView } from "./mac128k-call-stack-view.js";
 import { macTrapBreakpoint, macTrapCatalogue, type MacToolboxTrap } from "./mac128k-toolbox.js";
@@ -96,7 +97,7 @@ function mount(root: HTMLElement): void {
       regions.selectDrawing(rect, historical); workspace.show("regions"); refreshRegions();
     },
   };
-  const showCode = macDisassembly(at("code-panel"), names, stops, catalogue, trapLinks);
+  const showCode = macDisassembly(at("code-panel"), names, stops, catalogue, trapLinks, debug);
   const showHistory = macTrapHistoryView(at("mac-toolbox-history"), catalogue, trapLinks);
   const heap = macHeapView(at("mac-heap"), browseRam);
   function showHeap() {
@@ -193,7 +194,8 @@ function mount(root: HTMLElement): void {
   const execution = createExecutionController({
     step() {
       const previousEvent = session.events.last;
-      const { record, caller, read, write } = watches.capture(advance);
+      const capture = watches.capture(advance);
+      const { record, caller, read, write } = capture;
       latest = record;
       debug.observeBoundary();
       const change = pixelWatch?.observe();
@@ -221,7 +223,7 @@ function mount(root: HTMLElement): void {
         debug.event(location(), [deliveryDetail, pixelDetail, diskDetail].filter(Boolean).join(" · "));
         pixelWatch = undefined;
       }
-      return latest;
+      return capture;
     },
     canStep: () => !!session.board, pauseBeforeStep: () => debug.beforeStep(location, trapBreakpoint),
     batchSize: 10_000, batchTimeMs: 16,
@@ -301,7 +303,9 @@ function mount(root: HTMLElement): void {
     if (running && debug.request === "out") status.textContent = "Stepping out…";
     if (running && pixelWatch) status.textContent = `Waiting for pixel (${pixelWatch.x},${pixelWatch.y}) to change…`;
     const stop = debug.stop;
-    if (stop?.kind === "breakpoint") status.textContent = `Stopped before ${stop.detail} · $${hex(stop.location.address, 6)}`;
+    if (stop?.kind === "breakpoint") status.textContent = stop.detail
+      ? `Stopped before ${stop.detail} · $${hex(stop.location.address, 6)}`
+      : `Breakpoint at ${macCodeAddress(stop.location)}`;
     if (stop?.kind === "target") {
       status.textContent = `Stopped at ${runTarget.label} · $${hex(stop.location.address, 6)}`;
     }

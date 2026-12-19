@@ -2,8 +2,11 @@ import type { Cpu68000Snapshot } from "../../src/components/cpus/generated/68000
 import { sourceReaders } from "../../src/components/cpus/generated/68000-state.js";
 import type { Mac128k, stepMac128k } from "../../src/machines/68000/mac-128k/board.js";
 import { decode68000, decodeCaptured68000 } from "./68000-disassembly.js";
+import { createBreakpointView } from "./breakpoint-view.js";
+import type { createInstructionDebugger, DebugLocation } from "./instruction-debugger.js";
+import { macBreakpoints, macCodeAddress } from "./mac128k-breakpoints.js";
 import {
-  inspectMacWindows, macEventKind, macQueuedEvent, macStopMatches, macWindowLabel, macWindowList, readMacStorage, type MacLabStop,
+  inspectMacWindows, macEventKind, macQueuedEvent, macStopMatches, macStorage, macWindowLabel, macWindowList, readMacStorage, type MacLabStop,
 } from "./mac128k-inspection.js";
 import { memoryLink } from "./memory-link.js";
 import type { MacCall } from "./mac128k-call-stack.js";
@@ -62,7 +65,7 @@ export function macWindows(panel: HTMLElement, browseRam: (address: number) => v
 }
 
 export function macDisassembly(panel: HTMLElement, names: readonly (string | null)[], stops: readonly MacLabStop[],
-  catalogue: MacTrapCatalogue, links: TrapLinks) {
+  catalogue: MacTrapCatalogue, links: TrapLinks, debug: ReturnType<typeof createInstructionDebugger>) {
   const body = panel.querySelector("tbody")!, event = panel.querySelector<HTMLElement>("[data-event]")!;
   const details = panel.querySelector<HTMLTableRowElement>("[data-trap-details]")!;
   const argumentsLine = panel.querySelector<HTMLElement>("[data-trap-arguments]")!;
@@ -70,15 +73,39 @@ export function macDisassembly(panel: HTMLElement, names: readonly (string | nul
   const stack = panel.querySelector<HTMLElement>("[data-stack-top]")!;
   const keyMap = panel.querySelector<HTMLElement>("[data-key-map]")!;
   const windowList = panel.querySelector<HTMLElement>("[data-window-list]")!;
-  function render(board: Mac128k, row: DisassemblyRow, kind: "executed" | "current" | "ahead", cpu?: Cpu68000Snapshot,
-    diskAvailable = false): HTMLTableRowElement {
+  // A loop may show the same address several times. Update every marker without replacing the focused button.
+  const markers = new Map<HTMLButtonElement, DebugLocation>();
+  const breakpoints = createBreakpointView(panel.querySelector("[data-mac-breakpoints]"), {
+    ...macBreakpoints, kind: "breakpoint", key: "dromaios:debugger:mac128k:breakpoints",
+    values: () => debug.breakpoints, set: debug.setBreakpoints, changed: showMarkers,
+  })!;
+  function showMarkers(): void {
+    for (const [button, { address, space }] of markers) {
+      button.setAttribute("aria-pressed", String(!!breakpoints.at(address, space)?.enabled));
+    }
+  }
+  function addressButton(location: DebugLocation): HTMLButtonElement {
+    const button = document.createElement("button");
+    button.type = "button"; button.className = "mac-code-address";
+    button.textContent = macCodeAddress(location);
+    button.title = "Toggle breakpoint at " + button.textContent;
+    button.setAttribute("aria-label", button.title);
+    button.onclick = () => breakpoints.toggle(location.address, location.space);
+    markers.set(button, location);
+    return button;
+  }
+  function render(board: Mac128k, row: DisassemblyRow, kind: "executed" | "current" | "ahead", overlay: boolean,
+    cpu?: Cpu68000Snapshot, diskAvailable = false): HTMLTableRowElement {
     const tr = document.createElement("tr");
     tr.className = "is-" + kind;
     tr.insertCell().textContent = kind === "current" ? "→" : kind === "executed" ? "·" : "";
-    const stop = stops.find(stop => stop.address === (row.address & 0xffffff)
+    const location = macStorage(row.address, overlay);
+    const stop = stops.find(stop => stop.address === location.address && stop.space === location.space
       && (kind === "current" || !(stop.ramWord || stop.ramLong)) && macStopMatches(board, stop, { cpu, bytes: row.bytes }));
     const label = tr.insertCell(); label.textContent = stop?.label ?? ""; label.title = stop?.description ?? "";
-    tr.insertCell().textContent = hex(row.address, 6);
+    const cell = tr.insertCell();
+    if (row.complete && location.space !== "unavailable") cell.append(addressButton(location));
+    else cell.textContent = hex(location.address, 6);
     tr.insertCell().textContent = row.bytes.map(b => b === undefined ? "??" : hex(b, 2)).join(" ");
     const [high, low] = row.bytes;
     const opcode = row.complete && high !== undefined && low !== undefined ? (high << 8) | low : undefined;
@@ -88,15 +115,18 @@ export function macDisassembly(panel: HTMLElement, names: readonly (string | nul
     }
     return tr;
   }
-  return (board: Mac128k, cpu: Cpu68000Snapshot, records: readonly ReturnType<typeof stepMac128k>[],
+  return (board: Mac128k, cpu: Cpu68000Snapshot, records: readonly { record: ReturnType<typeof stepMac128k>; overlay: boolean }[],
     returnedTrap?: MacCall, diskAvailable = false) => {
     showTrapReadings(resultLine, returnedTrap ? inspectMacTrapReturn(board, returnedTrap, cpu.a7, catalogue) : [], links, diskAvailable);
-    const history = records.filter(record => record.instruction).slice(-3);
-    const rows = history.map(record => render(board, decodeCaptured68000(record.instruction!, names), "executed", record.before));
+    markers.clear();
+    const history = records.filter(({ record }) => record.instruction).slice(-3);
+    const rows = history.map(({ record, overlay }) =>
+      render(board, decodeCaptured68000(record.instruction!, names), "executed", overlay, record.before));
+    const overlay = board.via.overlay();
     const read = (a: number) => readMacStorage(board, a);
     for (let i = 0, address = cpu.pc; i < 7; i++) {
       const row = decode68000(read, address, names);
-      rows.push(i === 0 ? render(board, row, "current", cpu, diskAvailable) : render(board, row, "ahead"));
+      rows.push(i === 0 ? render(board, row, "current", overlay, cpu, diskAvailable) : render(board, row, "ahead", overlay));
       if (i === 0) {
         details.hidden = argumentsLine.hidden && resultLine.hidden;
         rows.push(details);
@@ -104,6 +134,7 @@ export function macDisassembly(panel: HTMLElement, names: readonly (string | nul
       if (!row.complete) break;
       address = (address + row.bytes.length) >>> 0;
     }
+    showMarkers();
     body.replaceChildren(...rows);
     const bytes = Array.from({ length: 4 }, (_, i) => read(cpu.a7 + i));
     stack.textContent = bytes.every(byte => byte !== undefined)

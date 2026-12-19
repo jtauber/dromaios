@@ -33,6 +33,18 @@ checkpoint also recovers each drive’s position and write permission,
 pending mouse input, keyboard switches, outstanding keyboard transfer and
 position within the frame.
 
+In **Disassembly**, click an instruction address to toggle a breakpoint.
+To enter an address yourself, expand **Breakpoints**, enter an even
+hexadecimal address, choose **ROM** or **RAM** and click **Add breakpoint**.
+The low addresses read from ROM at reset and from RAM after the VIA removes
+the overlay. A breakpoint matches both the 24-bit address and the chosen
+mapping. Each mirror has its own address.
+
+**Run** pauses before the instruction. **Step** executes it once.
+**Run** from a breakpoint continues through that visit and stops on the
+next one. The browser remembers which breakpoints are enabled separately
+from the machine, so you can set one and restore an earlier checkpoint.
+
 ### Toolbox trap catalogue
 
 The 68000 takes a Line-A exception when it fetches a Toolbox trap word.
@@ -926,8 +938,15 @@ This is a relocation. The menu remains available through the same handle.
 At **Free the old File menu block** the old bytes can still be read,
 but their block is available for reuse.
 
-To catch the move independently of the named stops, select `$004E12`
-in **Memory** and enable **Watch writes**. Restore **Finder before the
+To catch the store yourself, add a **ROM** breakpoint at `$4033B4`.
+Restore **Finder before the jump table** and choose **Run**. Check A2
+each time the ROM pauses at `MOVE.L A1,(A2)`. The first two visits move
+`FNDR` 0 (`$004E18`) and `MENU` 1 (`$004E14`). On the third visit A2
+holds the File menu handle `$004E10`. Check the old pointer in **Heap**,
+step twice to see it change, then disable the breakpoint.
+
+To catch the write from the other end, select `$004E12` in **Memory**
+and enable **Watch writes**. Restore **Finder before the
 jump table** and choose **Run**. The watch catches `$5D` changing to
 `$7A` at `$4033B4`. The watch leaves you just after the store. Step
 once to see the resource flag return and turn off the watch.
