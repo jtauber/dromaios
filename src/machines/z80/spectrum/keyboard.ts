@@ -16,8 +16,8 @@ export type SpectrumKey = typeof rows[number][number];
 const positions = new Map<SpectrumKey, { row: number; mask: number }>();
 rows.forEach((keys, row) => keys.forEach((key, column) => positions.set(key, { row, mask: 1 << column })));
 
-/** Replace the held switches as one chord. No arguments releases every key. */
-export function setSpectrumKeys({ ula }: Pick<Spectrum, "ula">, ...keys: SpectrumKey[]): void {
+/** Convert a set of switches to ULA half-row masks without touching the machine. */
+export function spectrumKeyRows(keys: readonly SpectrumKey[]): Uint8Array {
   const masks = new Uint8Array(rows.length);
   for (const key of keys) {
     const position = positions.get(key);
@@ -25,5 +25,10 @@ export function setSpectrumKeys({ ula }: Pick<Spectrum, "ula">, ...keys: Spectru
     const { row, mask } = position;
     masks[row] = masks[row]! | mask;
   }
-  masks.forEach((mask, row) => ula.setKeys(row, mask));
+  return masks;
+}
+
+/** Replace the held switches as one chord. No arguments releases every key. */
+export function setSpectrumKeys({ ula }: Pick<Spectrum, "ula">, ...keys: SpectrumKey[]): void {
+  spectrumKeyRows(keys).forEach((mask, row) => ula.setKeys(row, mask));
 }

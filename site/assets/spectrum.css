@@ -1,0 +1,53 @@
+.spectrum-laboratory .lab-display-area { background: #0c1322; }
+.spectrum-display { position: relative; width: min(100cqw, calc(100cqh * 4 / 3)); aspect-ratio: 4 / 3; }
+.spectrum-display canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
+.spectrum-display canvas:focus-visible { outline-offset: -2px; }
+.spectrum-start { position: absolute; inset: 0; display: grid; place-items: center; align-content: center; gap: 12px; background: #0c1322; }
+.spectrum-start strong { font: 600 clamp(18px, 5cqw, 32px)/1.2 var(--mono); letter-spacing: -.05em; }
+.spectrum-start strong span { color: #a3b0c5; font-weight: 400; }
+.spectrum-start p { color: var(--muted); margin: 0; }
+.spectrum-start button { padding: 7px 16px; background: #304e73; border-color: #52779d; }
+.spectrum-stripes { width: 86px; height: 9px; transform: skew(-36deg); margin-bottom: 5px;
+  background: linear-gradient(90deg, #ed525d 25%, #f5ce51 25% 50%, #56c684 50% 75%, #5fa3ff 75%); }
+.spectrum-laboratory .lab-display-footer { font-size: 11px; }
+.spectrum-laboratory .lab-tool-screen .lab-panel-body { grid-template-rows: minmax(120px, 1fr) auto; }
+.spectrum-keyboard { display: grid; gap: 5px; container-type: inline-size; min-width: 424px; }
+.spectrum-key-row { display: flex; gap: 4px; }
+.spectrum-key-row button { position: relative; display: grid; grid-template-rows: 1fr auto; flex: 1; align-items: center;
+  height: clamp(35px, 7.6cqw, 55px); padding: 3px 1px; border-radius: 6px; border-bottom-width: 3px;
+  background: #263347; border-color: #495c76 #364964 #0a1221; font: 600 clamp(12px, 2.6cqw, 18px)/1 var(--mono); }
+.spectrum-key-row button:disabled { opacity: .7; }
+.spectrum-key-row .spectrum-wide { flex: 1.48; font: 600 clamp(9px, 1.7cqw, 13px)/1.1 system-ui, sans-serif; text-transform: uppercase; grid-template-rows: 1fr; }
+.spectrum-key-row button small { font: 500 clamp(7px, 1.39cqw, 11px)/1.2 system-ui, sans-serif; color: #b6d4f4; }
+.spectrum-key-row button span { position: absolute; top: 4px; right: 4px; color: #ff9a9d; font: 600 clamp(9px, 1.9cqw, 14px)/1 var(--mono); }
+.spectrum-key-row button[data-key="Symbol Shift"] { color: #ff9a9d; }
+.spectrum-key-row button[aria-pressed=true], .spectrum-key-row button.is-held { background: #394d69; border-color: #ffd18a; color: #ffd18a; }
+.spectrum-key-row button.is-held { transform: translateY(1px); }
+.spectrum-try { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin-top: 12px; }
+.spectrum-try code { color: var(--ink); font: 600 12px var(--mono); }
+.spectrum-sequence { display: flex; gap: 5px; align-items: center; font-size: 11px; color: var(--muted); }
+.spectrum-sequence kbd { border: 1px solid #435674; padding: 2px 6px; border-radius: 4px; color: #d3e6fb; font-family: var(--mono); }
+.spectrum-clock { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.spectrum-clock .execution-speed { margin: 0; }
+.spectrum-clock .basic-readout { margin: 0; flex-basis: 100%; }
+.spectrum-laboratory .lab-machine-controls { container-type: inline-size; }
+@container (max-width: 332px) {
+  .spectrum-laboratory .lab-machine-controls .basic-controls button { padding: 4px; }
+}
+.spectrum-laboratory .lab-registers { grid-template-columns: repeat(3, 1fr); font-size: 16px; gap: 4px 12px; }
+.spectrum-laboratory .lab-flags { margin-top: 9px; max-width: 224px; }
+.spectrum-laboratory .lab-flags .lab-cpu-flag { font-size: 13px; height: 24px; }
+.spectrum-laboratory .lab-state-form { margin-bottom: 6px; }
+.spectrum-laboratory [data-checkpoint-choice] { width: 100%; margin-bottom: 6px; }
+.spectrum-laboratory [data-workspace-panel="states"] h2 { display: none; }
+.spectrum-addresses { display: flex; flex-wrap: wrap; gap: 4px; }
+.spectrum-addresses button { color: var(--accent); font-size: 11px; padding: 3px 6px; }
+.spectrum-laboratory .lab-code td:last-child, .spectrum-laboratory .lab-code th:last-child { padding-left: 0; }
+.spectrum-laboratory .lab-code tbody tr.is-executed { opacity: .75; }
+.spectrum-laboratory .lab-code th { position: sticky; top: -10px; background: #18253b; }
+@media (max-height: 840px) {
+  .spectrum-key-row button { height: 35px; }
+  .spectrum-try { margin-top: 6px; }
+  .spectrum-laboratory .lab-hint { margin-block: 4px; }
+  .spectrum-laboratory .lab-registers { font-size: 15px; gap: 3px 12px; }
+}

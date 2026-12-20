@@ -225,6 +225,14 @@ Workspace preferences contain only geometry, panel membership, collapse state,
 and active tabs; saving a layout does not save an emulation session. The workspace is
 implemented in this repository, without a third-party docking dependency.
 
+The [CoCo](../site/interactive/coco-keyboard-transport.ts) and
+[Spectrum](../site/interactive/spectrum-session.ts) share a
+[keyboard queue](../site/interactive/keyboard-transport.ts). Each board
+supplies its own switch matrix and phase duration. Completed machine clocks
+advance a press or release, including time spent waiting for interrupts.
+On restore the queue checks its current chord against the saved switches
+before the laboratory replaces the running session.
+
 The [web design plan](web-design.md) proposes Learn, Explore, Reference, and
 About as the site's main navigation, with CPUs, Machines, and Software as
 peers under Explore. Lessons, examples, machine pages, and software guides

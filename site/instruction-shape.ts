@@ -84,8 +84,9 @@ function known(value: Expression, names: Names): Known {
   }
 }
 
-/** Derive fetches, PC writes, and selected stack effects without running a CPU or reading memory. */
-export function instructionShape(steps: readonly Statement[], opcodeBytes: number, postbyte?: number, stackRegisters: readonly string[] = [], programCounter = "pc"): InstructionShape {
+/** Omit the postbyte to discover forms that need it. Use "none" when all selectors are already decoded. */
+export function instructionShape(steps: readonly Statement[], opcodeBytes: number, postbyte?: number | "none",
+  stackRegisters: readonly string[] = [], programCounter = "pc"): InstructionShape {
   let fetched = 0, supported = true, flow: InstructionControlFlow = "sequential", branch: FlagCondition | undefined;
   const savedPC = new Set<string>(), returnedPC = new Set<string>(), replacedStacks = new Set<string>();
   const stores = new Map<string, number>(), advances = new Set<string>();
@@ -110,7 +111,7 @@ export function instructionShape(steps: readonly Statement[], opcodeBytes: numbe
     for (const step of body) {
       if (!supported) return;
       switch (step.kind) {
-        case "fetch-byte": names.set(step.name, fetched++ === 0 ? postbyte : undefined); break;
+        case "fetch-byte": names.set(step.name, fetched++ === 0 && typeof postbyte === "number" ? postbyte : undefined); break;
         case "fetch-word": names.set(step.name, undefined); fetched += 2; break;
         case "capture": names.set(step.name, known(step.value, names)); break;
         case "read-flag": names.set(step.name, { kind: "flag", name: step.flag.field }); break;
@@ -139,7 +140,11 @@ export function instructionShape(steps: readonly Statement[], opcodeBytes: numbe
           const inner = nested(step.steps, names);
           if (inner.length || !inner.supported) throw new NeedsPostbyte("Conditional encoding needs its postbyte.");
           if (inner.flow !== "sequential") {
-            if (!condition(test)) throw new NeedsPostbyte("Conditional control transfer needs its postbyte.");
+            if (!condition(test)) {
+              // A 6809 pull mask can select PC. Z80 DJNZ and block repeats test live counters.
+              if (postbyte !== "none") throw new NeedsPostbyte("Conditional control transfer needs its postbyte.");
+              transfer("conditional"); break;
+            }
             transfer("conditional", inner.branch ? { kind: "and", left: test, right: inner.branch } : test);
           }
           break;
@@ -180,8 +185,9 @@ export function instructionShape(steps: readonly Statement[], opcodeBytes: numbe
           }
           break;
         }
-        case "read-latch": case "test-choice": names.set(step.name, undefined); break;
+        case "read-port": case "read-latch": case "test-choice": names.set(step.name, undefined); break;
         case "write-latch": case "write-choice": case "update-flags": case "replace-flags":
+        case "write-port": case "exchange-flags": case "defer-interrupt": case "notify-reti":
         case "report-clocks": case "add-clocks": break;
         default: throw new Error(`Instruction layout does not support ${step.kind}.`);
       }

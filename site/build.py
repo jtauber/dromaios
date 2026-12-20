@@ -87,12 +87,14 @@ def build(base):
     site.set_global("apple2_lab_script", f"{interactive}/site/interactive/apple2-laboratory.js")
     site.set_global("coco_lab_script", f"{interactive}/site/interactive/coco-laboratory.js")
     site.set_global("mac_lab_script", f"{interactive}/site/interactive/mac128k-laboratory.js")
+    site.set_global("spectrum_lab_script", f"{interactive}/site/interactive/spectrum-laboratory.js")
     site.set_global("xt_lab_script", f"{interactive}/site/interactive/xt-laboratory.js")
     site.write_output("assets/highlight.css", HtmlFormatter(style="friendly").get_style_defs(".code-block"))
     site.add_hash("assets/style.css")
     site.add_hash("assets/laboratory.css")
     site.add_hash("assets/workspace.css")
     site.add_hash("assets/coco.css")
+    site.add_hash("assets/spectrum.css")
     site.add_hash("assets/xt.css")
     site.add_hash("assets/mac128k.css")
     site.set_global("chapters", chapters)
@@ -146,17 +148,22 @@ def build(base):
         **render_guide(MYSTERY_HOUSE), "machine_url": apple2["apple2_url"], "lab_url": apple2["apple2_lab_url"],
         "machine_name": "Apple II Plus", "description": "Boot Mystery House and follow its first commands from the yard into the hall.",
     })
-    def machine_guide(source, processor, short_name, description, *, laboratory=True):
+    def machine_guide(source, processor, short_name, description):
         url = MACHINES[source]
-        lab_url = f"{url}laboratory/" if laboratory else None
+        lab_url = f"{url}laboratory/"
         site.render_template("machine-guide.html", f"{url}index.html", {
             **render_guide(source), "processor": processor, "short_name": short_name,
             "lab_url": lab_url, "description": description,
         })
         return lab_url
 
-    machine_guide(SPECTRUM, "Zilog Z80", "Spectrum",
-                  "Trace the first screen from ROM to display RAM, then follow five keystrokes through Sinclair BASIC.", laboratory=False)
+    spectrum_lab = machine_guide(SPECTRUM, "Zilog Z80", "Spectrum",
+                                 "Explore the Spectrum keyboard and display, then run Sinclair BASIC in the laboratory.")
+    spectrum_instructions = json.loads(subprocess.run(["node", "site/spectrum-instructions.ts"], cwd=ROOT,
+                                                      check=True, capture_output=True, text=True).stdout)
+    site.render_template("spectrum-laboratory.html", f"{spectrum_lab}index.html",
+                         {"spectrum_url": MACHINES[SPECTRUM], "title": "ZX Spectrum 48K laboratory",
+                          "spectrum_instructions": spectrum_instructions})
     coco_lab = machine_guide(COCO, "Motorola 6809", "CoCo",
                              "Explore the TRS-80 Color Computer's executable specification and run Color BASIC in its laboratory.")
     coco_instructions = json.loads(subprocess.run(["node", "site/coco-instructions.ts"], cwd=ROOT,
@@ -214,7 +221,7 @@ def build(base):
         "hero_diagram": diagram(state_diagram(chapters[0]["state"], width=400), "8008-state-compact"),
     })
     check_site(site.output_dir, base)
-    print(f"Built home + lesson index + {len(lessons)} introductory lessons + {len(chapters)} CPU chapters + {len(MACHINES)} machine guides + Apple II, CoCo, XT and Macintosh laboratories in {site.output_dir} (base {base}).")
+    print(f"Built home + lesson index + {len(lessons)} introductory lessons + {len(chapters)} CPU chapters + {len(MACHINES)} machine guides + Apple II, CoCo, XT, Macintosh and Spectrum laboratories in {site.output_dir} (base {base}).")
 
 
 if __name__ == "__main__":

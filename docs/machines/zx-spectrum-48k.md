@@ -6,10 +6,11 @@ stored program that survives a trip through the cassette sockets. Both
 should work headlessly and in the laboratory.
 
 **Native result.** The [executable Spectrum chapter](../../src/machines/z80/spectrum-48k.md)
-now runs Sinclair BASIC headlessly on its own clock. At the result, all 48 KiB
-of RAM match [SkoolKit][skoolkit] at nominal speed. The earlier audit below
+now runs Sinclair BASIC headlessly and in the browser on its own clock.
+At the reference stop, all 48 KiB of RAM match [SkoolKit][skoolkit] with
+nominal timing. The earlier audit below
 used a reference interrupt schedule to check the CPU in isolation. The
-cassette round trip has run only in SkoolKit. The laboratory comes next.
+cassette round trip has run only in SkoolKit.
 
 ## Selected hardware and references
 
@@ -213,9 +214,25 @@ mid-line border effects need separate evidence.
 
 ### 3. Use the laboratory
 
-Run the same board under the shared execution, memory, watch and checkpoint
-tools. Show the Z80 registers, current instruction, ULA latch, selected
-keyboard rows and frame position. Link an inspected pixel to both RAM bytes.
+Open the [laboratory](../../src/machines/z80/spectrum-48k.md#using-the-laboratory)
+and verify the original ROM. In Chromium, Normal execution reached the
+copyright screen. Save a checkpoint there. Type P, 6, *, 7 and Enter with
+the screen focused. Save the result, reload the page and restore the first
+checkpoint. Switch to Unlimited and replay with the on-screen keys, using
+Symbol Shift then B. Both paths drew **42** and `0 OK, 0:1`. All 49,152
+active dots matched the nominal reference. The SHA-256 of the palette
+indices in scan order was
+`97831c8a351160b4ff55bd52cde8e9cbf88fc9f2217846e3d6707849aea83bc4`.
+
+The [session tests](../../tests/site/spectrum-laboratory.test.ts) also
+restore during the multiplication chord. Check that the entire final
+machine and input queue match uninterrupted execution. The
+[disassembly checks](../../tests/site/z80-disassembly.test.ts) compare all
+698 instruction lengths with CPU fetches. In Memory, select `$0296` and
+switch Disassembly to MEM to see `IN A,(C)`.
+
+**Next checks.** Show the ULA latch, selected keyboard rows and interrupt
+phase. Link an inspected pixel to both RAM bytes.
 Restore a checkpoint from before P, catch the read of `$BE` at `$DFFE`
 and follow the edit line into the result. Release host keys on focus loss.
 Check [BEEP](https://worldofspectrum.org/ZXBasicManual/zxmanchap19.html)

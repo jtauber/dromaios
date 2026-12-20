@@ -1,0 +1,181 @@
+import type { CpuZ80Instruction } from "../../src/components/cpus/generated/z80-cpu.js";
+import { romImages } from "../../src/machines/generated/z80/spectrum-48k.js";
+import { createCheckpointView } from "./checkpoint-view.js";
+import { createExecutionController } from "./execution-controller.js";
+import { createExecutionIntervalView } from "./execution-interval-view.js";
+import { createExecutionSpeedControls } from "./execution-speed-controls.js";
+import { createMemoryInspector } from "./memory-inspector.js";
+import { captureMemory } from "./memory-window.js";
+import { createPanelUpdates } from "./panel-updates.js";
+import { createRefreshCadence } from "./refresh-cadence.js";
+import { readRomFile, type RomFile } from "./rom-file.js";
+import { romFileStorage } from "./rom-storage.js";
+import { createSpectrumDisplay, createSpectrumKeyboard } from "./spectrum-screen.js";
+import { createSpectrumSession, readSpectrumStorage, spectrumCheckpoints } from "./spectrum-session.js";
+import { spectrumLayout } from "./spectrum-workspace.js";
+import { mountWorkspaceControls } from "./workspace/controls.js";
+import { createWorkspace } from "./workspace/dock.js";
+import { createZ80Code, createZ80Registers } from "./z80-inspectors.js";
+
+for (const root of document.querySelectorAll<HTMLElement>("[data-spectrum-laboratory]")) mountSpectrum(root);
+
+function mountSpectrum(root: HTMLElement): void {
+  const at = <T extends HTMLElement = HTMLElement>(name: string) => root.querySelector<T>(`[data-${name}]`)!;
+  const button = (name: string) => at<HTMLButtonElement>(name);
+  const run = button("machine-run"), pause = button("machine-pause"), step = button("machine-step");
+  const reset = button("machine-reset"), power = button("machine-power"), start = button("start-action");
+  const file = at<HTMLInputElement>("rom-file"), load = button("rom-load"), forget = button("rom-forget");
+  const romStatus = at("rom-status"), screen = at<HTMLCanvasElement>("spectrum-screen");
+  const files = romFileStorage(() => localStorage, "dromaios:spectrum:rom:1", romImages.firmware.size,
+    file => readRomFile(file, romImages.firmware));
+  let rom: RomFile | undefined, selecting = true;
+  let session = createSpectrumSession(null);
+  const recent: CpuZ80Instruction[] = [];
+  const execution = createExecutionController({
+    step() {
+      const record = session.step();
+      if (!("source" in record) && record.instruction) {
+        recent.push(record.instruction);
+        if (recent.length > 3) recent.shift();
+      }
+      return record;
+    },
+    canStep: () => session.ready && !selecting,
+    schedule(callback, delay) {
+      const id = window.setTimeout(callback, delay);
+      return () => window.clearTimeout(id);
+    },
+    batchSize: 10_000, batchTimeMs: 8, onChange: () => refresh(),
+  });
+  execution.setDelay(1);
+  const clock = () => session.machine.clock;
+  const speed = createExecutionSpeedControls(root, {
+    clock, unit: "T-states", setPacing: execution.setPacing, changed: () => refresh(),
+  });
+  const intervals = createExecutionIntervalView(root, clock, "T-states", clock().hertz);
+  const display = createSpectrumDisplay(screen);
+  const keyboard = createSpectrumKeyboard(root, screen, chord => {
+    session.keyboard.send([chord]);
+    if (!execution.running) refresh();
+  });
+  const panels = [...root.querySelectorAll<HTMLElement>("[data-workspace-panel]")];
+  const panel = (id: string) => panels.find(item => item.dataset.workspacePanel === id)!;
+  const memory = createMemoryInspector(panel("memory"), "dromaios:spectrum:memory", () => code.moved(),
+    { initialAddress: 0x4000, selectOnClick: true });
+  function browse(address: number) {
+    memory.browse(address);
+    workspace.show("memory");
+  }
+  for (const link of root.querySelectorAll<HTMLButtonElement>("[data-address]")) {
+    link.onclick = () => browse(parseInt(link.dataset.address!, 16));
+  }
+  const code = createZ80Code(panel("code"), JSON.parse(at("spectrum-instructions").textContent!),
+    { get address() { return memory.address; }, browse });
+  const registers = createZ80Registers(panel("registers"));
+  const checkpoints = createCheckpointView(panel("states"), spectrumCheckpoints(() => localStorage), {
+    capture: () => session.snapshot(),
+    restore: saved => replace(createSpectrumSession(rom?.image ?? null, saved)),
+    refresh: () => refresh(),
+  });
+  const updates = createPanelUpdates(root, id => refresh(id), "dromaios:inspectors:spectrum:live");
+  const controls = new Map([["memory", memory.controls], ["code", code.controls], ["registers", registers.controls]]);
+  const status = document.createElement("span"); status.className = "workspace-status"; status.setAttribute("role", "status");
+  const workspace = createWorkspace(at("workspace-root"), at("workspace-panels"), panels.map(content => {
+    const id = content.dataset.workspacePanel!, tools = document.createElement("span"); tools.className = "lab-inspector-controls";
+    for (const control of [controls.get(id), updates.controls(id)]) if (control) tools.append(control);
+    return { id, title: content.dataset.panelTitle!, heading: content.dataset.panelHeading,
+      detail: content.dataset.panelDetail, content, controls: tools };
+  }), {
+    defaults: spectrumLayout, storageKey: "dromaios:workspace:spectrum:1",
+    onShow: id => queueMicrotask(() => refresh(id)), onStatus: message => { status.textContent = message; },
+  });
+  mountWorkspaceControls(document.getElementById("spectrum-layout-controls")!, workspace, status);
+
+  const screenCadence = createRefreshCadence(1000 / 50), inspectorCadence = createRefreshCadence(100);
+  function refresh(requested?: string): void {
+    const { machine } = session, { running, error } = execution;
+    const busy = selecting || checkpoints.busy, unavailable = busy || !session.ready;
+    const now = performance.now(), screenDue = screenCadence.due(now, running), inspectorsDue = inspectorCadence.due(now, running);
+    const update = (id: string) => requested === id || (id === "screen" ? screenDue : inspectorsDue)
+      && updates.shouldUpdate(id, running) && panel(id).getClientRects().length > 0;
+    if (update("screen")) display(machine);
+    if (screenDue || requested === "keyboard") {
+      keyboard.refresh(!unavailable && !error, session.keyboard.held);
+      const pending = session.keyboard.pending;
+      at("screen-status").textContent = session.ready
+        ? `256 × 192 · Border ${machine.ula.border()}` + (pending ? ` · ${pending} queued` : "")
+        : "48 KiB RAM · no ROM loaded";
+    }
+    if (!inspectorsDue && !requested && running && !pause.disabled) return;
+    run.disabled = step.disabled = unavailable || running || !!error;
+    pause.disabled = !running; reset.disabled = unavailable || running;
+    power.disabled = load.disabled = busy || running;
+    forget.disabled = busy || running || !rom;
+    at("start").hidden = running || machine.clock.ticks !== 0 || !!error;
+    start.disabled = busy;
+    start.textContent = rom ? "Start BASIC" : "Choose ROM…";
+    at("start-hint").textContent = selecting ? "Checking ROM…" : rom ? "Ready to start Sinclair BASIC" : "Choose the original 16 KiB ROM to begin.";
+    at("rom-name").textContent = rom?.name ?? "Empty";
+    const ticks = machine.clock.ticks;
+    at("machine-status").textContent = `${running ? "Running" : "Paused"} · ${ticks.toLocaleString()} T-states · Frame ${Math.floor(ticks / machine.ula.frameClocks()).toLocaleString()}`;
+    at("machine-error").textContent = error ?? "";
+    speed.refresh(busy);
+    intervals.refresh({ running, unavailable, stop: error ? "error" : "step" });
+    checkpoints.refresh(!unavailable && !running, !busy && !running);
+    const last = error ? undefined : execution.records.at(-1);
+    const cpu = last?.after ?? machine.cpu.snapshot();
+    if (update("registers")) registers.refresh(cpu, last?.before);
+    const wantMemory = update("memory"), wantCode = update("code");
+    if (wantMemory || wantCode) {
+      const image = captureMemory(address => readSpectrumStorage(machine, address));
+      if (wantMemory) memory.refreshImage(image, cpu.pc);
+      if (wantCode) code.refresh(cpu, image, recent);
+    }
+  }
+
+  function replace(next: typeof session) {
+    execution.reset(); recent.length = 0; memory.reset(); keyboard.clear();
+    intervals.clearStep(); session = next;
+  }
+  function boot(next: RomFile | undefined) {
+    replace(createSpectrumSession(next?.image ?? null));
+    rom = next;
+  }
+  run.onclick = () => {
+    intervals.clearStep(); execution.run(); screen.focus({ preventScroll: true });
+  };
+  pause.onclick = () => execution.stop();
+  step.onclick = () => { intervals.begin("step"); execution.step(); };
+  reset.onclick = () => { session.reset(); replace(session); refresh(); };
+  power.onclick = () => { boot(rom); refresh(); };
+  window.addEventListener("blur", () => {
+    keyboard.clear(); session.keyboard.release(); execution.stop();
+  });
+  start.onclick = () => rom ? run.click() : load.click();
+  load.onclick = () => file.click();
+  file.onchange = async () => {
+    const chosen = file.files?.[0];
+    if (!chosen || load.disabled) return;
+    selecting = true; romStatus.textContent = "Checking ROM…"; refresh();
+    try {
+      const prepared = await files.prepare(chosen);
+      boot(prepared.rom);
+      try { files.remember(prepared.stored); romStatus.textContent = "Verified and remembered in this browser."; }
+      catch { romStatus.textContent = "Verified for this session. Browser storage is unavailable."; }
+    } catch (error) { romStatus.textContent = (error as Error).message; }
+    finally { selecting = false; file.value = ""; refresh(); }
+  };
+  forget.onclick = () => {
+    try { files.forget(); boot(undefined); romStatus.textContent = "ROM removed. Checkpoints retained."; }
+    catch { romStatus.textContent = "Browser storage is unavailable. The ROM could not be forgotten."; }
+    refresh();
+  };
+  refresh();
+  void (async () => {
+    try {
+      const remembered = await files.restore();
+      if (remembered) { boot(remembered); romStatus.textContent = "Remembered ROM verified."; }
+    } catch { romStatus.textContent = "Could not restore a saved ROM. Choose your local file."; }
+    finally { selecting = false; refresh(); }
+  })();
+}

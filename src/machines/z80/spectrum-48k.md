@@ -308,6 +308,41 @@ bus reads, keyboard ghosting and mid-line video changes remain outside
 the model. The display reads the current RAM and reports the border
 colour separately.
 
+## Using the laboratory
+
+Choose **Load ROM** and select the original 16 KiB UK Spectrum ROM
+(`48.rom`). The laboratory verifies the image and remembers it in this
+browser. Choose **Run** and wait for the copyright line. The first few
+seconds are the ROM testing RAM. The coloured margin around the picture
+shows the current border latch.
+
+Click the screen and type **P**, **6**, **\***, **7**, **Enter**.
+You can also use the pictured keyboard. Select **Symbol Shift** once,
+then **B**, for the asterisk. A second tap on the same shift key cancels
+it. Both keyboards operate switches. Sinclair BASIC decides when P means
+`PRINT` and when it means a letter. Backspace presses Caps Shift with 0.
+The host arrows press Caps Shift with 5, 6, 7 or 8. Escape presses Caps
+Shift with Space for BREAK.
+
+Each tap closes the switches for three frames and releases them for
+another three, measured at CPU boundaries. Host key repeat is ignored.
+Pause freezes delivery. Switching away from the browser window pauses the
+machine and releases queued input. **Normal** limits execution to the board
+clock. **Unlimited** removes that limit. Neither setting advances the
+machine while paused.
+
+Pause at the copyright line and save a named checkpoint. Run the example,
+then pause and restore. The clock, RAM, CPU, ULA and any unfinished taps
+return together. A checkpoint records the ROM identity, so keep the same
+image loaded. **Reset CPU** retains memory and elapsed time. **Fresh
+power-on** starts again with zeroed RAM and the installed ROM.
+
+**Step** advances one instruction, interrupt entry or halted refresh period.
+The Z80 panel can show either register bank. Disassembly follows **PC**,
+with the previous three instructions above it. Select **MEM** to follow the
+address in Memory. Try `$0296` for the keyboard scan, then look at `$4100`
+and `$5800` after the calculation to find the dot and its colours.
+
 [interrupt]: https://skoolkit.ca/disassemblies/rom/hex/asm/0038.html
 [service]: https://oldcrap.org/wp-content/uploads/2023/04/sinclair-zx-spectrum-service-manual.pdf
 [hardware]: https://worldofspectrum.org/faq/reference/48kreference.htm

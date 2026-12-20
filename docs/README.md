@@ -118,8 +118,8 @@ examples add polling and consuming input reads with the same devices.
 
 - [Sinclair ZX Spectrum 48K](../src/machines/z80/spectrum-48k.md) follows the
   first screen and five keystrokes through the Z80, ULA and Sinclair BASIC.
-  The [reference audit](machines/zx-spectrum-48k.md) compares the clocked run
-  with SkoolKit and defines the laboratory, speaker and cassette checks.
+  Try the [laboratory](../src/machines/z80/spectrum-48k.md#using-the-laboratory)
+  or compare the result with the [reference audit](machines/zx-spectrum-48k.md).
 - [IBM PC/XT target](machines/pc-xt.md): pinned dromaios-pc audit, selected XT
   firmware and hardware, and acceptance from ROM BASIC to native floppy DOS.
 - [IBM PC/XT machine](../src/machines/8088/pc-xt.md): executable firmware map

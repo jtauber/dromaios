@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% from "execution-controls.html" import run_speed, clock_measurements %}
+{% block description %}Run Sinclair BASIC on a ZX Spectrum 48K and inspect the Z80, display and memory as you type.{% endblock %}
+{% block body_class %}laboratory-page{% endblock %}
+{% block head %}<script type="module" src="{{ calc_url(spectrum_lab_script) }}"></script>{% endblock %}
+{% block styles %}
+<link rel="stylesheet" href="{{ calc_url('assets/laboratory.css') }}">
+<link rel="stylesheet" href="{{ calc_url('assets/workspace.css') }}">
+<link rel="stylesheet" href="{{ calc_url('assets/spectrum.css') }}">
+{% endblock %}
+{% block header %}
+<header class="laboratory-header">
+  <a class="laboratory-brand" href="{{ calc_url('') }}">microcomputer.world</a>
+  <h1>ZX Spectrum 48K <span>/ Laboratory</span></h1>
+  <div id="spectrum-layout-controls" class="workspace-toolbar" role="group" aria-label="Workspace layout"></div>
+</header>
+{% endblock %}
+{% block footer %}{% endblock %}
+{% block main %}
+<main id="main" class="laboratory spectrum-laboratory" data-spectrum-laboratory>
+  <script type="application/json" data-spectrum-instructions>{{ spectrum_instructions | tojson }}</script>
+  <noscript><p>Enable JavaScript to run the Spectrum. <a href="{{ calc_url(spectrum_url) }}">Read the guide</a>.</p></noscript>
+  <div class="workspace-scroll"><div class="workspace-dock" data-workspace-root aria-label="Spectrum laboratory workspace"></div></div>
+  <div data-workspace-panels hidden>
+    <section class="lab-tool lab-tool-screen" data-workspace-panel="screen" data-panel-title="Screen" data-panel-heading="ZX Spectrum 48K" data-panel-detail="PAL" data-panel-live="true">
+      <div class="lab-panel-body">
+        <div class="lab-display-area">
+          <div class="spectrum-display">
+            <canvas width="320" height="240" data-spectrum-screen tabindex="0" aria-label="Spectrum display and keyboard" aria-describedby="spectrum-keys"></canvas>
+            <div class="spectrum-start" data-start>
+              <div class="spectrum-stripes" aria-hidden="true"></div>
+              <strong>ZX Spectrum <span>48K</span></strong>
+              <p data-start-hint>Checking for a remembered ROM…</p>
+              <button type="button" data-start-action disabled>Load ROM…</button>
+            </div>
+          </div>
+        </div>
+        <div class="lab-display-footer"><span class="basic-readout" data-screen-status></span>
+          <a href="{{ calc_url(spectrum_url) }}#using-the-laboratory" target="_blank" rel="noopener">Spectrum guide ↗</a></div>
+      </div>
+    </section>
+    <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="keyboard" data-panel-title="Keyboard">
+      <div class="spectrum-keyboard" data-keyboard role="group" aria-label="Spectrum keys"></div>
+      <div class="spectrum-try" id="spectrum-keys">
+        <code>PRINT 6*7</code>
+        <div class="spectrum-sequence"><kbd>P</kbd> <kbd>6</kbd> <kbd>Symbol Shift</kbd> + <kbd>B</kbd> <kbd>7</kbd> <kbd>Enter</kbd></div>
+      </div>
+      <p class="lab-hint">Wait for the copyright line. Click the display to type. P enters PRINT. Use * or tap Symbol Shift then B.</p>
+      <p class="basic-message" data-key-message role="status"></p>
+    </section>
+    <section class="lab-tool lab-panel-body lab-scroll lab-machine-controls" data-workspace-panel="execution" data-panel-title="Execution">
+      <div class="basic-controls" role="group" aria-label="Spectrum controls">
+        <button type="button" data-machine-run disabled>Run</button>
+        <button type="button" data-machine-pause disabled>Pause</button>
+        <button type="button" data-machine-step disabled>Step</button>
+        <button type="button" data-machine-reset disabled>Reset CPU</button>
+        <button type="button" data-machine-power disabled>Fresh power-on</button>
+      </div>
+      <p class="basic-readout" data-machine-status></p>
+      <p class="basic-message" data-machine-error role="alert"></p>
+      <div class="spectrum-clock">{{ run_speed() }}{{ clock_measurements() }}</div>
+    </section>
+    <section class="lab-tool lab-panel-body lab-scroll lab-tool-registers" data-workspace-panel="registers" data-panel-title="Registers" data-panel-heading="Zilog Z80" data-panel-live="true">
+      <div class="lab-registers"></div><div class="lab-flags"></div>
+      <p class="basic-readout" data-interrupts></p>
+    </section>
+    <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="code" data-panel-title="Disassembly" data-panel-live="true">
+      <p class="basic-readout" data-code-status></p>
+      <table class="lab-code"><thead><tr><th aria-label="Execution position"></th><th>Address</th><th>Bytes</th><th>Instruction</th></tr></thead><tbody data-code-rows></tbody></table>
+    </section>
+    <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="rom" data-panel-title="ROM" data-panel-detail="16 KiB">
+      <div class="basic-controls">
+        <input type="file" accept=".rom,.bin" data-rom-file hidden>
+        <button type="button" data-rom-load disabled>Load ROM…</button>
+        <button type="button" data-rom-forget disabled>Forget ROM</button>
+        <span class="basic-readout" data-rom-name></span>
+      </div>
+      <p data-rom-status class="basic-message" role="status"></p>
+      <p class="lab-hint">Use the original 16 KiB UK Spectrum ROM (48.rom).</p>
+    </section>
+    <section class="lab-tool lab-tool-memory" data-workspace-panel="memory" data-panel-title="Memory" data-panel-live="true">
+      <div class="lab-panel-body"><div class="lab-memory-scroll" data-memory-scroll><div class="lab-memory-space" data-memory-space><pre data-memory-output aria-label="Observed memory"></pre></div></div>
+        <div class="spectrum-addresses"><button type="button" data-address="0000">ROM</button>
+          <button type="button" data-address="4000">Bitmap</button><button type="button" data-address="5800">Attributes</button>
+          <button type="button" data-address="5C78">FRAMES</button></div>
+      </div>
+    </section>
+    <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="states" data-panel-title="Checkpoints">
+      {% include "checkpoint-controls.html" %}
+      <p class="lab-hint">Pause to save or restore. Checkpoints include the Z80, RAM, ULA, clock and pending keys. Keep the same ROM loaded.</p>
+    </section>
+  </div>
+</main>
+{% endblock %}
