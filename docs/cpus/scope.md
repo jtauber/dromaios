@@ -19,16 +19,11 @@ will be organized for learning, exploration, and reference as support develops.
   **Altair 8800** as the first historical machine. The
   [pedagogical roadmap](../pedagogy.md#pedagogical-roadmap) describes the teaching
   progression; this choice is independent of implementation order.
-- The first [working Altair with BASIC](../machines/altair-basic.md) milestone is
-  complete, including its introductory BASIC path. The
-  [Apple II Plus](../machines/apple2.md) runs ROM BASIC and read-only DOS with
-  the existing 6502. The [TRS-80 Color Computer](../machines/coco.md) has completed
-  its first untimed ROM BASIC laboratory milestone, using the existing 6809 and
-  dromaios-coco as its primary reference. The
-  [IBM PC/XT](../machines/pc-xt.md) is next, using the existing 8088 and
-  dromaios-pc as its primary reference: original-ROM startup and ROM BASIC,
-  then floppy DOS. Introduce CPU teaching comparisons when useful during
-  machine work; the order of subsequent historical machines remains open.
+- After [Altair BASIC](../machines/altair-basic.md), choose machines that
+  exercise the existing CPUs with original firmware and representative
+  software. The [machine roadmap](../../ROADMAP.md#6-broaden-the-platform)
+  records the order and acceptance milestones. Introduce CPU teaching
+  comparisons when useful during machine work.
 - Apply a **rule of three**: use evidence from three distinct architectures to
   judge generalizations, including examples that expose their differences.
 - Keep changes small and reviewable. The initial examples used minimal
@@ -82,7 +77,7 @@ they are selected.
 | Intel 8080 | 8080 | Altair 8800 |
 | MOS 6502 family | 6502, 6507, 6510, Ricoh 2A03 | Apple II, BBC Micro, Atari 2600, C64, NES |
 | Motorola 6809 | 6809 / 6809E | TRS-80 Color Computer |
-| Zilog Z80 | Z80 | ZX Spectrum |
+| Zilog Z80 | Z80 | [ZX Spectrum 48K](../machines/zx-spectrum-48k.md) |
 | Motorola 6800 | 6800 | To be selected |
 | Intel 8008 | 8008 | To be selected |
 | Sharp SM83 | SM83 | Game Boy and Game Boy Color |

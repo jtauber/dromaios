@@ -116,6 +116,9 @@ examples add polling and consuming input reads with the same devices.
 
 ## Machine definitions
 
+- [Sinclair ZX Spectrum 48K](machines/zx-spectrum-48k.md) compares the generated
+  Z80 with SkoolKit and defines acceptance for ROM BASIC, the ULA, keyboard,
+  speaker and cassette.
 - [IBM PC/XT target](machines/pc-xt.md): pinned dromaios-pc audit, selected XT
   firmware and hardware, and acceptance from ROM BASIC to native floppy DOS.
 - [IBM PC/XT machine](../src/machines/8088/pc-xt.md): executable firmware map

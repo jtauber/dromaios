@@ -244,7 +244,13 @@ cycle-level timing, full electrical behavior, or support for other peripherals.
 emulators into regular use within Dromaios. Choose one configuration and a set
 of representative software for each machine, then carry it through boot,
 loading, interaction, and repeatable use. Agree those acceptance criteria before
-implementation, using the existing emulator projects as references.
+implementation, using existing emulators and hardware documentation as references.
+
+The [Sinclair ZX Spectrum 48K](docs/machines/zx-spectrum-48k.md) is next.
+The Z80 ran the original ROM and printed 42 with an external interrupt
+schedule. First reproduce the startup screen with a declared memory map
+and ULA. Then let the machine’s own clock drive keyboard scans, sound and
+the laboratory. Save a BASIC program to tape and load it after a cold boot.
 
 The **Macintosh 128K** has met its [desktop and application milestone](docs/machines/mac-128k.md).
 The ROM boots Finder through the Sony driver. With one or two drives, the
