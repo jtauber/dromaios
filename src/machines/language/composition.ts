@@ -22,9 +22,17 @@ export interface ExternalImageDefinition {
 export interface PortBinding {
   readonly direction: "in" | "out";
   readonly port: number;
+  readonly mask?: number;
   readonly component: string;
-  readonly address: number;
+  readonly address: number | "high";
 }
+
+/** Two decoders overlap unless a line they both test must have opposite levels. */
+function portsOverlap(left: PortBinding, right: PortBinding): boolean {
+  const shared = (left.mask ?? 0xffff) & (right.mask ?? 0xffff);
+  return left.direction === right.direction && ((left.port ^ right.port) & shared) === 0;
+}
+
 export interface ComponentsDefinition {
   readonly components: readonly ComponentDefinition[];
   readonly images: readonly ImageDefinition[];
@@ -222,13 +230,22 @@ export function compositionSyntax(syntax: MachineSyntax) {
             if (direction.text !== "in" && direction.text !== "out") return fail(direction, 'Expected port direction "in" or "out"');
             const portToken = take();
             const port = readNumber(portToken, "Port", 0xffff);
-            if (ports.some(binding => binding.direction === direction.text && binding.port === port)) {
-              fail(portToken, `Duplicate ${direction.text} port ${port.toString(16).toUpperCase()}`);
+            let mask: number | undefined;
+            if (current().text === "mask") {
+              take();
+              mask = readNumber(take(), "Port mask", 0xffff);
+              if (port & ~mask) fail(portToken, "Port sets bits outside its mask");
             }
             expect("=");
             const token = name(), addressToken = take();
-            ports.push({ direction: direction.text, port, component: token.text, token, portToken, addressToken,
-              address: readNumber(addressToken, "Device address", 0xffffff) });
+            const binding: PortBinding = { direction: direction.text, port, ...(mask === undefined ? {} : { mask }),
+              component: token.text, address: addressToken.text === "high" ? "high" : readNumber(addressToken, "Device address", 0xffffff) };
+            const overlap = ports.find(other => portsOverlap(other, binding));
+            if (overlap) {
+              const issue = overlap.mask === mask ? "Duplicate" : "Overlapping";
+              fail(portToken, `${issue} ${direction.text} port ${port.toString(16).toUpperCase()}`);
+            }
+            ports.push({ ...binding, token, portToken, addressToken });
           });
           break;
         case "reset":
@@ -271,7 +288,7 @@ export function compositionSyntax(syntax: MachineSyntax) {
         }
         connection = { kind: "direct", component: direct.text };
       } else if (mapSize !== undefined) {
-        if (!["68000", "8080", "6502", "6809", "8088"].includes(cpu)) fail(declarations.get("map")!, "Mapped memory currently requires CPU 6502, 6809, 8080, 8088, or 68000");
+        if (!["68000", "8080", "6502", "6809", "8088", "z80"].includes(cpu)) fail(declarations.get("map")!, "Mapped memory currently requires CPU 6502, 6809, 8080, 8088, Z80, or 68000");
         if (cpu !== "68000" && unmapped === undefined) fail(declarations.get("map")!, `A ${cpu} map requires an explicit unmapped bus value`);
         if (mapSize !== requiredSize) fail(declarations.get("map")!, `Address-space size for ${cpu} must be ${requiredSize.toString(16).toUpperCase()}`);
         for (const validate of windows) validate();
@@ -288,19 +305,25 @@ export function compositionSyntax(syntax: MachineSyntax) {
           regions: regions.map(({ token, ...region }) => region) };
       } else return fail(current(), "Missing CPU memory connection: memory = component or map");
 
-      if (declarations.has("ports") && cpu !== "8080" && cpu !== "8088") {
-        fail(declarations.get("ports")!, "Port bindings currently require CPU 8080 or 8088");
+      if (declarations.has("ports") && cpu !== "8080" && cpu !== "8088" && cpu !== "z80") {
+        fail(declarations.get("ports")!, "Port bindings currently require CPU 8080, 8088, or Z80");
       }
       for (const binding of ports) {
         if (cpu === "8080" && binding.port > 0xff) fail(binding.portToken, "Port must be in 00–FF for CPU 8080");
+        if (cpu === "8080" && (binding.mask ?? 0) > 0xff) fail(binding.portToken, "Port mask must be in 00–FF for CPU 8080");
         const target = component(binding.token);
         const kind = target.kind;
         if (!isDeviceKind(kind)) return fail(binding.token, "Ports require a device component");
         const device = deviceModels[kind];
         const addresses: readonly number[] = binding.direction === "in" ? device.reads : device.writes;
         if (!addresses.length) fail(binding.token, `${binding.direction} ports require a ${binding.direction === "in" ? "readable" : "writable"} device`);
-        if (binding.address >= size(target)) fail(binding.addressToken, `Device address exceeds component ${binding.component}`);
-        if (!addresses.includes(binding.address)) fail(binding.addressToken, `Device register does not support ${binding.direction}`);
+        if (binding.address === "high") {
+          if (cpu === "8080") fail(binding.addressToken, "High byte requires a 16-bit port");
+          if (addresses.length !== 256) fail(binding.addressToken, "High byte requires all 256 device registers in this direction");
+        } else {
+          if (binding.address >= size(target)) fail(binding.addressToken, `Device address exceeds component ${binding.component}`);
+          if (!addresses.includes(binding.address)) fail(binding.addressToken, `Device register does not support ${binding.direction}`);
+        }
       }
       if (resets.has("reset-devices") && cpu !== "68000") fail(declarations.get("reset-devices")!, "reset-devices currently requires CPU 68000");
       for (const [kind, targets] of resets) {
@@ -314,7 +337,7 @@ export function compositionSyntax(syntax: MachineSyntax) {
         ...definition, connection,
         ...(declarations.has("clock") ? { clock: { source: clockSource, ...(hertz === undefined ? {} : { hertz }),
           ...(clockDevices.length ? { devices: clockDevices.map(token => token.text) } : {}) } } : {}),
-        ...(declarations.has("ports") ? { ports: ports.map(({ direction, port, component, address }) => ({ direction, port, component, address })) } : {}),
+        ...(declarations.has("ports") ? { ports: ports.map(({ token, portToken, addressToken, ...binding }) => binding) } : {}),
         ...(unmappedPorts === undefined ? {} : { unmappedPorts }),
         ...(resets.has("reset") ? { reset: resets.get("reset")!.map(token => token.text) } : {}),
         ...(resets.has("reset-devices") ? { resetDevices: resets.get("reset-devices")!.map(token => token.text) } : {}),

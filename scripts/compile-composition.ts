@@ -89,24 +89,28 @@ export function compileComposition(machine: ComposedMachineDefinition | Componen
 
     if (machine.ports !== undefined) {
       const unmapped = machine.unmappedPorts;
-      if (unmapped !== undefined) imports.push(`import { checkUnsigned } from "${path("validation")}";`);
+      const checkPorts = unmapped !== undefined || machine.ports.some(binding => binding.mask !== undefined);
+      if (checkPorts) imports.push(`import { checkUnsigned } from "${path("validation")}";`);
       body.push("const ports: BytePorts = {");
       for (const direction of ["in", "out"] as const) {
         body.push(direction === "in" ? "  readPort: port => {" : "  writePort: (port, value) => {");
-        if (unmapped !== undefined) {
-          body.push(`    checkUnsigned("Port", port, ${machine.cpu === "8088" ? "0xffff" : "0xff"});`);
+        if (checkPorts) {
+          body.push(`    checkUnsigned("Port", port, ${machine.cpu === "8080" ? "0xff" : "0xffff"});`);
           if (direction === "out") body.push('    checkUnsigned("Port byte", value, 0xff);');
         }
-        body.push("    switch (port) {");
+        const cases: string[] = [];
         for (const binding of machine.ports.filter(binding => binding.direction === direction)) {
           const kind = machine.components.find(component => component.name === binding.component)!.kind;
           const separate = isDeviceKind(kind) && "separatePorts" in deviceModels[kind];
-          const call = `${part(binding.component)}.${direction === "in" ? "read" : "write"}${separate ? "Port" : ""}(${binding.address}${direction === "out" ? ", value" : ""})`;
-          body.push(`      case ${binding.port}: return ${call};`);
+          const address = binding.address === "high" ? "port >>> 8" : binding.address;
+          const call = `${part(binding.component)}.${direction === "in" ? "read" : "write"}${separate ? "Port" : ""}(${address}${direction === "out" ? ", value" : ""})`;
+          if (binding.mask === undefined) cases.push(`      case ${binding.port}: return ${call};`);
+          else body.push(`    if ((port & ${binding.mask}) === ${binding.port}) return ${call};`);
         }
+        if (cases.length) body.push("    switch (port) {", ...cases, "    }");
         body.push(unmapped === undefined
-          ? `      default: throw new Error("Unconnected ${direction === "in" ? "input" : "output"} port " + port + ".");`
-          : `      default: return${direction === "in" ? ` ${unmapped}` : ""};`, "    }", "  },");
+          ? `    throw new Error("Unconnected ${direction === "in" ? "input" : "output"} port " + port + ".");`
+          : `    return${direction === "in" ? ` ${unmapped}` : ""};`, "  },");
       }
       body.push("};");
     }

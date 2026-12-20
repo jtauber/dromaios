@@ -1,6 +1,6 @@
 [
   "cpu" "memory" "end" "components" "map" "image"
-  "ports" "in" "out" "reset" "reset-devices" "unmapped" "external" "sha256" "clock" "board"
+  "ports" "in" "out" "mask" "high" "reset" "reset-devices" "unmapped" "external" "sha256" "clock" "board"
   "window" "read" "write" "discard" "offset" "mirror" "stride" "when" "and"
 ] @keyword
 (ram_declaration "ram" @keyword)

@@ -9,7 +9,7 @@
   </aside>
   <div class="chapter-main">
     <header class="chapter-header"><p class="eyebrow">Historical machine · {{ processor }}</p><h1>{{ title }}</h1>
-      <p><a class="button button-primary" href="{{ calc_url(lab_url) }}">Open the {{ short_name }} laboratory →</a></p>
+      {% if lab_url %}<p><a class="button button-primary" href="{{ calc_url(lab_url) }}">Open the {{ short_name }} laboratory →</a></p>{% endif %}
       <p class="chapter-source"><a href="{{ source_url }}">Executable source ↗</a></p>
     </header>
     <article class="chapter-prose" aria-label="{{ short_name }} guide">{{ content }}</article>

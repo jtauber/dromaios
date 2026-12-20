@@ -9,8 +9,7 @@ Apple II, Macintosh, IBM PC, and microcomputer tutorial projects. Each machine
 will be built primarily by configuring and connecting reusable components.
 The eventual aim is for this platform to replace the separate emulators.
 
-The [ZX Spectrum 48K](docs/machines/zx-spectrum-48k.md) is the next machine
-target. The intended scope also includes the BBC Micro. See
+The intended scope also includes the BBC Micro. See
 [CPU and machine scope](docs/cpus/scope.md#intended-eventual-scope) for the
 full target list and selected software targets.
 
@@ -116,6 +115,10 @@ boots into Finder with one or two 400 KiB drives. Draw in MacPaint, paste the
 picture into MacWrite and reopen the saved letter after booting the exported
 disk. Follow the [picture](src/machines/68000/mac-128k.md#copying-a-picture-from-macpaint-to-macwrite)
 through the clipboard, RAM and the document on disk.
+
+The [ZX Spectrum 48K](src/machines/z80/spectrum-48k.md) boots the original
+Sinclair ROM headlessly. Its first screen matches the [reference](docs/machines/zx-spectrum-48k.md)
+down to every dot. Clock-driven keyboard scanning is the next step.
 
 All eight documented instruction sets now use shared definitions that generate
 execution and explanations. [CPU implementation coverage](docs/cpus/coverage.md)

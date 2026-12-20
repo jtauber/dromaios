@@ -230,7 +230,7 @@ component at two disjoint addresses explicitly aliases the same instance.
 Unmapped accesses and ROM writes follow the [memory-map contract](memory-map.md).
 Mapping a device preserves its read/write side effects.
 
-The 8080, 6502, 6809, and 8088 also accept maps, but require an explicit unanswered-bus value:
+The 8080, 6502, 6809, Z80 and 8088 also accept maps and require an explicit unanswered-bus value.
 
 ```text
 map 10000 {
@@ -293,10 +293,10 @@ closures, with no runtime parser or rule interpreter.
 
 ### Ports and reset
 
-The optional `ports` block connects 8080 or 8088 byte-wide transfers. `in` entries
-require readable device registers; `out` entries require writable registers.
+The optional `ports` block connects 8080, Z80 or 8088 byte-wide transfers. `in` entries
+require readable device registers and `out` entries require writable registers.
 Generated device chapters supply these capabilities to the parser. Port
-numbers are `00`–`FF` on the 8080 and `0000`–`FFFF` on the 8088; local addresses
+numbers are `00`–`FF` on the 8080 and `0000`–`FFFF` on the Z80 and 8088. Local addresses
 must fit the device. Each direction may
 bind a port once, independently of the other direction. Unconnected accesses
 throw a host error before touching a device. Omitting `ports` retains the CPU's
@@ -310,6 +310,26 @@ The [XT keyboard example](../../src/machines/8088/xt-keyboard.md) uses the
 8088 connection. Word IN/OUT instructions remain two byte transfers performed
 by the CPU, including wrap from port `FFFF` to `0000`; a binding is always to
 a byte device register.
+
+By default the port number must match exactly. A `mask` selects which
+address lines a device decodes. The [Spectrum](../../src/machines/z80/spectrum-48k.md#why-port-fe-has-so-many-names)
+tests just the low bit.
+
+```text
+ports {
+    in  0000 mask 0001 = ula high
+    out 0000 mask 0001 = ula 00
+    unmapped = FF
+}
+```
+
+A binding matches when `(port & mask)` equals the declared number. Both
+values must fit the CPU's port width. The number must be zero outside the
+mask. Any overlap in the same direction is an error, even between a masked
+and an exact binding. On a 16-bit port, `high` passes A8–A15 as the local
+device address. The device must support all 256 addresses for that direction.
+Here an input at `$DFFE` reads local address `$DF`, while an output at
+`$07FE` writes local address zero.
 
 Reset wiring is explicit and optional:
 
@@ -468,7 +488,7 @@ lesson.machine:3:6: Memory block extends beyond address FFFF
 ## Scope and future extensions
 
 This version describes named components with an optional CPU, RAM/ROM images,
-6502/6809/8080/8088/68000 memory maps with conditional windows, 8080/8088 byte ports,
+6502/6809/8080/Z80/8088/68000 memory maps with conditional windows, 8080/Z80/8088 byte ports,
 chapter-defined devices, explicit reset wiring, and a CPU instruction clock with
 explicit device recipients. Interrupt wiring, independent device clocks, event
 scheduling, and scripted host input are not currently expressed. The

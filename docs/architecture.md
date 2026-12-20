@@ -116,9 +116,11 @@ and write destinations through pure device views. The generator emits direct
 closures; device chapters own the selection latches and storage remains in
 named RAM/ROM components. Addressed device bindings let a chapter decode local
 address bits once instead of listing a separate source for each switch alias.
-Its `.machine` definition names the components, loads local byte images, and
-declares their map. The same language supports the 8080's directional byte-port
-connections and explicit machine reset and 68000 device-reset lists. Host output
+The 8080, Z80 and 8088 have directional byte-port connections. A
+[port mask](machines/language.md#ports-and-reset) lets a device respond to
+aliases. The [Spectrum](../src/machines/z80/spectrum-48k.md) selects the ULA
+on every even port and passes the upper address lines to its keyboard inputs.
+The language also supports explicit machine reset and 68000 device-reset lists. Host output
 callbacks are named factory arguments; input offers and execution remain host
 operations. More elaborate devices and interrupt wiring should follow the same
 literate, declarative direction, with shared TypeScript support where needed.

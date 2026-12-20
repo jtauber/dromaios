@@ -76,8 +76,9 @@ module.exports = grammar({
     digest: _ => /[0-9a-fA-F]{64}/,
     ports_block: $ => seq('ports', '{', repeat(choice($.port_binding, $.unmapped_value)), '}'),
     port_binding: $ => seq(
-      field('direction', choice('in', 'out')), field('port', $.number), '=',
-      $.component_name, field('address', $.number),
+      field('direction', choice('in', 'out')), field('port', $.number),
+      optional(seq('mask', field('mask', $.number))), '=',
+      $.component_name, field('address', choice($.number, 'high')),
     ),
     reset_block: $ => seq(choice('reset', 'reset-devices'), '{', repeat($.component_name), '}'),
     clock_declaration: $ => seq('clock', choice('cpu', 'board'), optional(seq($.frequency, $.frequency_unit)), optional(seq('{', repeat($.component_name), '}'))),

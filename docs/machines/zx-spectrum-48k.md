@@ -8,7 +8,9 @@ should work headlessly and in the laboratory.
 **Audit result.** The existing Dromaios [Z80](../../src/components/cpus/specifications/z80.md)
 ran the ROM and printed 42 in a temporary test harness. An independent
 simulator supplied the interrupt schedule. The cassette round trip ran in
-that simulator alone. The Spectrum board, ULA and laboratory remain to be built.
+that simulator alone. The [executable Spectrum chapter](../../src/machines/z80/spectrum-48k.md)
+now reproduces the first screen on the native board. The clock, laboratory
+and cassette path remain ahead.
 
 ## Selected hardware and references
 
@@ -36,8 +38,8 @@ expansion interfaces out of this first configuration.
 The audit used the 16,384-byte `skoolkit/resources/48.rom` from that
 release. Its SHA-256 is
 `d55daa439b673b0e3f5897f99ac37ecb45f974d1862b4dadb85dec34af99cb42`.
-Keep it locally as `media/spectrum/48.rom`. The future chapter should
-declare it as an [external image](../../src/machines/rom-image.ts).
+Keep it locally as `media/spectrum/48.rom`. The chapter
+declares it as an [external image](../../src/machines/rom-image.ts).
 Reject truncation and a single changed byte before power-on. Keep the
 ROM out of Git, the published site and saved machine state.
 
@@ -70,7 +72,7 @@ Run one instruction or block iteration at a time with loop acceleration
 off. After each step offer INT when elapsed T-states modulo 69,888 is
 less than 32. Count accepted interrupts from 1. At entry to `$0038` change
 the held keys according to the table, releasing all switches between groups.
-The [keyboard circuit](#2-run-basic-on-the-machines-own-clock) below
+The [keyboard circuit](../../src/machines/z80/spectrum-48k.md#reading-the-keyboard)
 describes the port values used in both simulations.
 
 | IRQs with key down | Key or chord | Read at `$0296` | Meaning |
@@ -143,39 +145,32 @@ The data had already arrived in RAM when the check failed.
 
 ### 1. Boot the ROM and inspect the first screen
 
-The [composition parser](../../src/machines/language/composition.ts)
-accepted direct Z80 RAM but rejected separate probes for `map`, `ports`
-and `clock cpu 3.5 MHz`. The [generator](../../scripts/compile-composition.ts)
-uses exact port matches and gives only the 8088 a 16-bit range check.
-The [Z80 port interface](../../src/components/cpus/specifications/z80.md#port-input-and-output)
-already passes the full address. Preserve that address through the binding.
+The [machine and ULA](../../src/machines/z80/spectrum-48k.md) now pass
+the interrupt-free control run. To include the original ROM in the
+[Spectrum tests](../../tests/machines/z80/spectrum-48k.test.ts), run
+`SPECTRUM_ROM=media/spectrum/48.rom npm test -- z80`. Without the local
+image the wiring, reset, keyboard matrix and [display](../../src/machines/z80/spectrum/display.ts)
+checks still run.
 
-Start with a [literate machine](definitions.md) mapping ROM at
-`$0000–$3FFF` and RAM at `$4000–$FFFF`. Verify writes on both sides of
-the boundary and at `$FFFF`. A write to `$3FFF` leaves ROM unchanged.
-Decode **every even port** at the ULA, including `$07FE` and an alias
-such as `$0700`. Odd ports initially read
-`$FF` and ignore writes. The output latch holds border bits 0–2, MIC
-bit 3 and speaker bit 4. Keep these rules in a [device chapter](../devices/literate-specifications.md).
-Reproduce the interrupt-free control run. Confirm a CPU reset preserves
-RAM and a fresh power-on restores the initial machine.
+With interrupts disconnected in both machines, SkoolKit’s `Simulator`
+and Dromaios followed the same 654,765 instruction addresses from reset
+to the first visit to `$15D4`. All 48 KiB of RAM agreed at that point.
 
-Use the same physical RAM for CPU and display. For a dot `(x,y)` measured
-from the top left of the 256 × 192 picture, let `column = x >> 3`.
+The 6,912 display bytes also matched both SkoolKit captures at IRQ 20.
+Decode each capture with SkoolKit 10.0's
+`scr_udgs(snapshot, 0, 0, 32, 24)`. Walk the eight scan lines in each
+character row, expanding the 32 bytes on each line from bit 7 to bit 0.
+Every attribute is `$38`. Write one byte per dot, 0 for ink and 7 for
+paper. The 49,152-byte picture has **307 black dots** and SHA-256
+`bca0c2ddb0f3a6f1f6b0a76660d06ce8f67e8e85622a6d211e217e4870aa90df`.
+All dots matched. The test also checks the bottom line independently
+against the ROM glyphs for `© 1982 Sinclair Research Ltd` and four spaces.
 
-```text
-bitmap    = $4000 + ((y & $C0) << 5) + ((y & 7) << 8) + ((y & $38) << 2) + column
-bit       = 7 - (x & 7)
-attribute = $5800 + 32 * (y >> 3) + column
-```
-
-Check the first bytes of rows 0, 1, 8 and 64 at `$4000`, `$4100`,
-`$4020` and `$4800`. The last dot uses `$57FF` bit 0 and `$5AFF`.
-Set `$4000 = $80` and `$5800 = $CA`. Expect bright red at (0,0) and
-bright blue at (1,0). The [attribute][colour] selects FLASH with bit 7
-and BRIGHT with bit 6.
-With the clock running, FLASH swaps ink and paper after 16 frames and
-swaps them back after 32, leaving both RAM bytes untouched.
+The [port bindings](language.md#ports-and-reset) decode all even addresses
+and carry A8–A15 through to the input. The tests exercise every port,
+the ROM/RAM boundary, `$FFFF`, reset, checkpoint restoration, scan line
+interleave and [colour attributes][colour]. FLASH takes a supplied
+frame number until the board has its own clock.
 
 ### 2. Run BASIC on the machine’s own clock
 

@@ -56,9 +56,9 @@ class MachineLexer(RegexLexer):
     ]}
 
 
-# CPU, machine, and Sauvignon fences in the chapters are top-level fenced blocks. Other
+# CPU, device, machine, and Sauvignon fences in the chapters are top-level fenced blocks. Other
 # languages go through Python-Markdown's ordinary fenced-code extension.
-FENCE = re.compile(r"^```(cpu|machine|sauvignon) *\n(.*?)^``` *$", re.M | re.S)
+FENCE = re.compile(r"^```(cpu|device|machine|sauvignon) *\n(.*?)^``` *$", re.M | re.S)
 
 
 class ChapterFences(Preprocessor):
@@ -69,8 +69,8 @@ class ChapterFences(Preprocessor):
     def run(self, lines):
         def render(match):
             language, source = match.groups()
-            if language in ("cpu", "machine"):
-                lexer = CpuLexer if language == "cpu" else MachineLexer
+            if language in ("cpu", "device", "machine"):
+                lexer = MachineLexer if language == "machine" else CpuLexer
                 code = highlight(source, lexer(stripnl=False, ensurenl=False), HtmlFormatter(nowrap=True))
                 block = f'<div class="code-block"><pre tabindex="0"><code class="language-{language}">{code}</code></pre></div>'
             else:

@@ -1,0 +1,252 @@
+# Sinclair ZX Spectrum 48K
+
+Look at the bottom of the screen just after power-on. The little copyright
+sign in **© 1982 Sinclair Research Ltd** is eight dots wide. The Z80 has
+copied its shape from the ROM into RAM. To see the sign, we need to follow
+two paths through the same memory, one for writing the dots and one for
+turning them into a picture.
+
+## The board at power-on
+
+The UK 48K Spectrum fits all its memory into the Z80's 16-bit address
+space. The bottom 16 KiB hold Sinclair's ROM, including BASIC and the
+character shapes. The next 16 KiB are shared with the uncommitted logic
+array (ULA). The remaining 32 KiB take the machine to its full 48 KiB of
+RAM. The [service manual][service] describes the two groups of RAM chips.
+They form one continuous region in this model.
+
+| CPU address | Contents |
+| --- | --- |
+| `$0000–$3FFF` | Read-only firmware, with the reset entry at `$0000` |
+| `$4000–$57FF` | 6,144 bytes of dots |
+| `$5800–$5AFF` | 768 colour attributes |
+| `$5B00–$FFFF` | Remaining RAM, including the system variables, BASIC program and stack |
+
+```machine
+components {
+    firmware = rom 4000
+    ram = ram C000
+    ula = spectrum-ula
+}
+
+image firmware external sha256 d55daa439b673b0e3f5897f99ac37ecb45f974d1862b4dadb85dec34af99cb42
+
+map 10000 {
+    0000 = firmware
+    4000 = ram
+    unmapped = FF
+}
+```
+
+Construction starts with zeroed RAM, both register banks clear, interrupts
+disabled and no keys held. These are repeatable starting conditions for
+the model. The real ROM tests RAM for itself. Resetting the CPU leaves
+the RAM and ULA alone. Construct a fresh machine for another power-on.
+Only the identity of the external ROM travels with a checkpoint.
+
+```machine
+cpu z80 {
+    A = 00  B = 00  C = 00  D = 00  E = 00  H = 00  L = 00
+    flags { S = 0  Z = 0  H = 0  PV = 0  N = 0  C = 0 }
+    alternate {
+        A = 00  B = 00  C = 00  D = 00  E = 00  H = 00  L = 00
+        flags { S = 0  Z = 0  H = 0  PV = 0  N = 0  C = 0 }
+    }
+    IX = 0000  IY = 0000  PC = 0000  SP = 0000
+    I = 00  R = 00  IM = 0
+    interruptDeferred = false  nmiDeferred = false
+    iff1 = false  iff2 = false  halted = false
+}
+
+reset { cpu }
+```
+
+## Why port FE has so many names
+
+The seventh instruction of the boot is `OUT ($FE),A`. With 7 in A, the Z80
+places `$07FE` on its address lines and `$07` on its data lines. The ULA
+only checks that A0 is low. Writing to `$0700` has the same effect. On a
+read, the upper eight address lines also select keyboard switches.
+
+```machine
+ports {
+    in  0000 mask 0001 = ula high
+    out 0000 mask 0001 = ula 00
+    unmapped = FF
+}
+```
+
+An even port selects the same five output bits whatever the high byte.
+The bottom three are blue, red and green in order from bit 0, so 7 gives
+us a white border. Bits 3 and 4 drive MIC and the speaker. We expose the
+levels here. Generating sound and recording a tape require a clock.
+
+```device
+device "spectrum-ula"
+
+state {
+  register OUTPUT: 8
+  array KEYS: 8[8]
+}
+
+action powerOn "Clear the latch and release every switch" {
+  OUTPUT <- u8(0)
+  KEYS[] <- u8(0)
+}
+
+source validState "Only five output bits are connected" : flag {
+  value = register OUTPUT
+  return lessThan(value, u8($20), unsigned)
+}
+
+source writeOutput "Latch border, MIC and speaker together" (value: 8): flag {
+  OUTPUT <- and(value, u8($1F))
+  return 1
+}
+
+source border "The steady border colour" : 8 {
+  value = register OUTPUT
+  return and(value, u8(7))
+}
+
+source mic "Cassette output level" : flag {
+  value = register OUTPUT
+  return bit(value, 3)
+}
+
+source speaker "Speaker drive level" : flag {
+  value = register OUTPUT
+  return bit(value, 4)
+}
+```
+
+## Reading the keyboard
+
+Each zero in the high byte selects one half-row of five keys. A pressed
+switch pulls its column low. For example, P and Symbol Shift are on
+different half-rows. Reading `$5FFE` selects both. Holding both keys pulls
+D0 and D1 low together. With the white border value still latched, the
+result is `$BC` instead of `$BF`.
+
+The input to each half-row is a mask of pressed switches, with D0–D4
+connected. Rows 0–7 correspond to A8–A15. Bits 5 and 7 of the result read
+high. With no cassette connected we approximate the settled Issue 3 EAR
+input on bit 6 from output bit 4, as described in the
+[48K technical reference][hardware].
+
+```device
+action setKeys "Supply the pressed switches on one half-row" (row: 3, pressed: 8) {
+  KEYS[row] <- pressed
+}
+
+source columns "Unselected rows leave all columns high" (row: 3, unselected: flag): 8 {
+  keys = array KEYS[row]
+  return select(unselected, u8($1F), xor(and(keys, u8($1F)), u8($1F)))
+}
+
+source readInput "Combine the selected rows with EAR and the two high bits" (rows: 8): 8 {
+  a8 = source columns(u3(0), bit(rows, 0))
+  a9 = source columns(u3(1), bit(rows, 1))
+  a10 = source columns(u3(2), bit(rows, 2))
+  a11 = source columns(u3(3), bit(rows, 3))
+  a12 = source columns(u3(4), bit(rows, 4))
+  a13 = source columns(u3(5), bit(rows, 5))
+  a14 = source columns(u3(6), bit(rows, 6))
+  a15 = source columns(u3(7), bit(rows, 7))
+  left = and(and(a8, a9), and(a10, a11))
+  right = and(and(a12, a13), and(a14, a15))
+  ear = source speaker()
+  return or(and(left, right), select(ear, u8($E0), u8($A0)))
+}
+```
+
+## Finding a row of dots
+
+The picture has 192 scan lines of 256 dots each. The ULA reads 32 bytes
+per line, leftmost dot first in bit 7. Divide the picture into thirds
+of 64 lines each. Within a third, memory holds the first scan line of
+each character row, then the second scan line of each, and so on.
+
+| Scan line | First byte | What begins here |
+| --- | --- | --- |
+| 0 | `$4000` | Top of the first character row |
+| 1 | `$4100` | Second line of the same characters |
+| 8 | `$4020` | Top of the next character row |
+| 64 | `$4800` | Start of the middle third |
+| 184 | `$50E0` | Top of the copyright sign |
+
+The following views give offsets into physical RAM, whose first byte
+appears at `$4000` on the CPU bus. Each of the 32 columns of an eight-line
+character row shares a single attribute down those eight lines. The
+attributes follow the bitmap in ordinary left-to-right, top-to-bottom order.
+
+```device
+source bitmapRow "Interleave the three parts of the scan line number" (y: 8): 16 {
+  third = shiftBits(extend(and(y, u8($C0)), 16), left, 5)
+  line = shiftBits(extend(and(y, u8($07)), 16), left, 8)
+  row = shiftBits(extend(and(y, u8($38)), 16), left, 2)
+  return or(third, or(line, row))
+}
+
+source attributeRow "Each group of eight lines shares 32 attributes" (y: 8): 16 {
+  row = extend(shiftBits(y, right, 3), 16)
+  return add(u16($1800), shiftBits(row, left, 5))
+}
+```
+
+## Ink, paper and flashing colours
+
+A set bit normally selects ink, a clear bit paper. Bits 0–2 of the
+attribute specify ink and bits 3–5 specify paper in the same colour
+order as the border. BRIGHT (bit 6) affects both. Black has only one
+intensity. The returned palette index uses bit 3 for bright colours.
+
+FLASH (bit 7) exchanges ink and paper every 16 frames. Try `$80` at
+`$4000` and `$CA` at `$5800`. The top left dot is bright red and its
+neighbour bright blue. At frame 16 they trade places without either
+byte changing. At frame 32 the original colours return.
+
+```device
+source colour "Select ink or paper and apply the shared brightness" (attribute: 8, dot: flag, frame: 32): 8 {
+  flash: flag = and(bit(attribute, 7), bit(frame, 4))
+  ink = and(attribute, u8(7))
+  paper = and(shiftBits(attribute, right, 3), u8(7))
+  base = select(xor(dot, flash), ink, paper)
+  bright: flag = and(bit(attribute, 6), not(zero(base)))
+  return select(bright, or(base, u8(8)), base)
+}
+
+interface SpectrumUla {
+  size 256
+  initialize powerOn
+  reset powerOn
+  validate validState
+  read * readInput
+  write 0 writeOutput
+  input setKeys
+  view border
+  view mic
+  view speaker
+  view bitmapRow
+  view attributeRow
+  view colour
+}
+```
+
+## The first screen
+
+Watch the ROM write `$02` to `$FFFF` at `$11DC` as it tests the top of
+memory. By the first visit to `$15D4` it has set RAMTOP to `$FF57` and
+drawn the copyright line. Look at `$50E0`, then `$51E0`, through `$57E0`.
+These eight bytes are the shape of the copyright sign from `$3FF8–$3FFF`
+in ROM. Its attribute at `$5AE0` is `$38`, black ink on white paper.
+
+This first model renders the active picture from a snapshot of RAM and
+reports the border colour separately. The caller supplies the frame
+number for FLASH. Execution currently runs without video interrupts,
+contention, floating bus reads or mid-line changes. In particular, the
+ROM sets up interrupt mode 1 but needs the periodic interrupt to start
+scanning the keys.
+
+[service]: https://oldcrap.org/wp-content/uploads/2023/04/sinclair-zx-spectrum-service-manual.pdf
+[hardware]: https://worldofspectrum.org/faq/reference/48kreference.htm

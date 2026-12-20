@@ -5,7 +5,8 @@ the processor models and executable specifications; it is credited alongside
 the site’s other tools, Ryland and Sauvignon.
 
 Ryland builds the home page, the lesson index, the introductory lessons, one
-guide per processor, and the Altair, Apple II Plus, Color Computer, IBM PC/XT and Macintosh 128K machine
+guide per processor, and the Altair, Apple II Plus, Color Computer, IBM PC/XT,
+Macintosh 128K and [ZX Spectrum 48K](../src/machines/z80/spectrum-48k.md) machine
 guides from executable specifications. Sauvignon renders both
 architecture diagrams and state maps
 derived from the CPU compiler. Pages use ordinary HTML, CSS, and SVG, with

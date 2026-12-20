@@ -9,6 +9,12 @@ export function generateDevice(chapter: DeviceChapter, stem: string, origin = `.
   const state = JSON.stringify(Object.fromEntries(Object.entries(model.state).map(([name, field]) =>
     [name, field.kind === "array" ? Array<number>(field.length).fill(0) : field.kind === "unsigned" ? 0 : false])));
   const read = (source: string, argument = "") => `this.#sources[${JSON.stringify(source)}](${argument})`;
+  // A wildcard binds every address to the same reader. Pass the address once.
+  const reader = api.reads.get(0);
+  const readBody = reader?.addressed ? `return ${read(reader.source, "address")};` : `switch (address) {
+${[...api.reads].map(([address, { source }]) => `      case ${address}: return ${read(source)};`).join("\n")}
+      default: ${api.reads.size === api.size ? 'throw new RangeError("Invalid device address.");' : 'return "bus-error";'}
+    }`;
   const lifecycle = (action: string) => `instructions[${JSON.stringify(action)}](this.#state)`;
   const methods = [...api.views, ...api.inputs].map(name => {
     const view = api.views.includes(name);
@@ -75,10 +81,7 @@ ${api.reads.size && api.reads.size < api.size ? `  read(address: ${[...api.reads
   read(address: number): number | "bus-error";
 ` : ""}  read(address: number): number${api.reads.size === api.size ? "" : ' | "bus-error"'} {
     checkUnsigned("Device address", address, ${api.size - 1});
-    switch (address) {
-${[...api.reads].map(([address, { source, addressed }]) => `      case ${address}: return ${read(source, addressed ? String(address) : "")};`).join("\n")}
-      default: ${api.reads.size === api.size ? 'throw new RangeError("Invalid device address.");' : 'return "bus-error";'}
-    }
+    ${readBody}
   }
 
   write(address: number, value: number): void${api.writes.size === api.size ? "" : ' | "bus-error"'} {

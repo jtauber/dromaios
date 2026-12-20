@@ -206,6 +206,33 @@ test("wiring checks targets, CPU support, full component bounds, and overlapping
   ] as const) assert.throws(() => parseMachine(source), message, source);
 });
 
+test("masked port decoders must be disjoint within each direction", () => {
+  const ports = (bindings: string) => parseMachine(`${direct}\nports { ${bindings} }`);
+  assert.doesNotThrow(() => ports("in 00 mask 01=input 0 in 01 mask 01=input 1 out 00 mask 00=output 0"));
+  for (const bindings of [
+    "in 00 mask 01=input 0 in FE=input 1",
+    "in FE=input 1 in 00 mask 01=input 0",
+    "in 00 mask 01=input 0 in 80 mask 80=input 1",
+  ]) assert.throws(() => ports(bindings), /Overlapping in port/);
+  assert.throws(() => ports("out FE mask 01=output 0"), /outside its mask/);
+  assert.throws(() => ports("in 00 mask 100=input 0"), /Port mask must be/);
+  assert.throws(() => ports("in 00=input high"), /requires a 16-bit port/);
+});
+
+test("the Spectrum map keeps the Z80's full port address and routes its high byte only on reads", () => {
+  const file = "src/machines/z80/spectrum-48k.md";
+  const source = machineChapterSource(readFileSync(file, "utf8"), file);
+  const machine = parseMachine(source);
+  assert.ok("components" in machine);
+  assert.deepEqual(machine.ports, [
+    { direction: "in", port: 0, mask: 1, component: "ula", address: "high" },
+    { direction: "out", port: 0, mask: 1, component: "ula", address: 0 },
+  ]);
+  assert.throws(() => parseMachine(source.replace("ula 00", "ula high")), /requires all 256/);
+  assert.throws(() => parseMachine(source.replace("unmapped = FF", "")), /map requires an explicit/);
+  assert.throws(() => parseMachine(source.replace("map 10000", "map 20000")), /Address-space size for z80/);
+});
+
 test("8080 maps and ports declare unanswered bus values without changing the 68000 fault policy", () => {
   const source = direct.replace("ram 10000", "ram 1000")
     .replace("memory=ram", "map 10000 { 0000=ram unmapped=FF }") + "\nports { unmapped=5A in 00=input 0 }";

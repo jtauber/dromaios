@@ -13,7 +13,7 @@ from markdown import Markdown
 from check import check_site
 from diagrams import state_diagram
 from rendering import CHAPTERS, REPOSITORY, ChapterRendering, chapter_link, github_slug
-from machines import ALTAIR, APPLE2, COCO, MAC128K, MACHINES, mac_file_traps, mac_lab_stops, mac_toolbox_traps, media_record, rom_container_record
+from machines import ALTAIR, APPLE2, COCO, MAC128K, SPECTRUM, MACHINES, mac_file_traps, mac_lab_stops, mac_toolbox_traps, media_record, rom_container_record
 from lessons import BASIC_LESSONS
 from lesson_rendering import basic_lesson_catalogue, lesson_markdown
 from apple2_rom import APPLE2_ROM, rom_annotations, explorer_catalogue, dos_walkthroughs
@@ -531,6 +531,19 @@ class PublishingTests(unittest.TestCase):
         self.assertEqual(chapter_link("coco.md#using-the-laboratory", COCO, "/demo/"),
                          f"/demo/{MACHINES[COCO]}#using-the-laboratory")
         self.assertIn("5375b1caef9df815b781d9cd6df81ecdaddd2642b06a01adac521e40f1329751", output)
+
+    def test_spectrum_guide_preserves_board_and_ula_definitions(self):
+        source = SPECTRUM.read_text()
+        markdown = Markdown(extensions=["fenced_code", ChapterRendering(SPECTRUM, "/demo/", lambda *_: "")])
+        output = markdown.convert(source)
+        for language in ("machine", "device"):
+            blocks = re.findall(rf"^```{language}\n(.*?)^```$", source, re.M | re.S)
+            self.assertTrue(blocks)
+            self.assertEqual(CpuBlocks(output, language).blocks, blocks)
+        self.assertIn('<span class="k">mask</span>', output)
+        self.assertIn('<span class="k">device</span>', output)
+        self.assertEqual(chapter_link("spectrum-48k.md#the-first-screen", SPECTRUM, "/demo/"),
+                         f"/demo/{MACHINES[SPECTRUM]}#the-first-screen")
 
     def test_every_cpu_block_survives_highlighting_verbatim(self):
         for path in CHAPTERS.glob("*.md"):
