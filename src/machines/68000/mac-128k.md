@@ -5,6 +5,10 @@ Its 68000, ROM and 128 KiB of RAM are enough to draw the Happy Mac before a
 single block arrives from floppy disk. Follow that boot from the first vector
 fetch through the Sony driver and the System file’s startup resources to
 Finder drawing its desktop and opening System Disk when you double-click.
+From there, try [editing a Note Pad page](#saving-a-note-pad-page-across-a-fresh-boot),
+[copying a document with one drive](#copying-sample-memo-with-one-drive)
+or [drawing in MacPaint](#drawing-a-pencil-stroke-in-macpaint) and
+[pasting the picture into MacWrite](#copying-a-picture-from-macpaint-to-macwrite).
 
 ## Using the laboratory
 
@@ -2770,7 +2774,7 @@ into a letter, MacPaint has to leave behind something MacWrite can draw after
 MacPaint quits. The disk’s **Clipboard File** carries a QuickDraw picture
 between them.
 
-1. Insert the writable disk exported in [Pencil Test](#drawing-a-pencil-stroke-in-macpaint),
+1. Insert the writable disk exported in [Pencil Test](#saving-and-reopening-pencil-test),
    choose **Fresh power-on** and **Run**, then double-click **Pencil Test** at
    (301,87). In MacPaint choose the dotted rectangular selection tool at (55,39).
    Drag from (136,104) to (168,120) to enclose the stroke in a 33 × 17 rectangle.
@@ -2851,6 +2855,30 @@ During Quit, MacWrite calls `_PutScrap` at `$006A70` for `TEXT` and at
 total to 80 bytes. Follow either payload into Finder’s RAM, or inspect
 `Clipboard File` on disk at the corresponding offset.
 
+## What this machine models
+
+The ROM and applications run on the 68000. The laboratory can explain a
+trap or decode a disk directory while the machine is paused. The guest
+still dispatches the trap, manages the heap and transfers the disk bytes.
+Three boundaries matter when comparing a run with hardware.
+
+- **Time and display.** The [raster](#one-raster-for-display-sound-and-vertical-blank)
+  keeps sound and vertical blank in step. The [board](mac-128k/board.ts)
+  charges one VIA E period per CPU boundary regardless of instruction.
+  The screen shows the currently selected RAM page. A clock measurement
+  can reproduce a run, but cannot predict instruction timing, video bus
+  contention or the effects of changing pages partway through a scan.
+- **Disks.** The [Sony drive](../../components/devices/specifications/sony-400k.md#what-the-head-reads)
+  supplies encoded bytes as the driver reads them. It approximates spindle
+  response and omits bit-cell timing and track formatting. A checkpoint
+  retains tags and a pending write. A raw export keeps only committed
+  512-byte sector payloads.
+- **Other ports.** The [SCC](../../components/devices/specifications/mac-scc.md)
+  handles mouse motion. Serial data transfer, the real-time clock and
+  [VIA](../../components/devices/specifications/mac-via.md) Timer 1 sound
+  remain outside this profile. The keyboard exchanges command and reply
+  bytes without reproducing individual signal edges.
+
 ## Reproducing the boot
 
 Run the [boot acceptance](../../../tests/machines/68000/mac-128k.test.ts)
@@ -2858,8 +2886,16 @@ and the [System Disk startup acceptance](../../../tests/machines/68000/mac-128k-
 with the locally supplied ROM and disk:
 
 ```sh
-MAC128_ROM=media/mac-128k/mac128.rom MAC128_DISK=media/mac-128k/system1.img npm test -- 68000
+MAC128_ROM=media/mac-128k/mac128.rom \
+MAC128_DISK=media/mac-128k/system1.img \
+MAC128_MACPAINT_DISK=media/mac-128k/write-paint.img \
+npm test -- 68000
 ```
+
+Omit the third assignment for System Disk alone. The extra image enables
+the disk exchanges, MacPaint and MacWrite. The tests edit copies in memory.
+Without local media the hardware checks still run and the file-dependent
+tests report skips.
 
 [hardware]: https://mirrors.apple2.org.za/www.bitsavers.org/pdf/apple/mac/Inside_Macintosh_Hardware_198502.pdf
 [heap-layout]: https://mirrors.apple2.org.za/www.bitsavers.org/pdf/apple/mac/Inside_Macintosh_Vol_2_1984.pdf#page=114

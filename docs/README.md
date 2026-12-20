@@ -128,10 +128,11 @@ examples add polling and consuming input reads with the same devices.
   timed bus grants, automatic reload, and saved continuation.
 - [TRS-80 Color Computer target](machines/coco.md): selected first configuration,
   pinned dromaios-coco audit, real-ROM comparison, and acceptance checks.
-- [Macintosh 128K target](machines/mac-128k.md) traces the reference's first
-  boot-block read and defines the native milestones through opening a Finder window.
+- [Macintosh 128K acceptance](machines/mac-128k.md) compares the boot and Finder
+  desktop with dromaios-mac and links the one- and two-drive application checks.
 - [Macintosh 128K chapter](../src/machines/68000/mac-128k.md) follows the original
-  ROM through the RAM test, the Happy Mac, and the Sony driver’s first two boot blocks.
+  ROM into Finder, Note Pad, MacPaint and MacWrite, with laboratory walkthroughs
+  and [hardware limits](../src/machines/68000/mac-128k.md#what-this-machine-models).
 - [TRS-80 Color Computer chapter](../src/machines/6809/coco.md): native 6809,
   PIAs, SAM, text/semigraphics, and the verified Color BASIC transcript.
 - [CoCo with Disk BASIC](../src/machines/6809/coco-disk.md): FD-502 cartridge,

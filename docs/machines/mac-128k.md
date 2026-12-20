@@ -1,26 +1,28 @@
 # Macintosh 128K reference audit and acceptance specification
 
-The first Macintosh target is a cold boot from a 400 KiB System disk to a
-Finder desktop where the user can open and close the startup disk. On
-2026-11-28 the pinned [dromaios-mac reference][ref] completed that interaction
-in Chromium. Dromaios's [generated 68000](../../src/components/cpus/specifications/68000.md)
-now runs the [native machine chapter](../../src/machines/68000/mac-128k.md)
-through the RAM test and overlay switch to the same Happy Mac screen. The
-ROM reads the boot blocks through the IWM, mounts System Disk and opens
-the System resource fork. After the startup resource loop, the boot code
-launches Finder. The native machine now completes the same mouse interaction
-and matches the reference on the desktop and inside the System Disk window.
+The Macintosh 128K has met its selected software milestone. The
+[generated 68000](../../src/components/cpus/specifications/68000.md)
+boots the original ROM and runs Finder, Note Pad, MacPaint and MacWrite.
+The [native chapter](../../src/machines/68000/mac-128k.md) owns the hardware
+description, laboratory walkthroughs and [model limits](../../src/machines/68000/mac-128k.md#what-this-machine-models).
+
+There are two kinds of evidence here. The pinned [dromaios-mac reference][ref]
+opened and closed System Disk in Chromium on 2026-11-28. Its screens give
+us an independent comparison through that interaction. Beyond Finder we
+check the native machine against the files, pixels and sounds the guest
+produces, including what survives a fresh boot.
 
 ## Configuration and media
 
 Use the original 128 KiB machine with its 64 KiB ROM, 512 × 342 monochrome
 screen, one-button mouse, M0110 keyboard, and one internal single-sided Sony
 3½-inch drive. For the [two-disk desktop](../../src/machines/68000/mac-128k.md#two-disks-on-the-desktop),
-connect a second Sony drive with Write/Paint before power-on. The MC68000 runs at 7.8336 MHz. Apple's hardware chapter describes
+connect a second Sony drive with Write/Paint before power-on. The hardware
+clocks the MC68000 at 7.8336 MHz. Apple's hardware chapter describes
 the VIA-controlled reset overlay, display fetches, vertical blank, and the IWM
 floppy interface. Use it as the authority for the board wiring. [Macintosh Hardware][hardware] · [Reference memory map][mem]
 
-Both images come from reference commit `9fa206830687b3ccdec4943d7ea5e318d6ba05ee`.
+The ROM and System Disk come from reference commit `9fa206830687b3ccdec4943d7ea5e318d6ba05ee`.
 Keep the working copies in the ignored local media directory. Start each
 reference run with the original bytes.
 
@@ -29,9 +31,33 @@ reference run with the original bytes.
 | `mac128.rom` | 65,536 | `13fe8312cf6167a2bb4351297b48cc1ee29c523b788e58270434742bfeda864c` |
 | `system1.img` | 409,600 | `3c7c39de0c830924657b075d666159e0df6513058de4a67bb6771a04e6eb31dc` |
 
-The image contains 800 logical blocks of 512 bytes. Blocks 0 and 1 contain
+System Disk contains 800 logical blocks of 512 bytes. Blocks 0 and 1 contain
 the boot code. Block 2 contains the Macintosh File System (MFS) master
 directory block with signature `$D2D7` and volume name `System Disk`.
+
+## Native acceptance beyond the desktop
+
+Start each exercise with the originals above. For the application and
+disk-exchange tests, add the [raw Write/Paint image](../../src/machines/68000/mac-128k.md#drawing-a-pencil-stroke-in-macpaint).
+The [test command](../../src/machines/68000/mac-128k.md#reproducing-the-boot)
+enables these checks with local media. Use a writable copy for edits.
+Restore a checkpoint to test an interrupted operation. To test persistence,
+boot the exported disk on a fresh machine with no saved RAM.
+
+| Exercise | What demonstrates success |
+| --- | --- |
+| [Note Pad](../../src/machines/68000/mac-128k.md#hearing-a-protected-note-pad-keypress) | On protected media the [mid-beep replay](../../tests/machines/68000/mac-128k-sound.test.ts) reproduces the remaining samples. On a writable copy [page two survives export](../../tests/machines/68000/mac-128k-note-pad-save.test.ts). |
+| [Finder file operations](../../src/machines/68000/mac-128k.md#duplicating-system-in-finder) | [Duplicate and empty Trash](../../tests/machines/68000/mac-128k-finder-duplicate.test.ts) preserve both original forks. Emptying Trash returns all 140 blocks allocated to the copy. |
+| [Copy Sample Memo](../../src/machines/68000/mac-128k.md#opening-the-copied-memo-with-one-drive) | [One drive with swaps](../../tests/machines/68000/mac-128k-swap.test.ts) and [two drives](../../tests/machines/68000/mac-128k-macwrite.test.ts) produce matching forks and the same page. The open file records identify the copy on System Disk even when Write/Paint is back in the drive. |
+| [MacPaint](../../src/machines/68000/mac-128k.md#saving-and-reopening-pencil-test) | The [Pencil Test round trip](../../tests/machines/68000/mac-128k-macpaint.test.ts) finds all 17 black dots in the data fork and compares the entire reopened canvas. |
+| [MacWrite](../../src/machines/68000/mac-128k.md#revising-sample-memo-in-macwrite) | [Revised Memo](../../tests/machines/68000/mac-128k-macwrite.test.ts) reopens addressed to Robin. Sample Memo still reads Robert and retains both original forks. |
+| [Transfer a picture](../../src/machines/68000/mac-128k.md#copying-a-picture-from-macpaint-to-macwrite) | The [clipboard check](../../tests/machines/68000/mac-128k-clipboard.ts) follows all 184 PICT bytes through Clipboard File into Illustrated Memo and verifies the picture after reboot. |
+
+For a debugger check, follow [MacPaint's title](../../src/machines/68000/mac-128k.md#purging-and-reloading-macpaints-title)
+through a purge and reload. The same master pointer first becomes empty,
+then points to newly allocated space. Only after the guest reads the
+resource should all 26 bytes match its fork. This distinguishes allocation
+from a completed reload.
 
 ## The first disk operation the reference performs for the ROM
 
@@ -103,7 +129,7 @@ the full screen after selection, after opening, and after closing with the
 pointer returned to (256,171).
 [Local media and laboratory controls](../../src/machines/68000/mac-128k.md#using-the-laboratory)
 
-## What to carry into the native machine
+## Comparing the native boot with the reference
 
 Two reference shortcuts matter even before Finder loads. The CPU can redirect
 the Sad Mac path at `$4000F4` to the RAM-test success path. In this run it

@@ -246,21 +246,13 @@ of representative software for each machine, then carry it through boot,
 loading, interaction, and repeatable use. Agree those acceptance criteria before
 implementation, using the existing emulator projects as references.
 
-The **Macintosh 128K** shows the Happy Mac, reads the boot blocks through the
-ROM Sony driver, and mounts System Disk through the ROM File Manager. The
-[native chapter](src/machines/68000/mac-128k.md) follows the System file from
-its MFS directory entry through installation of the keyboard and keypad
-translators and the system error alert table. The startup resource loop
-exits at `$010292`. The boot code launches Finder, and the ROM transfers
-control through the jump table into Finder’s first code segment. The menu
-bar, selected System Disk, Trash and their labels match the reference across
-the whole screen. Mouse motion through the SCC and button presses through
-the VIA open and close System Disk in Finder. Replaying the interaction
-from a desktop checkpoint reproduces the directory and the final machine
-state. The browser laboratory runs that same boot and mouse interaction, with
-local media and named checkpoints. Its Registers and Disassembly panels follow
-a mouse press into the Line-A handler and back to the queued event.
-[Reference interaction and acceptance criteria](docs/machines/mac-128k.md#finder-double-click)
+The **Macintosh 128K** has met its [desktop and application milestone](docs/machines/mac-128k.md).
+The ROM boots Finder through the Sony driver. With one or two drives, the
+user can copy documents, draw in MacPaint, paste into MacWrite and reopen
+saved work after a cold boot. The [laboratory](src/machines/68000/mac-128k.md#using-the-laboratory)
+connects those actions to traps, heap objects, disk transfers and pixels.
+Return to [timing and peripheral fidelity](src/machines/68000/mac-128k.md#what-this-machine-models)
+when a specific program or hardware comparison calls for it.
 
 The [TRS-80 Color Computer](docs/machines/coco.md) has completed its initial
 ROM BASIC milestone, using **dromaios-coco** as its primary reference and the

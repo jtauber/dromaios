@@ -111,8 +111,10 @@ adds local firmware loading, CGA text and four-colour graphics, keyboard input, 
 mounted disk is included in session checkpoints.
 
 The [Macintosh 128K laboratory](src/machines/68000/mac-128k.md#using-the-laboratory)
-cold-boots System Disk into Finder. Its monochrome screen and mouse let you
-open the disk directory and restore the desktop from a named checkpoint.
+boots into Finder with one or two 400 KiB drives. Draw in MacPaint, paste the
+picture into MacWrite and reopen the saved letter after booting the exported
+disk. Follow the [picture](src/machines/68000/mac-128k.md#copying-a-picture-from-macpaint-to-macwrite)
+through the clipboard, RAM and the document on disk.
 
 All eight documented instruction sets now use shared definitions that generate
 execution and explanations. [CPU implementation coverage](docs/cpus/coverage.md)
@@ -247,7 +249,7 @@ inspection tools, and examples:
 | TRS-80 Color Computer (CoCo) | `dromaios-coco` |
 | Game Boy and Game Boy Color | `dromaios-gameboy` |
 | Apple II | `dromaios-apple2` |
-| Macintosh 128K | [dromaios-mac reference and Finder acceptance](docs/machines/mac-128k.md) · [Cold boot from Happy Mac to the Finder desktop](src/machines/68000/mac-128k.md) |
+| Macintosh 128K | [dromaios-mac comparison and native acceptance](docs/machines/mac-128k.md) · [From Happy Mac to Finder, MacPaint and MacWrite](src/machines/68000/mac-128k.md) |
 | IBM PC XT, with an AT scaffold | `dromaios-pc` |
 | Microcomputer tutorial | `microcomputer-tutorial` |
 
