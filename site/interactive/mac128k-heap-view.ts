@@ -1,7 +1,8 @@
 import type { Mac128k } from "../../src/machines/68000/mac-128k/board.js";
 import { hex } from "./hex.js";
 import {
-  heapResourceKey as key, heapResourceLabel as label, heapResources, inspectMacHeap, type HeapResource, type MacHeapBlock,
+  heapResourceFile, heapResourceKey as key, heapResourceLabel as label, heapResources, inspectMacHeap,
+  type HeapResource, type MacHeapBlock,
 } from "./mac128k-heap.js";
 import type { MacHeapHistory, MacHeapChange } from "./mac128k-heap-history.js";
 import { ramLong } from "./mac128k-inspection.js";
@@ -16,7 +17,8 @@ function flags({ master }: Pick<MacHeapBlock, "master">): string {
     .filter(Boolean).join(" · ") || "—";
 }
 
-export function macHeapView(panel: HTMLElement, browse: (address: number) => void, history: MacHeapHistory) {
+export function macHeapView(panel: HTMLElement, browse: (address: number) => void, history: MacHeapHistory,
+  compare: (drive: number, fileNumber: number, resource: HeapResource) => void) {
   const zone = panel.querySelector<HTMLSelectElement>("[data-heap-zone]")!;
   const choice = panel.querySelector<HTMLSelectElement>("[data-heap-resource]")!;
   const status = panel.querySelector<HTMLElement>("[data-heap-status]")!;
@@ -25,7 +27,7 @@ export function macHeapView(panel: HTMLElement, browse: (address: number) => voi
   const list = panel.querySelector<HTMLElement>("[data-heap-blocks]")!;
   const body = list.querySelector("tbody")!;
   const link = (at: number) => memoryLink(at, browse, address(at));
-  const stop = panel.querySelector<HTMLInputElement>("[data-heap-stop-move]")!;
+  const disk = panel.querySelector<HTMLButtonElement>("[data-heap-compare]")!;
   const tools = panel.querySelector<HTMLElement>("[data-heap-tools]")!;
   const blocksButton = panel.querySelector<HTMLButtonElement>("[data-heap-show-blocks]")!;
   const historyButton = panel.querySelector<HTMLButtonElement>("[data-heap-show-history]")!;
@@ -34,7 +36,12 @@ export function macHeapView(panel: HTMLElement, browse: (address: number) => voi
   const changes = panel.querySelector<HTMLElement>("[data-heap-history]")!;
   const table = changes.querySelector("table")!, empty = changes.querySelector<HTMLElement>("[data-heap-empty]")!;
   let showHistory = false;
-  stop.onchange = () => { history.stopOnMove = stop.checked; };
+  const stops = (["Move", "Purge", "Reload"] as const).map(event => {
+    const box = panel.querySelector<HTMLInputElement>(`[data-heap-stop-${event.toLowerCase()}]`)!;
+    const setting = `stopOn${event}` as const;
+    box.onchange = () => { history[setting] = box.checked; };
+    return { box, setting };
+  });
 
   function state(cell: HTMLTableCellElement, state: MacHeapChange["before"]) {
     const { handle, master } = state;
@@ -112,8 +119,13 @@ export function macHeapView(panel: HTMLElement, browse: (address: number) => voi
     const following = history.resource ? key(history.resource) : "";
     const selected = resources.find(r => key(r) === following);
     choice.value = following;
-    stop.disabled = !selected;
-    stop.checked = history.stopOnMove;
+    for (const { box, setting } of stops) {
+      box.disabled = !selected;
+      box.checked = history[setting];
+    }
+    const file = selected?.handle && heapResourceFile(board, selected);
+    disk.disabled = !file;
+    disk.onclick = () => { if (file && selected) compare(file.drive, file.number, selected); };
     tools.hidden = !following;
     if (!following) showHistory = false;
     renderHistory();
@@ -173,7 +185,7 @@ export function macHeapView(panel: HTMLElement, browse: (address: number) => voi
 
   function refresh(board: Mac128k | undefined, paused: boolean) {
     if (panel.hidden) return;
-    zone.disabled = choice.disabled = stop.disabled = !board || !paused;
+    zone.disabled = choice.disabled = !board || !paused;
     if (!board || !paused) {
       detail.hidden = list.hidden = map.hidden = tools.hidden = changes.hidden = true;
       status.textContent = board ? "Pause to inspect the heap." : "Load the Macintosh ROM to inspect the heap.";
@@ -197,7 +209,7 @@ export function macHeapView(panel: HTMLElement, browse: (address: number) => voi
   return {
     refresh,
     select(board: Mac128k, resource: HeapResource) {
-      history.follow(board, resource);
+      if (!history.resource || key(resource) !== key(history.resource)) history.follow(board, resource);
       refresh(board, true);
     },
   };

@@ -7,6 +7,10 @@ import { MacHeapHistory } from "../../../site/interactive/mac128k-heap-history.j
 import { expand68000Names } from "../../../site/interactive/68000-disassembly.js";
 import { macOpcodeRuns } from "../../../site/mac-instructions.js";
 import { macStorage } from "../../../site/interactive/mac128k-inspection.js";
+import { compareResidentResource, inspectMacResources } from "../../../site/interactive/mac-resources.js";
+import { inspectMfs } from "../../../site/interactive/mfs.js";
+import type { Mac128kSession } from "../../../site/interactive/mac128k-session.js";
+import { reach } from "./mac-128k-lab.js";
 import { macSession, type BootSession } from "./mac-128k-session.js";
 
 type Session = ReturnType<typeof macSession>;
@@ -97,4 +101,52 @@ export function verifyLoadedSegments(session: BootSession, disk: Uint8Array) {
   verifyCode(session, disk, 1, 0x4e1c, 0xe0004e44, 3704, 0x266b8);
   verifyCode(session, disk, 2, 0x624c, 0xe000e092, 710, 0x27534);
   verifyCode(session, disk, 3, 0x6250, 0xe0006260, 32298, 0x277fe);
+}
+
+/** Follow the original title through MacPaint's own startup, including the interval before _Read fills the new block. */
+export function verifyMacPaintTitle(lab: Mac128kSession, disk: Buffer) {
+  const board = lab.board!, { long, word, bytes } = macSession(board);
+  const volume = inspectMfs(disk), file = volume.files.find(f => f.name === "MacPaint")!;
+  const key = { type: "STR ", id: 2201 };
+  const title = inspectMacResources(volume.readFork(file.resource)).get(key.type)!.resources.get(key.id)!;
+  assert.equal(title.payloadOffset, 0xb0fe);
+  const expected = disk.subarray(0x3c8fe, 0x3c8fe + 26);
+  assert.deepEqual(Buffer.from(title.payload), expected);
+  assert.equal(expected.toString("latin1"), "\x19MacPaint by Bill Atkinson");
+
+  reach(lab, 0xb09c, 15_000_000, () => word(0xb09c) === 0xa02d && long(0x4df4) === 0x6000c224);
+  const entry = () => diskHeapResource(board, 1, file.number, key)!;
+  const compare = () => compareResidentResource(board.ram, volume, file.name, key)!;
+  assert.deepEqual([entry().slot, entry().handle, compare().mismatch], [0xc660, 0x4df4, -1]);
+  assert.deepEqual(bytes(0xc224, 26), expected);
+  const history = new MacHeapHistory(expand68000Names(macOpcodeRuns()));
+  history.follow(board, entry());
+  history.stopOnPurge = history.stopOnReload = true;
+  let read = false;
+  function runToChange() {
+    for (let i = 0; i < 1_000_000; i++) {
+      const record = lab.step(), { pc, a0 } = record.before;
+      if (pc === 0x402fda && record.before.a1 === 0x4df4) {
+        assert.equal(long(0x4df4), 0xcfe0);
+        assert.notEqual(compare().mismatch, -1);
+      }
+      if (pc === 0x40deea && long(a0 + 32) === 0xcfe0) {
+        assert.deepEqual([word(a0 + 24), long(a0 + 46), long(a0 + 36)], [entry().ref, title.payloadOffset, 26]);
+        read = true;
+      }
+      const stop = history.observe(board, record);
+      if (stop) return stop;
+    }
+    assert.fail("MacPaint did not reach the next title change.");
+  }
+  assert.equal(runToChange(), "MacPaint / STR 2201 purged · $00C224 → Empty · $402E40 CLR.L (A1)");
+  assert.deepEqual([entry().handle, long(0x4df4)], [0x4df4, 0]);
+  assert.throws(compare, /no resident resource/);
+  assert.equal(runToChange(), "MacPaint / STR 2201 reloaded · handle $004DF4 → $00CFE0 · $40DE64 OR.B D1,(A0)");
+  assert.ok(read);
+  assert.deepEqual(history.entries.map(e => e.kind), ["Purged", "Allocated", "Reloaded"]);
+  assert.deepEqual([entry().slot, entry().handle, long(0x4df4)], [0xc276, 0x4df4, 0x6000cfe0]);
+  assert.equal(compare().mismatch, -1);
+  assert.deepEqual(bytes(0xcfe0, 26), expected);
+  history.follow();
 }

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { create68000Mac128k } from "../../src/machines/generated/68000/mac-128k.js";
 import { restoreMac128k } from "../../src/machines/68000/mac-128k/checkpoint.js";
-import { diskHeapResource, heapResources, inspectMacHeap } from "../../site/interactive/mac128k-heap.js";
+import { diskHeapResource, heapResourceFile, heapResources, inspectMacHeap } from "../../site/interactive/mac128k-heap.js";
 import { MacHeapHistory } from "../../site/interactive/mac128k-heap-history.js";
 
 function fixture() {
@@ -94,10 +94,12 @@ test("resource references follow the live map across a move, an empty handle and
   put(0x34e, 0, 0x1100); put(0x1100, 62); // File reference 32 is the second FCB.
   put(0x1120, 0, 3); put(0x1134, 0, 0x1200); put(0x1248, 2);
   const code = { type: "CODE", id: 1 };
+  assert.deepEqual(heapResourceFile(board, heapResources(board)[0]!), { drive: 2, number: 3 });
   assert.equal(diskHeapResource(board, 2, 3, code)?.handle, 0x403c);
   assert.equal(diskHeapResource(board, 1, 3, code), undefined);
   assert.equal(diskHeapResource(board, 2, 4, code), undefined);
   put(0x1248, 0); // Offline volume.
+  assert.equal(heapResourceFile(board, heapResources(board)[0]!), undefined);
   assert.equal(diskHeapResource(board, 2, 3, code), undefined);
   map(0x4a00); put(0x4800, 0, 0x4a00);
   put(0x403c, 0, 0);
@@ -120,6 +122,13 @@ function historyFixture(board: ReturnType<typeof resourceFixture>["board"], pc =
     history,
     step: () => history.observe(machine, machine.cpu.step()),
     restore() { machine = replay(); history.follow(machine, history.resource); },
+    checkpoint() {
+      const state = machine.snapshot(), reload = history.pendingReload;
+      return () => {
+        machine = restoreMac128k(null, state);
+        history.follow(machine, history.resource, reload);
+      };
+    },
     moveBlock() { machine.ram.write(0x404c, 0); machine.ram.write(0x405a, 0x83); },
   };
 }
@@ -131,7 +140,7 @@ test("resource history follows the map, coalesces a longword store and stops onl
     0x21fc, 0, 0x4a00, 0x4800,   // Move the map itself.
     0x42b8, 0x492e,               // Clear the obsolete slot.
     0x21fc, 0x2000, 0x4054, 0x403c, // Change only the flags.
-    0x21fc, 0, 0x4062, 0x403c,   // Redirect the handle.
+    0x21fc, 0x6000, 0x4062, 0x403c, // Redirect the handle.
     0x42b8, 0x403c,               // Empty the handle without releasing it.
     0x21fc, 0x2000, 0x4062, 0x403c,
     0x21fc, 0, 0x4038, 0x403c,   // Free-list link, not a block.
@@ -144,7 +153,7 @@ test("resource history follows the map, coalesces a longword store and stops onl
   moveBlock();
   assert.match(step()!, /Finder \/ CODE 1 moved · \$004054 → \$004062 · \$000214/);
   for (let i = 0; i < 5; i++) assert.equal(step(), undefined);
-  assert.deepEqual(history.entries.map(e => e.kind), ["Flags", "Moved", "Purged", "Loaded", "Released"]);
+  assert.deepEqual(history.entries.map(e => e.kind), ["Flags", "Moved", "Purged", "Reloaded", "Released"]);
   const release = history.entries.at(-1)!;
   assert.equal(release.before.master?.value, 0x20004062);
   assert.equal(release.after.handle, 0);
@@ -154,6 +163,66 @@ test("resource history follows the map, coalesces a longword store and stops onl
   for (let i = 0; i < 3; i++) assert.equal(step(), undefined);
   moveBlock();
   assert.match(step()!, /moved · \$004054 → \$004062/);
+});
+
+test("reload waits for the resource bit after allocation and survives restoring an empty or filling handle", () => {
+  const { board, put } = resourceFixture();
+  put(0x403c, 0x6000, 0x4054);
+  put(0x200,
+    0x42b8, 0x403c,               // Purge while retaining the map slot.
+    0x21fc, 0, 0x4062, 0x403c,   // Allocate space.
+    0x21fc, 0x4142, 0x4344, 0x4062,
+    0x11fc, 0x60, 0x403c,         // Publish the resource.
+    0x11fc, 0x20, 0x403c);        // Only change the purgeable bit.
+  const { history, step, moveBlock, checkpoint, restore } = historyFixture(board);
+  history.stopOnPurge = history.stopOnReload = true;
+  assert.match(step()!, /purged · \$004054 → Empty · \$000200 /);
+  const empty = checkpoint();
+  for (let i = 0; i < 2; i++) {
+    if (i) empty();
+    assert.ok(history.stopOnPurge && history.stopOnReload);
+    moveBlock();
+    assert.equal(step(), undefined);
+    assert.equal(history.entries.at(-1)?.kind, "Allocated");
+    const filling = checkpoint();
+    if (i) filling();
+    history.clear();
+    assert.equal(step(), undefined);
+    assert.match(step()!, /reloaded · handle \$00403C → \$004062 · \$000214 /);
+    assert.equal(history.entries[0]!.kind, "Reloaded");
+    assert.equal(history.pendingReload, undefined);
+    assert.equal(step(), undefined);
+  }
+  restore();
+  history.stopOnPurge = false;
+  assert.equal(step(), undefined);
+  assert.ok(history.pendingReload);
+  const resume = checkpoint();
+  history.follow();
+  resume();
+  assert.equal(history.resource?.file, "Finder");
+  assert.equal(history.pendingReload?.handle, 0x403c);
+  assert.equal(history.stopOnReload, false);
+  restore();
+  assert.equal(history.pendingReload, undefined);
+});
+
+test("a first load and a released handle reused at the same address are not reloads", () => {
+  const { board, put } = resourceFixture();
+  put(0x403c, 0, 0);
+  put(0x200,
+    0x21fc, 0x6000, 0x4054, 0x403c,
+    0x42b8, 0x403c,
+    0x42b8, 0x492e,
+    0x21fc, 0x6000, 0x4054, 0x403c,
+    0x21fc, 0, 0x403c, 0x492e);
+  const { history, step } = historyFixture(board);
+  history.stopOnReload = true;
+  for (let i = 0; i < 5; i++) assert.equal(step(), undefined);
+  assert.deepEqual(history.entries.map(e => e.kind), ["Loaded", "Purged", "Released", "Loaded"]);
+  assert.equal(history.pendingReload, undefined);
+  history.follow();
+  assert.equal(history.stopOnReload, false);
 });
 
 test("compaction can redirect the handle and restore flags before copying the block header", () => {

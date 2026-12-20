@@ -219,8 +219,18 @@ test("the stack handle identifies the open map even when an earlier map has the 
   assert.equal(find(), undefined);
   assert.equal(fromHistory(), undefined);
   bytes.writeUInt16BE(5, table + 8);
+  // Finder grows its live map and shifts the reference list away from its on-disk offset.
+  bytes.copy(bytes, second + 46, second + 38, second + 50);
+  bytes.writeUInt32BE(0x140, second + 4);
+  bytes.writeUInt32BE(58, second + 12);
+  bytes.writeUInt16BE(58, second + 26);
+  bytes.writeUInt16BE(18, second + 36);
+  assert.deepEqual(find(), { file: "Café", type: "TEST", id: -123, offset: 0 });
+  bytes.writeUInt32BE(1, second + 50); // Same type and ID, different data offset.
+  assert.equal(find(), undefined);
+  bytes.writeUInt32BE(0, second + 50);
   bytes.writeUInt32BE(0x800, second + 16); // Cyclic map list with no matching handle.
-  bytes.writeUInt32BE(0, second + 46);
+  bytes.writeUInt32BE(0, second + 54);
   assert.equal(find(), undefined);
 });
 

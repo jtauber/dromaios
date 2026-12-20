@@ -211,10 +211,14 @@ class PublishingTests(unittest.TestCase):
             ("Redirect the File menu handle", "rom", 0x4033B4, [0x24, 0x89], "Finder"),
             ("Free the old File menu block", "rom", 0x4033BC, [0x70, 0], "Finder"),
             ("Inspect Finder's loaded segments", "ram", 0x00E2AE, [0xA9, 0x37], "Finder"),
+            ("Before MacPaint purges its title", "ram", 0x00B09C, [0xA0, 0x2D], "MacPaint"),
         ]:
             stop = stops[label]
             self.assertEqual((stop["space"], stop["address"], stop["instruction"], stop.get("application")),
                              (space, pc, opcode, app))
+        title = stops["Before MacPaint purges its title"]
+        self.assertEqual(title["resource"], dict(file="MacPaint", type="STR ", id=2201, offset=0))
+        self.assertEqual(title["ramLong"], dict(address=0x4DF4, value=0x6000C224))
         for label, resource_id, offset in [("Push the Finder segment ID", 0, 16), ("Jump into Finder CODE 1", 1, 4)]:
             self.assertEqual(stops[label]["resource"], dict(file="Finder", type="CODE", id=resource_id, offset=offset))
         for label, master in [("Before moving the File menu", 0x20005D24), ("Redirect the File menu handle", 0x20005D24),

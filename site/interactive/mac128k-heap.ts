@@ -94,7 +94,7 @@ export interface HeapResource extends HeapResourceIdentity {
   readonly handle: number;
 }
 
-export const heapResourceLabel = (r: HeapResourceIdentity) => `${r.file} / ${r.type} ${r.id}`;
+export const heapResourceLabel = (r: HeapResourceIdentity) => `${r.file} / ${r.type.trimEnd()} ${r.id}`;
 export const heapResourceKey = (r: HeapResourceIdentity) => `${r.ref}:${heapResourceLabel(r)}`;
 
 /** A map can itself move. Report the longwords that locate it to an active resource watch. */
@@ -126,11 +126,17 @@ export function heapResources(board: Mac128k, watch?: (address: number) => void)
 }
 
 /** Match the mounted volume and file even when several open maps define the same type and ID. */
+export function heapResourceFile(board: Mac128k, entry: HeapResource) {
+  const open = macOpenFile(board, entry.ref);
+  if (!open?.volume || macRamOffset(board, open.volume, 74) === undefined) return;
+  const drive = ramWord(board, open.volume + 72);
+  if (drive === 1 || drive === 2) return { drive, number: open.number };
+}
+
 export function diskHeapResource(board: Mac128k, drive: 1 | 2, fileNumber: number, key: MacResourceKey) {
   return heapResources(board).find(entry => {
     if (entry.type !== key.type || entry.id !== key.id) return false;
-    const open = macOpenFile(board, entry.ref);
-    if (!open?.volume || open.number !== fileNumber || macRamOffset(board, open.volume, 74) === undefined) return false;
-    return ramWord(board, open.volume + 72) === drive;
+    const file = heapResourceFile(board, entry);
+    return file?.drive === drive && file.number === fileNumber;
   });
 }

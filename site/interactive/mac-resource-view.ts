@@ -70,19 +70,23 @@ export function createResourceBrowser(panel: HTMLElement, browseFork: (offset: n
   typeEntry.onclick = () => browseFork(selectedType()!.typeOffset, 8);
   reference.onclick = () => browseFork(selected()!.referenceOffset, 12);
   payload.onclick = () => { const r = selected()!; browseFork(r.payloadOffset, r.payload.length); };
-  function compareSelected(): void {
+  function showComparison(context: MacStack, { handle, master, start, mismatch }: ReturnType<typeof compareStackResource>,
+    source: "stack" | "heap"): void {
     result.replaceChildren();
+    const resource = selected()!;
+    const link = (a: number) => memoryLink(a, browseRam, `$${hex(a, 6)}`);
+    if (source === "stack") result.append("Stack ", link(context.address), " → handle ");
+    else result.append("Heap handle ");
+    result.append(link(handle), ` → $${hex(master, 8)} · RAM `, link(start), ". ");
+    if (mismatch < 0) result.append(`All ${resource.payload.length.toLocaleString("en-US")} bytes match.`);
+    else result.append("First difference at ", link(start + mismatch),
+      ` · RAM $${hex(context.ram.read(start + mismatch), 2)} · fork $${hex(resource.payload[mismatch]!, 2)}.`);
+  }
+  function compareSelected(): void {
     const context = stack(), resource = selected();
     if (!context || !resource) return;
-    try {
-      const { handle, master, start, mismatch } = compareStackResource(context, resource.payload);
-      const link = (a: number) => memoryLink(a, browseRam, `$${hex(a, 6)}`);
-      result.append("Stack ", link(context.address), " → handle ", link(handle),
-        ` → $${hex(master, 8)} · RAM `, link(start), ". ");
-      if (mismatch < 0) result.append(`All ${resource.payload.length.toLocaleString("en-US")} bytes match.`);
-      else result.append("First difference at ", link(start + mismatch),
-        ` · RAM $${hex(context.ram.read(start + mismatch), 2)} · fork $${hex(resource.payload[mismatch]!, 2)}.`);
-    } catch (error) { result.textContent = (error as Error).message; }
+    try { showComparison(context, compareStackResource(context, resource.payload), "stack"); }
+    catch (error) { result.textContent = (error as Error).message; }
   }
   compare.onclick = compareSelected;
   heap.onclick = () => {
@@ -92,6 +96,7 @@ export function createResourceBrowser(panel: HTMLElement, browseFork: (offset: n
   };
   return {
     compareSelected,
+    showComparison,
     browse(target: MacResourceLocation): boolean {
       const { type: code, id: resourceId, offset, glyph } = target;
       const resource = types.get(code)?.resources.get(resourceId);

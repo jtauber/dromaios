@@ -10,6 +10,7 @@ import { createMacMemoryWatches, type MacWatchMode } from "../../../site/interac
 import { accessStopHistoryActions } from "../../../site/interactive/mapped-access-stops.js";
 import { advance, bootToFinder, click, drag, reach, typeMacKeys } from "./mac-128k-lab.js";
 import { verifyIllustratedMemo } from "./mac-128k-clipboard.js";
+import { verifyMacPaintTitle } from "./mac-128k-heap.js";
 import { nameAt, readFork } from "./mac-128k-mfs.js";
 import { inspectMfs } from "../../../site/interactive/mfs.js";
 import { macSession, originalFirmware, sha256 } from "./mac-128k-session.js";
@@ -167,6 +168,7 @@ test("Finder launches MacPaint and a pencil drag changes exactly 17 pixels on th
   click(lab, 471, 45, 2); // Open Write/Paint.
   advance(lab, 2_000_000);
   click(lab, 109, 87, 2); // Open its MacPaint application.
+  verifyMacPaintTitle(lab, image);
   reach(lab, 0xaf4a, 25_000_000); // MacPaint calls GetNextEvent after setting up the document.
   assert.equal(pascalString(0x910), "MacPaint");
   assert.equal(word(0xaf4a), 0xad70);

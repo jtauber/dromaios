@@ -61,6 +61,7 @@
         <label>Zone <select data-heap-zone><option value="application">Application</option><option value="system">System</option></select></label>
         <label>Follow <select data-heap-resource><option value="">Choose resource</option></select></label>
         <a href="{{ calc_url(mac_url) }}#following-a-handle-through-the-heap">Finder walkthrough</a>
+        <a href="{{ calc_url(mac_url) }}#purging-and-reloading-macpaints-title">MacPaint walkthrough</a>
       </div>
       <p class="lab-hint" data-heap-status role="status"></p>
       <div data-heap-map role="group" aria-label="Heap blocks by physical size, from low to high addresses" hidden></div>
@@ -70,7 +71,11 @@
           <button type="button" data-heap-show-blocks aria-pressed="true">Blocks</button>
           <button type="button" data-heap-show-history aria-pressed="false">History (<span data-heap-count>0</span>)</button>
         </span>
-        <label><input type="checkbox" data-heap-stop-move disabled> Stop when this resource moves</label>
+        <span class="lab-hint">Stop on</span>
+        <label><input type="checkbox" data-heap-stop-move disabled aria-label="Stop when this resource moves">Move</label>
+        <label><input type="checkbox" data-heap-stop-purge disabled aria-label="Stop when purged">Purge</label>
+        <label title="After an observed purge, stop when the same handle has resident resource data again"><input type="checkbox" data-heap-stop-reload disabled aria-label="Stop when reloaded">Reload</label>
+        <button type="button" data-heap-compare disabled>Compare with disk</button>
         <button type="button" data-heap-clear hidden>Clear history</button>
       </div>
       <div class="lab-scroll" data-heap-history hidden>

@@ -920,7 +920,7 @@ in place while the lock is held.
 Try reading the chain backwards. The second longword of the `CODE` 0
 header is `$00000094`. Add it to the zone base to recover handle
 `$004D94`. Follow **Finder / CODE 0**, select **History** and check
-**Stop when this resource moves**. Run to **Push the Finder segment ID**.
+**Move** under **Stop on**. Run to **Push the Finder segment ID**.
 The launcher has copied the jump table and released `CODE` 0. The free
 count has risen by 440 bytes. Why didn't the move stop fire?
 
@@ -937,7 +937,7 @@ occupy two locations briefly during startup. The physical block takes
 134 bytes, including one unused byte after the menu. The disk links
 below open the original menu in **MFS disk**.
 
-Check **Stop when this resource moves** for the menu. Restore **Finder
+Check **Move** for the menu. Restore **Finder
 before the jump table** and choose **Run**. Execution pauses just after
 `$4033B4`. In **History**, compare the two data addresses, `$005D24`
 and `$007A40`. Both lead to the same 125 bytes at this instant. Choose
@@ -954,10 +954,13 @@ restore the checkpoint before trying the stops below.
 History keeps the latest 64 changes to the selected resource, newest
 first. Its links open the current contents of RAM at the recorded
 addresses. Changing resources starts a new history. Restoring a checkpoint
-starts a new history too, keeping the selection and move stop if the same
+starts a new history too, keeping the selection and stops if the same
 resource is present. The inspector checks the live map and destination
 header after relevant instructions. It can miss a move if the map is
 unreadable or the header never points back to the handle.
+
+To see why the Resource Manager keeps an empty handle, follow
+[MacPaint's title through a purge and reload](#purging-and-reloading-macpaints-title).
 
 | Laboratory stop | Code | Address | Instruction bytes | When | What to inspect | Disk bytes |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -2502,6 +2505,49 @@ pixel, giving 17 in all. The [pencil acceptance](../../../tests/machines/68000/m
 checks the whole visible canvas and its working bitmap before and after the
 drag. Set `MAC128_ROM` and `MAC128_MACPAINT_DISK` to the ROM and raw Write/Paint
 image to include it in the 68000 tests.
+
+### Purging and reloading MacPaint's title
+
+The title **MacPaint by Bill Atkinson** lives in a 26-byte resource.
+Its first byte, `$19`, counts the 25 characters that follow. The type
+code is four bytes long, so `STR` ends with a space. The disk holds
+one copy. Watch what happens to the copy in the application heap.
+
+1. Boot the writable **Write/Paint** copy as above. Open the disk in
+   Finder, pause, then run to **Before MacPaint purges its title**.
+   Double-click MacPaint while the machine runs. Save a checkpoint here.
+2. Click the stop's **MacPaint / STR 2201** link and choose **Follow in
+   Heap**. Check **Purge** and **Reload** under **Stop on**. Open
+   **History** and choose **Run**. At `$402E40`, `CLR.L (A1)` empties
+   master pointer `$004DF4`. Its map slot at `$00C660` still holds the
+   handle. The old data at `$00C224` can now be reused.
+3. Choose **Run** again. The ROM writes `$00CFE0` into the same handle at
+   `$402FDA`. **Allocated** means that space is ready. The bytes there
+   still differ from the title. The Resource Manager calls `_Read` at
+   `$40DEEA` with that buffer and a count of 26. At `$40DE64`,
+   `OR.B D1,(A0)` sets the resource and purgeable bits. **Reload** stops
+   here. The map has moved too, so the slot is now at `$00C276`.
+4. Choose **Compare with disk**. The MFS inspector follows the live
+   handle to `$00CFE0` and compares all 26 bytes with MacPaint's resource
+   fork at `$B0FE` (image `$3C8FE`). The **Heap handle** and **RAM**
+   addresses open Memory.
+
+| Laboratory stop | Code | Address | Instruction bytes | When | What to inspect | Disk bytes |
+| --- | --- | --- | --- | --- | --- | --- |
+| Before MacPaint purges its title | RAM | `$00B09C` | `A0 2D` | MacPaint, `RAM long $004DF4 = $6000C224` | Follow the title in Heap. Arm Purge and Reload for the handle at RAM $004DF4. Compare the original string at RAM $00C224 with the bytes on disk. | MacPaint / `STR  2201 +$0000` |
+
+An empty handle may also belong to a resource that has never been read.
+**Reload** requires a purge observed while following this resource. A
+checkpoint saved between the two stops remembers that purge, even if you
+clear History. Releasing or replacing the handle ends the sequence.
+
+Finder can do this too. On **System Disk**, follow **Finder / STR# 128**
+from the desktop and open **Note Pad**, **Alarm Clock** and **Calculator**
+from the Apple menu, letting each finish opening. On this run, making
+room for Calculator purged Finder's string list. Double-clicking System
+Disk brought the list back through handle `$004DC4`. Its 1,016 bytes
+matched the Finder resource fork at `$9839`. Finder expands its map in
+RAM, so the inspector looks up the type and ID in each map independently.
 
 ### Catching the instruction that lights the first dot
 

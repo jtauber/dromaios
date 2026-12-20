@@ -12,25 +12,35 @@ interface ResourceState {
 }
 
 export interface MacHeapChange {
-  readonly kind: "Moved" | "Flags" | "Released" | "Purged" | "Loaded" | "Replaced";
+  readonly kind: "Moved" | "Flags" | "Released" | "Purged" | "Loaded" | "Replaced" | "Allocated" | "Reloaded" | "Emptied";
   readonly before: ResourceState;
   readonly after: ResourceState;
   readonly instruction: string;
 }
 
-function changeKind(before: ResourceState, after: ResourceState): MacHeapChange["kind"] | undefined {
+/** An empty handle alone cannot distinguish a purge from a resource that has never been loaded. */
+export interface PendingReload {
+  readonly resource: string;
+  readonly handle: number;
+}
+
+function changeKind(before: ResourceState, after: ResourceState, reloading: boolean): MacHeapChange["kind"] | undefined {
   if (before.handle !== after.handle) {
     if (!after.handle) return "Released";
     return before.handle ? "Replaced" : "Loaded";
   }
   const a = before.master, b = after.master;
   if (!a || !b || a.value === b.value) return;
+  // The Resource Manager attaches the block first and sets the resource bit after reading the payload.
+  if (reloading && b.target && b.resource) return "Reloaded";
   if (a.target === b.target) return "Flags";
-  if (!a.target) return "Loaded";
-  return b.target ? "Moved" : "Purged";
+  if (!a.target) return b.resource ? "Loaded" : "Allocated";
+  if (!b.target) return a.resource ? "Purged" : "Emptied";
+  return "Moved";
 }
 
 const historyLimit = 64;
+const address = (target: number) => target ? "$" + hex(target, 6) : "Empty";
 
 /** Only re-read the selected resource after a relevant write, once the entire instruction has finished. */
 export class MacHeapHistory {
@@ -42,31 +52,40 @@ export class MacHeapHistory {
   #dirty = false;
   #previous?: ResourceState;
   #resource?: HeapResourceIdentity;
+  #reload?: PendingReload;
   stopOnMove = false;
+  stopOnPurge = false;
+  stopOnReload = false;
 
   constructor(names: readonly (string | null)[]) { this.#names = names; }
 
   get resource() { return this.#resource; }
+  get pendingReload() { return this.#reload; }
   get entries(): readonly MacHeapChange[] { return this.#entries; }
   clear(): void { this.#entries.length = 0; }
 
-  /** Restore rebinds the selection to the new RAM. Old observations belong to the previous run. */
-  follow(board?: Mac128k, resource?: HeapResourceIdentity): void {
+  /** Restore starts a fresh history. Only a matching handle can resume an observed purge. */
+  follow(board?: Mac128k, resource?: HeapResourceIdentity, reload?: PendingReload): void {
     this.#detach?.();
     this.#detach = undefined;
     this.clear();
     this.#pending.length = 0;
     this.#dirty = false;
     this.#previous = undefined;
-    if (board && resource) {
-      try { this.#previous = this.#read(board, resource); }
-      catch { /* A restored checkpoint can predate the map or interrupt a map update. */ }
+    this.#reload = undefined;
+    if (board) {
+      try {
+        if (!resource && reload) resource = heapResources(board).find(r => heapResourceKey(r) === reload.resource);
+        if (resource) this.#previous = this.#read(board, resource);
+      } catch { /* A restored checkpoint can predate the map or interrupt a map update. */ }
     }
     if (!this.#previous || !resource || !this.#resource || heapResourceKey(resource) !== heapResourceKey(this.#resource)) {
-      this.stopOnMove = false;
+      this.stopOnMove = this.stopOnPurge = this.stopOnReload = false;
     }
     this.#resource = this.#previous ? resource : undefined;
     if (!board || !this.#resource) return;
+    if (reload?.resource === heapResourceKey(this.#resource) && reload.handle === this.#previous?.handle
+      && this.#previous.master && !this.#previous.master.resource) this.#reload = reload;
     this.#detach = board.ram.observeWrites(({ address, before, after }) => {
       if (before !== after && this.#watched.has(address)) this.#dirty = true;
     });
@@ -115,11 +134,12 @@ export class MacHeapHistory {
     }
     const before = this.#pending.at(-1)?.after ?? this.#previous;
     if (!before || !after) {
+      this.#reload = undefined;
       this.#previous = after;
       return;
     }
     const delayed = this.#pending.length > 0;
-    const kind = changeKind(before, after);
+    const kind = changeKind(before, after, this.#reload?.handle === after.handle);
     if (kind && this.#pending.length < historyLimit) {
       this.#pending.push({ kind, before, after, instruction: macBoundaryText(record, this.#names) });
     }
@@ -127,12 +147,24 @@ export class MacHeapHistory {
     if (first && first.kind !== "Flags" && !this.#confirmed(board, after)) return;
     this.#previous = after;
     if (!first) return;
+    let stop: MacHeapChange | undefined;
+    for (const change of this.#pending) {
+      if (change.before.handle !== change.after.handle) this.#reload = undefined;
+      if (change.kind === "Purged") {
+        this.#reload = { resource: heapResourceKey(this.#resource), handle: change.after.handle };
+        if (this.stopOnPurge) stop = change;
+      } else if (change.kind === "Reloaded") {
+        this.#reload = undefined;
+        if (this.stopOnReload) stop = change;
+      } else if (change.kind === "Moved" && this.stopOnMove) stop = change;
+    }
     this.#entries.push(...this.#pending);
     this.#pending.length = 0;
     if (this.#entries.length > historyLimit) this.#entries.splice(0, this.#entries.length - historyLimit);
-    if (first.kind !== "Moved" || !this.stopOnMove) return;
-    const from = hex(first.before.master!.target, 6), to = hex(first.after.master!.target, 6);
-    const confirmation = delayed ? ` · confirmed by ${macBoundaryText(record, this.#names)}` : "";
-    return `${heapResourceLabel(this.#resource)} moved · $${from} → $${to} · ${first.instruction}${confirmation}`;
+    if (!stop) return;
+    const from = address(stop.before.master!.target), to = address(stop.after.master!.target);
+    const detail = stop.kind === "Reloaded" ? `handle ${address(after.handle)} → ${to}` : `${from} → ${to}`;
+    const confirmation = delayed && stop === first ? ` · confirmed by ${macBoundaryText(record, this.#names)}` : "";
+    return `${heapResourceLabel(this.#resource)} ${stop.kind.toLowerCase()} · ${detail} · ${stop.instruction}${confirmation}`;
   }
 }

@@ -171,6 +171,17 @@ export function createMacMfsView(panel: HTMLElement, stack: () => MacStack | und
       } else if (browseResource(location) && capturedHandle === undefined) resources.compareSelected();
     } catch (error) { status.textContent = (error as Error).message; }
   }
+  function compareHeapResource(fileNumber: number, key: MacResourceKey, handle: number): void {
+    const context = stack(), entry = volume?.files.find(file => file.number === fileNumber);
+    if (!context || !volume) return;
+    if (!entry) { status.textContent = "The open resource file is missing from this disk."; return; }
+    if (!browseResource({ file: entry.name, type: key.type, id: key.id, offset: 0 })) return;
+    try {
+      const live = compareResidentResource(context.ram, volume, entry.name, key);
+      if (live?.handle !== handle) { status.textContent = "The open map does not match the selected handle."; return; }
+      resources.showComparison(context, live, "heap");
+    } catch (error) { status.textContent = (error as Error).message; }
+  }
   function browseImageOffset(address: number): void {
     if (!volume) return;
     try {
@@ -190,5 +201,5 @@ export function createMacMfsView(panel: HTMLElement, stack: () => MacStack | und
     file.selectedIndex = index; fork.value = "data"; offset.value = `$${hex(start, 4)}`;
     showFork(false);
   }
-  return { refresh, browseResource, browseStackResource, browseData, browseImageOffset };
+  return { refresh, browseResource, browseStackResource, compareHeapResource, browseData, browseImageOffset };
 }

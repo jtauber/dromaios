@@ -153,34 +153,23 @@ function stackHandle({ ram, address }: MacStack, capturedHandle?: number): numbe
 function openResource(ram: MacStack["ram"], volume: ReturnType<typeof inspectMfs>,
   key: MacResourceKey, match: { file: string } | { handle: number }) {
   const { word, long, pointer } = resourceMemory(ram);
-  const table = pointer(0x034e), seen = new Set<number>();
+  const table = pointer(0x034e);
   if (!table) return;
-  let mapHandle = pointer(0x0a50); // TopMapHndl
-  while (mapHandle && !seen.has(mapHandle)) {
-    seen.add(mapHandle);
-    const map = pointer(mapHandle);
-    if (!map) return;
-    mapHandle = pointer(map + 16);
-    const ref = word(map + 20), fcb = table + ref;
+  for (const map of liveResourceMaps(ram)) {
+    const entry = map.types.get(key.type)?.resources.get(key.id);
+    if (!entry?.handle || ("handle" in match && match.handle !== entry.handle)) continue;
+    const ref = map.ref, fcb = table + ref;
     if (ref < 2 || ref + 12 > word(table)) continue;
     const number = long(fcb);
     const file = volume.files.find(entry => entry.number === number);
     if ("file" in match && file?.name !== match.file) continue;
     if (!file || !file.resource.length || file.resource.firstBlock !== word(fcb + 6) || file.resource.length !== long(fcb + 8)) continue;
 
-    // The disk map gives the reference's position. Only the live copy contains the handle.
     const fork = volume.readFork(file.resource);
-    const type = inspectMacResources(fork).get(key.type);
-    const resource = type?.resources.get(key.id);
-    if (!type || !resource) continue;
-    const header = new DataView(fork.buffer, fork.byteOffset, fork.byteLength);
-    const mapOffset = header.getUint32(4), reference = map + resource.referenceOffset - mapOffset;
-    if (long(map + 4) === mapOffset && long(map + 12) === header.getUint32(12)
-      && long(map + type.typeOffset - mapOffset) === header.getUint32(type.typeOffset)
-      && word(reference) === (key.id & 0xffff)) {
-      const handle = pointer(reference + 8);
-      if (handle && (!("handle" in match) || match.handle === handle)) return { file, resource, handle };
-    }
+    const resource = inspectMacResources(fork).get(key.type)?.resources.get(key.id);
+    // Finder expands its map in RAM. The reference moves, but still names the same data in the fork.
+    const prefix = long(pointer(map.handle)) + (long(entry.slot - 4) & 0xffffff);
+    if (resource && resource.payloadOffset === prefix + 4) return { file, resource, handle: entry.handle };
   }
 }
 

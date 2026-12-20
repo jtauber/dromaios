@@ -35,7 +35,7 @@ import { createMacPixelInspector } from "./mac128k-pixel-view.js";
 import { createMacRegionView } from "./mac128k-region-view.js";
 import { createMacMemoryView } from "./mac128k-memory-view.js";
 import { diskHeapResource } from "./mac128k-heap.js";
-import { MacHeapHistory } from "./mac128k-heap-history.js";
+import { MacHeapHistory, type PendingReload } from "./mac128k-heap-history.js";
 import { macHeapView } from "./mac128k-heap-view.js";
 import { macClipboardView } from "./mac128k-clipboard-view.js";
 import { createMacMfsView } from "./mac128k-mfs-view.js";
@@ -47,6 +47,8 @@ import { hex } from "./hex.js";
 import { memoryAddressText, memoryLink } from "./memory-link.js";
 import { macLayout, macWorkspaceKey, migrateMacWorkspace } from "./mac128k-workspace.js";
 
+type LabCheckpoint = MacCheckpoint & { pendingReload?: PendingReload };
+
 for (const root of document.querySelectorAll<HTMLElement>("[data-mac-laboratory]")) mount(root);
 
 function mount(root: HTMLElement): void {
@@ -57,7 +59,7 @@ function mount(root: HTMLElement): void {
   const catalogue = macTrapCatalogue(toolboxEntries, fileEntries);
   const session = new Mac128kSession(catalogue), storage = () => localStorage;
   const romStore = localMediaStorage(storage, "dromaios:mac128k:rom:1", romImages.firmware.size, file => readRomFile(file, romImages.firmware));
-  const saves = namedCheckpoints<MacCheckpoint>(storage, "dromaios:mac128k:checkpoint:1",
+  const saves = namedCheckpoints<LabCheckpoint>(storage, "dromaios:mac128k:checkpoint:1",
     state => compressCheckpoint(JSON.stringify(state)), async text => {
       const limit = 8_000_000; // Up to four 400 KiB disks, sector tags and 128 KiB RAM as JSON byte arrays.
       const decoded = await expandCheckpoint(text, limit);
@@ -104,7 +106,10 @@ function mount(root: HTMLElement): void {
   const showCode = macDisassembly(at("code-panel"), names, stops, catalogue, trapLinks, debug);
   const showHistory = macTrapHistoryView(at("mac-toolbox-history"), catalogue, trapLinks);
   const heapHistory = new MacHeapHistory(names);
-  const heap = macHeapView(at("mac-heap"), browseRam, heapHistory);
+  const heap = macHeapView(at("mac-heap"), browseRam, heapHistory, (drive, fileNumber, entry) => {
+    inspectDrive(drive === 1 ? "internal" : "external");
+    files.compareHeapResource(fileNumber, entry, entry.handle);
+  });
   function showHeap() {
     if (workspace.isOpen("heap")) workspace.show("heap");
     else workspace.move("heap", "tab", workspace.isOpen("registers") ? "registers" : "code");
@@ -219,7 +224,7 @@ function mount(root: HTMLElement): void {
           memory.showHit(write, caller, `${detail} · ${operation}`); details.push(detail);
         }
         if (pixelDetail) details.push(pixelDetail);
-        else if (!heapDetail) details.push(operation); // The move already identifies the writer.
+        else if (!heapDetail) details.push(operation); // The heap event already identifies the writer.
         if (deliveryDetail) details.push(deliveryDetail);
         if (diskDetail) details.push(diskDetail);
         if (heapDetail) details.push(heapDetail);
@@ -250,9 +255,9 @@ function mount(root: HTMLElement): void {
   function refreshRegions(): void {
     regions.refresh(session.board, execution.running || loading || checkpoints.busy, pixels.point);
   }
-  function resetTools(restored = false): void {
+  function resetTools(restored?: LabCheckpoint): void {
     forgetHostKeys(); execution.reset(); debug.reset(); comparison.clear(); regions.reset();
-    heapHistory.follow(session.board, restored ? heapHistory.resource : undefined);
+    heapHistory.follow(session.board, restored ? heapHistory.resource : undefined, restored?.pendingReload);
     latest = undefined; pixelWatch = undefined;
   }
   function remember(action: () => void): void {
@@ -273,9 +278,9 @@ function mount(root: HTMLElement): void {
         });
       },
     },
-    capture: () => session.capture(),
+    capture: () => ({ ...session.capture(), pendingReload: heapHistory.pendingReload }),
     restore(state) {
-      session.restore(state); resetTools(true);
+      session.restore(state); resetTools(state);
       for (const drive of drives) remember(drive.rememberDisk);
     },
     refresh,
