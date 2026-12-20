@@ -195,3 +195,33 @@ test("entry and bank declarations reject ambiguous or incomplete contracts at th
       error instanceof ChapterError && error.line > 1 && diagnostic.test(error.message), `${before} -> ${after}`);
   }
 });
+
+const timed = markdown.replace("  interrupt entries {", '  timing halt 6 offers "device" 3, "edge" 12\n  interrupt entries {')
+  .replace("  high = fetch", "  clocks u16(14)\n  high = fetch");
+
+test("named timing charges halted refresh, direct entry and supplied instructions separately", async () => {
+  const { CpuProbe } = await generateChapterModule(timed, "probe", "probe.md");
+  const ram = new Ram(256), cpu = new CpuProbe(ram, initial());
+  const idle = cpu.stepTimed();
+  assert.equal(idle.clocks, 6);
+  assert.equal(idle.after.ticks, 0x80);
+  const bytes = [0x42, 0, 0x12, 0x34];
+  assert.equal(cpu.interruptTimed("device", () => bytes.shift()).clocks, 17);
+  assert.equal(cpu.interruptTimed("device", () => assert.fail()).clocks, 0);
+  assert.equal(cpu.interruptTimed("edge").clocks, 12);
+  const vector = new CpuProbe(ram, { ...initial(), mode: "vector" });
+  assert.equal(vector.interruptTimed("device", () => 0x33).clocks, 3);
+});
+
+test("timed named entry requires a HALT cost, an offer per source and a complete family cost", () => {
+  for (const [from, to, diagnostic] of [
+    ["halt 6", "halt 0", /HALT clocks/],
+    ["halt 6", "halt 65536", /HALT clocks/],
+    [', "edge" 12', "", /every interrupt offer/],
+    ["  clocks u16(14)\n", "", /start with unconditional/],
+    ["clocks u16(14)", "clocks u16(14) when 1", /start with unconditional/],
+  ] as const) {
+    assert.throws(() => compileCpuChapter(timed.replace(from, to), {}, "probe.md"), error =>
+      error instanceof ChapterError && error.line > 1 && diagnostic.test(error.message));
+  }
+});

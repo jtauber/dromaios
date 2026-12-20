@@ -20,7 +20,7 @@ come from compiled state declarations, so widths and groups have one source.
 | Values and reuse | [Typed inputs](#typed-values-and-inputs), [conditional values](#conditional-values), [width parameters](#width-parameters) |
 | Calculations and instruction families | [Expressions, operands, encodings, and policies](#expressions-and-policies), [bounded iteration](#bounded-iteration-and-arithmetic-outcomes) |
 | Conditions and decoding | [Conditions and control state](#conditions-and-stored-control-state), [opcode pages](#opcode-pages), [byte-pattern matches](#byte-pattern-matches) |
-| Lifecycle and public API | [Execution contracts](#execution-contracts), [reset with modeled faults](#reset-sequences-with-modeled-faults), [public interfaces](#public-interfaces), [vector instruction clocks](#vector-instruction-clocks) |
+| Lifecycle and public API | [Execution contracts](#execution-contracts), [reset with modeled faults](#reset-sequences-with-modeled-faults), [public interfaces](#public-interfaces), [vector instruction clocks](#vector-instruction-clocks), [decoded instruction clocks](#decoded-instruction-clocks) |
 | Segmented models | [Segmented execution](#segmented-execution), [instruction clocks](#optional-instruction-clock-accounting), [vector offers](#fixed-and-acknowledged-vector-offers) |
 | Word models | [Address boundaries and pending writes](#address-decoder-and-execution-boundaries), [word execution](#word-execution), [events](#word-exception-and-interrupt-entry), [public interfaces](#word-public-interfaces-and-catalogue-binding) |
 
@@ -793,6 +793,23 @@ define their costs and limits, including the placement of work around waiting.
 [Language tests](../../tests/components/cpus/semantics/literate-vector-timing.test.ts)
 and [timing-view tests](../../tests/components/cpus/semantics/literate-vector-timing-views.test.ts)
 verify costs, generated methods, source composition, and diagnostics.
+
+### Decoded instruction clocks
+
+A decoded contract with `interrupt entries` can declare
+`timing halt 4 offers "irq" view IRQCLOCKS, "nmi" 11`. The same
+[rules for families and offers](#vector-instruction-clocks) apply. The halt
+cost is a positive 16-bit count. Each timed step while already halted charges
+that cost and applies one opcode fetch effect without reading memory, advancing
+PC or retiring an instruction. Untimed steps leave the halted state unchanged.
+
+A declined offer costs zero. An accepted offer samples its entry cost before
+any entry effects. When the device supplies an instruction, add the cost of
+executing it. For example, the [Z80](../../src/components/cpus/specifications/z80.md#instruction-clocks)
+charges two extra clocks in IM 0. An unsupported supplied encoding raises
+`InstructionTimingUnavailable` with the acknowledged bytes and no memory
+address. The [entry tests](../../tests/components/cpus/semantics/literate-interrupt-entries.test.ts)
+cover the declaration and generated interface.
 
 ### Public interfaces
 

@@ -305,8 +305,10 @@ owns its complete model and public interface, including all prefix layouts and
 both banks' snapshot views. Shared decoded execution validates complete encodings
 before committing PC/refresh. Chapter-defined interrupt entries combine direct
 NMI vectors, IRQ mode selection, and supplied instructions through that same
-decoder and retirement boundary. Paired programs expose common encodings alongside
-their different flag semantics.
+decoder and retirement boundary. The [Spectrum](../src/machines/z80/spectrum/runtime.ts)
+samples ULA interrupts on the shared machine clock. Timed instructions,
+interrupt entry and HALT refresh periods all advance that clock.
+Paired programs expose common encodings alongside their different flag semantics.
 The [segmented runtime](../src/components/cpus/segmented-execution.ts) advances
 the live word counter after each successful fetch. External vector offers
 use ordered chapter gates and acceptance actions, then fixed or acknowledged

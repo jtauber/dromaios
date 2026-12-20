@@ -156,7 +156,7 @@ def build(base):
         return lab_url
 
     machine_guide(SPECTRUM, "Zilog Z80", "Spectrum",
-                  "Follow the copyright sign from the Sinclair ROM through display RAM to the first screen.", laboratory=False)
+                  "Trace the first screen from ROM to display RAM, then follow five keystrokes through Sinclair BASIC.", laboratory=False)
     coco_lab = machine_guide(COCO, "Motorola 6809", "CoCo",
                              "Explore the TRS-80 Color Computer's executable specification and run Color BASIC in its laboratory.")
     coco_instructions = json.loads(subprocess.run(["node", "site/coco-instructions.ts"], cwd=ROOT,

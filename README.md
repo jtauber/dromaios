@@ -117,8 +117,10 @@ disk. Follow the [picture](src/machines/68000/mac-128k.md#copying-a-picture-from
 through the clipboard, RAM and the document on disk.
 
 The [ZX Spectrum 48K](src/machines/z80/spectrum-48k.md) boots the original
-Sinclair ROM headlessly. Its first screen matches the [reference](docs/machines/zx-spectrum-48k.md)
-down to every dot. Clock-driven keyboard scanning is the next step.
+Sinclair ROM headlessly. The Z80 clock drives ULA interrupts, the ROM scans
+the keyboard and [five keystrokes](src/machines/z80/spectrum-48k.md#getting-42-onto-the-screen)
+enter `PRINT 6*7`. All 48 KiB of RAM match the [reference](docs/machines/zx-spectrum-48k.md)
+when the screen shows **42**.
 
 All eight documented instruction sets now use shared definitions that generate
 execution and explanations. [CPU implementation coverage](docs/cpus/coverage.md)

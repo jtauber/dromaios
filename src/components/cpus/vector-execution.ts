@@ -4,7 +4,7 @@ import { executeByteInstruction } from "./execute-byte-instruction.ts";
 import { executionBoundary } from "./execution-boundary.ts";
 import type { InstructionStep, StateTransition, WaitingStep } from "./execution-records.ts";
 import type { InstructionTimingContext, WordInstructionContext } from "./instruction-context.ts";
-import { InstructionTimingUnavailable } from "./instruction-timing.ts";
+import { InstructionClocks, InstructionTimingUnavailable, interruptClocks } from "./instruction-timing.ts";
 import { recordMemory } from "./memory-access.ts";
 import type { ByteMemory } from "./memory-access.ts";
 
@@ -53,7 +53,7 @@ export function vectorExecution<Snapshot, Source extends string, Declined extend
   snapshot: () => Snapshot, policy: VectorExecutionPolicy<Source, Declined>) {
   const atBoundary = executionBoundary(`${cpu} step, reset, and interrupt calls must not be reentrant.`);
   const readWord = policy.word === "little" ? readWordLE : readWordBE;
-  const runStep = (timing?: { clocks: number }): InstructionStep<Snapshot> | WaitingStep<Snapshot> => {
+  const runStep = (timing?: InstructionClocks): InstructionStep<Snapshot> | WaitingStep<Snapshot> => {
     const before = snapshot();
     if (policy.waiting?.()) return { before, after: snapshot(), instruction: null, accesses: [], outcome: "waiting" };
     const initialPc = policy.counter.pc;
@@ -64,13 +64,7 @@ export function vectorExecution<Snapshot, Source extends string, Declined extend
         policy.counter.pc = initialPc;
         throw new InstructionTimingUnavailable(cpu, initialPc, [opcode]);
       }
-      return context => handler({ ...context, reportClocks: (clocks, additional = false) => {
-        if (clocks === undefined || !Number.isInteger(clocks) || clocks < (additional ? 0 : 1) || clocks > 65535) {
-          throw new RangeError("Instruction clocks must be a positive 16-bit integer; additions may be zero.");
-        }
-        if (additional && timing.clocks === 0) throw new Error("Additional clocks require an initial instruction cost.");
-        timing.clocks = (additional ? timing.clocks : 0) + clocks;
-      } });
+      return context => handler({ ...context, reportClocks: timing.report });
     }, readWord,
       undefined, { opcodeAdvance: policy.opcodeAdvance });
     if (timing && !executed) throw new InstructionTimingUnavailable(cpu, initialPc, instruction.bytes);
@@ -85,14 +79,7 @@ export function vectorExecution<Snapshot, Source extends string, Declined extend
     const before = snapshot();
     const declined = policy.decline?.(source);
     if (declined) return { before, after: snapshot(), instruction: null, accesses: [], ...declined };
-    if (timing) {
-      const cost = requireTiming()[source];
-      const clocks = typeof cost === "number" ? cost : cost();
-      if (!Number.isInteger(clocks) || clocks < 1 || clocks > 65535) {
-        throw new RangeError("Interrupt clocks must be a positive 16-bit integer.");
-      }
-      timing.clocks = clocks;
-    }
+    if (timing) timing.clocks = interruptClocks(requireTiming()[source]);
     const memory = recordMemory(ram);
     policy.entries[source](memory);
     return { before, after: snapshot(), instruction: null, accesses: memory.accesses, source, outcome: "accepted" };
@@ -110,7 +97,7 @@ export function vectorExecution<Snapshot, Source extends string, Declined extend
     step: () => atBoundary(() => runStep()),
     stepTimed: () => atBoundary(() => {
       requireTiming();
-      const timing = { clocks: 0 }, record = runStep(timing);
+      const timing = new InstructionClocks(), record = runStep(timing);
       return { ...record, clocks: timing.clocks };
     }),
     interrupt: (source: Source) => atBoundary(() => runInterrupt(source)),

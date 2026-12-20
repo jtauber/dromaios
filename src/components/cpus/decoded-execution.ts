@@ -3,13 +3,14 @@ import { readWordBE, readWordLE } from "./binary.ts";
 import { executionBoundary } from "./execution-boundary.ts";
 import type { ByteStep } from "./byte-execution.ts";
 import type { StateTransition } from "./execution-records.ts";
-import type { InterruptDeferralContext, RetiNotificationContext, WordInstructionContext } from "./instruction-context.ts";
+import { InstructionClocks, InstructionTimingUnavailable } from "./instruction-timing.ts";
+import type { InstructionTimingContext, InterruptDeferralContext, RetiNotificationContext, WordInstructionContext } from "./instruction-context.ts";
 import { recordMemory } from "./memory-access.ts";
 import type { MemoryAccess } from "./memory-access.ts";
 import { recordPorts } from "./port-access.ts";
 import type { BytePorts, PortAccess } from "./port-access.ts";
 
-type InstructionContext = WordInstructionContext & BytePorts & InterruptDeferralContext<"irq"> & RetiNotificationContext;
+type InstructionContext = WordInstructionContext & InstructionTimingContext & BytePorts & InterruptDeferralContext<"irq"> & RetiNotificationContext;
 type OpcodeHandler = (context: InstructionContext) => void;
 
 /** A decoder reads the entire encoding before the runtime commits its counter and fetch effects. */
@@ -21,6 +22,7 @@ export interface DecodedExecutionPolicy {
   readonly retire: (deferred: boolean) => void;
   readonly opcodeFetched: (count: number) => void;
   readonly notifyReti?: () => void;
+  readonly haltClocks?: number;
   readonly word: "little" | "big";
   readonly decode: (opcode: number, nextByte: (opcodeFetch?: boolean) => number) => {
     readonly handler: OpcodeHandler | undefined;
@@ -34,12 +36,50 @@ export function decodedExecution<Snapshot>(cpu: string, ram: ByteMemoryConnectio
   const atBoundary = executionBoundary(`${cpu} step, reset, and interrupt calls must not be reentrant.`);
   const addressMask = 2 ** policy.memoryBits - 1;
   const readWord = policy.word === "little" ? readWordLE : readWordBE;
-  const execute = (handler: OpcodeHandler, context: WordInstructionContext & BytePorts): void => {
+  const execute = (handler: OpcodeHandler, context: WordInstructionContext & BytePorts & InstructionTimingContext): void => {
     let deferred = false, reti = false;
     handler({ ...context, deferInterrupt: () => { deferred = true; }, notifyReti: () => { reti = true; } });
     policy.retire(deferred);
     // Device notification observes the completed return and cannot undo its retirement.
     if (reti) policy.notifyReti?.();
+  };
+  const runStep = (timing?: InstructionClocks): ByteStep<Snapshot> => {
+    const before = snapshot();
+    if (policy.stopped()) {
+      if (timing) {
+        timing.clocks = policy.haltClocks!;
+        policy.opcodeFetched(1);
+      }
+      return { before, after: snapshot(), instruction: null, accesses: [], outcome: "halted" };
+    }
+    const accesses: (MemoryAccess | PortAccess)[] = [];
+    const record = (access: MemoryAccess | PortAccess): void => { accesses.push(access); };
+    const { readByte, writeByte } = recordMemory(ram, record);
+    const { readPort, writePort } = recordPorts(ports, record);
+    const address = policy.counter.pc, bytes = [readByte(address)];
+    const nextEncodingByte = (): number => {
+      const byte = readByte((address + bytes.length) & addressMask);
+      bytes.push(byte);
+      return byte;
+    };
+    const { handler, opcodeFetches } = policy.decode(bytes[0]!, nextEncodingByte);
+    if (timing && !handler) throw new InstructionTimingUnavailable(cpu, address, bytes);
+    if (handler) {
+      policy.counter.pc = (address + bytes.length) & addressMask;
+      policy.opcodeFetched(opcodeFetches);
+      const fetchByte = (): number => {
+        const byte = readByte(policy.counter.pc);
+        policy.counter.pc = (policy.counter.pc + 1) & addressMask;
+        bytes.push(byte);
+        return byte;
+      };
+      execute(handler, { fetchByte, fetchWord: () => readWord(fetchByte), readByte, writeByte, readPort, writePort,
+        reportClocks: timing?.report });
+    }
+    const transition = { before, after: snapshot(), instruction: { address, bytes }, accesses };
+    return handler
+      ? { ...transition, outcome: policy.stopped() ? "halted" : "executed" }
+      : { ...transition, outcome: "unsupported", reason: "opcode" };
   };
   return {
     // External interrupt entry shares the guard, decoder, fetch effects, and retirement.
@@ -49,35 +89,11 @@ export function decodedExecution<Snapshot>(cpu: string, ram: ByteMemoryConnectio
       policy.reset();
       return { before, after: snapshot(), accesses: [] };
     }),
-    step: (): ByteStep<Snapshot> => atBoundary(() => {
-      const before = snapshot();
-      if (policy.stopped()) return { before, after: snapshot(), instruction: null, accesses: [], outcome: "halted" };
-      const accesses: (MemoryAccess | PortAccess)[] = [];
-      const record = (access: MemoryAccess | PortAccess): void => { accesses.push(access); };
-      const { readByte, writeByte } = recordMemory(ram, record);
-      const { readPort, writePort } = recordPorts(ports, record);
-      const address = policy.counter.pc, bytes = [readByte(address)];
-      const nextEncodingByte = (): number => {
-        const byte = readByte((address + bytes.length) & addressMask);
-        bytes.push(byte);
-        return byte;
-      };
-      const { handler, opcodeFetches } = policy.decode(bytes[0]!, nextEncodingByte);
-      if (handler) {
-        policy.counter.pc = (address + bytes.length) & addressMask;
-        policy.opcodeFetched(opcodeFetches);
-        const fetchByte = (): number => {
-          const byte = readByte(policy.counter.pc);
-          policy.counter.pc = (policy.counter.pc + 1) & addressMask;
-          bytes.push(byte);
-          return byte;
-        };
-        execute(handler, { fetchByte, fetchWord: () => readWord(fetchByte), readByte, writeByte, readPort, writePort });
-      }
-      const transition = { before, after: snapshot(), instruction: { address, bytes }, accesses };
-      return handler
-        ? { ...transition, outcome: policy.stopped() ? "halted" : "executed" }
-        : { ...transition, outcome: "unsupported", reason: "opcode" };
+    step: () => atBoundary(() => runStep()),
+    stepTimed: () => atBoundary(() => {
+      if (!policy.haltClocks) throw new Error(`${cpu} has no instruction timing contract.`);
+      const timing = new InstructionClocks(), record = runStep(timing);
+      return { ...record, clocks: timing.clocks } as const;
     }),
   };
 }

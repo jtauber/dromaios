@@ -5,12 +5,11 @@ the five keystrokes for `PRINT 6*7` and displays **42**. The second is a
 stored program that survives a trip through the cassette sockets. Both
 should work headlessly and in the laboratory.
 
-**Audit result.** The existing Dromaios [Z80](../../src/components/cpus/specifications/z80.md)
-ran the ROM and printed 42 in a temporary test harness. An independent
-simulator supplied the interrupt schedule. The cassette round trip ran in
-that simulator alone. The [executable Spectrum chapter](../../src/machines/z80/spectrum-48k.md)
-now reproduces the first screen on the native board. The clock, laboratory
-and cassette path remain ahead.
+**Native result.** The [executable Spectrum chapter](../../src/machines/z80/spectrum-48k.md)
+now runs Sinclair BASIC headlessly on its own clock. At the result, all 48 KiB
+of RAM match [SkoolKit][skoolkit] at nominal speed. The earlier audit below
+used a reference interrupt schedule to check the CPU in isolation. The
+cassette round trip has run only in SkoolKit. The laboratory comes next.
 
 ## Selected hardware and references
 
@@ -89,7 +88,7 @@ Count HALT once and exclude repeated idle cycles and interrupt entry from
 the instruction count. Each run used its own memory and port callbacks.
 No reference RAM, register values or instruction results went into Dromaios.
 
-| Reference schedule | Instructions before first IRQ | First visit to `$15D4` | Instructions before IRQ 65 |
+| Reference schedule | Instructions before first IRQ | Instruction at first visit to `$15D4` | Instructions before IRQ 65 |
 | --- | ---: | ---: | ---: |
 | Nominal | 641,030 | 655,069 | 1,092,562 |
 | With contention | 640,776 | 655,170 | 1,072,733 |
@@ -113,8 +112,8 @@ contention, one byte differed. The previous interrupt’s `PUSH AF` left
 The refresh register also diverged. At `$1303` the contended reference
 spent 9,765 extra four-clock cycles in HALT. Advancing the low seven bits
 of Dromaios’s final R (`$5F`) that many times gives the reference `$04`.
-These counts describe the probe. A native machine must generate its own
-interrupts, including when the CPU is waiting.
+These counts describe the original probe. The [clocked run](#2-run-basic-on-the-machines-own-clock)
+includes the refresh periods spent waiting.
 
 ### A tape made by the ROM
 
@@ -169,33 +168,48 @@ against the ROM glyphs for `© 1982 Sinclair Research Ltd` and four spaces.
 The [port bindings](language.md#ports-and-reset) decode all even addresses
 and carry A8–A15 through to the input. The tests exercise every port,
 the ROM/RAM boundary, `$FFFF`, reset, checkpoint restoration, scan line
-interleave and [colour attributes][colour]. FLASH takes a supplied
-frame number until the board has its own clock.
+interleave and [colour attributes][colour]. FLASH follows the board clock.
 
 ### 2. Run BASIC on the machine’s own clock
 
-Declare nominal instruction and interrupt T-states in the Z80 chapter.
-Test taken and untaken branches, prefixes, repeating and final block
-iterations, EI inhibition, 13-clock IM 1 entry and four-clock HALT waits
-with refresh. Keep [existing CPU checks](../../tests/components/cpus/z80/interrupts.test.ts)
-and distinguish an idle period from executing another HALT instruction.
+The [Z80 chapter](../../src/components/cpus/specifications/z80.md#instruction-clocks)
+supplies nominal T-states. The [CPU tests](../../tests/components/cpus/z80/timing.test.ts)
+cover all 698 forms, both paths through conditional instructions, block
+iterations, interrupt entry and HALT refresh. At each boundary
+[`stepSpectrum`](../../src/machines/z80/spectrum/runtime.ts) samples the
+[ULA pulse](../../src/machines/z80/spectrum-48k.md#when-the-keyboard-gets-read).
+The [board tests](../../tests/machines/z80/spectrum-clock.test.ts) check
+the edges of the pulse, EI inhibition, a missed interrupt, waking from
+HALT and restoring a checkpoint across a frame boundary.
 
-Use 224 T-states per line and 312 lines per frame, or 69,888 T-states.
-Assert INT for the first 32 T-states, sample it at CPU boundaries and let a
-masked pulse expire. Preserve overshoot into the next frame. The ULA keeps
-time during DI and HALT. Only the ROM advances `FRAMES`. Compare with the
-nominal schedule first. Later test contention in `$4000–$7FFF` and I/O,
-starting with the six-clock delay at frame position 14,335. Floating bus
-reads and mid-line border effects need separate evidence.
+Cold-boot with the original ROM using the test command above. Change only
+the [held switches](../../src/machines/z80/spectrum/keyboard.ts) at the
+[five keypresses](#from-a-key-switch-to-42). The ROM's `IN A,(C)` at
+`$0296` scans all eight half-rows in order. Record the following counts
+on arrival at `$0038`, including the 13 T-states for entry. The instruction
+count excludes interrupt entries and idle refresh periods.
 
-At `$0296` expect `IN A,(C)` to scan `FEFE FDFE FBFE F7FE EFFE DFFE BFFE 7FFE`
-in order. Each zero on A8–A15 selects a half-row. AND the five active-low
-key columns across selected rows. Bits 5 and 7 read high. With no tape,
-approximate settled Issue 3 EAR on bit 6 from output bit 4. Check `$BF`
-with no keys and the white border latch, then `$BC` at `$5FFE` for Symbol
-Shift + P. Replay the five keystrokes above using only switch changes.
-Check the three display hashes and verify the 4’s dot at (4,1) comes from
-`$4100 = $08` and `$5800 = $38`.
+| Accepted IRQ | Instructions | T-states since reset | Observation |
+| ---: | ---: | ---: | --- |
+| 1 | 641,030 | 5,730,833 | First interrupt accepted |
+| 20 | 771,607 | 7,058,703 | Copyright line, ready to press P |
+| 26 | 814,644 | 7,478,030 | PRINT and the L cursor |
+| 65 | 1,092,562 | 10,203,667 | 42 and `0 OK, 0:1` |
+
+The native run matched SkoolKit’s `Simulator` at every instruction address,
+including the clock cost of each instruction and all 11,522 idle refresh
+periods. All 513 port reads, 11 writes and 65 interrupt entries agreed.
+At IRQ 65, R was `$12` and the ROM had incremented `FRAMES` 64 times. The
+test checks all RAM by SHA-256, compares both lines with the ROM glyphs and
+checks the [dot at (4,1)](../../src/machines/z80/spectrum-48k.md#getting-42-onto-the-screen).
+
+Restore the checkpoint at IRQ 20 before pressing P. Replaying all five
+keystrokes reproduced the entire machine snapshot at IRQ 65. Leaving every
+switch open through IRQ 65 kept the copyright screen unchanged.
+
+Contention in `$4000–$7FFF` and I/O remains a separate check, starting with
+the six-clock delay at frame position 14,335. Floating bus reads and
+mid-line border effects need separate evidence.
 
 ### 3. Use the laboratory
 

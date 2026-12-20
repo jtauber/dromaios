@@ -10,7 +10,7 @@ import type { OpcodePage } from "../opcode-pages.ts";
 import { chapterBlocks, chapterBody, chapterContext, ChapterError, ChapterTokens } from "./document.ts";
 import { definitionReference, flagExpression, width } from "./expressions.ts";
 import { chapterSegmentedExecution, checkSegmentedEffects, checkTimingPreparation } from "./segmented-execution.ts";
-import { checkVectorTiming } from "./vector-execution.ts";
+import { checkInstructionTiming } from "./instruction-timing.ts";
 import { chapterExecution, checkByteExecution } from "./execution.ts";
 import type { ChapterExecution } from "./execution.ts";
 import { chapterReset } from "./reset.ts";
@@ -300,12 +300,12 @@ export function compileCpuChapter(markdown: string, target: { readonly name?: st
         }
       });
     } else tokens.checked(() => {
-      const timed = execution.interrupt === "vectors" && execution.timing !== undefined;
+      const timed = "timing" in execution && execution.timing !== undefined;
       checkByteExecution(definition.steps, {
         deferral: execution.retireDeferral !== undefined, memoryOnly: execution.interrupt === "vectors",
         ...(execution.opcodeAdvance === "decode" ? { decoded: execution } : {}), timing: timed,
       });
-      if (timed) checkVectorTiming(definition.steps);
+      if (timed) checkInstructionTiming(definition.steps);
     });
   }
   return { cpu: cpu.name, pages: Object.fromEntries(pages), ...(ownsState ? { state: cpu.state } : {}), ...(execution ? { execution } : {}), ...(reset ? { reset } : {}), ...(publicInterface ? { interface: publicInterface } : {}), sources: Object.fromEntries(sources), views: Object.fromEntries(views), actions: Object.fromEntries(actions), policies: Object.fromEntries(policies), operands: Object.fromEntries(catalogues), conditions: Object.fromEntries(conditions), families: Object.fromEntries(families) };

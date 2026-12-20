@@ -1,13 +1,13 @@
 import { instructions as intel } from "../../src/components/cpus/generated/8080.js";
 import { bodiesZ80 as zilog } from "./z80-bodies.js";
-import type { ByteInstructionContext } from "../../src/components/cpus/instruction-context.js";
+import type { ByteInstructionContext, InstructionTimingContext } from "../../src/components/cpus/instruction-context.js";
 import { initialState, flagPattern } from "../components/cpus/z80/helpers.js";
 
 export function wordState(set = false) {
   return { ...initialState(), interruptEnabled: true, flags: { ...flagPattern(set ? 63 : 0), cy: set, ac: set, p: set } };
 }
 export type WordState = ReturnType<typeof wordState>;
-type Execute = (state: WordState, context: ByteInstructionContext) => void;
+type Execute = (state: WordState, context: ByteInstructionContext & InstructionTimingContext) => void;
 type WordField = "b" | "c" | "d" | "e" | "h" | "l" | "sp" | "ix" | "iy";
 export type WordFields = readonly [WordField] | readonly [WordField, WordField];
 export interface WordForm {

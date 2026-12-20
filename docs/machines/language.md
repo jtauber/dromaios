@@ -350,8 +350,12 @@ see [generated factories](definitions.md#generated-factories) for the binding AP
 ### CPU clock
 
 `clock cpu` opts a composed machine into clocked execution. It requires a CPU
-with declared instruction and vector-interrupt timing, currently the 6502 and 6809.
-It adds `machine.clock`, `machine.step()`, and `machine.interrupt(source)`.
+with declared instruction and interrupt timing, currently the 6502, 6809 and Z80.
+It adds `machine.clock`, `machine.step()` and `machine.interrupt(...)`. The
+interrupt arguments follow the CPU contract. For example, the Z80 takes
+`machine.interrupt("nmi")` or `machine.interrupt("irq", acknowledge)`.
+The [Spectrum board](../../src/machines/z80/spectrum/runtime.ts) decides when
+to offer IRQ by sampling the ULA before each instruction or HALT refresh.
 Each successful call adds the returned record's `clocks` to `clock.ticks`.
 Ignored interrupts add zero; a throwing CPU call adds nothing and retains its
 completed effects. Direct CPU calls bypass this counter. The declaration

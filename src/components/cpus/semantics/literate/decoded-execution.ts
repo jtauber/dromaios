@@ -1,9 +1,11 @@
+import { generateOfferTiming } from "./instruction-timing.ts";
 import { generateInterruptEntries } from "./interrupt-entries.ts";
 import type { DecodedExecution } from "./execution.ts";
 
 /** Bind chapter state operations to the shared full-encoding execution boundary. */
 export function generateDecodedExecution(cpu: string, module: string, policy: DecodedExecution): string {
   const quoted = JSON.stringify;
+  const timing = policy.interrupt === "entries" && policy.timing;
   const retirement = [
     ...(policy.retireDeferral === undefined ? [] : [`state[${quoted(policy.retireDeferral)}] = deferred;`]),
     ...(policy.retire === undefined ? [] : [`actions[${quoted(policy.retire)}](state);`]),
@@ -31,12 +33,12 @@ export function createExecution<Snapshot>(state: Parameters<typeof opcodeDecoder
     retire: ${policy.retireDeferral === undefined ? "()" : "deferred"} => { ${retirement} },
     opcodeFetched: count => actions[${quoted(policy.opcodeFetched)}](state, count),
 ${policy.notifyReti ? "    notifyReti: () => onReti?.(),\n" : ""}    word: ${quoted(policy.word)},
-    decode: opcodeDecoder(state),
+${timing ? `    haltClocks: ${timing.halt},\n` : ""}    decode: opcodeDecoder(state),
   });
-${policy.interrupt === "entries" ? `  const interrupt = interruptEntries(${quoted(cpu.toUpperCase())}, ram, ports, snapshot, boundary, {
+${policy.interrupt === "entries" ? `  const interrupts = interruptEntries(${quoted(cpu.toUpperCase())}, ram, ports, snapshot, boundary, {
 ${generateInterruptEntries(policy.entries)}
-  }, () => state[${quoted(policy.stopped)}], ${quoted(policy.word)});
-  return { ...boundary, interrupt };` : "  return boundary;"}
+  }, () => state[${quoted(policy.stopped)}], ${quoted(policy.word)}${timing ? `, ${generateOfferTiming(timing.offers)}` : ""});
+  return { ...boundary, ...interrupts };` : "  return boundary;"}
 }
 `;
 }

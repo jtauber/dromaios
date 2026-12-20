@@ -4,11 +4,13 @@ import { generateSegmentedExecution } from "./segmented-execution.ts";
 import type { SegmentedExecution } from "./segmented-execution.ts";
 import type { Choice, Flag, InstructionDefinition, Latch, Statement, ValueSource } from "../model.ts";
 import { checkStateEffects, usesMemory } from "./statements.ts";
-import { chapterVectorEntries, chapterVectorTiming, generateVectorExecution } from "./vector-execution.ts";
+import { chapterVectorEntries, generateVectorExecution } from "./vector-execution.ts";
 import { chapterInterruptEntries } from "./interrupt-entries.ts";
 import type { InterruptEntry } from "./interrupt-entries.ts";
 import { generateDecodedExecution } from "./decoded-execution.ts";
-import type { VectorEntry, VectorTiming } from "./vector-execution.ts";
+import { chapterOfferTiming } from "./instruction-timing.ts";
+import type { OfferTiming } from "./instruction-timing.ts";
+import type { VectorEntry } from "./vector-execution.ts";
 import { chapterBody } from "./document.ts";
 import type { ChapterTokens } from "./document.ts";
 
@@ -41,7 +43,7 @@ export interface VectorExecution extends ExecutionBase {
   readonly opcodeAdvance: "dispatch" | "read";
   readonly waiting?: { readonly field: string; readonly unless?: string };
   readonly entries: readonly VectorEntry[];
-  readonly timing?: VectorTiming;
+  readonly timing?: OfferTiming;
 }
 interface DecodedBase extends ExecutionBase {
   readonly opcodeAdvance: "decode";
@@ -49,8 +51,11 @@ interface DecodedBase extends ExecutionBase {
   readonly opcodeFetched: string;
   readonly notifyReti?: true;
 }
-export type DecodedExecution = DecodedBase & ({ readonly interrupt: "external" }
-  | { readonly interrupt: "entries"; readonly entries: readonly InterruptEntry[] });
+export type DecodedExecution = DecodedBase & ({ readonly interrupt: "external" } | {
+  readonly interrupt: "entries";
+  readonly entries: readonly InterruptEntry[];
+  readonly timing?: { readonly halt: number; readonly offers: OfferTiming };
+});
 export type ChapterExecution = SuppliedExecution | VectorExecution | DecodedExecution | SegmentedExecution | WordExecution;
 
 /** Reject native decoder/fault effects that cannot run in the byte dispatch context. */
@@ -183,10 +188,19 @@ export function chapterExecution(header: ChapterTokens, lines: readonly ChapterT
       const notify = required("notify"); notify.expect("reti"); notify.expect("after"); notify.expect("retire"); notify.end();
       notifyReti = true;
     }
+    const entries = entryLines && chapterInterruptEntries(header, entryLines, symbols);
+    let timing;
+    if (entries && fields.has("timing")) {
+      const tokens = required("timing");
+      tokens.expect("halt");
+      const halt = tokens.number();
+      if (!Number.isInteger(halt) || halt < 1 || halt > 65535) tokens.fail("HALT clocks must be a positive 16-bit integer.");
+      timing = { halt, offers: chapterOfferTiming(tokens, entries, symbols.views) };
+    }
     for (const [name, tokens] of fields) tokens.fail(`Unknown execution field ${name}.`);
     const decoded = { ...common, opcodeAdvance, stopped, opcodeFetched, ...(notifyReti ? { notifyReti } : {}) };
-    return entryLines === undefined ? { ...decoded, interrupt: "external" }
-      : { ...decoded, interrupt: "entries", entries: chapterInterruptEntries(header, entryLines, symbols) };
+    return entries === undefined ? { ...decoded, interrupt: "external" }
+      : { ...decoded, interrupt: "entries", entries, ...(timing ? { timing } : {}) };
   }
   if (opcodeAdvance === "decode") return opcode.fail("Decode-before-execution currently requires named interrupt entries or external entry.");
   if (retire !== undefined && retireDeferral !== undefined) retireAt.fail("Combined retirement currently requires decode-before-execution.");
@@ -194,7 +208,7 @@ export function chapterExecution(header: ChapterTokens, lines: readonly ChapterT
     if (stopped !== undefined && !waiting) stop.fail("Vector execution requires stopped none or a latch or choice declared as waiting.");
     if (retire !== undefined || retireDeferral !== undefined) retireAt.fail("Vector execution currently requires retire none.");
     const entries = chapterVectorEntries(header, vectorLines, symbols);
-    const timing = fields.has("timing") ? chapterVectorTiming(required("timing"), entries, symbols.views) : undefined;
+    const timing = fields.has("timing") ? chapterOfferTiming(required("timing"), entries, symbols.views) : undefined;
     for (const [name, tokens] of fields) tokens.fail(`Unknown execution field ${name}.`);
     const waitingPolicy = waiting && stopped !== undefined
       ? { field: stopped, ...(stoppedUnless === undefined ? {} : { unless: stoppedUnless }) } : undefined;

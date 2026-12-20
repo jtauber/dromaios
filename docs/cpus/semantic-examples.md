@@ -873678,7 +873678,7 @@ Flags preserved throughout: S, Z, AC, P, CY.
 NOP changes nothing after opcode fetching. HALT sets STOPPED and retires normally; further steps stop until reset or an accepted interrupt releases it. DI and EI write IFF2 before IFF1. EI requests IRQ inhibition through the following instruction. The specification-bound execution runtime commits that request at successful retirement.
 
 ```text
-
+instruction timing: 0004:u16 CPU clocks
 ```
 
 Flags preserved throughout: S, Z, H, PV, N, C.
@@ -873688,7 +873688,9 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 In `00 pp 0001`, pp selects BC, DE, HL, or SP. Fetch the low byte and then the high byte before writing the selected word. Pair writes use the actions above; SP is stored directly. No word transfer reads or updates flags.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 result:u16 := source "immediate word, low byte first" {
+  additional instruction timing: 0006:u16 CPU clocks
   low:u8 := fetch byte
   high:u8 := fetch byte
   yield concatHighLow(high, low)
@@ -873707,6 +873709,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 A also transfers through BC or DE (`00 0p d 010`), or through a following absolute address (`00 11 d 010`). d is zero for a store and one for a load. Resolve the complete address before reading A for a store or memory for a load. A failed load does not write A. Stores never read destination memory; all six forms preserve both banks' flags and the other registers.
 
 ```text
+instruction timing: 0007:u16 CPU clocks
 address:u16 := source "B:C register pair" {
   high:u8 := read B
   low:u8 := read C
@@ -873723,6 +873726,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 `00 pp q 011` increments (q=0) or decrements (q=1) BC/DE/HL/SP. Both capture the complete word before replacing it, wrap at sixteen bits, and preserve every flag without reading it. Word INC/DEC differ from their byte counterparts.
 
 ```text
+instruction timing: 0006:u16 CPU clocks
 original:u16 := source "B:C register pair" {
   high:u8 := read B
   low:u8 := read C
@@ -873742,6 +873746,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 INC reads the original byte, computes the wrapped result, and updates S/Z/H/PV/N before writeback. A failed read leaves flags unchanged; a failed write retains the calculated flags. Preserve the alternate bank and controls. The resolved-memory action also serves the indexed instruction bodies.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 original:u8 := read B
 result := addWrap(original, 01:u8)
 flags "Z80 INC, preserving C" simultaneously {
@@ -873761,6 +873766,7 @@ Flags preserved throughout: C.
 DEC reads the original byte, computes the wrapped result, and updates S/Z/H/PV/N before writeback. A failed read leaves flags unchanged; a failed write retains the calculated flags. Preserve the alternate bank and controls. The resolved-memory action also serves the indexed instruction bodies.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 original:u8 := read B
 result := subtract(original, 01:u8)
 flags "Z80 DEC, preserving C" simultaneously {
@@ -873780,7 +873786,12 @@ Flags preserved throughout: C.
 Capture the source completely before writing the destination. Register self-copies still read and write; immediate loads fetch before resolving a memory destination. Preserve all flags, the alternate bank, and control state. A failed source read prevents writeback.
 
 ```text
-result:u8 := fetch byte
+instruction timing: 0004:u16 CPU clocks
+result:u8 := source "immediate byte" {
+  additional instruction timing: 0003:u16 CPU clocks
+  byte:u8 := fetch byte
+  yield byte
+}
 write B:u8 := result
 ```
 
@@ -873791,6 +873802,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 The pattern `00 ooo 111` selects RLCA/RRCA/RLA/RRA/DAA/CPL/SCF/CCF. Accumulator rotates preserve S/Z/PV, unlike their CB-page counterparts. Capture A before incoming C for through-carry forms; circular forms insert the outgoing bit. Write A, update C, then clear N/H in that order. No memory access occurs and no unlisted flags are read.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 original:u8 := read A
 write A:u8 := shiftLeft(original, topBit(original))
 flags "replace C only" simultaneously {
@@ -873809,6 +873821,7 @@ Flags preserved throughout: S, Z, PV.
 EX AF,AF′ (`00 001 000`) reads alternate A before main A, then writes main before alternate. It next exchanges the entire flag objects in the same order, without reading or reconstructing individual bits. The explicit flag-group exchange preserves that identity and partial-failure contract.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 other:u8 := read ALTERNATE.A
 main:u8 := read A
 write A:u8 := other
@@ -873823,6 +873836,7 @@ Flags preserved throughout: none.
 ADD HL,ss uses `00 pp 1001`, with the same pair selector. Read ss before HL, including two complete reads for ADD HL,HL. Write H then L before updating H/C/N in that order. S/Z/PV remain unchanged. The half-carry boundary is bit 11: bit 12 of `left XOR right XOR result` identifies the carry into bit 12. This policy also supplies the IX/IY word additions.
 
 ```text
+instruction timing: 000B:u16 CPU clocks
 right:u16 := source "B:C register pair" {
   high:u8 := read B
   low:u8 := read C
@@ -873853,6 +873867,7 @@ Flags preserved throughout: S, Z, PV.
 A also transfers through BC or DE (`00 0p d 010`), or through a following absolute address (`00 11 d 010`). d is zero for a store and one for a load. Resolve the complete address before reading A for a store or memory for a load. A failed load does not write A. Stores never read destination memory; all six forms preserve both banks' flags and the other registers.
 
 ```text
+instruction timing: 0007:u16 CPU clocks
 address:u16 := source "B:C register pair" {
   high:u8 := read B
   low:u8 := read C
@@ -873869,6 +873884,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 `00 pp q 011` increments (q=0) or decrements (q=1) BC/DE/HL/SP. Both capture the complete word before replacing it, wrap at sixteen bits, and preserve every flag without reading it. Word INC/DEC differ from their byte counterparts.
 
 ```text
+instruction timing: 0006:u16 CPU clocks
 original:u16 := source "B:C register pair" {
   high:u8 := read B
   low:u8 := read C
@@ -873888,6 +873904,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 INC reads the original byte, computes the wrapped result, and updates S/Z/H/PV/N before writeback. A failed read leaves flags unchanged; a failed write retains the calculated flags. Preserve the alternate bank and controls. The resolved-memory action also serves the indexed instruction bodies.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 original:u8 := read C
 result := addWrap(original, 01:u8)
 flags "Z80 INC, preserving C" simultaneously {
@@ -873907,6 +873924,7 @@ Flags preserved throughout: C.
 DEC reads the original byte, computes the wrapped result, and updates S/Z/H/PV/N before writeback. A failed read leaves flags unchanged; a failed write retains the calculated flags. Preserve the alternate bank and controls. The resolved-memory action also serves the indexed instruction bodies.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 original:u8 := read C
 result := subtract(original, 01:u8)
 flags "Z80 DEC, preserving C" simultaneously {
@@ -873926,7 +873944,12 @@ Flags preserved throughout: C.
 Capture the source completely before writing the destination. Register self-copies still read and write; immediate loads fetch before resolving a memory destination. Preserve all flags, the alternate bank, and control state. A failed source read prevents writeback.
 
 ```text
-result:u8 := fetch byte
+instruction timing: 0004:u16 CPU clocks
+result:u8 := source "immediate byte" {
+  additional instruction timing: 0003:u16 CPU clocks
+  byte:u8 := fetch byte
+  yield byte
+}
 write C:u8 := result
 ```
 
@@ -873937,6 +873960,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 The pattern `00 ooo 111` selects RLCA/RRCA/RLA/RRA/DAA/CPL/SCF/CCF. Accumulator rotates preserve S/Z/PV, unlike their CB-page counterparts. Capture A before incoming C for through-carry forms; circular forms insert the outgoing bit. Write A, update C, then clear N/H in that order. No memory access occurs and no unlisted flags are read.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 original:u8 := read A
 write A:u8 := shiftRight(original, lowBit(original))
 flags "replace C only" simultaneously {
@@ -873955,11 +873979,13 @@ Flags preserved throughout: S, Z, PV.
 DJNZ (`00 010 000`) fetches its displacement, decrements B, then reads B again to test it. A nonzero result takes the relative branch. It preserves every flag; failed fetching prevents the decrement. The reread retains live stored-state behavior at each declared effect.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 offset:u8 := fetch byte
 counter:u8 := read B
 write B:u8 := subtract(counter, 01:u8)
 remaining:u8 := read B
 when not(isZero(remaining)) {
+  additional instruction timing: 0005:u16 CPU clocks
   perform "add a signed displacement to live PC" {
     offset:u8 := offset
     pc:u16 := read PC
@@ -873975,7 +874001,9 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 In `00 pp 0001`, pp selects BC, DE, HL, or SP. Fetch the low byte and then the high byte before writing the selected word. Pair writes use the actions above; SP is stored directly. No word transfer reads or updates flags.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 result:u16 := source "immediate word, low byte first" {
+  additional instruction timing: 0006:u16 CPU clocks
   low:u8 := fetch byte
   high:u8 := fetch byte
   yield concatHighLow(high, low)
@@ -873994,6 +874022,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 A also transfers through BC or DE (`00 0p d 010`), or through a following absolute address (`00 11 d 010`). d is zero for a store and one for a load. Resolve the complete address before reading A for a store or memory for a load. A failed load does not write A. Stores never read destination memory; all six forms preserve both banks' flags and the other registers.
 
 ```text
+instruction timing: 0007:u16 CPU clocks
 address:u16 := source "D:E register pair" {
   high:u8 := read D
   low:u8 := read E
@@ -874010,6 +874039,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 `00 pp q 011` increments (q=0) or decrements (q=1) BC/DE/HL/SP. Both capture the complete word before replacing it, wrap at sixteen bits, and preserve every flag without reading it. Word INC/DEC differ from their byte counterparts.
 
 ```text
+instruction timing: 0006:u16 CPU clocks
 original:u16 := source "D:E register pair" {
   high:u8 := read D
   low:u8 := read E
@@ -874029,6 +874059,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 INC reads the original byte, computes the wrapped result, and updates S/Z/H/PV/N before writeback. A failed read leaves flags unchanged; a failed write retains the calculated flags. Preserve the alternate bank and controls. The resolved-memory action also serves the indexed instruction bodies.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 original:u8 := read D
 result := addWrap(original, 01:u8)
 flags "Z80 INC, preserving C" simultaneously {
@@ -874048,6 +874079,7 @@ Flags preserved throughout: C.
 DEC reads the original byte, computes the wrapped result, and updates S/Z/H/PV/N before writeback. A failed read leaves flags unchanged; a failed write retains the calculated flags. Preserve the alternate bank and controls. The resolved-memory action also serves the indexed instruction bodies.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 original:u8 := read D
 result := subtract(original, 01:u8)
 flags "Z80 DEC, preserving C" simultaneously {
@@ -874067,7 +874099,12 @@ Flags preserved throughout: C.
 Capture the source completely before writing the destination. Register self-copies still read and write; immediate loads fetch before resolving a memory destination. Preserve all flags, the alternate bank, and control state. A failed source read prevents writeback.
 
 ```text
-result:u8 := fetch byte
+instruction timing: 0004:u16 CPU clocks
+result:u8 := source "immediate byte" {
+  additional instruction timing: 0003:u16 CPU clocks
+  byte:u8 := fetch byte
+  yield byte
+}
 write D:u8 := result
 ```
 
@@ -874078,6 +874115,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 The pattern `00 ooo 111` selects RLCA/RRCA/RLA/RRA/DAA/CPL/SCF/CCF. Accumulator rotates preserve S/Z/PV, unlike their CB-page counterparts. Capture A before incoming C for through-carry forms; circular forms insert the outgoing bit. Write A, update C, then clear N/H in that order. No memory access occurs and no unlisted flags are read.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 original:u8 := read A
 carry:flag := read C
 write A:u8 := shiftLeft(original, carry)
@@ -874097,6 +874135,7 @@ Flags preserved throughout: S, Z, PV.
 JR has only the four NZ/Z/NC/C conditions, encoded `00 1cc 000`. Its signed byte displacement is fetched before the condition. On a taken path, read the post-fetch PC, add the sign-extended displacement, wrap to a word, and write PC. JR without a condition uses `00 011 000`. Preserve all flags.
 
 ```text
+instruction timing: 000C:u16 CPU clocks
 offset:u8 := fetch byte
 perform "add a signed displacement to live PC" {
   offset:u8 := offset
@@ -874112,6 +874151,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 ADD HL,ss uses `00 pp 1001`, with the same pair selector. Read ss before HL, including two complete reads for ADD HL,HL. Write H then L before updating H/C/N in that order. S/Z/PV remain unchanged. The half-carry boundary is bit 11: bit 12 of `left XOR right XOR result` identifies the carry into bit 12. This policy also supplies the IX/IY word additions.
 
 ```text
+instruction timing: 000B:u16 CPU clocks
 right:u16 := source "D:E register pair" {
   high:u8 := read D
   low:u8 := read E
@@ -874142,6 +874182,7 @@ Flags preserved throughout: S, Z, PV.
 A also transfers through BC or DE (`00 0p d 010`), or through a following absolute address (`00 11 d 010`). d is zero for a store and one for a load. Resolve the complete address before reading A for a store or memory for a load. A failed load does not write A. Stores never read destination memory; all six forms preserve both banks' flags and the other registers.
 
 ```text
+instruction timing: 0007:u16 CPU clocks
 address:u16 := source "D:E register pair" {
   high:u8 := read D
   low:u8 := read E
@@ -874158,6 +874199,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 `00 pp q 011` increments (q=0) or decrements (q=1) BC/DE/HL/SP. Both capture the complete word before replacing it, wrap at sixteen bits, and preserve every flag without reading it. Word INC/DEC differ from their byte counterparts.
 
 ```text
+instruction timing: 0006:u16 CPU clocks
 original:u16 := source "D:E register pair" {
   high:u8 := read D
   low:u8 := read E
@@ -874177,6 +874219,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 INC reads the original byte, computes the wrapped result, and updates S/Z/H/PV/N before writeback. A failed read leaves flags unchanged; a failed write retains the calculated flags. Preserve the alternate bank and controls. The resolved-memory action also serves the indexed instruction bodies.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 original:u8 := read E
 result := addWrap(original, 01:u8)
 flags "Z80 INC, preserving C" simultaneously {
@@ -874196,6 +874239,7 @@ Flags preserved throughout: C.
 DEC reads the original byte, computes the wrapped result, and updates S/Z/H/PV/N before writeback. A failed read leaves flags unchanged; a failed write retains the calculated flags. Preserve the alternate bank and controls. The resolved-memory action also serves the indexed instruction bodies.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 original:u8 := read E
 result := subtract(original, 01:u8)
 flags "Z80 DEC, preserving C" simultaneously {
@@ -874215,7 +874259,12 @@ Flags preserved throughout: C.
 Capture the source completely before writing the destination. Register self-copies still read and write; immediate loads fetch before resolving a memory destination. Preserve all flags, the alternate bank, and control state. A failed source read prevents writeback.
 
 ```text
-result:u8 := fetch byte
+instruction timing: 0004:u16 CPU clocks
+result:u8 := source "immediate byte" {
+  additional instruction timing: 0003:u16 CPU clocks
+  byte:u8 := fetch byte
+  yield byte
+}
 write E:u8 := result
 ```
 
@@ -874226,6 +874275,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 The pattern `00 ooo 111` selects RLCA/RRCA/RLA/RRA/DAA/CPL/SCF/CCF. Accumulator rotates preserve S/Z/PV, unlike their CB-page counterparts. Capture A before incoming C for through-carry forms; circular forms insert the outgoing bit. Write A, update C, then clear N/H in that order. No memory access occurs and no unlisted flags are read.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 original:u8 := read A
 carry:flag := read C
 write A:u8 := shiftRight(original, carry)
@@ -874245,9 +874295,11 @@ Flags preserved throughout: S, Z, PV.
 JR has only the four NZ/Z/NC/C conditions, encoded `00 1cc 000`. Its signed byte displacement is fetched before the condition. On a taken path, read the post-fetch PC, add the sign-extended displacement, wrap to a word, and write PC. JR without a condition uses `00 011 000`. Preserve all flags.
 
 ```text
+instruction timing: 0007:u16 CPU clocks
 offset:u8 := fetch byte
 condition0:flag := read Z
 when not(condition0) {
+  additional instruction timing: 0005:u16 CPU clocks
   perform "add a signed displacement to live PC" {
     offset:u8 := offset
     pc:u16 := read PC
@@ -874263,7 +874315,9 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 In `00 pp 0001`, pp selects BC, DE, HL, or SP. Fetch the low byte and then the high byte before writing the selected word. Pair writes use the actions above; SP is stored directly. No word transfer reads or updates flags.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 result:u16 := source "immediate word, low byte first" {
+  additional instruction timing: 0006:u16 CPU clocks
   low:u8 := fetch byte
   high:u8 := fetch byte
   yield concatHighLow(high, low)
@@ -874282,7 +874336,9 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 Absolute word transfers first fetch the complete address. Store then captures HL and writes low followed by high; load reads both memory bytes before changing H or L. The second address wraps after `$FFFF`. A failed second write retains the first; a failed load leaves the destination untouched.
 
 ```text
+instruction timing: 000A:u16 CPU clocks
 address:u16 := source "immediate word, low byte first" {
+  additional instruction timing: 0006:u16 CPU clocks
   low:u8 := fetch byte
   high:u8 := fetch byte
   yield concatHighLow(high, low)
@@ -874303,6 +874359,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 `00 pp q 011` increments (q=0) or decrements (q=1) BC/DE/HL/SP. Both capture the complete word before replacing it, wrap at sixteen bits, and preserve every flag without reading it. Word INC/DEC differ from their byte counterparts.
 
 ```text
+instruction timing: 0006:u16 CPU clocks
 original:u16 := source "H:L register pair" {
   high:u8 := read H
   low:u8 := read L
@@ -874322,6 +874379,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 INC reads the original byte, computes the wrapped result, and updates S/Z/H/PV/N before writeback. A failed read leaves flags unchanged; a failed write retains the calculated flags. Preserve the alternate bank and controls. The resolved-memory action also serves the indexed instruction bodies.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 original:u8 := read H
 result := addWrap(original, 01:u8)
 flags "Z80 INC, preserving C" simultaneously {
@@ -874341,6 +874399,7 @@ Flags preserved throughout: C.
 DEC reads the original byte, computes the wrapped result, and updates S/Z/H/PV/N before writeback. A failed read leaves flags unchanged; a failed write retains the calculated flags. Preserve the alternate bank and controls. The resolved-memory action also serves the indexed instruction bodies.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 original:u8 := read H
 result := subtract(original, 01:u8)
 flags "Z80 DEC, preserving C" simultaneously {
@@ -874360,7 +874419,12 @@ Flags preserved throughout: C.
 Capture the source completely before writing the destination. Register self-copies still read and write; immediate loads fetch before resolving a memory destination. Preserve all flags, the alternate bank, and control state. A failed source read prevents writeback.
 
 ```text
-result:u8 := fetch byte
+instruction timing: 0004:u16 CPU clocks
+result:u8 := source "immediate byte" {
+  additional instruction timing: 0003:u16 CPU clocks
+  byte:u8 := fetch byte
+  yield byte
+}
 write H:u8 := result
 ```
 
@@ -874371,6 +874435,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 Replace the complete flags object with S/Z/H/PV/N/C, temporarily clearing N; write A, then restore the captured N. H is bit 4 of original A XOR result. P/V reports even parity. This explicit ordering preserves the established model contract, including observers that fail during state writes.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 original:u8 := read A
 half:flag := read H
 carry:flag := read C
@@ -874400,9 +874465,11 @@ Flags preserved throughout: none.
 JR has only the four NZ/Z/NC/C conditions, encoded `00 1cc 000`. Its signed byte displacement is fetched before the condition. On a taken path, read the post-fetch PC, add the sign-extended displacement, wrap to a word, and write PC. JR without a condition uses `00 011 000`. Preserve all flags.
 
 ```text
+instruction timing: 0007:u16 CPU clocks
 offset:u8 := fetch byte
 condition0:flag := read Z
 when condition0 {
+  additional instruction timing: 0005:u16 CPU clocks
   perform "add a signed displacement to live PC" {
     offset:u8 := offset
     pc:u16 := read PC
@@ -874418,6 +874485,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 ADD HL,ss uses `00 pp 1001`, with the same pair selector. Read ss before HL, including two complete reads for ADD HL,HL. Write H then L before updating H/C/N in that order. S/Z/PV remain unchanged. The half-carry boundary is bit 11: bit 12 of `left XOR right XOR result` identifies the carry into bit 12. This policy also supplies the IX/IY word additions.
 
 ```text
+instruction timing: 000B:u16 CPU clocks
 right:u16 := source "H:L register pair" {
   high:u8 := read H
   low:u8 := read L
@@ -874448,7 +874516,9 @@ Flags preserved throughout: S, Z, PV.
 Absolute word transfers first fetch the complete address. Store then captures HL and writes low followed by high; load reads both memory bytes before changing H or L. The second address wraps after `$FFFF`. A failed second write retains the first; a failed load leaves the destination untouched.
 
 ```text
+instruction timing: 000A:u16 CPU clocks
 address:u16 := source "immediate word, low byte first" {
+  additional instruction timing: 0006:u16 CPU clocks
   low:u8 := fetch byte
   high:u8 := fetch byte
   yield concatHighLow(high, low)
@@ -874469,6 +874539,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 `00 pp q 011` increments (q=0) or decrements (q=1) BC/DE/HL/SP. Both capture the complete word before replacing it, wrap at sixteen bits, and preserve every flag without reading it. Word INC/DEC differ from their byte counterparts.
 
 ```text
+instruction timing: 0006:u16 CPU clocks
 original:u16 := source "H:L register pair" {
   high:u8 := read H
   low:u8 := read L
@@ -874488,6 +874559,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 INC reads the original byte, computes the wrapped result, and updates S/Z/H/PV/N before writeback. A failed read leaves flags unchanged; a failed write retains the calculated flags. Preserve the alternate bank and controls. The resolved-memory action also serves the indexed instruction bodies.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 original:u8 := read L
 result := addWrap(original, 01:u8)
 flags "Z80 INC, preserving C" simultaneously {
@@ -874507,6 +874579,7 @@ Flags preserved throughout: C.
 DEC reads the original byte, computes the wrapped result, and updates S/Z/H/PV/N before writeback. A failed read leaves flags unchanged; a failed write retains the calculated flags. Preserve the alternate bank and controls. The resolved-memory action also serves the indexed instruction bodies.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 original:u8 := read L
 result := subtract(original, 01:u8)
 flags "Z80 DEC, preserving C" simultaneously {
@@ -874526,7 +874599,12 @@ Flags preserved throughout: C.
 Capture the source completely before writing the destination. Register self-copies still read and write; immediate loads fetch before resolving a memory destination. Preserve all flags, the alternate bank, and control state. A failed source read prevents writeback.
 
 ```text
-result:u8 := fetch byte
+instruction timing: 0004:u16 CPU clocks
+result:u8 := source "immediate byte" {
+  additional instruction timing: 0003:u16 CPU clocks
+  byte:u8 := fetch byte
+  yield byte
+}
 write L:u8 := result
 ```
 
@@ -874537,6 +874615,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 CPL complements A before setting N then H. SCF sets C, then clears N/H. CCF captures C, copies it to H, complements C, and clears N, in that order. All three preserve S/Z/PV and the alternate bank without inspecting them.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 original:u8 := read A
 write A:u8 := bitXor(original, FF:u8)
 flags "CPL flags" simultaneously {
@@ -874552,9 +874631,11 @@ Flags preserved throughout: S, Z, PV, C.
 JR has only the four NZ/Z/NC/C conditions, encoded `00 1cc 000`. Its signed byte displacement is fetched before the condition. On a taken path, read the post-fetch PC, add the sign-extended displacement, wrap to a word, and write PC. JR without a condition uses `00 011 000`. Preserve all flags.
 
 ```text
+instruction timing: 0007:u16 CPU clocks
 offset:u8 := fetch byte
 condition0:flag := read C
 when not(condition0) {
+  additional instruction timing: 0005:u16 CPU clocks
   perform "add a signed displacement to live PC" {
     offset:u8 := offset
     pc:u16 := read PC
@@ -874570,7 +874651,9 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 In `00 pp 0001`, pp selects BC, DE, HL, or SP. Fetch the low byte and then the high byte before writing the selected word. Pair writes use the actions above; SP is stored directly. No word transfer reads or updates flags.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 result:u16 := source "immediate word, low byte first" {
+  additional instruction timing: 0006:u16 CPU clocks
   low:u8 := fetch byte
   high:u8 := fetch byte
   yield concatHighLow(high, low)
@@ -874585,7 +874668,9 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 A also transfers through BC or DE (`00 0p d 010`), or through a following absolute address (`00 11 d 010`). d is zero for a store and one for a load. Resolve the complete address before reading A for a store or memory for a load. A failed load does not write A. Stores never read destination memory; all six forms preserve both banks' flags and the other registers.
 
 ```text
+instruction timing: 0007:u16 CPU clocks
 address:u16 := source "immediate word, low byte first" {
+  additional instruction timing: 0006:u16 CPU clocks
   low:u8 := fetch byte
   high:u8 := fetch byte
   yield concatHighLow(high, low)
@@ -874601,6 +874686,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 `00 pp q 011` increments (q=0) or decrements (q=1) BC/DE/HL/SP. Both capture the complete word before replacing it, wrap at sixteen bits, and preserve every flag without reading it. Word INC/DEC differ from their byte counterparts.
 
 ```text
+instruction timing: 0006:u16 CPU clocks
 original:u16 := read SP
 write SP:u16 := addWrap(original, 0001:u16)
 ```
@@ -874612,6 +874698,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 INC reads the original byte, computes the wrapped result, and updates S/Z/H/PV/N before writeback. A failed read leaves flags unchanged; a failed write retains the calculated flags. Preserve the alternate bank and controls. The resolved-memory action also serves the indexed instruction bodies.
 
 ```text
+instruction timing: 000B:u16 CPU clocks
 address:u16 := source "H:L register pair" {
   high:u8 := read H
   low:u8 := read L
@@ -874639,6 +874726,7 @@ Flags preserved throughout: C.
 DEC reads the original byte, computes the wrapped result, and updates S/Z/H/PV/N before writeback. A failed read leaves flags unchanged; a failed write retains the calculated flags. Preserve the alternate bank and controls. The resolved-memory action also serves the indexed instruction bodies.
 
 ```text
+instruction timing: 000B:u16 CPU clocks
 address:u16 := source "H:L register pair" {
   high:u8 := read H
   low:u8 := read L
@@ -874666,11 +874754,20 @@ Flags preserved throughout: C.
 Capture the source completely before writing the destination. Register self-copies still read and write; immediate loads fetch before resolving a memory destination. Preserve all flags, the alternate bank, and control state. A failed source read prevents writeback.
 
 ```text
-result:u8 := fetch byte
-destinationAddress0:u16 := source "H:L register pair" {
-  high:u8 := read H
-  low:u8 := read L
-  yield concatHighLow(high, low)
+instruction timing: 0004:u16 CPU clocks
+result:u8 := source "immediate byte" {
+  additional instruction timing: 0003:u16 CPU clocks
+  byte:u8 := fetch byte
+  yield byte
+}
+destinationAddress0:u16 := source "address the byte through HL" {
+  additional instruction timing: 0003:u16 CPU clocks
+  address:u16 := source "H:L register pair" {
+    high:u8 := read H
+    low:u8 := read L
+    yield concatHighLow(high, low)
+  }
+  yield address
 }
 write memory[destinationAddress0] := result
 ```
@@ -874682,6 +874779,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 CPL complements A before setting N then H. SCF sets C, then clears N/H. CCF captures C, copies it to H, complements C, and clears N, in that order. All three preserve S/Z/PV and the alternate bank without inspecting them.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 flags "SCF flags" simultaneously {
   C := 1:flag
   N := 0:flag
@@ -874696,9 +874794,11 @@ Flags preserved throughout: S, Z, PV.
 JR has only the four NZ/Z/NC/C conditions, encoded `00 1cc 000`. Its signed byte displacement is fetched before the condition. On a taken path, read the post-fetch PC, add the sign-extended displacement, wrap to a word, and write PC. JR without a condition uses `00 011 000`. Preserve all flags.
 
 ```text
+instruction timing: 0007:u16 CPU clocks
 offset:u8 := fetch byte
 condition0:flag := read C
 when condition0 {
+  additional instruction timing: 0005:u16 CPU clocks
   perform "add a signed displacement to live PC" {
     offset:u8 := offset
     pc:u16 := read PC
@@ -874714,6 +874814,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 ADD HL,ss uses `00 pp 1001`, with the same pair selector. Read ss before HL, including two complete reads for ADD HL,HL. Write H then L before updating H/C/N in that order. S/Z/PV remain unchanged. The half-carry boundary is bit 11: bit 12 of `left XOR right XOR result` identifies the carry into bit 12. This policy also supplies the IX/IY word additions.
 
 ```text
+instruction timing: 000B:u16 CPU clocks
 right:u16 := read SP
 left:u16 := source "H:L register pair" {
   high:u8 := read H
@@ -874740,7 +874841,9 @@ Flags preserved throughout: S, Z, PV.
 A also transfers through BC or DE (`00 0p d 010`), or through a following absolute address (`00 11 d 010`). d is zero for a store and one for a load. Resolve the complete address before reading A for a store or memory for a load. A failed load does not write A. Stores never read destination memory; all six forms preserve both banks' flags and the other registers.
 
 ```text
+instruction timing: 0007:u16 CPU clocks
 address:u16 := source "immediate word, low byte first" {
+  additional instruction timing: 0006:u16 CPU clocks
   low:u8 := fetch byte
   high:u8 := fetch byte
   yield concatHighLow(high, low)
@@ -874756,6 +874859,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 `00 pp q 011` increments (q=0) or decrements (q=1) BC/DE/HL/SP. Both capture the complete word before replacing it, wrap at sixteen bits, and preserve every flag without reading it. Word INC/DEC differ from their byte counterparts.
 
 ```text
+instruction timing: 0006:u16 CPU clocks
 original:u16 := read SP
 write SP:u16 := subtract(original, 0001:u16)
 ```
@@ -874767,6 +874871,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 INC reads the original byte, computes the wrapped result, and updates S/Z/H/PV/N before writeback. A failed read leaves flags unchanged; a failed write retains the calculated flags. Preserve the alternate bank and controls. The resolved-memory action also serves the indexed instruction bodies.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 original:u8 := read A
 result := addWrap(original, 01:u8)
 flags "Z80 INC, preserving C" simultaneously {
@@ -874786,6 +874891,7 @@ Flags preserved throughout: C.
 DEC reads the original byte, computes the wrapped result, and updates S/Z/H/PV/N before writeback. A failed read leaves flags unchanged; a failed write retains the calculated flags. Preserve the alternate bank and controls. The resolved-memory action also serves the indexed instruction bodies.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 original:u8 := read A
 result := subtract(original, 01:u8)
 flags "Z80 DEC, preserving C" simultaneously {
@@ -874805,7 +874911,12 @@ Flags preserved throughout: C.
 Capture the source completely before writing the destination. Register self-copies still read and write; immediate loads fetch before resolving a memory destination. Preserve all flags, the alternate bank, and control state. A failed source read prevents writeback.
 
 ```text
-result:u8 := fetch byte
+instruction timing: 0004:u16 CPU clocks
+result:u8 := source "immediate byte" {
+  additional instruction timing: 0003:u16 CPU clocks
+  byte:u8 := fetch byte
+  yield byte
+}
 write A:u8 := result
 ```
 
@@ -874816,6 +874927,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 CPL complements A before setting N then H. SCF sets C, then clears N/H. CCF captures C, copies it to H, complements C, and clears N, in that order. All three preserve S/Z/PV and the alternate bank without inspecting them.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 carry:flag := read C
 flags "CCF flags" simultaneously {
   H := carry
@@ -874831,6 +874943,7 @@ Flags preserved throughout: S, Z, PV.
 Capture the source completely before writing the destination. Register self-copies still read and write; immediate loads fetch before resolving a memory destination. Preserve all flags, the alternate bank, and control state. A failed source read prevents writeback.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 result:u8 := read B
 write B:u8 := result
 ```
@@ -874842,6 +874955,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 Capture the source completely before writing the destination. Register self-copies still read and write; immediate loads fetch before resolving a memory destination. Preserve all flags, the alternate bank, and control state. A failed source read prevents writeback.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 result:u8 := read C
 write B:u8 := result
 ```
@@ -874853,6 +874967,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 Capture the source completely before writing the destination. Register self-copies still read and write; immediate loads fetch before resolving a memory destination. Preserve all flags, the alternate bank, and control state. A failed source read prevents writeback.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 result:u8 := read D
 write B:u8 := result
 ```
@@ -874864,6 +874979,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 Capture the source completely before writing the destination. Register self-copies still read and write; immediate loads fetch before resolving a memory destination. Preserve all flags, the alternate bank, and control state. A failed source read prevents writeback.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 result:u8 := read E
 write B:u8 := result
 ```
@@ -874875,6 +874991,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 Capture the source completely before writing the destination. Register self-copies still read and write; immediate loads fetch before resolving a memory destination. Preserve all flags, the alternate bank, and control state. A failed source read prevents writeback.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 result:u8 := read H
 write B:u8 := result
 ```
@@ -874886,6 +875003,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 Capture the source completely before writing the destination. Register self-copies still read and write; immediate loads fetch before resolving a memory destination. Preserve all flags, the alternate bank, and control state. A failed source read prevents writeback.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 result:u8 := read L
 write B:u8 := result
 ```
@@ -874897,11 +875015,16 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 Capture the source completely before writing the destination. Register self-copies still read and write; immediate loads fetch before resolving a memory destination. Preserve all flags, the alternate bank, and control state. A failed source read prevents writeback.
 
 ```text
-result:u8 := source "byte at H:L register pair" {
-  address:u16 := source "H:L register pair" {
-    high:u8 := read H
-    low:u8 := read L
-    yield concatHighLow(high, low)
+instruction timing: 0004:u16 CPU clocks
+result:u8 := source "byte at address the byte through HL" {
+  address:u16 := source "address the byte through HL" {
+    additional instruction timing: 0003:u16 CPU clocks
+    address:u16 := source "H:L register pair" {
+      high:u8 := read H
+      low:u8 := read L
+      yield concatHighLow(high, low)
+    }
+    yield address
   }
   byte:u8 := read memory[address]
   yield byte
@@ -874916,6 +875039,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 Capture the source completely before writing the destination. Register self-copies still read and write; immediate loads fetch before resolving a memory destination. Preserve all flags, the alternate bank, and control state. A failed source read prevents writeback.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 result:u8 := read A
 write B:u8 := result
 ```
@@ -874927,6 +875051,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 Capture the source completely before writing the destination. Register self-copies still read and write; immediate loads fetch before resolving a memory destination. Preserve all flags, the alternate bank, and control state. A failed source read prevents writeback.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 result:u8 := read B
 write C:u8 := result
 ```
@@ -874938,6 +875063,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 Capture the source completely before writing the destination. Register self-copies still read and write; immediate loads fetch before resolving a memory destination. Preserve all flags, the alternate bank, and control state. A failed source read prevents writeback.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 result:u8 := read C
 write C:u8 := result
 ```
@@ -874949,6 +875075,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 Capture the source completely before writing the destination. Register self-copies still read and write; immediate loads fetch before resolving a memory destination. Preserve all flags, the alternate bank, and control state. A failed source read prevents writeback.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 result:u8 := read D
 write C:u8 := result
 ```
@@ -874960,6 +875087,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 Capture the source completely before writing the destination. Register self-copies still read and write; immediate loads fetch before resolving a memory destination. Preserve all flags, the alternate bank, and control state. A failed source read prevents writeback.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 result:u8 := read E
 write C:u8 := result
 ```
@@ -874971,6 +875099,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 Capture the source completely before writing the destination. Register self-copies still read and write; immediate loads fetch before resolving a memory destination. Preserve all flags, the alternate bank, and control state. A failed source read prevents writeback.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 result:u8 := read H
 write C:u8 := result
 ```
@@ -874982,6 +875111,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 Capture the source completely before writing the destination. Register self-copies still read and write; immediate loads fetch before resolving a memory destination. Preserve all flags, the alternate bank, and control state. A failed source read prevents writeback.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 result:u8 := read L
 write C:u8 := result
 ```
@@ -874993,11 +875123,16 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 Capture the source completely before writing the destination. Register self-copies still read and write; immediate loads fetch before resolving a memory destination. Preserve all flags, the alternate bank, and control state. A failed source read prevents writeback.
 
 ```text
-result:u8 := source "byte at H:L register pair" {
-  address:u16 := source "H:L register pair" {
-    high:u8 := read H
-    low:u8 := read L
-    yield concatHighLow(high, low)
+instruction timing: 0004:u16 CPU clocks
+result:u8 := source "byte at address the byte through HL" {
+  address:u16 := source "address the byte through HL" {
+    additional instruction timing: 0003:u16 CPU clocks
+    address:u16 := source "H:L register pair" {
+      high:u8 := read H
+      low:u8 := read L
+      yield concatHighLow(high, low)
+    }
+    yield address
   }
   byte:u8 := read memory[address]
   yield byte
@@ -875012,6 +875147,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 Capture the source completely before writing the destination. Register self-copies still read and write; immediate loads fetch before resolving a memory destination. Preserve all flags, the alternate bank, and control state. A failed source read prevents writeback.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 result:u8 := read A
 write C:u8 := result
 ```
@@ -875023,6 +875159,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 Capture the source completely before writing the destination. Register self-copies still read and write; immediate loads fetch before resolving a memory destination. Preserve all flags, the alternate bank, and control state. A failed source read prevents writeback.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 result:u8 := read B
 write D:u8 := result
 ```
@@ -875034,6 +875171,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 Capture the source completely before writing the destination. Register self-copies still read and write; immediate loads fetch before resolving a memory destination. Preserve all flags, the alternate bank, and control state. A failed source read prevents writeback.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 result:u8 := read C
 write D:u8 := result
 ```
@@ -875045,6 +875183,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 Capture the source completely before writing the destination. Register self-copies still read and write; immediate loads fetch before resolving a memory destination. Preserve all flags, the alternate bank, and control state. A failed source read prevents writeback.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 result:u8 := read D
 write D:u8 := result
 ```
@@ -875056,6 +875195,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 Capture the source completely before writing the destination. Register self-copies still read and write; immediate loads fetch before resolving a memory destination. Preserve all flags, the alternate bank, and control state. A failed source read prevents writeback.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 result:u8 := read E
 write D:u8 := result
 ```
@@ -875067,6 +875207,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 Capture the source completely before writing the destination. Register self-copies still read and write; immediate loads fetch before resolving a memory destination. Preserve all flags, the alternate bank, and control state. A failed source read prevents writeback.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 result:u8 := read H
 write D:u8 := result
 ```
@@ -875078,6 +875219,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 Capture the source completely before writing the destination. Register self-copies still read and write; immediate loads fetch before resolving a memory destination. Preserve all flags, the alternate bank, and control state. A failed source read prevents writeback.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 result:u8 := read L
 write D:u8 := result
 ```
@@ -875089,11 +875231,16 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 Capture the source completely before writing the destination. Register self-copies still read and write; immediate loads fetch before resolving a memory destination. Preserve all flags, the alternate bank, and control state. A failed source read prevents writeback.
 
 ```text
-result:u8 := source "byte at H:L register pair" {
-  address:u16 := source "H:L register pair" {
-    high:u8 := read H
-    low:u8 := read L
-    yield concatHighLow(high, low)
+instruction timing: 0004:u16 CPU clocks
+result:u8 := source "byte at address the byte through HL" {
+  address:u16 := source "address the byte through HL" {
+    additional instruction timing: 0003:u16 CPU clocks
+    address:u16 := source "H:L register pair" {
+      high:u8 := read H
+      low:u8 := read L
+      yield concatHighLow(high, low)
+    }
+    yield address
   }
   byte:u8 := read memory[address]
   yield byte
@@ -875108,6 +875255,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 Capture the source completely before writing the destination. Register self-copies still read and write; immediate loads fetch before resolving a memory destination. Preserve all flags, the alternate bank, and control state. A failed source read prevents writeback.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 result:u8 := read A
 write D:u8 := result
 ```
@@ -875119,6 +875267,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 Capture the source completely before writing the destination. Register self-copies still read and write; immediate loads fetch before resolving a memory destination. Preserve all flags, the alternate bank, and control state. A failed source read prevents writeback.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 result:u8 := read B
 write E:u8 := result
 ```
@@ -875130,6 +875279,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 Capture the source completely before writing the destination. Register self-copies still read and write; immediate loads fetch before resolving a memory destination. Preserve all flags, the alternate bank, and control state. A failed source read prevents writeback.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 result:u8 := read C
 write E:u8 := result
 ```
@@ -875141,6 +875291,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 Capture the source completely before writing the destination. Register self-copies still read and write; immediate loads fetch before resolving a memory destination. Preserve all flags, the alternate bank, and control state. A failed source read prevents writeback.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 result:u8 := read D
 write E:u8 := result
 ```
@@ -875152,6 +875303,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 Capture the source completely before writing the destination. Register self-copies still read and write; immediate loads fetch before resolving a memory destination. Preserve all flags, the alternate bank, and control state. A failed source read prevents writeback.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 result:u8 := read E
 write E:u8 := result
 ```
@@ -875163,6 +875315,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 Capture the source completely before writing the destination. Register self-copies still read and write; immediate loads fetch before resolving a memory destination. Preserve all flags, the alternate bank, and control state. A failed source read prevents writeback.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 result:u8 := read H
 write E:u8 := result
 ```
@@ -875174,6 +875327,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 Capture the source completely before writing the destination. Register self-copies still read and write; immediate loads fetch before resolving a memory destination. Preserve all flags, the alternate bank, and control state. A failed source read prevents writeback.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 result:u8 := read L
 write E:u8 := result
 ```
@@ -875185,11 +875339,16 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 Capture the source completely before writing the destination. Register self-copies still read and write; immediate loads fetch before resolving a memory destination. Preserve all flags, the alternate bank, and control state. A failed source read prevents writeback.
 
 ```text
-result:u8 := source "byte at H:L register pair" {
-  address:u16 := source "H:L register pair" {
-    high:u8 := read H
-    low:u8 := read L
-    yield concatHighLow(high, low)
+instruction timing: 0004:u16 CPU clocks
+result:u8 := source "byte at address the byte through HL" {
+  address:u16 := source "address the byte through HL" {
+    additional instruction timing: 0003:u16 CPU clocks
+    address:u16 := source "H:L register pair" {
+      high:u8 := read H
+      low:u8 := read L
+      yield concatHighLow(high, low)
+    }
+    yield address
   }
   byte:u8 := read memory[address]
   yield byte
@@ -875204,6 +875363,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 Capture the source completely before writing the destination. Register self-copies still read and write; immediate loads fetch before resolving a memory destination. Preserve all flags, the alternate bank, and control state. A failed source read prevents writeback.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 result:u8 := read A
 write E:u8 := result
 ```
@@ -875215,6 +875375,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 Capture the source completely before writing the destination. Register self-copies still read and write; immediate loads fetch before resolving a memory destination. Preserve all flags, the alternate bank, and control state. A failed source read prevents writeback.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 result:u8 := read B
 write H:u8 := result
 ```
@@ -875226,6 +875387,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 Capture the source completely before writing the destination. Register self-copies still read and write; immediate loads fetch before resolving a memory destination. Preserve all flags, the alternate bank, and control state. A failed source read prevents writeback.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 result:u8 := read C
 write H:u8 := result
 ```
@@ -875237,6 +875399,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 Capture the source completely before writing the destination. Register self-copies still read and write; immediate loads fetch before resolving a memory destination. Preserve all flags, the alternate bank, and control state. A failed source read prevents writeback.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 result:u8 := read D
 write H:u8 := result
 ```
@@ -875248,6 +875411,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 Capture the source completely before writing the destination. Register self-copies still read and write; immediate loads fetch before resolving a memory destination. Preserve all flags, the alternate bank, and control state. A failed source read prevents writeback.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 result:u8 := read E
 write H:u8 := result
 ```
@@ -875259,6 +875423,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 Capture the source completely before writing the destination. Register self-copies still read and write; immediate loads fetch before resolving a memory destination. Preserve all flags, the alternate bank, and control state. A failed source read prevents writeback.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 result:u8 := read H
 write H:u8 := result
 ```
@@ -875270,6 +875435,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 Capture the source completely before writing the destination. Register self-copies still read and write; immediate loads fetch before resolving a memory destination. Preserve all flags, the alternate bank, and control state. A failed source read prevents writeback.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 result:u8 := read L
 write H:u8 := result
 ```
@@ -875281,11 +875447,16 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 Capture the source completely before writing the destination. Register self-copies still read and write; immediate loads fetch before resolving a memory destination. Preserve all flags, the alternate bank, and control state. A failed source read prevents writeback.
 
 ```text
-result:u8 := source "byte at H:L register pair" {
-  address:u16 := source "H:L register pair" {
-    high:u8 := read H
-    low:u8 := read L
-    yield concatHighLow(high, low)
+instruction timing: 0004:u16 CPU clocks
+result:u8 := source "byte at address the byte through HL" {
+  address:u16 := source "address the byte through HL" {
+    additional instruction timing: 0003:u16 CPU clocks
+    address:u16 := source "H:L register pair" {
+      high:u8 := read H
+      low:u8 := read L
+      yield concatHighLow(high, low)
+    }
+    yield address
   }
   byte:u8 := read memory[address]
   yield byte
@@ -875300,6 +875471,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 Capture the source completely before writing the destination. Register self-copies still read and write; immediate loads fetch before resolving a memory destination. Preserve all flags, the alternate bank, and control state. A failed source read prevents writeback.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 result:u8 := read A
 write H:u8 := result
 ```
@@ -875311,6 +875483,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 Capture the source completely before writing the destination. Register self-copies still read and write; immediate loads fetch before resolving a memory destination. Preserve all flags, the alternate bank, and control state. A failed source read prevents writeback.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 result:u8 := read B
 write L:u8 := result
 ```
@@ -875322,6 +875495,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 Capture the source completely before writing the destination. Register self-copies still read and write; immediate loads fetch before resolving a memory destination. Preserve all flags, the alternate bank, and control state. A failed source read prevents writeback.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 result:u8 := read C
 write L:u8 := result
 ```
@@ -875333,6 +875507,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 Capture the source completely before writing the destination. Register self-copies still read and write; immediate loads fetch before resolving a memory destination. Preserve all flags, the alternate bank, and control state. A failed source read prevents writeback.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 result:u8 := read D
 write L:u8 := result
 ```
@@ -875344,6 +875519,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 Capture the source completely before writing the destination. Register self-copies still read and write; immediate loads fetch before resolving a memory destination. Preserve all flags, the alternate bank, and control state. A failed source read prevents writeback.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 result:u8 := read E
 write L:u8 := result
 ```
@@ -875355,6 +875531,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 Capture the source completely before writing the destination. Register self-copies still read and write; immediate loads fetch before resolving a memory destination. Preserve all flags, the alternate bank, and control state. A failed source read prevents writeback.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 result:u8 := read H
 write L:u8 := result
 ```
@@ -875366,6 +875543,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 Capture the source completely before writing the destination. Register self-copies still read and write; immediate loads fetch before resolving a memory destination. Preserve all flags, the alternate bank, and control state. A failed source read prevents writeback.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 result:u8 := read L
 write L:u8 := result
 ```
@@ -875377,11 +875555,16 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 Capture the source completely before writing the destination. Register self-copies still read and write; immediate loads fetch before resolving a memory destination. Preserve all flags, the alternate bank, and control state. A failed source read prevents writeback.
 
 ```text
-result:u8 := source "byte at H:L register pair" {
-  address:u16 := source "H:L register pair" {
-    high:u8 := read H
-    low:u8 := read L
-    yield concatHighLow(high, low)
+instruction timing: 0004:u16 CPU clocks
+result:u8 := source "byte at address the byte through HL" {
+  address:u16 := source "address the byte through HL" {
+    additional instruction timing: 0003:u16 CPU clocks
+    address:u16 := source "H:L register pair" {
+      high:u8 := read H
+      low:u8 := read L
+      yield concatHighLow(high, low)
+    }
+    yield address
   }
   byte:u8 := read memory[address]
   yield byte
@@ -875396,6 +875579,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 Capture the source completely before writing the destination. Register self-copies still read and write; immediate loads fetch before resolving a memory destination. Preserve all flags, the alternate bank, and control state. A failed source read prevents writeback.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 result:u8 := read A
 write L:u8 := result
 ```
@@ -875407,11 +875591,16 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 Capture the source completely before writing the destination. Register self-copies still read and write; immediate loads fetch before resolving a memory destination. Preserve all flags, the alternate bank, and control state. A failed source read prevents writeback.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 result:u8 := read B
-destinationAddress0:u16 := source "H:L register pair" {
-  high:u8 := read H
-  low:u8 := read L
-  yield concatHighLow(high, low)
+destinationAddress0:u16 := source "address the byte through HL" {
+  additional instruction timing: 0003:u16 CPU clocks
+  address:u16 := source "H:L register pair" {
+    high:u8 := read H
+    low:u8 := read L
+    yield concatHighLow(high, low)
+  }
+  yield address
 }
 write memory[destinationAddress0] := result
 ```
@@ -875423,11 +875612,16 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 Capture the source completely before writing the destination. Register self-copies still read and write; immediate loads fetch before resolving a memory destination. Preserve all flags, the alternate bank, and control state. A failed source read prevents writeback.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 result:u8 := read C
-destinationAddress0:u16 := source "H:L register pair" {
-  high:u8 := read H
-  low:u8 := read L
-  yield concatHighLow(high, low)
+destinationAddress0:u16 := source "address the byte through HL" {
+  additional instruction timing: 0003:u16 CPU clocks
+  address:u16 := source "H:L register pair" {
+    high:u8 := read H
+    low:u8 := read L
+    yield concatHighLow(high, low)
+  }
+  yield address
 }
 write memory[destinationAddress0] := result
 ```
@@ -875439,11 +875633,16 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 Capture the source completely before writing the destination. Register self-copies still read and write; immediate loads fetch before resolving a memory destination. Preserve all flags, the alternate bank, and control state. A failed source read prevents writeback.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 result:u8 := read D
-destinationAddress0:u16 := source "H:L register pair" {
-  high:u8 := read H
-  low:u8 := read L
-  yield concatHighLow(high, low)
+destinationAddress0:u16 := source "address the byte through HL" {
+  additional instruction timing: 0003:u16 CPU clocks
+  address:u16 := source "H:L register pair" {
+    high:u8 := read H
+    low:u8 := read L
+    yield concatHighLow(high, low)
+  }
+  yield address
 }
 write memory[destinationAddress0] := result
 ```
@@ -875455,11 +875654,16 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 Capture the source completely before writing the destination. Register self-copies still read and write; immediate loads fetch before resolving a memory destination. Preserve all flags, the alternate bank, and control state. A failed source read prevents writeback.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 result:u8 := read E
-destinationAddress0:u16 := source "H:L register pair" {
-  high:u8 := read H
-  low:u8 := read L
-  yield concatHighLow(high, low)
+destinationAddress0:u16 := source "address the byte through HL" {
+  additional instruction timing: 0003:u16 CPU clocks
+  address:u16 := source "H:L register pair" {
+    high:u8 := read H
+    low:u8 := read L
+    yield concatHighLow(high, low)
+  }
+  yield address
 }
 write memory[destinationAddress0] := result
 ```
@@ -875471,11 +875675,16 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 Capture the source completely before writing the destination. Register self-copies still read and write; immediate loads fetch before resolving a memory destination. Preserve all flags, the alternate bank, and control state. A failed source read prevents writeback.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 result:u8 := read H
-destinationAddress0:u16 := source "H:L register pair" {
-  high:u8 := read H
-  low:u8 := read L
-  yield concatHighLow(high, low)
+destinationAddress0:u16 := source "address the byte through HL" {
+  additional instruction timing: 0003:u16 CPU clocks
+  address:u16 := source "H:L register pair" {
+    high:u8 := read H
+    low:u8 := read L
+    yield concatHighLow(high, low)
+  }
+  yield address
 }
 write memory[destinationAddress0] := result
 ```
@@ -875487,11 +875696,16 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 Capture the source completely before writing the destination. Register self-copies still read and write; immediate loads fetch before resolving a memory destination. Preserve all flags, the alternate bank, and control state. A failed source read prevents writeback.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 result:u8 := read L
-destinationAddress0:u16 := source "H:L register pair" {
-  high:u8 := read H
-  low:u8 := read L
-  yield concatHighLow(high, low)
+destinationAddress0:u16 := source "address the byte through HL" {
+  additional instruction timing: 0003:u16 CPU clocks
+  address:u16 := source "H:L register pair" {
+    high:u8 := read H
+    low:u8 := read L
+    yield concatHighLow(high, low)
+  }
+  yield address
 }
 write memory[destinationAddress0] := result
 ```
@@ -875503,6 +875717,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 NOP changes nothing after opcode fetching. HALT sets STOPPED and retires normally; further steps stop until reset or an accepted interrupt releases it. DI and EI write IFF2 before IFF1. EI requests IRQ inhibition through the following instruction. The specification-bound execution runtime commits that request at successful retirement.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 write halted:boolean := true
 ```
 
@@ -875513,11 +875728,16 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 Capture the source completely before writing the destination. Register self-copies still read and write; immediate loads fetch before resolving a memory destination. Preserve all flags, the alternate bank, and control state. A failed source read prevents writeback.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 result:u8 := read A
-destinationAddress0:u16 := source "H:L register pair" {
-  high:u8 := read H
-  low:u8 := read L
-  yield concatHighLow(high, low)
+destinationAddress0:u16 := source "address the byte through HL" {
+  additional instruction timing: 0003:u16 CPU clocks
+  address:u16 := source "H:L register pair" {
+    high:u8 := read H
+    low:u8 := read L
+    yield concatHighLow(high, low)
+  }
+  yield address
 }
 write memory[destinationAddress0] := result
 ```
@@ -875529,6 +875749,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 Capture the source completely before writing the destination. Register self-copies still read and write; immediate loads fetch before resolving a memory destination. Preserve all flags, the alternate bank, and control state. A failed source read prevents writeback.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 result:u8 := read B
 write A:u8 := result
 ```
@@ -875540,6 +875761,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 Capture the source completely before writing the destination. Register self-copies still read and write; immediate loads fetch before resolving a memory destination. Preserve all flags, the alternate bank, and control state. A failed source read prevents writeback.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 result:u8 := read C
 write A:u8 := result
 ```
@@ -875551,6 +875773,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 Capture the source completely before writing the destination. Register self-copies still read and write; immediate loads fetch before resolving a memory destination. Preserve all flags, the alternate bank, and control state. A failed source read prevents writeback.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 result:u8 := read D
 write A:u8 := result
 ```
@@ -875562,6 +875785,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 Capture the source completely before writing the destination. Register self-copies still read and write; immediate loads fetch before resolving a memory destination. Preserve all flags, the alternate bank, and control state. A failed source read prevents writeback.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 result:u8 := read E
 write A:u8 := result
 ```
@@ -875573,6 +875797,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 Capture the source completely before writing the destination. Register self-copies still read and write; immediate loads fetch before resolving a memory destination. Preserve all flags, the alternate bank, and control state. A failed source read prevents writeback.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 result:u8 := read H
 write A:u8 := result
 ```
@@ -875584,6 +875809,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 Capture the source completely before writing the destination. Register self-copies still read and write; immediate loads fetch before resolving a memory destination. Preserve all flags, the alternate bank, and control state. A failed source read prevents writeback.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 result:u8 := read L
 write A:u8 := result
 ```
@@ -875595,11 +875821,16 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 Capture the source completely before writing the destination. Register self-copies still read and write; immediate loads fetch before resolving a memory destination. Preserve all flags, the alternate bank, and control state. A failed source read prevents writeback.
 
 ```text
-result:u8 := source "byte at H:L register pair" {
-  address:u16 := source "H:L register pair" {
-    high:u8 := read H
-    low:u8 := read L
-    yield concatHighLow(high, low)
+instruction timing: 0004:u16 CPU clocks
+result:u8 := source "byte at address the byte through HL" {
+  address:u16 := source "address the byte through HL" {
+    additional instruction timing: 0003:u16 CPU clocks
+    address:u16 := source "H:L register pair" {
+      high:u8 := read H
+      low:u8 := read L
+      yield concatHighLow(high, low)
+    }
+    yield address
   }
   byte:u8 := read memory[address]
   yield byte
@@ -875614,6 +875845,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 Capture the source completely before writing the destination. Register self-copies still read and write; immediate loads fetch before resolving a memory destination. Preserve all flags, the alternate bank, and control state. A failed source read prevents writeback.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 result:u8 := read A
 write A:u8 := result
 ```
@@ -875625,6 +875857,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 Capture A without reading incoming flags. Apply the table's flags before writing the byte result to A. A failed operand read prevents every action effect.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 right:u8 := source "register B" {
   contents:u8 := read B
   yield contents
@@ -875652,6 +875885,7 @@ Flags preserved throughout: none.
 Capture A without reading incoming flags. Apply the table's flags before writing the byte result to A. A failed operand read prevents every action effect.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 right:u8 := source "register C" {
   contents:u8 := read C
   yield contents
@@ -875679,6 +875913,7 @@ Flags preserved throughout: none.
 Capture A without reading incoming flags. Apply the table's flags before writing the byte result to A. A failed operand read prevents every action effect.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 right:u8 := source "register D" {
   contents:u8 := read D
   yield contents
@@ -875706,6 +875941,7 @@ Flags preserved throughout: none.
 Capture A without reading incoming flags. Apply the table's flags before writing the byte result to A. A failed operand read prevents every action effect.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 right:u8 := source "register E" {
   contents:u8 := read E
   yield contents
@@ -875733,6 +875969,7 @@ Flags preserved throughout: none.
 Capture A without reading incoming flags. Apply the table's flags before writing the byte result to A. A failed operand read prevents every action effect.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 right:u8 := source "register H" {
   contents:u8 := read H
   yield contents
@@ -875760,6 +875997,7 @@ Flags preserved throughout: none.
 Capture A without reading incoming flags. Apply the table's flags before writing the byte result to A. A failed operand read prevents every action effect.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 right:u8 := source "register L" {
   contents:u8 := read L
   yield contents
@@ -875787,11 +876025,16 @@ Flags preserved throughout: none.
 Capture A without reading incoming flags. Apply the table's flags before writing the byte result to A. A failed operand read prevents every action effect.
 
 ```text
-right:u8 := source "byte at H:L register pair" {
-  address:u16 := source "H:L register pair" {
-    high:u8 := read H
-    low:u8 := read L
-    yield concatHighLow(high, low)
+instruction timing: 0004:u16 CPU clocks
+right:u8 := source "byte at address the byte through HL" {
+  address:u16 := source "address the byte through HL" {
+    additional instruction timing: 0003:u16 CPU clocks
+    address:u16 := source "H:L register pair" {
+      high:u8 := read H
+      low:u8 := read L
+      yield concatHighLow(high, low)
+    }
+    yield address
   }
   byte:u8 := read memory[address]
   yield byte
@@ -875819,6 +876062,7 @@ Flags preserved throughout: none.
 Capture A without reading incoming flags. Apply the table's flags before writing the byte result to A. A failed operand read prevents every action effect.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 right:u8 := source "register A" {
   contents:u8 := read A
   yield contents
@@ -875846,6 +876090,7 @@ Flags preserved throughout: none.
 Capture incoming C, then A. Apply the table's flags before writing the byte result to A. A failed operand read prevents every action effect.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 right:u8 := source "register B" {
   contents:u8 := read B
   yield contents
@@ -875874,6 +876119,7 @@ Flags preserved throughout: none.
 Capture incoming C, then A. Apply the table's flags before writing the byte result to A. A failed operand read prevents every action effect.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 right:u8 := source "register C" {
   contents:u8 := read C
   yield contents
@@ -875902,6 +876148,7 @@ Flags preserved throughout: none.
 Capture incoming C, then A. Apply the table's flags before writing the byte result to A. A failed operand read prevents every action effect.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 right:u8 := source "register D" {
   contents:u8 := read D
   yield contents
@@ -875930,6 +876177,7 @@ Flags preserved throughout: none.
 Capture incoming C, then A. Apply the table's flags before writing the byte result to A. A failed operand read prevents every action effect.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 right:u8 := source "register E" {
   contents:u8 := read E
   yield contents
@@ -875958,6 +876206,7 @@ Flags preserved throughout: none.
 Capture incoming C, then A. Apply the table's flags before writing the byte result to A. A failed operand read prevents every action effect.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 right:u8 := source "register H" {
   contents:u8 := read H
   yield contents
@@ -875986,6 +876235,7 @@ Flags preserved throughout: none.
 Capture incoming C, then A. Apply the table's flags before writing the byte result to A. A failed operand read prevents every action effect.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 right:u8 := source "register L" {
   contents:u8 := read L
   yield contents
@@ -876014,11 +876264,16 @@ Flags preserved throughout: none.
 Capture incoming C, then A. Apply the table's flags before writing the byte result to A. A failed operand read prevents every action effect.
 
 ```text
-right:u8 := source "byte at H:L register pair" {
-  address:u16 := source "H:L register pair" {
-    high:u8 := read H
-    low:u8 := read L
-    yield concatHighLow(high, low)
+instruction timing: 0004:u16 CPU clocks
+right:u8 := source "byte at address the byte through HL" {
+  address:u16 := source "address the byte through HL" {
+    additional instruction timing: 0003:u16 CPU clocks
+    address:u16 := source "H:L register pair" {
+      high:u8 := read H
+      low:u8 := read L
+      yield concatHighLow(high, low)
+    }
+    yield address
   }
   byte:u8 := read memory[address]
   yield byte
@@ -876047,6 +876302,7 @@ Flags preserved throughout: none.
 Capture incoming C, then A. Apply the table's flags before writing the byte result to A. A failed operand read prevents every action effect.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 right:u8 := source "register A" {
   contents:u8 := read A
   yield contents
@@ -876075,6 +876331,7 @@ Flags preserved throughout: none.
 Capture A without reading incoming flags. Apply the table's flags before writing the byte result to A. A failed operand read prevents every action effect.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 right:u8 := source "register B" {
   contents:u8 := read B
   yield contents
@@ -876102,6 +876359,7 @@ Flags preserved throughout: none.
 Capture A without reading incoming flags. Apply the table's flags before writing the byte result to A. A failed operand read prevents every action effect.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 right:u8 := source "register C" {
   contents:u8 := read C
   yield contents
@@ -876129,6 +876387,7 @@ Flags preserved throughout: none.
 Capture A without reading incoming flags. Apply the table's flags before writing the byte result to A. A failed operand read prevents every action effect.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 right:u8 := source "register D" {
   contents:u8 := read D
   yield contents
@@ -876156,6 +876415,7 @@ Flags preserved throughout: none.
 Capture A without reading incoming flags. Apply the table's flags before writing the byte result to A. A failed operand read prevents every action effect.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 right:u8 := source "register E" {
   contents:u8 := read E
   yield contents
@@ -876183,6 +876443,7 @@ Flags preserved throughout: none.
 Capture A without reading incoming flags. Apply the table's flags before writing the byte result to A. A failed operand read prevents every action effect.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 right:u8 := source "register H" {
   contents:u8 := read H
   yield contents
@@ -876210,6 +876471,7 @@ Flags preserved throughout: none.
 Capture A without reading incoming flags. Apply the table's flags before writing the byte result to A. A failed operand read prevents every action effect.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 right:u8 := source "register L" {
   contents:u8 := read L
   yield contents
@@ -876237,11 +876499,16 @@ Flags preserved throughout: none.
 Capture A without reading incoming flags. Apply the table's flags before writing the byte result to A. A failed operand read prevents every action effect.
 
 ```text
-right:u8 := source "byte at H:L register pair" {
-  address:u16 := source "H:L register pair" {
-    high:u8 := read H
-    low:u8 := read L
-    yield concatHighLow(high, low)
+instruction timing: 0004:u16 CPU clocks
+right:u8 := source "byte at address the byte through HL" {
+  address:u16 := source "address the byte through HL" {
+    additional instruction timing: 0003:u16 CPU clocks
+    address:u16 := source "H:L register pair" {
+      high:u8 := read H
+      low:u8 := read L
+      yield concatHighLow(high, low)
+    }
+    yield address
   }
   byte:u8 := read memory[address]
   yield byte
@@ -876269,6 +876536,7 @@ Flags preserved throughout: none.
 Capture A without reading incoming flags. Apply the table's flags before writing the byte result to A. A failed operand read prevents every action effect.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 right:u8 := source "register A" {
   contents:u8 := read A
   yield contents
@@ -876296,6 +876564,7 @@ Flags preserved throughout: none.
 Capture incoming C, then A. Apply the table's flags before writing the byte result to A. A failed operand read prevents every action effect.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 right:u8 := source "register B" {
   contents:u8 := read B
   yield contents
@@ -876324,6 +876593,7 @@ Flags preserved throughout: none.
 Capture incoming C, then A. Apply the table's flags before writing the byte result to A. A failed operand read prevents every action effect.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 right:u8 := source "register C" {
   contents:u8 := read C
   yield contents
@@ -876352,6 +876622,7 @@ Flags preserved throughout: none.
 Capture incoming C, then A. Apply the table's flags before writing the byte result to A. A failed operand read prevents every action effect.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 right:u8 := source "register D" {
   contents:u8 := read D
   yield contents
@@ -876380,6 +876651,7 @@ Flags preserved throughout: none.
 Capture incoming C, then A. Apply the table's flags before writing the byte result to A. A failed operand read prevents every action effect.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 right:u8 := source "register E" {
   contents:u8 := read E
   yield contents
@@ -876408,6 +876680,7 @@ Flags preserved throughout: none.
 Capture incoming C, then A. Apply the table's flags before writing the byte result to A. A failed operand read prevents every action effect.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 right:u8 := source "register H" {
   contents:u8 := read H
   yield contents
@@ -876436,6 +876709,7 @@ Flags preserved throughout: none.
 Capture incoming C, then A. Apply the table's flags before writing the byte result to A. A failed operand read prevents every action effect.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 right:u8 := source "register L" {
   contents:u8 := read L
   yield contents
@@ -876464,11 +876738,16 @@ Flags preserved throughout: none.
 Capture incoming C, then A. Apply the table's flags before writing the byte result to A. A failed operand read prevents every action effect.
 
 ```text
-right:u8 := source "byte at H:L register pair" {
-  address:u16 := source "H:L register pair" {
-    high:u8 := read H
-    low:u8 := read L
-    yield concatHighLow(high, low)
+instruction timing: 0004:u16 CPU clocks
+right:u8 := source "byte at address the byte through HL" {
+  address:u16 := source "address the byte through HL" {
+    additional instruction timing: 0003:u16 CPU clocks
+    address:u16 := source "H:L register pair" {
+      high:u8 := read H
+      low:u8 := read L
+      yield concatHighLow(high, low)
+    }
+    yield address
   }
   byte:u8 := read memory[address]
   yield byte
@@ -876497,6 +876776,7 @@ Flags preserved throughout: none.
 Capture incoming C, then A. Apply the table's flags before writing the byte result to A. A failed operand read prevents every action effect.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 right:u8 := source "register A" {
   contents:u8 := read A
   yield contents
@@ -876525,6 +876805,7 @@ Flags preserved throughout: none.
 Capture A without reading incoming flags. Apply the table's flags before writing the byte result to A. A failed operand read prevents every action effect.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 right:u8 := source "register B" {
   contents:u8 := read B
   yield contents
@@ -876552,6 +876833,7 @@ Flags preserved throughout: none.
 Capture A without reading incoming flags. Apply the table's flags before writing the byte result to A. A failed operand read prevents every action effect.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 right:u8 := source "register C" {
   contents:u8 := read C
   yield contents
@@ -876579,6 +876861,7 @@ Flags preserved throughout: none.
 Capture A without reading incoming flags. Apply the table's flags before writing the byte result to A. A failed operand read prevents every action effect.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 right:u8 := source "register D" {
   contents:u8 := read D
   yield contents
@@ -876606,6 +876889,7 @@ Flags preserved throughout: none.
 Capture A without reading incoming flags. Apply the table's flags before writing the byte result to A. A failed operand read prevents every action effect.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 right:u8 := source "register E" {
   contents:u8 := read E
   yield contents
@@ -876633,6 +876917,7 @@ Flags preserved throughout: none.
 Capture A without reading incoming flags. Apply the table's flags before writing the byte result to A. A failed operand read prevents every action effect.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 right:u8 := source "register H" {
   contents:u8 := read H
   yield contents
@@ -876660,6 +876945,7 @@ Flags preserved throughout: none.
 Capture A without reading incoming flags. Apply the table's flags before writing the byte result to A. A failed operand read prevents every action effect.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 right:u8 := source "register L" {
   contents:u8 := read L
   yield contents
@@ -876687,11 +876973,16 @@ Flags preserved throughout: none.
 Capture A without reading incoming flags. Apply the table's flags before writing the byte result to A. A failed operand read prevents every action effect.
 
 ```text
-right:u8 := source "byte at H:L register pair" {
-  address:u16 := source "H:L register pair" {
-    high:u8 := read H
-    low:u8 := read L
-    yield concatHighLow(high, low)
+instruction timing: 0004:u16 CPU clocks
+right:u8 := source "byte at address the byte through HL" {
+  address:u16 := source "address the byte through HL" {
+    additional instruction timing: 0003:u16 CPU clocks
+    address:u16 := source "H:L register pair" {
+      high:u8 := read H
+      low:u8 := read L
+      yield concatHighLow(high, low)
+    }
+    yield address
   }
   byte:u8 := read memory[address]
   yield byte
@@ -876719,6 +877010,7 @@ Flags preserved throughout: none.
 Capture A without reading incoming flags. Apply the table's flags before writing the byte result to A. A failed operand read prevents every action effect.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 right:u8 := source "register A" {
   contents:u8 := read A
   yield contents
@@ -876746,6 +877038,7 @@ Flags preserved throughout: none.
 Capture A without reading incoming flags. Apply the table's flags before writing the byte result to A. A failed operand read prevents every action effect.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 right:u8 := source "register B" {
   contents:u8 := read B
   yield contents
@@ -876773,6 +877066,7 @@ Flags preserved throughout: none.
 Capture A without reading incoming flags. Apply the table's flags before writing the byte result to A. A failed operand read prevents every action effect.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 right:u8 := source "register C" {
   contents:u8 := read C
   yield contents
@@ -876800,6 +877094,7 @@ Flags preserved throughout: none.
 Capture A without reading incoming flags. Apply the table's flags before writing the byte result to A. A failed operand read prevents every action effect.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 right:u8 := source "register D" {
   contents:u8 := read D
   yield contents
@@ -876827,6 +877122,7 @@ Flags preserved throughout: none.
 Capture A without reading incoming flags. Apply the table's flags before writing the byte result to A. A failed operand read prevents every action effect.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 right:u8 := source "register E" {
   contents:u8 := read E
   yield contents
@@ -876854,6 +877150,7 @@ Flags preserved throughout: none.
 Capture A without reading incoming flags. Apply the table's flags before writing the byte result to A. A failed operand read prevents every action effect.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 right:u8 := source "register H" {
   contents:u8 := read H
   yield contents
@@ -876881,6 +877178,7 @@ Flags preserved throughout: none.
 Capture A without reading incoming flags. Apply the table's flags before writing the byte result to A. A failed operand read prevents every action effect.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 right:u8 := source "register L" {
   contents:u8 := read L
   yield contents
@@ -876908,11 +877206,16 @@ Flags preserved throughout: none.
 Capture A without reading incoming flags. Apply the table's flags before writing the byte result to A. A failed operand read prevents every action effect.
 
 ```text
-right:u8 := source "byte at H:L register pair" {
-  address:u16 := source "H:L register pair" {
-    high:u8 := read H
-    low:u8 := read L
-    yield concatHighLow(high, low)
+instruction timing: 0004:u16 CPU clocks
+right:u8 := source "byte at address the byte through HL" {
+  address:u16 := source "address the byte through HL" {
+    additional instruction timing: 0003:u16 CPU clocks
+    address:u16 := source "H:L register pair" {
+      high:u8 := read H
+      low:u8 := read L
+      yield concatHighLow(high, low)
+    }
+    yield address
   }
   byte:u8 := read memory[address]
   yield byte
@@ -876940,6 +877243,7 @@ Flags preserved throughout: none.
 Capture A without reading incoming flags. Apply the table's flags before writing the byte result to A. A failed operand read prevents every action effect.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 right:u8 := source "register A" {
   contents:u8 := read A
   yield contents
@@ -876967,6 +877271,7 @@ Flags preserved throughout: none.
 Capture A without reading incoming flags. Apply the table's flags before writing the byte result to A. A failed operand read prevents every action effect.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 right:u8 := source "register B" {
   contents:u8 := read B
   yield contents
@@ -876994,6 +877299,7 @@ Flags preserved throughout: none.
 Capture A without reading incoming flags. Apply the table's flags before writing the byte result to A. A failed operand read prevents every action effect.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 right:u8 := source "register C" {
   contents:u8 := read C
   yield contents
@@ -877021,6 +877327,7 @@ Flags preserved throughout: none.
 Capture A without reading incoming flags. Apply the table's flags before writing the byte result to A. A failed operand read prevents every action effect.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 right:u8 := source "register D" {
   contents:u8 := read D
   yield contents
@@ -877048,6 +877355,7 @@ Flags preserved throughout: none.
 Capture A without reading incoming flags. Apply the table's flags before writing the byte result to A. A failed operand read prevents every action effect.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 right:u8 := source "register E" {
   contents:u8 := read E
   yield contents
@@ -877075,6 +877383,7 @@ Flags preserved throughout: none.
 Capture A without reading incoming flags. Apply the table's flags before writing the byte result to A. A failed operand read prevents every action effect.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 right:u8 := source "register H" {
   contents:u8 := read H
   yield contents
@@ -877102,6 +877411,7 @@ Flags preserved throughout: none.
 Capture A without reading incoming flags. Apply the table's flags before writing the byte result to A. A failed operand read prevents every action effect.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 right:u8 := source "register L" {
   contents:u8 := read L
   yield contents
@@ -877129,11 +877439,16 @@ Flags preserved throughout: none.
 Capture A without reading incoming flags. Apply the table's flags before writing the byte result to A. A failed operand read prevents every action effect.
 
 ```text
-right:u8 := source "byte at H:L register pair" {
-  address:u16 := source "H:L register pair" {
-    high:u8 := read H
-    low:u8 := read L
-    yield concatHighLow(high, low)
+instruction timing: 0004:u16 CPU clocks
+right:u8 := source "byte at address the byte through HL" {
+  address:u16 := source "address the byte through HL" {
+    additional instruction timing: 0003:u16 CPU clocks
+    address:u16 := source "H:L register pair" {
+      high:u8 := read H
+      low:u8 := read L
+      yield concatHighLow(high, low)
+    }
+    yield address
   }
   byte:u8 := read memory[address]
   yield byte
@@ -877161,6 +877476,7 @@ Flags preserved throughout: none.
 Capture A without reading incoming flags. Apply the table's flags before writing the byte result to A. A failed operand read prevents every action effect.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 right:u8 := source "register A" {
   contents:u8 := read A
   yield contents
@@ -877188,6 +877504,7 @@ Flags preserved throughout: none.
 Capture A without reading incoming flags. Apply the table's flags before retaining A without a write. A failed operand read prevents every action effect.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 right:u8 := source "register B" {
   contents:u8 := read B
   yield contents
@@ -877214,6 +877531,7 @@ Flags preserved throughout: none.
 Capture A without reading incoming flags. Apply the table's flags before retaining A without a write. A failed operand read prevents every action effect.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 right:u8 := source "register C" {
   contents:u8 := read C
   yield contents
@@ -877240,6 +877558,7 @@ Flags preserved throughout: none.
 Capture A without reading incoming flags. Apply the table's flags before retaining A without a write. A failed operand read prevents every action effect.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 right:u8 := source "register D" {
   contents:u8 := read D
   yield contents
@@ -877266,6 +877585,7 @@ Flags preserved throughout: none.
 Capture A without reading incoming flags. Apply the table's flags before retaining A without a write. A failed operand read prevents every action effect.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 right:u8 := source "register E" {
   contents:u8 := read E
   yield contents
@@ -877292,6 +877612,7 @@ Flags preserved throughout: none.
 Capture A without reading incoming flags. Apply the table's flags before retaining A without a write. A failed operand read prevents every action effect.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 right:u8 := source "register H" {
   contents:u8 := read H
   yield contents
@@ -877318,6 +877639,7 @@ Flags preserved throughout: none.
 Capture A without reading incoming flags. Apply the table's flags before retaining A without a write. A failed operand read prevents every action effect.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 right:u8 := source "register L" {
   contents:u8 := read L
   yield contents
@@ -877344,11 +877666,16 @@ Flags preserved throughout: none.
 Capture A without reading incoming flags. Apply the table's flags before retaining A without a write. A failed operand read prevents every action effect.
 
 ```text
-right:u8 := source "byte at H:L register pair" {
-  address:u16 := source "H:L register pair" {
-    high:u8 := read H
-    low:u8 := read L
-    yield concatHighLow(high, low)
+instruction timing: 0004:u16 CPU clocks
+right:u8 := source "byte at address the byte through HL" {
+  address:u16 := source "address the byte through HL" {
+    additional instruction timing: 0003:u16 CPU clocks
+    address:u16 := source "H:L register pair" {
+      high:u8 := read H
+      low:u8 := read L
+      yield concatHighLow(high, low)
+    }
+    yield address
   }
   byte:u8 := read memory[address]
   yield byte
@@ -877375,6 +877702,7 @@ Flags preserved throughout: none.
 Capture A without reading incoming flags. Apply the table's flags before retaining A without a write. A failed operand read prevents every action effect.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 right:u8 := source "register A" {
   contents:u8 := read A
   yield contents
@@ -877401,8 +877729,10 @@ Flags preserved throughout: none.
 RET (`11 001 001`) pops the complete return address before writing PC. Conditional returns use `11 ccc 000` and test the flag before any stack read. Untaken returns never read SP or touch RAM. All forms preserve flags.
 
 ```text
+instruction timing: 0005:u16 CPU clocks
 condition0:flag := read Z
 when not(condition0) {
+  additional instruction timing: 0006:u16 CPU clocks
   returnPC:u16 := source "pop little-endian word" {
     low:u8 := source "pop byte through SP" {
       address:u16 := read SP
@@ -877431,6 +877761,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 PUSH/POP encode `11 pp q 101/001`, with q=0 and pp selecting BC/DE/HL/AF. PUSH captures the entire register before the first stack access. POP commits its destination only after both reads succeed. AF reads A before packing F; a pop writes A before replacing the whole flag object, ignoring bits 5 and 3.
 
 ```text
+instruction timing: 000A:u16 CPU clocks
 result:u16 := source "pop little-endian word" {
   low:u8 := source "pop byte through SP" {
     address:u16 := read SP
@@ -877462,7 +877793,9 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 For absolute jumps, calls, and returns, `ccc` means Z/C/PV/S selected by its high two bits, with its low bit selecting clear or set. PO/PE test P/V, which may represent parity or signed overflow depending on the preceding instruction. JP cc,nn fetches both target bytes before reading its condition. An untaken path never reads or writes PC; a taken path does not read target memory.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 target:u16 := source "immediate word, low byte first" {
+  additional instruction timing: 0006:u16 CPU clocks
   low:u8 := fetch byte
   high:u8 := fetch byte
   yield concatHighLow(high, low)
@@ -877480,7 +877813,9 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 For absolute jumps, calls, and returns, `ccc` means Z/C/PV/S selected by its high two bits, with its low bit selecting clear or set. PO/PE test P/V, which may represent parity or signed overflow depending on the preceding instruction. JP cc,nn fetches both target bytes before reading its condition. An untaken path never reads or writes PC; a taken path does not read target memory.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 target:u16 := source "immediate word, low byte first" {
+  additional instruction timing: 0006:u16 CPU clocks
   low:u8 := fetch byte
   high:u8 := fetch byte
   yield concatHighLow(high, low)
@@ -877495,13 +877830,16 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 CALL captures its complete target before the condition. On a taken path it captures the return PC, pushes both bytes, then changes PC. RST uses `11 ttt 111` to call one of eight fixed addresses in the first 64 bytes. The shared action ensures both retain completed stack effects on failure, with PC replaced only after both writes succeed.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 target:u16 := source "immediate word, low byte first" {
+  additional instruction timing: 0006:u16 CPU clocks
   low:u8 := fetch byte
   high:u8 := fetch byte
   yield concatHighLow(high, low)
 }
 condition0:flag := read Z
 when not(condition0) {
+  additional instruction timing: 0007:u16 CPU clocks
   perform "push return PC then jump" {
     target:u16 := target
     returnPC:u16 := read PC
@@ -877534,6 +877872,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 PUSH/POP encode `11 pp q 101/001`, with q=0 and pp selecting BC/DE/HL/AF. PUSH captures the entire register before the first stack access. POP commits its destination only after both reads succeed. AF reads A before packing F; a pop writes A before replacing the whole flag object, ignoring bits 5 and 3.
 
 ```text
+instruction timing: 000B:u16 CPU clocks
 original:u16 := source "B:C register pair" {
   high:u8 := read B
   low:u8 := read C
@@ -877565,7 +877904,9 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 Capture A without reading incoming flags. Apply the table's flags before writing the byte result to A. A failed operand read prevents every action effect.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 right:u8 := source "immediate byte" {
+  additional instruction timing: 0003:u16 CPU clocks
   byte:u8 := fetch byte
   yield byte
 }
@@ -877592,6 +877933,7 @@ Flags preserved throughout: none.
 CALL captures its complete target before the condition. On a taken path it captures the return PC, pushes both bytes, then changes PC. RST uses `11 ttt 111` to call one of eight fixed addresses in the first 64 bytes. The shared action ensures both retain completed stack effects on failure, with PC replaced only after both writes succeed.
 
 ```text
+instruction timing: 000B:u16 CPU clocks
 target:u16 := source "00H" {
   yield 0000:u16
 }
@@ -877626,8 +877968,10 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 RET (`11 001 001`) pops the complete return address before writing PC. Conditional returns use `11 ccc 000` and test the flag before any stack read. Untaken returns never read SP or touch RAM. All forms preserve flags.
 
 ```text
+instruction timing: 0005:u16 CPU clocks
 condition0:flag := read Z
 when condition0 {
+  additional instruction timing: 0006:u16 CPU clocks
   returnPC:u16 := source "pop little-endian word" {
     low:u8 := source "pop byte through SP" {
       address:u16 := read SP
@@ -877656,6 +878000,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 RET (`11 001 001`) pops the complete return address before writing PC. Conditional returns use `11 ccc 000` and test the flag before any stack read. Untaken returns never read SP or touch RAM. All forms preserve flags.
 
 ```text
+instruction timing: 000A:u16 CPU clocks
 returnPC:u16 := source "pop little-endian word" {
   low:u8 := source "pop byte through SP" {
     address:u16 := read SP
@@ -877683,7 +878028,9 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 For absolute jumps, calls, and returns, `ccc` means Z/C/PV/S selected by its high two bits, with its low bit selecting clear or set. PO/PE test P/V, which may represent parity or signed overflow depending on the preceding instruction. JP cc,nn fetches both target bytes before reading its condition. An untaken path never reads or writes PC; a taken path does not read target memory.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 target:u16 := source "immediate word, low byte first" {
+  additional instruction timing: 0006:u16 CPU clocks
   low:u8 := fetch byte
   high:u8 := fetch byte
   yield concatHighLow(high, low)
@@ -877701,13 +878048,16 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 CALL captures its complete target before the condition. On a taken path it captures the return PC, pushes both bytes, then changes PC. RST uses `11 ttt 111` to call one of eight fixed addresses in the first 64 bytes. The shared action ensures both retain completed stack effects on failure, with PC replaced only after both writes succeed.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 target:u16 := source "immediate word, low byte first" {
+  additional instruction timing: 0006:u16 CPU clocks
   low:u8 := fetch byte
   high:u8 := fetch byte
   yield concatHighLow(high, low)
 }
 condition0:flag := read Z
 when condition0 {
+  additional instruction timing: 0007:u16 CPU clocks
   perform "push return PC then jump" {
     target:u16 := target
     returnPC:u16 := read PC
@@ -877740,7 +878090,9 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 CALL captures its complete target before the condition. On a taken path it captures the return PC, pushes both bytes, then changes PC. RST uses `11 ttt 111` to call one of eight fixed addresses in the first 64 bytes. The shared action ensures both retain completed stack effects on failure, with PC replaced only after both writes succeed.
 
 ```text
+instruction timing: 000B:u16 CPU clocks
 target:u16 := source "immediate word, low byte first" {
+  additional instruction timing: 0006:u16 CPU clocks
   low:u8 := fetch byte
   high:u8 := fetch byte
   yield concatHighLow(high, low)
@@ -877776,7 +878128,9 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 Capture incoming C, then A. Apply the table's flags before writing the byte result to A. A failed operand read prevents every action effect.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 right:u8 := source "immediate byte" {
+  additional instruction timing: 0003:u16 CPU clocks
   byte:u8 := fetch byte
   yield byte
 }
@@ -877804,6 +878158,7 @@ Flags preserved throughout: none.
 CALL captures its complete target before the condition. On a taken path it captures the return PC, pushes both bytes, then changes PC. RST uses `11 ttt 111` to call one of eight fixed addresses in the first 64 bytes. The shared action ensures both retain completed stack effects on failure, with PC replaced only after both writes succeed.
 
 ```text
+instruction timing: 000B:u16 CPU clocks
 target:u16 := source "08H" {
   yield 0008:u16
 }
@@ -877838,8 +878193,10 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 RET (`11 001 001`) pops the complete return address before writing PC. Conditional returns use `11 ccc 000` and test the flag before any stack read. Untaken returns never read SP or touch RAM. All forms preserve flags.
 
 ```text
+instruction timing: 0005:u16 CPU clocks
 condition0:flag := read C
 when not(condition0) {
+  additional instruction timing: 0006:u16 CPU clocks
   returnPC:u16 := source "pop little-endian word" {
     low:u8 := source "pop byte through SP" {
       address:u16 := read SP
@@ -877868,6 +878225,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 PUSH/POP encode `11 pp q 101/001`, with q=0 and pp selecting BC/DE/HL/AF. PUSH captures the entire register before the first stack access. POP commits its destination only after both reads succeed. AF reads A before packing F; a pop writes A before replacing the whole flag object, ignoring bits 5 and 3.
 
 ```text
+instruction timing: 000A:u16 CPU clocks
 result:u16 := source "pop little-endian word" {
   low:u8 := source "pop byte through SP" {
     address:u16 := read SP
@@ -877899,7 +878257,9 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 For absolute jumps, calls, and returns, `ccc` means Z/C/PV/S selected by its high two bits, with its low bit selecting clear or set. PO/PE test P/V, which may represent parity or signed overflow depending on the preceding instruction. JP cc,nn fetches both target bytes before reading its condition. An untaken path never reads or writes PC; a taken path does not read target memory.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 target:u16 := source "immediate word, low byte first" {
+  additional instruction timing: 0006:u16 CPU clocks
   low:u8 := fetch byte
   high:u8 := fetch byte
   yield concatHighLow(high, low)
@@ -877917,6 +878277,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 OUT (n),A and IN A,(n) use `11 01 d 011`: d selects output (0) or input (1). Both capture old A for address bits 15..8 before fetching the low address byte. OUT then rereads live A for the transferred value; IN writes A only after a successful device read. Neither instruction accesses flags. Addressing devices and retaining device state remain the machine's responsibility.
 
 ```text
+instruction timing: 000B:u16 CPU clocks
 port:u16 := source "old A and immediate port byte" {
   high:u8 := read A
   low:u8 := fetch byte
@@ -877933,13 +878294,16 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 CALL captures its complete target before the condition. On a taken path it captures the return PC, pushes both bytes, then changes PC. RST uses `11 ttt 111` to call one of eight fixed addresses in the first 64 bytes. The shared action ensures both retain completed stack effects on failure, with PC replaced only after both writes succeed.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 target:u16 := source "immediate word, low byte first" {
+  additional instruction timing: 0006:u16 CPU clocks
   low:u8 := fetch byte
   high:u8 := fetch byte
   yield concatHighLow(high, low)
 }
 condition0:flag := read C
 when not(condition0) {
+  additional instruction timing: 0007:u16 CPU clocks
   perform "push return PC then jump" {
     target:u16 := target
     returnPC:u16 := read PC
@@ -877972,6 +878336,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 PUSH/POP encode `11 pp q 101/001`, with q=0 and pp selecting BC/DE/HL/AF. PUSH captures the entire register before the first stack access. POP commits its destination only after both reads succeed. AF reads A before packing F; a pop writes A before replacing the whole flag object, ignoring bits 5 and 3.
 
 ```text
+instruction timing: 000B:u16 CPU clocks
 original:u16 := source "D:E register pair" {
   high:u8 := read D
   low:u8 := read E
@@ -878003,7 +878368,9 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 Capture A without reading incoming flags. Apply the table's flags before writing the byte result to A. A failed operand read prevents every action effect.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 right:u8 := source "immediate byte" {
+  additional instruction timing: 0003:u16 CPU clocks
   byte:u8 := fetch byte
   yield byte
 }
@@ -878030,6 +878397,7 @@ Flags preserved throughout: none.
 CALL captures its complete target before the condition. On a taken path it captures the return PC, pushes both bytes, then changes PC. RST uses `11 ttt 111` to call one of eight fixed addresses in the first 64 bytes. The shared action ensures both retain completed stack effects on failure, with PC replaced only after both writes succeed.
 
 ```text
+instruction timing: 000B:u16 CPU clocks
 target:u16 := source "10H" {
   yield 0010:u16
 }
@@ -878064,8 +878432,10 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 RET (`11 001 001`) pops the complete return address before writing PC. Conditional returns use `11 ccc 000` and test the flag before any stack read. Untaken returns never read SP or touch RAM. All forms preserve flags.
 
 ```text
+instruction timing: 0005:u16 CPU clocks
 condition0:flag := read C
 when condition0 {
+  additional instruction timing: 0006:u16 CPU clocks
   returnPC:u16 := source "pop little-endian word" {
     low:u8 := source "pop byte through SP" {
       address:u16 := read SP
@@ -878094,6 +878464,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 EXX (`11 011 001`) exchanges B/C/D/E/H/L individually in that order, reading alternate then main and writing main then alternate for each byte. It preserves both A registers and both flag objects, with no memory or control-state access.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 otherB:u8 := read ALTERNATE.B
 mainB:u8 := read B
 write B:u8 := otherB
@@ -878127,7 +878498,9 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 For absolute jumps, calls, and returns, `ccc` means Z/C/PV/S selected by its high two bits, with its low bit selecting clear or set. PO/PE test P/V, which may represent parity or signed overflow depending on the preceding instruction. JP cc,nn fetches both target bytes before reading its condition. An untaken path never reads or writes PC; a taken path does not read target memory.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 target:u16 := source "immediate word, low byte first" {
+  additional instruction timing: 0006:u16 CPU clocks
   low:u8 := fetch byte
   high:u8 := fetch byte
   yield concatHighLow(high, low)
@@ -878145,6 +878518,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 OUT (n),A and IN A,(n) use `11 01 d 011`: d selects output (0) or input (1). Both capture old A for address bits 15..8 before fetching the low address byte. OUT then rereads live A for the transferred value; IN writes A only after a successful device read. Neither instruction accesses flags. Addressing devices and retaining device state remain the machine's responsibility.
 
 ```text
+instruction timing: 000B:u16 CPU clocks
 port:u16 := source "old A and immediate port byte" {
   high:u8 := read A
   low:u8 := fetch byte
@@ -878161,13 +878535,16 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 CALL captures its complete target before the condition. On a taken path it captures the return PC, pushes both bytes, then changes PC. RST uses `11 ttt 111` to call one of eight fixed addresses in the first 64 bytes. The shared action ensures both retain completed stack effects on failure, with PC replaced only after both writes succeed.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 target:u16 := source "immediate word, low byte first" {
+  additional instruction timing: 0006:u16 CPU clocks
   low:u8 := fetch byte
   high:u8 := fetch byte
   yield concatHighLow(high, low)
 }
 condition0:flag := read C
 when condition0 {
+  additional instruction timing: 0007:u16 CPU clocks
   perform "push return PC then jump" {
     target:u16 := target
     returnPC:u16 := read PC
@@ -878200,7 +878577,9 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 Capture incoming C, then A. Apply the table's flags before writing the byte result to A. A failed operand read prevents every action effect.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 right:u8 := source "immediate byte" {
+  additional instruction timing: 0003:u16 CPU clocks
   byte:u8 := fetch byte
   yield byte
 }
@@ -878228,6 +878607,7 @@ Flags preserved throughout: none.
 CALL captures its complete target before the condition. On a taken path it captures the return PC, pushes both bytes, then changes PC. RST uses `11 ttt 111` to call one of eight fixed addresses in the first 64 bytes. The shared action ensures both retain completed stack effects on failure, with PC replaced only after both writes succeed.
 
 ```text
+instruction timing: 000B:u16 CPU clocks
 target:u16 := source "18H" {
   yield 0018:u16
 }
@@ -878262,8 +878642,10 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 RET (`11 001 001`) pops the complete return address before writing PC. Conditional returns use `11 ccc 000` and test the flag before any stack read. Untaken returns never read SP or touch RAM. All forms preserve flags.
 
 ```text
+instruction timing: 0005:u16 CPU clocks
 condition0:flag := read PV
 when not(condition0) {
+  additional instruction timing: 0006:u16 CPU clocks
   returnPC:u16 := source "pop little-endian word" {
     low:u8 := source "pop byte through SP" {
       address:u16 := read SP
@@ -878292,6 +878674,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 PUSH/POP encode `11 pp q 101/001`, with q=0 and pp selecting BC/DE/HL/AF. PUSH captures the entire register before the first stack access. POP commits its destination only after both reads succeed. AF reads A before packing F; a pop writes A before replacing the whole flag object, ignoring bits 5 and 3.
 
 ```text
+instruction timing: 000A:u16 CPU clocks
 result:u16 := source "pop little-endian word" {
   low:u8 := source "pop byte through SP" {
     address:u16 := read SP
@@ -878323,7 +878706,9 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 For absolute jumps, calls, and returns, `ccc` means Z/C/PV/S selected by its high two bits, with its low bit selecting clear or set. PO/PE test P/V, which may represent parity or signed overflow depending on the preceding instruction. JP cc,nn fetches both target bytes before reading its condition. An untaken path never reads or writes PC; a taken path does not read target memory.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 target:u16 := source "immediate word, low byte first" {
+  additional instruction timing: 0006:u16 CPU clocks
   low:u8 := fetch byte
   high:u8 := fetch byte
   yield concatHighLow(high, low)
@@ -878341,6 +878726,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 EX (SP),HL captures HL and SP before any memory access. Read stack low then high, write the original H then L back to those captured addresses, and replace HL only after both writes succeed. Preserve SP and flags. A failure retains completed writes but prevents register replacement; the second address wraps.
 
 ```text
+instruction timing: 0013:u16 CPU clocks
 original:u16 := source "H:L register pair" {
   high:u8 := read H
   low:u8 := read L
@@ -878365,13 +878751,16 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 CALL captures its complete target before the condition. On a taken path it captures the return PC, pushes both bytes, then changes PC. RST uses `11 ttt 111` to call one of eight fixed addresses in the first 64 bytes. The shared action ensures both retain completed stack effects on failure, with PC replaced only after both writes succeed.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 target:u16 := source "immediate word, low byte first" {
+  additional instruction timing: 0006:u16 CPU clocks
   low:u8 := fetch byte
   high:u8 := fetch byte
   yield concatHighLow(high, low)
 }
 condition0:flag := read PV
 when not(condition0) {
+  additional instruction timing: 0007:u16 CPU clocks
   perform "push return PC then jump" {
     target:u16 := target
     returnPC:u16 := read PC
@@ -878404,6 +878793,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 PUSH/POP encode `11 pp q 101/001`, with q=0 and pp selecting BC/DE/HL/AF. PUSH captures the entire register before the first stack access. POP commits its destination only after both reads succeed. AF reads A before packing F; a pop writes A before replacing the whole flag object, ignoring bits 5 and 3.
 
 ```text
+instruction timing: 000B:u16 CPU clocks
 original:u16 := source "H:L register pair" {
   high:u8 := read H
   low:u8 := read L
@@ -878435,7 +878825,9 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 Capture A without reading incoming flags. Apply the table's flags before writing the byte result to A. A failed operand read prevents every action effect.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 right:u8 := source "immediate byte" {
+  additional instruction timing: 0003:u16 CPU clocks
   byte:u8 := fetch byte
   yield byte
 }
@@ -878462,6 +878854,7 @@ Flags preserved throughout: none.
 CALL captures its complete target before the condition. On a taken path it captures the return PC, pushes both bytes, then changes PC. RST uses `11 ttt 111` to call one of eight fixed addresses in the first 64 bytes. The shared action ensures both retain completed stack effects on failure, with PC replaced only after both writes succeed.
 
 ```text
+instruction timing: 000B:u16 CPU clocks
 target:u16 := source "20H" {
   yield 0020:u16
 }
@@ -878496,8 +878889,10 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 RET (`11 001 001`) pops the complete return address before writing PC. Conditional returns use `11 ccc 000` and test the flag before any stack read. Untaken returns never read SP or touch RAM. All forms preserve flags.
 
 ```text
+instruction timing: 0005:u16 CPU clocks
 condition0:flag := read PV
 when condition0 {
+  additional instruction timing: 0006:u16 CPU clocks
   returnPC:u16 := source "pop little-endian word" {
     low:u8 := source "pop byte through SP" {
       address:u16 := read SP
@@ -878526,6 +878921,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 For absolute jumps, calls, and returns, `ccc` means Z/C/PV/S selected by its high two bits, with its low bit selecting clear or set. PO/PE test P/V, which may represent parity or signed overflow depending on the preceding instruction. JP cc,nn fetches both target bytes before reading its condition. An untaken path never reads or writes PC; a taken path does not read target memory.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 target:u16 := source "H:L register pair" {
   high:u8 := read H
   low:u8 := read L
@@ -878541,7 +878937,9 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 For absolute jumps, calls, and returns, `ccc` means Z/C/PV/S selected by its high two bits, with its low bit selecting clear or set. PO/PE test P/V, which may represent parity or signed overflow depending on the preceding instruction. JP cc,nn fetches both target bytes before reading its condition. An untaken path never reads or writes PC; a taken path does not read target memory.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 target:u16 := source "immediate word, low byte first" {
+  additional instruction timing: 0006:u16 CPU clocks
   low:u8 := fetch byte
   high:u8 := fetch byte
   yield concatHighLow(high, low)
@@ -878559,6 +878957,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 EX DE,HL exchanges H with D before L with E. Each byte exchange captures both old values, reads H/L before D/E, then writes D/E before H/L. It preserves flags, SP, and the alternate bank without inspecting them.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 highH:u8 := read H
 highD:u8 := read D
 write D:u8 := highH
@@ -878576,13 +878975,16 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 CALL captures its complete target before the condition. On a taken path it captures the return PC, pushes both bytes, then changes PC. RST uses `11 ttt 111` to call one of eight fixed addresses in the first 64 bytes. The shared action ensures both retain completed stack effects on failure, with PC replaced only after both writes succeed.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 target:u16 := source "immediate word, low byte first" {
+  additional instruction timing: 0006:u16 CPU clocks
   low:u8 := fetch byte
   high:u8 := fetch byte
   yield concatHighLow(high, low)
 }
 condition0:flag := read PV
 when condition0 {
+  additional instruction timing: 0007:u16 CPU clocks
   perform "push return PC then jump" {
     target:u16 := target
     returnPC:u16 := read PC
@@ -878615,7 +879017,9 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 Capture A without reading incoming flags. Apply the table's flags before writing the byte result to A. A failed operand read prevents every action effect.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 right:u8 := source "immediate byte" {
+  additional instruction timing: 0003:u16 CPU clocks
   byte:u8 := fetch byte
   yield byte
 }
@@ -878642,6 +879046,7 @@ Flags preserved throughout: none.
 CALL captures its complete target before the condition. On a taken path it captures the return PC, pushes both bytes, then changes PC. RST uses `11 ttt 111` to call one of eight fixed addresses in the first 64 bytes. The shared action ensures both retain completed stack effects on failure, with PC replaced only after both writes succeed.
 
 ```text
+instruction timing: 000B:u16 CPU clocks
 target:u16 := source "28H" {
   yield 0028:u16
 }
@@ -878676,8 +879081,10 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 RET (`11 001 001`) pops the complete return address before writing PC. Conditional returns use `11 ccc 000` and test the flag before any stack read. Untaken returns never read SP or touch RAM. All forms preserve flags.
 
 ```text
+instruction timing: 0005:u16 CPU clocks
 condition0:flag := read S
 when not(condition0) {
+  additional instruction timing: 0006:u16 CPU clocks
   returnPC:u16 := source "pop little-endian word" {
     low:u8 := source "pop byte through SP" {
       address:u16 := read SP
@@ -878706,6 +879113,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 PUSH/POP encode `11 pp q 101/001`, with q=0 and pp selecting BC/DE/HL/AF. PUSH captures the entire register before the first stack access. POP commits its destination only after both reads succeed. AF reads A before packing F; a pop writes A before replacing the whole flag object, ignoring bits 5 and 3.
 
 ```text
+instruction timing: 000A:u16 CPU clocks
 result:u16 := source "pop little-endian word" {
   low:u8 := source "pop byte through SP" {
     address:u16 := read SP
@@ -878747,7 +879155,9 @@ Flags preserved throughout: none.
 For absolute jumps, calls, and returns, `ccc` means Z/C/PV/S selected by its high two bits, with its low bit selecting clear or set. PO/PE test P/V, which may represent parity or signed overflow depending on the preceding instruction. JP cc,nn fetches both target bytes before reading its condition. An untaken path never reads or writes PC; a taken path does not read target memory.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 target:u16 := source "immediate word, low byte first" {
+  additional instruction timing: 0006:u16 CPU clocks
   low:u8 := fetch byte
   high:u8 := fetch byte
   yield concatHighLow(high, low)
@@ -878765,6 +879175,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 NOP changes nothing after opcode fetching. HALT sets STOPPED and retires normally; further steps stop until reset or an accepted interrupt releases it. DI and EI write IFF2 before IFF1. EI requests IRQ inhibition through the following instruction. The specification-bound execution runtime commits that request at successful retirement.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 write iff2:boolean := false
 write iff1:boolean := false
 ```
@@ -878776,13 +879187,16 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 CALL captures its complete target before the condition. On a taken path it captures the return PC, pushes both bytes, then changes PC. RST uses `11 ttt 111` to call one of eight fixed addresses in the first 64 bytes. The shared action ensures both retain completed stack effects on failure, with PC replaced only after both writes succeed.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 target:u16 := source "immediate word, low byte first" {
+  additional instruction timing: 0006:u16 CPU clocks
   low:u8 := fetch byte
   high:u8 := fetch byte
   yield concatHighLow(high, low)
 }
 condition0:flag := read S
 when not(condition0) {
+  additional instruction timing: 0007:u16 CPU clocks
   perform "push return PC then jump" {
     target:u16 := target
     returnPC:u16 := read PC
@@ -878815,6 +879229,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 PUSH/POP encode `11 pp q 101/001`, with q=0 and pp selecting BC/DE/HL/AF. PUSH captures the entire register before the first stack access. POP commits its destination only after both reads succeed. AF reads A before packing F; a pop writes A before replacing the whole flag object, ignoring bits 5 and 3.
 
 ```text
+instruction timing: 000B:u16 CPU clocks
 original:u16 := source "A:F" {
   accumulator:u8 := read A
   status:u8 := source "packed documented flags" {
@@ -878854,7 +879269,9 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 Capture A without reading incoming flags. Apply the table's flags before writing the byte result to A. A failed operand read prevents every action effect.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 right:u8 := source "immediate byte" {
+  additional instruction timing: 0003:u16 CPU clocks
   byte:u8 := fetch byte
   yield byte
 }
@@ -878881,6 +879298,7 @@ Flags preserved throughout: none.
 CALL captures its complete target before the condition. On a taken path it captures the return PC, pushes both bytes, then changes PC. RST uses `11 ttt 111` to call one of eight fixed addresses in the first 64 bytes. The shared action ensures both retain completed stack effects on failure, with PC replaced only after both writes succeed.
 
 ```text
+instruction timing: 000B:u16 CPU clocks
 target:u16 := source "30H" {
   yield 0030:u16
 }
@@ -878915,8 +879333,10 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 RET (`11 001 001`) pops the complete return address before writing PC. Conditional returns use `11 ccc 000` and test the flag before any stack read. Untaken returns never read SP or touch RAM. All forms preserve flags.
 
 ```text
+instruction timing: 0005:u16 CPU clocks
 condition0:flag := read S
 when condition0 {
+  additional instruction timing: 0006:u16 CPU clocks
   returnPC:u16 := source "pop little-endian word" {
     low:u8 := source "pop byte through SP" {
       address:u16 := read SP
@@ -878945,6 +879365,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 In `00 pp 0001`, pp selects BC, DE, HL, or SP. Fetch the low byte and then the high byte before writing the selected word. Pair writes use the actions above; SP is stored directly. No word transfer reads or updates flags.
 
 ```text
+instruction timing: 0006:u16 CPU clocks
 result:u16 := source "H:L register pair" {
   high:u8 := read H
   low:u8 := read L
@@ -878960,7 +879381,9 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 For absolute jumps, calls, and returns, `ccc` means Z/C/PV/S selected by its high two bits, with its low bit selecting clear or set. PO/PE test P/V, which may represent parity or signed overflow depending on the preceding instruction. JP cc,nn fetches both target bytes before reading its condition. An untaken path never reads or writes PC; a taken path does not read target memory.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 target:u16 := source "immediate word, low byte first" {
+  additional instruction timing: 0006:u16 CPU clocks
   low:u8 := fetch byte
   high:u8 := fetch byte
   yield concatHighLow(high, low)
@@ -878978,6 +879401,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 NOP changes nothing after opcode fetching. HALT sets STOPPED and retires normally; further steps stop until reset or an accepted interrupt releases it. DI and EI write IFF2 before IFF1. EI requests IRQ inhibition through the following instruction. The specification-bound execution runtime commits that request at successful retirement.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 write iff2:boolean := true
 write iff1:boolean := true
 request IRQ deferral at successful retirement
@@ -878990,13 +879414,16 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 CALL captures its complete target before the condition. On a taken path it captures the return PC, pushes both bytes, then changes PC. RST uses `11 ttt 111` to call one of eight fixed addresses in the first 64 bytes. The shared action ensures both retain completed stack effects on failure, with PC replaced only after both writes succeed.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 target:u16 := source "immediate word, low byte first" {
+  additional instruction timing: 0006:u16 CPU clocks
   low:u8 := fetch byte
   high:u8 := fetch byte
   yield concatHighLow(high, low)
 }
 condition0:flag := read S
 when condition0 {
+  additional instruction timing: 0007:u16 CPU clocks
   perform "push return PC then jump" {
     target:u16 := target
     returnPC:u16 := read PC
@@ -879029,7 +879456,9 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 Capture A without reading incoming flags. Apply the table's flags before retaining A without a write. A failed operand read prevents every action effect.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 right:u8 := source "immediate byte" {
+  additional instruction timing: 0003:u16 CPU clocks
   byte:u8 := fetch byte
   yield byte
 }
@@ -879055,6 +879484,7 @@ Flags preserved throughout: none.
 CALL captures its complete target before the condition. On a taken path it captures the return PC, pushes both bytes, then changes PC. RST uses `11 ttt 111` to call one of eight fixed addresses in the first 64 bytes. The shared action ensures both retain completed stack effects on failure, with PC replaced only after both writes succeed.
 
 ```text
+instruction timing: 000B:u16 CPU clocks
 target:u16 := source "38H" {
   yield 0038:u16
 }
@@ -879089,6 +879519,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 Rotate left by one bit, returning old bit 7 to bit 0 and to C.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 original:u8 := read B
 result := shiftLeft(original, topBit(original))
 flags "Z80 CB rotation and shift flags" simultaneously {
@@ -879109,6 +879540,7 @@ Flags preserved throughout: none.
 Rotate left by one bit, returning old bit 7 to bit 0 and to C.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 original:u8 := read C
 result := shiftLeft(original, topBit(original))
 flags "Z80 CB rotation and shift flags" simultaneously {
@@ -879129,6 +879561,7 @@ Flags preserved throughout: none.
 Rotate left by one bit, returning old bit 7 to bit 0 and to C.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 original:u8 := read D
 result := shiftLeft(original, topBit(original))
 flags "Z80 CB rotation and shift flags" simultaneously {
@@ -879149,6 +879582,7 @@ Flags preserved throughout: none.
 Rotate left by one bit, returning old bit 7 to bit 0 and to C.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 original:u8 := read E
 result := shiftLeft(original, topBit(original))
 flags "Z80 CB rotation and shift flags" simultaneously {
@@ -879169,6 +879603,7 @@ Flags preserved throughout: none.
 Rotate left by one bit, returning old bit 7 to bit 0 and to C.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 original:u8 := read H
 result := shiftLeft(original, topBit(original))
 flags "Z80 CB rotation and shift flags" simultaneously {
@@ -879189,6 +879624,7 @@ Flags preserved throughout: none.
 Rotate left by one bit, returning old bit 7 to bit 0 and to C.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 original:u8 := read L
 result := shiftLeft(original, topBit(original))
 flags "Z80 CB rotation and shift flags" simultaneously {
@@ -879209,6 +879645,7 @@ Flags preserved throughout: none.
 Rotate left by one bit, returning old bit 7 to bit 0 and to C.
 
 ```text
+instruction timing: 000F:u16 CPU clocks
 address:u16 := source "H:L register pair" {
   high:u8 := read H
   low:u8 := read L
@@ -879237,6 +879674,7 @@ Flags preserved throughout: none.
 Rotate left by one bit, returning old bit 7 to bit 0 and to C.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 original:u8 := read A
 result := shiftLeft(original, topBit(original))
 flags "Z80 CB rotation and shift flags" simultaneously {
@@ -879257,6 +879695,7 @@ Flags preserved throughout: none.
 Rotate right by one bit, returning old bit 0 to bit 7 and to C.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 original:u8 := read B
 result := shiftRight(original, lowBit(original))
 flags "Z80 CB rotation and shift flags" simultaneously {
@@ -879277,6 +879716,7 @@ Flags preserved throughout: none.
 Rotate right by one bit, returning old bit 0 to bit 7 and to C.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 original:u8 := read C
 result := shiftRight(original, lowBit(original))
 flags "Z80 CB rotation and shift flags" simultaneously {
@@ -879297,6 +879737,7 @@ Flags preserved throughout: none.
 Rotate right by one bit, returning old bit 0 to bit 7 and to C.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 original:u8 := read D
 result := shiftRight(original, lowBit(original))
 flags "Z80 CB rotation and shift flags" simultaneously {
@@ -879317,6 +879758,7 @@ Flags preserved throughout: none.
 Rotate right by one bit, returning old bit 0 to bit 7 and to C.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 original:u8 := read E
 result := shiftRight(original, lowBit(original))
 flags "Z80 CB rotation and shift flags" simultaneously {
@@ -879337,6 +879779,7 @@ Flags preserved throughout: none.
 Rotate right by one bit, returning old bit 0 to bit 7 and to C.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 original:u8 := read H
 result := shiftRight(original, lowBit(original))
 flags "Z80 CB rotation and shift flags" simultaneously {
@@ -879357,6 +879800,7 @@ Flags preserved throughout: none.
 Rotate right by one bit, returning old bit 0 to bit 7 and to C.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 original:u8 := read L
 result := shiftRight(original, lowBit(original))
 flags "Z80 CB rotation and shift flags" simultaneously {
@@ -879377,6 +879821,7 @@ Flags preserved throughout: none.
 Rotate right by one bit, returning old bit 0 to bit 7 and to C.
 
 ```text
+instruction timing: 000F:u16 CPU clocks
 address:u16 := source "H:L register pair" {
   high:u8 := read H
   low:u8 := read L
@@ -879405,6 +879850,7 @@ Flags preserved throughout: none.
 Rotate right by one bit, returning old bit 0 to bit 7 and to C.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 original:u8 := read A
 result := shiftRight(original, lowBit(original))
 flags "Z80 CB rotation and shift flags" simultaneously {
@@ -879425,6 +879871,7 @@ Flags preserved throughout: none.
 Rotate left through C. Capture the byte before reading C; old bit 7 becomes the new carry and the captured carry enters bit 0.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 original:u8 := read B
 carry:flag := read C
 result := shiftLeft(original, carry)
@@ -879446,6 +879893,7 @@ Flags preserved throughout: none.
 Rotate left through C. Capture the byte before reading C; old bit 7 becomes the new carry and the captured carry enters bit 0.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 original:u8 := read C
 carry:flag := read C
 result := shiftLeft(original, carry)
@@ -879467,6 +879915,7 @@ Flags preserved throughout: none.
 Rotate left through C. Capture the byte before reading C; old bit 7 becomes the new carry and the captured carry enters bit 0.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 original:u8 := read D
 carry:flag := read C
 result := shiftLeft(original, carry)
@@ -879488,6 +879937,7 @@ Flags preserved throughout: none.
 Rotate left through C. Capture the byte before reading C; old bit 7 becomes the new carry and the captured carry enters bit 0.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 original:u8 := read E
 carry:flag := read C
 result := shiftLeft(original, carry)
@@ -879509,6 +879959,7 @@ Flags preserved throughout: none.
 Rotate left through C. Capture the byte before reading C; old bit 7 becomes the new carry and the captured carry enters bit 0.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 original:u8 := read H
 carry:flag := read C
 result := shiftLeft(original, carry)
@@ -879530,6 +879981,7 @@ Flags preserved throughout: none.
 Rotate left through C. Capture the byte before reading C; old bit 7 becomes the new carry and the captured carry enters bit 0.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 original:u8 := read L
 carry:flag := read C
 result := shiftLeft(original, carry)
@@ -879551,6 +880003,7 @@ Flags preserved throughout: none.
 Rotate left through C. Capture the byte before reading C; old bit 7 becomes the new carry and the captured carry enters bit 0.
 
 ```text
+instruction timing: 000F:u16 CPU clocks
 address:u16 := source "H:L register pair" {
   high:u8 := read H
   low:u8 := read L
@@ -879580,6 +880033,7 @@ Flags preserved throughout: none.
 Rotate left through C. Capture the byte before reading C; old bit 7 becomes the new carry and the captured carry enters bit 0.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 original:u8 := read A
 carry:flag := read C
 result := shiftLeft(original, carry)
@@ -879601,6 +880055,7 @@ Flags preserved throughout: none.
 Rotate right through C. Capture the byte before reading C; old bit 0 becomes the new carry and the captured carry enters bit 7.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 original:u8 := read B
 carry:flag := read C
 result := shiftRight(original, carry)
@@ -879622,6 +880077,7 @@ Flags preserved throughout: none.
 Rotate right through C. Capture the byte before reading C; old bit 0 becomes the new carry and the captured carry enters bit 7.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 original:u8 := read C
 carry:flag := read C
 result := shiftRight(original, carry)
@@ -879643,6 +880099,7 @@ Flags preserved throughout: none.
 Rotate right through C. Capture the byte before reading C; old bit 0 becomes the new carry and the captured carry enters bit 7.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 original:u8 := read D
 carry:flag := read C
 result := shiftRight(original, carry)
@@ -879664,6 +880121,7 @@ Flags preserved throughout: none.
 Rotate right through C. Capture the byte before reading C; old bit 0 becomes the new carry and the captured carry enters bit 7.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 original:u8 := read E
 carry:flag := read C
 result := shiftRight(original, carry)
@@ -879685,6 +880143,7 @@ Flags preserved throughout: none.
 Rotate right through C. Capture the byte before reading C; old bit 0 becomes the new carry and the captured carry enters bit 7.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 original:u8 := read H
 carry:flag := read C
 result := shiftRight(original, carry)
@@ -879706,6 +880165,7 @@ Flags preserved throughout: none.
 Rotate right through C. Capture the byte before reading C; old bit 0 becomes the new carry and the captured carry enters bit 7.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 original:u8 := read L
 carry:flag := read C
 result := shiftRight(original, carry)
@@ -879727,6 +880187,7 @@ Flags preserved throughout: none.
 Rotate right through C. Capture the byte before reading C; old bit 0 becomes the new carry and the captured carry enters bit 7.
 
 ```text
+instruction timing: 000F:u16 CPU clocks
 address:u16 := source "H:L register pair" {
   high:u8 := read H
   low:u8 := read L
@@ -879756,6 +880217,7 @@ Flags preserved throughout: none.
 Rotate right through C. Capture the byte before reading C; old bit 0 becomes the new carry and the captured carry enters bit 7.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 original:u8 := read A
 carry:flag := read C
 result := shiftRight(original, carry)
@@ -879777,6 +880239,7 @@ Flags preserved throughout: none.
 Shift left by one bit, inserting zero at bit 0. Old bit 7 becomes C.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 original:u8 := read B
 result := shiftLeft(original, 0:flag)
 flags "Z80 CB rotation and shift flags" simultaneously {
@@ -879797,6 +880260,7 @@ Flags preserved throughout: none.
 Shift left by one bit, inserting zero at bit 0. Old bit 7 becomes C.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 original:u8 := read C
 result := shiftLeft(original, 0:flag)
 flags "Z80 CB rotation and shift flags" simultaneously {
@@ -879817,6 +880281,7 @@ Flags preserved throughout: none.
 Shift left by one bit, inserting zero at bit 0. Old bit 7 becomes C.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 original:u8 := read D
 result := shiftLeft(original, 0:flag)
 flags "Z80 CB rotation and shift flags" simultaneously {
@@ -879837,6 +880302,7 @@ Flags preserved throughout: none.
 Shift left by one bit, inserting zero at bit 0. Old bit 7 becomes C.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 original:u8 := read E
 result := shiftLeft(original, 0:flag)
 flags "Z80 CB rotation and shift flags" simultaneously {
@@ -879857,6 +880323,7 @@ Flags preserved throughout: none.
 Shift left by one bit, inserting zero at bit 0. Old bit 7 becomes C.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 original:u8 := read H
 result := shiftLeft(original, 0:flag)
 flags "Z80 CB rotation and shift flags" simultaneously {
@@ -879877,6 +880344,7 @@ Flags preserved throughout: none.
 Shift left by one bit, inserting zero at bit 0. Old bit 7 becomes C.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 original:u8 := read L
 result := shiftLeft(original, 0:flag)
 flags "Z80 CB rotation and shift flags" simultaneously {
@@ -879897,6 +880365,7 @@ Flags preserved throughout: none.
 Shift left by one bit, inserting zero at bit 0. Old bit 7 becomes C.
 
 ```text
+instruction timing: 000F:u16 CPU clocks
 address:u16 := source "H:L register pair" {
   high:u8 := read H
   low:u8 := read L
@@ -879925,6 +880394,7 @@ Flags preserved throughout: none.
 Shift left by one bit, inserting zero at bit 0. Old bit 7 becomes C.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 original:u8 := read A
 result := shiftLeft(original, 0:flag)
 flags "Z80 CB rotation and shift flags" simultaneously {
@@ -879945,6 +880415,7 @@ Flags preserved throughout: none.
 Shift right while retaining the original sign bit. Old bit 0 becomes C.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 original:u8 := read B
 result := shiftRight(original, topBit(original))
 flags "Z80 CB rotation and shift flags" simultaneously {
@@ -879965,6 +880436,7 @@ Flags preserved throughout: none.
 Shift right while retaining the original sign bit. Old bit 0 becomes C.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 original:u8 := read C
 result := shiftRight(original, topBit(original))
 flags "Z80 CB rotation and shift flags" simultaneously {
@@ -879985,6 +880457,7 @@ Flags preserved throughout: none.
 Shift right while retaining the original sign bit. Old bit 0 becomes C.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 original:u8 := read D
 result := shiftRight(original, topBit(original))
 flags "Z80 CB rotation and shift flags" simultaneously {
@@ -880005,6 +880478,7 @@ Flags preserved throughout: none.
 Shift right while retaining the original sign bit. Old bit 0 becomes C.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 original:u8 := read E
 result := shiftRight(original, topBit(original))
 flags "Z80 CB rotation and shift flags" simultaneously {
@@ -880025,6 +880499,7 @@ Flags preserved throughout: none.
 Shift right while retaining the original sign bit. Old bit 0 becomes C.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 original:u8 := read H
 result := shiftRight(original, topBit(original))
 flags "Z80 CB rotation and shift flags" simultaneously {
@@ -880045,6 +880520,7 @@ Flags preserved throughout: none.
 Shift right while retaining the original sign bit. Old bit 0 becomes C.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 original:u8 := read L
 result := shiftRight(original, topBit(original))
 flags "Z80 CB rotation and shift flags" simultaneously {
@@ -880065,6 +880541,7 @@ Flags preserved throughout: none.
 Shift right while retaining the original sign bit. Old bit 0 becomes C.
 
 ```text
+instruction timing: 000F:u16 CPU clocks
 address:u16 := source "H:L register pair" {
   high:u8 := read H
   low:u8 := read L
@@ -880093,6 +880570,7 @@ Flags preserved throughout: none.
 Shift right while retaining the original sign bit. Old bit 0 becomes C.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 original:u8 := read A
 result := shiftRight(original, topBit(original))
 flags "Z80 CB rotation and shift flags" simultaneously {
@@ -880113,6 +880591,7 @@ Flags preserved throughout: none.
 Shift right by one bit, inserting zero at bit 7. Old bit 0 becomes C.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 original:u8 := read B
 result := shiftRight(original, 0:flag)
 flags "Z80 CB rotation and shift flags" simultaneously {
@@ -880133,6 +880612,7 @@ Flags preserved throughout: none.
 Shift right by one bit, inserting zero at bit 7. Old bit 0 becomes C.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 original:u8 := read C
 result := shiftRight(original, 0:flag)
 flags "Z80 CB rotation and shift flags" simultaneously {
@@ -880153,6 +880633,7 @@ Flags preserved throughout: none.
 Shift right by one bit, inserting zero at bit 7. Old bit 0 becomes C.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 original:u8 := read D
 result := shiftRight(original, 0:flag)
 flags "Z80 CB rotation and shift flags" simultaneously {
@@ -880173,6 +880654,7 @@ Flags preserved throughout: none.
 Shift right by one bit, inserting zero at bit 7. Old bit 0 becomes C.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 original:u8 := read E
 result := shiftRight(original, 0:flag)
 flags "Z80 CB rotation and shift flags" simultaneously {
@@ -880193,6 +880675,7 @@ Flags preserved throughout: none.
 Shift right by one bit, inserting zero at bit 7. Old bit 0 becomes C.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 original:u8 := read H
 result := shiftRight(original, 0:flag)
 flags "Z80 CB rotation and shift flags" simultaneously {
@@ -880213,6 +880696,7 @@ Flags preserved throughout: none.
 Shift right by one bit, inserting zero at bit 7. Old bit 0 becomes C.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 original:u8 := read L
 result := shiftRight(original, 0:flag)
 flags "Z80 CB rotation and shift flags" simultaneously {
@@ -880233,6 +880717,7 @@ Flags preserved throughout: none.
 Shift right by one bit, inserting zero at bit 7. Old bit 0 becomes C.
 
 ```text
+instruction timing: 000F:u16 CPU clocks
 address:u16 := source "H:L register pair" {
   high:u8 := read H
   low:u8 := read L
@@ -880261,6 +880746,7 @@ Flags preserved throughout: none.
 Shift right by one bit, inserting zero at bit 7. Old bit 0 becomes C.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 original:u8 := read A
 result := shiftRight(original, 0:flag)
 flags "Z80 CB rotation and shift flags" simultaneously {
@@ -880281,6 +880767,7 @@ Flags preserved throughout: none.
 BIT isolates the selected bit and applies the test flags without writeback.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "0" {
   yield 01:u8
 }
@@ -880302,6 +880789,7 @@ Flags preserved throughout: C.
 BIT isolates the selected bit and applies the test flags without writeback.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "0" {
   yield 01:u8
 }
@@ -880323,6 +880811,7 @@ Flags preserved throughout: C.
 BIT isolates the selected bit and applies the test flags without writeback.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "0" {
   yield 01:u8
 }
@@ -880344,6 +880833,7 @@ Flags preserved throughout: C.
 BIT isolates the selected bit and applies the test flags without writeback.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "0" {
   yield 01:u8
 }
@@ -880365,6 +880855,7 @@ Flags preserved throughout: C.
 BIT isolates the selected bit and applies the test flags without writeback.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "0" {
   yield 01:u8
 }
@@ -880386,6 +880877,7 @@ Flags preserved throughout: C.
 BIT isolates the selected bit and applies the test flags without writeback.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "0" {
   yield 01:u8
 }
@@ -880407,6 +880899,7 @@ Flags preserved throughout: C.
 BIT isolates the selected bit and applies the test flags without writeback.
 
 ```text
+instruction timing: 000C:u16 CPU clocks
 address:u16 := source "H:L register pair" {
   high:u8 := read H
   low:u8 := read L
@@ -880437,6 +880930,7 @@ Flags preserved throughout: C.
 BIT isolates the selected bit and applies the test flags without writeback.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "0" {
   yield 01:u8
 }
@@ -880458,6 +880952,7 @@ Flags preserved throughout: C.
 BIT isolates the selected bit and applies the test flags without writeback.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "1" {
   yield 02:u8
 }
@@ -880479,6 +880974,7 @@ Flags preserved throughout: C.
 BIT isolates the selected bit and applies the test flags without writeback.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "1" {
   yield 02:u8
 }
@@ -880500,6 +880996,7 @@ Flags preserved throughout: C.
 BIT isolates the selected bit and applies the test flags without writeback.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "1" {
   yield 02:u8
 }
@@ -880521,6 +881018,7 @@ Flags preserved throughout: C.
 BIT isolates the selected bit and applies the test flags without writeback.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "1" {
   yield 02:u8
 }
@@ -880542,6 +881040,7 @@ Flags preserved throughout: C.
 BIT isolates the selected bit and applies the test flags without writeback.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "1" {
   yield 02:u8
 }
@@ -880563,6 +881062,7 @@ Flags preserved throughout: C.
 BIT isolates the selected bit and applies the test flags without writeback.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "1" {
   yield 02:u8
 }
@@ -880584,6 +881084,7 @@ Flags preserved throughout: C.
 BIT isolates the selected bit and applies the test flags without writeback.
 
 ```text
+instruction timing: 000C:u16 CPU clocks
 address:u16 := source "H:L register pair" {
   high:u8 := read H
   low:u8 := read L
@@ -880614,6 +881115,7 @@ Flags preserved throughout: C.
 BIT isolates the selected bit and applies the test flags without writeback.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "1" {
   yield 02:u8
 }
@@ -880635,6 +881137,7 @@ Flags preserved throughout: C.
 BIT isolates the selected bit and applies the test flags without writeback.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "2" {
   yield 04:u8
 }
@@ -880656,6 +881159,7 @@ Flags preserved throughout: C.
 BIT isolates the selected bit and applies the test flags without writeback.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "2" {
   yield 04:u8
 }
@@ -880677,6 +881181,7 @@ Flags preserved throughout: C.
 BIT isolates the selected bit and applies the test flags without writeback.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "2" {
   yield 04:u8
 }
@@ -880698,6 +881203,7 @@ Flags preserved throughout: C.
 BIT isolates the selected bit and applies the test flags without writeback.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "2" {
   yield 04:u8
 }
@@ -880719,6 +881225,7 @@ Flags preserved throughout: C.
 BIT isolates the selected bit and applies the test flags without writeback.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "2" {
   yield 04:u8
 }
@@ -880740,6 +881247,7 @@ Flags preserved throughout: C.
 BIT isolates the selected bit and applies the test flags without writeback.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "2" {
   yield 04:u8
 }
@@ -880761,6 +881269,7 @@ Flags preserved throughout: C.
 BIT isolates the selected bit and applies the test flags without writeback.
 
 ```text
+instruction timing: 000C:u16 CPU clocks
 address:u16 := source "H:L register pair" {
   high:u8 := read H
   low:u8 := read L
@@ -880791,6 +881300,7 @@ Flags preserved throughout: C.
 BIT isolates the selected bit and applies the test flags without writeback.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "2" {
   yield 04:u8
 }
@@ -880812,6 +881322,7 @@ Flags preserved throughout: C.
 BIT isolates the selected bit and applies the test flags without writeback.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "3" {
   yield 08:u8
 }
@@ -880833,6 +881344,7 @@ Flags preserved throughout: C.
 BIT isolates the selected bit and applies the test flags without writeback.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "3" {
   yield 08:u8
 }
@@ -880854,6 +881366,7 @@ Flags preserved throughout: C.
 BIT isolates the selected bit and applies the test flags without writeback.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "3" {
   yield 08:u8
 }
@@ -880875,6 +881388,7 @@ Flags preserved throughout: C.
 BIT isolates the selected bit and applies the test flags without writeback.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "3" {
   yield 08:u8
 }
@@ -880896,6 +881410,7 @@ Flags preserved throughout: C.
 BIT isolates the selected bit and applies the test flags without writeback.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "3" {
   yield 08:u8
 }
@@ -880917,6 +881432,7 @@ Flags preserved throughout: C.
 BIT isolates the selected bit and applies the test flags without writeback.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "3" {
   yield 08:u8
 }
@@ -880938,6 +881454,7 @@ Flags preserved throughout: C.
 BIT isolates the selected bit and applies the test flags without writeback.
 
 ```text
+instruction timing: 000C:u16 CPU clocks
 address:u16 := source "H:L register pair" {
   high:u8 := read H
   low:u8 := read L
@@ -880968,6 +881485,7 @@ Flags preserved throughout: C.
 BIT isolates the selected bit and applies the test flags without writeback.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "3" {
   yield 08:u8
 }
@@ -880989,6 +881507,7 @@ Flags preserved throughout: C.
 BIT isolates the selected bit and applies the test flags without writeback.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "4" {
   yield 10:u8
 }
@@ -881010,6 +881529,7 @@ Flags preserved throughout: C.
 BIT isolates the selected bit and applies the test flags without writeback.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "4" {
   yield 10:u8
 }
@@ -881031,6 +881551,7 @@ Flags preserved throughout: C.
 BIT isolates the selected bit and applies the test flags without writeback.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "4" {
   yield 10:u8
 }
@@ -881052,6 +881573,7 @@ Flags preserved throughout: C.
 BIT isolates the selected bit and applies the test flags without writeback.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "4" {
   yield 10:u8
 }
@@ -881073,6 +881595,7 @@ Flags preserved throughout: C.
 BIT isolates the selected bit and applies the test flags without writeback.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "4" {
   yield 10:u8
 }
@@ -881094,6 +881617,7 @@ Flags preserved throughout: C.
 BIT isolates the selected bit and applies the test flags without writeback.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "4" {
   yield 10:u8
 }
@@ -881115,6 +881639,7 @@ Flags preserved throughout: C.
 BIT isolates the selected bit and applies the test flags without writeback.
 
 ```text
+instruction timing: 000C:u16 CPU clocks
 address:u16 := source "H:L register pair" {
   high:u8 := read H
   low:u8 := read L
@@ -881145,6 +881670,7 @@ Flags preserved throughout: C.
 BIT isolates the selected bit and applies the test flags without writeback.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "4" {
   yield 10:u8
 }
@@ -881166,6 +881692,7 @@ Flags preserved throughout: C.
 BIT isolates the selected bit and applies the test flags without writeback.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "5" {
   yield 20:u8
 }
@@ -881187,6 +881714,7 @@ Flags preserved throughout: C.
 BIT isolates the selected bit and applies the test flags without writeback.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "5" {
   yield 20:u8
 }
@@ -881208,6 +881736,7 @@ Flags preserved throughout: C.
 BIT isolates the selected bit and applies the test flags without writeback.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "5" {
   yield 20:u8
 }
@@ -881229,6 +881758,7 @@ Flags preserved throughout: C.
 BIT isolates the selected bit and applies the test flags without writeback.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "5" {
   yield 20:u8
 }
@@ -881250,6 +881780,7 @@ Flags preserved throughout: C.
 BIT isolates the selected bit and applies the test flags without writeback.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "5" {
   yield 20:u8
 }
@@ -881271,6 +881802,7 @@ Flags preserved throughout: C.
 BIT isolates the selected bit and applies the test flags without writeback.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "5" {
   yield 20:u8
 }
@@ -881292,6 +881824,7 @@ Flags preserved throughout: C.
 BIT isolates the selected bit and applies the test flags without writeback.
 
 ```text
+instruction timing: 000C:u16 CPU clocks
 address:u16 := source "H:L register pair" {
   high:u8 := read H
   low:u8 := read L
@@ -881322,6 +881855,7 @@ Flags preserved throughout: C.
 BIT isolates the selected bit and applies the test flags without writeback.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "5" {
   yield 20:u8
 }
@@ -881343,6 +881877,7 @@ Flags preserved throughout: C.
 BIT isolates the selected bit and applies the test flags without writeback.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "6" {
   yield 40:u8
 }
@@ -881364,6 +881899,7 @@ Flags preserved throughout: C.
 BIT isolates the selected bit and applies the test flags without writeback.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "6" {
   yield 40:u8
 }
@@ -881385,6 +881921,7 @@ Flags preserved throughout: C.
 BIT isolates the selected bit and applies the test flags without writeback.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "6" {
   yield 40:u8
 }
@@ -881406,6 +881943,7 @@ Flags preserved throughout: C.
 BIT isolates the selected bit and applies the test flags without writeback.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "6" {
   yield 40:u8
 }
@@ -881427,6 +881965,7 @@ Flags preserved throughout: C.
 BIT isolates the selected bit and applies the test flags without writeback.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "6" {
   yield 40:u8
 }
@@ -881448,6 +881987,7 @@ Flags preserved throughout: C.
 BIT isolates the selected bit and applies the test flags without writeback.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "6" {
   yield 40:u8
 }
@@ -881469,6 +882009,7 @@ Flags preserved throughout: C.
 BIT isolates the selected bit and applies the test flags without writeback.
 
 ```text
+instruction timing: 000C:u16 CPU clocks
 address:u16 := source "H:L register pair" {
   high:u8 := read H
   low:u8 := read L
@@ -881499,6 +882040,7 @@ Flags preserved throughout: C.
 BIT isolates the selected bit and applies the test flags without writeback.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "6" {
   yield 40:u8
 }
@@ -881520,6 +882062,7 @@ Flags preserved throughout: C.
 BIT isolates the selected bit and applies the test flags without writeback.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "7" {
   yield 80:u8
 }
@@ -881541,6 +882084,7 @@ Flags preserved throughout: C.
 BIT isolates the selected bit and applies the test flags without writeback.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "7" {
   yield 80:u8
 }
@@ -881562,6 +882106,7 @@ Flags preserved throughout: C.
 BIT isolates the selected bit and applies the test flags without writeback.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "7" {
   yield 80:u8
 }
@@ -881583,6 +882128,7 @@ Flags preserved throughout: C.
 BIT isolates the selected bit and applies the test flags without writeback.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "7" {
   yield 80:u8
 }
@@ -881604,6 +882150,7 @@ Flags preserved throughout: C.
 BIT isolates the selected bit and applies the test flags without writeback.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "7" {
   yield 80:u8
 }
@@ -881625,6 +882172,7 @@ Flags preserved throughout: C.
 BIT isolates the selected bit and applies the test flags without writeback.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "7" {
   yield 80:u8
 }
@@ -881646,6 +882194,7 @@ Flags preserved throughout: C.
 BIT isolates the selected bit and applies the test flags without writeback.
 
 ```text
+instruction timing: 000C:u16 CPU clocks
 address:u16 := source "H:L register pair" {
   high:u8 := read H
   low:u8 := read L
@@ -881676,6 +882225,7 @@ Flags preserved throughout: C.
 BIT isolates the selected bit and applies the test flags without writeback.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "7" {
   yield 80:u8
 }
@@ -881697,6 +882247,7 @@ Flags preserved throughout: C.
 RES clears the selected bit with the complement of its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "0" {
   yield 01:u8
 }
@@ -881712,6 +882263,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 RES clears the selected bit with the complement of its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "0" {
   yield 01:u8
 }
@@ -881727,6 +882279,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 RES clears the selected bit with the complement of its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "0" {
   yield 01:u8
 }
@@ -881742,6 +882295,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 RES clears the selected bit with the complement of its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "0" {
   yield 01:u8
 }
@@ -881757,6 +882311,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 RES clears the selected bit with the complement of its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "0" {
   yield 01:u8
 }
@@ -881772,6 +882327,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 RES clears the selected bit with the complement of its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "0" {
   yield 01:u8
 }
@@ -881787,6 +882343,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 RES clears the selected bit with the complement of its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 000F:u16 CPU clocks
 address:u16 := source "H:L register pair" {
   high:u8 := read H
   low:u8 := read L
@@ -881811,6 +882368,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 RES clears the selected bit with the complement of its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "0" {
   yield 01:u8
 }
@@ -881826,6 +882384,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 RES clears the selected bit with the complement of its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "1" {
   yield 02:u8
 }
@@ -881841,6 +882400,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 RES clears the selected bit with the complement of its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "1" {
   yield 02:u8
 }
@@ -881856,6 +882416,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 RES clears the selected bit with the complement of its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "1" {
   yield 02:u8
 }
@@ -881871,6 +882432,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 RES clears the selected bit with the complement of its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "1" {
   yield 02:u8
 }
@@ -881886,6 +882448,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 RES clears the selected bit with the complement of its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "1" {
   yield 02:u8
 }
@@ -881901,6 +882464,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 RES clears the selected bit with the complement of its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "1" {
   yield 02:u8
 }
@@ -881916,6 +882480,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 RES clears the selected bit with the complement of its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 000F:u16 CPU clocks
 address:u16 := source "H:L register pair" {
   high:u8 := read H
   low:u8 := read L
@@ -881940,6 +882505,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 RES clears the selected bit with the complement of its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "1" {
   yield 02:u8
 }
@@ -881955,6 +882521,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 RES clears the selected bit with the complement of its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "2" {
   yield 04:u8
 }
@@ -881970,6 +882537,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 RES clears the selected bit with the complement of its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "2" {
   yield 04:u8
 }
@@ -881985,6 +882553,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 RES clears the selected bit with the complement of its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "2" {
   yield 04:u8
 }
@@ -882000,6 +882569,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 RES clears the selected bit with the complement of its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "2" {
   yield 04:u8
 }
@@ -882015,6 +882585,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 RES clears the selected bit with the complement of its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "2" {
   yield 04:u8
 }
@@ -882030,6 +882601,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 RES clears the selected bit with the complement of its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "2" {
   yield 04:u8
 }
@@ -882045,6 +882617,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 RES clears the selected bit with the complement of its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 000F:u16 CPU clocks
 address:u16 := source "H:L register pair" {
   high:u8 := read H
   low:u8 := read L
@@ -882069,6 +882642,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 RES clears the selected bit with the complement of its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "2" {
   yield 04:u8
 }
@@ -882084,6 +882658,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 RES clears the selected bit with the complement of its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "3" {
   yield 08:u8
 }
@@ -882099,6 +882674,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 RES clears the selected bit with the complement of its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "3" {
   yield 08:u8
 }
@@ -882114,6 +882690,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 RES clears the selected bit with the complement of its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "3" {
   yield 08:u8
 }
@@ -882129,6 +882706,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 RES clears the selected bit with the complement of its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "3" {
   yield 08:u8
 }
@@ -882144,6 +882722,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 RES clears the selected bit with the complement of its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "3" {
   yield 08:u8
 }
@@ -882159,6 +882738,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 RES clears the selected bit with the complement of its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "3" {
   yield 08:u8
 }
@@ -882174,6 +882754,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 RES clears the selected bit with the complement of its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 000F:u16 CPU clocks
 address:u16 := source "H:L register pair" {
   high:u8 := read H
   low:u8 := read L
@@ -882198,6 +882779,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 RES clears the selected bit with the complement of its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "3" {
   yield 08:u8
 }
@@ -882213,6 +882795,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 RES clears the selected bit with the complement of its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "4" {
   yield 10:u8
 }
@@ -882228,6 +882811,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 RES clears the selected bit with the complement of its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "4" {
   yield 10:u8
 }
@@ -882243,6 +882827,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 RES clears the selected bit with the complement of its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "4" {
   yield 10:u8
 }
@@ -882258,6 +882843,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 RES clears the selected bit with the complement of its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "4" {
   yield 10:u8
 }
@@ -882273,6 +882859,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 RES clears the selected bit with the complement of its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "4" {
   yield 10:u8
 }
@@ -882288,6 +882875,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 RES clears the selected bit with the complement of its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "4" {
   yield 10:u8
 }
@@ -882303,6 +882891,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 RES clears the selected bit with the complement of its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 000F:u16 CPU clocks
 address:u16 := source "H:L register pair" {
   high:u8 := read H
   low:u8 := read L
@@ -882327,6 +882916,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 RES clears the selected bit with the complement of its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "4" {
   yield 10:u8
 }
@@ -882342,6 +882932,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 RES clears the selected bit with the complement of its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "5" {
   yield 20:u8
 }
@@ -882357,6 +882948,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 RES clears the selected bit with the complement of its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "5" {
   yield 20:u8
 }
@@ -882372,6 +882964,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 RES clears the selected bit with the complement of its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "5" {
   yield 20:u8
 }
@@ -882387,6 +882980,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 RES clears the selected bit with the complement of its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "5" {
   yield 20:u8
 }
@@ -882402,6 +882996,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 RES clears the selected bit with the complement of its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "5" {
   yield 20:u8
 }
@@ -882417,6 +883012,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 RES clears the selected bit with the complement of its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "5" {
   yield 20:u8
 }
@@ -882432,6 +883028,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 RES clears the selected bit with the complement of its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 000F:u16 CPU clocks
 address:u16 := source "H:L register pair" {
   high:u8 := read H
   low:u8 := read L
@@ -882456,6 +883053,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 RES clears the selected bit with the complement of its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "5" {
   yield 20:u8
 }
@@ -882471,6 +883069,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 RES clears the selected bit with the complement of its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "6" {
   yield 40:u8
 }
@@ -882486,6 +883085,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 RES clears the selected bit with the complement of its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "6" {
   yield 40:u8
 }
@@ -882501,6 +883101,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 RES clears the selected bit with the complement of its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "6" {
   yield 40:u8
 }
@@ -882516,6 +883117,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 RES clears the selected bit with the complement of its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "6" {
   yield 40:u8
 }
@@ -882531,6 +883133,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 RES clears the selected bit with the complement of its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "6" {
   yield 40:u8
 }
@@ -882546,6 +883149,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 RES clears the selected bit with the complement of its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "6" {
   yield 40:u8
 }
@@ -882561,6 +883165,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 RES clears the selected bit with the complement of its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 000F:u16 CPU clocks
 address:u16 := source "H:L register pair" {
   high:u8 := read H
   low:u8 := read L
@@ -882585,6 +883190,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 RES clears the selected bit with the complement of its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "6" {
   yield 40:u8
 }
@@ -882600,6 +883206,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 RES clears the selected bit with the complement of its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "7" {
   yield 80:u8
 }
@@ -882615,6 +883222,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 RES clears the selected bit with the complement of its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "7" {
   yield 80:u8
 }
@@ -882630,6 +883238,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 RES clears the selected bit with the complement of its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "7" {
   yield 80:u8
 }
@@ -882645,6 +883254,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 RES clears the selected bit with the complement of its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "7" {
   yield 80:u8
 }
@@ -882660,6 +883270,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 RES clears the selected bit with the complement of its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "7" {
   yield 80:u8
 }
@@ -882675,6 +883286,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 RES clears the selected bit with the complement of its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "7" {
   yield 80:u8
 }
@@ -882690,6 +883302,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 RES clears the selected bit with the complement of its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 000F:u16 CPU clocks
 address:u16 := source "H:L register pair" {
   high:u8 := read H
   low:u8 := read L
@@ -882714,6 +883327,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 RES clears the selected bit with the complement of its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "7" {
   yield 80:u8
 }
@@ -882729,6 +883343,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 SET combines the byte with its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "0" {
   yield 01:u8
 }
@@ -882744,6 +883359,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 SET combines the byte with its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "0" {
   yield 01:u8
 }
@@ -882759,6 +883375,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 SET combines the byte with its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "0" {
   yield 01:u8
 }
@@ -882774,6 +883391,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 SET combines the byte with its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "0" {
   yield 01:u8
 }
@@ -882789,6 +883407,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 SET combines the byte with its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "0" {
   yield 01:u8
 }
@@ -882804,6 +883423,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 SET combines the byte with its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "0" {
   yield 01:u8
 }
@@ -882819,6 +883439,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 SET combines the byte with its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 000F:u16 CPU clocks
 address:u16 := source "H:L register pair" {
   high:u8 := read H
   low:u8 := read L
@@ -882843,6 +883464,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 SET combines the byte with its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "0" {
   yield 01:u8
 }
@@ -882858,6 +883480,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 SET combines the byte with its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "1" {
   yield 02:u8
 }
@@ -882873,6 +883496,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 SET combines the byte with its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "1" {
   yield 02:u8
 }
@@ -882888,6 +883512,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 SET combines the byte with its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "1" {
   yield 02:u8
 }
@@ -882903,6 +883528,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 SET combines the byte with its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "1" {
   yield 02:u8
 }
@@ -882918,6 +883544,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 SET combines the byte with its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "1" {
   yield 02:u8
 }
@@ -882933,6 +883560,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 SET combines the byte with its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "1" {
   yield 02:u8
 }
@@ -882948,6 +883576,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 SET combines the byte with its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 000F:u16 CPU clocks
 address:u16 := source "H:L register pair" {
   high:u8 := read H
   low:u8 := read L
@@ -882972,6 +883601,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 SET combines the byte with its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "1" {
   yield 02:u8
 }
@@ -882987,6 +883617,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 SET combines the byte with its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "2" {
   yield 04:u8
 }
@@ -883002,6 +883633,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 SET combines the byte with its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "2" {
   yield 04:u8
 }
@@ -883017,6 +883649,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 SET combines the byte with its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "2" {
   yield 04:u8
 }
@@ -883032,6 +883665,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 SET combines the byte with its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "2" {
   yield 04:u8
 }
@@ -883047,6 +883681,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 SET combines the byte with its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "2" {
   yield 04:u8
 }
@@ -883062,6 +883697,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 SET combines the byte with its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "2" {
   yield 04:u8
 }
@@ -883077,6 +883713,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 SET combines the byte with its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 000F:u16 CPU clocks
 address:u16 := source "H:L register pair" {
   high:u8 := read H
   low:u8 := read L
@@ -883101,6 +883738,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 SET combines the byte with its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "2" {
   yield 04:u8
 }
@@ -883116,6 +883754,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 SET combines the byte with its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "3" {
   yield 08:u8
 }
@@ -883131,6 +883770,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 SET combines the byte with its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "3" {
   yield 08:u8
 }
@@ -883146,6 +883786,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 SET combines the byte with its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "3" {
   yield 08:u8
 }
@@ -883161,6 +883802,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 SET combines the byte with its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "3" {
   yield 08:u8
 }
@@ -883176,6 +883818,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 SET combines the byte with its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "3" {
   yield 08:u8
 }
@@ -883191,6 +883834,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 SET combines the byte with its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "3" {
   yield 08:u8
 }
@@ -883206,6 +883850,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 SET combines the byte with its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 000F:u16 CPU clocks
 address:u16 := source "H:L register pair" {
   high:u8 := read H
   low:u8 := read L
@@ -883230,6 +883875,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 SET combines the byte with its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "3" {
   yield 08:u8
 }
@@ -883245,6 +883891,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 SET combines the byte with its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "4" {
   yield 10:u8
 }
@@ -883260,6 +883907,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 SET combines the byte with its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "4" {
   yield 10:u8
 }
@@ -883275,6 +883923,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 SET combines the byte with its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "4" {
   yield 10:u8
 }
@@ -883290,6 +883939,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 SET combines the byte with its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "4" {
   yield 10:u8
 }
@@ -883305,6 +883955,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 SET combines the byte with its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "4" {
   yield 10:u8
 }
@@ -883320,6 +883971,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 SET combines the byte with its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "4" {
   yield 10:u8
 }
@@ -883335,6 +883987,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 SET combines the byte with its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 000F:u16 CPU clocks
 address:u16 := source "H:L register pair" {
   high:u8 := read H
   low:u8 := read L
@@ -883359,6 +884012,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 SET combines the byte with its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "4" {
   yield 10:u8
 }
@@ -883374,6 +884028,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 SET combines the byte with its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "5" {
   yield 20:u8
 }
@@ -883389,6 +884044,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 SET combines the byte with its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "5" {
   yield 20:u8
 }
@@ -883404,6 +884060,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 SET combines the byte with its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "5" {
   yield 20:u8
 }
@@ -883419,6 +884076,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 SET combines the byte with its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "5" {
   yield 20:u8
 }
@@ -883434,6 +884092,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 SET combines the byte with its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "5" {
   yield 20:u8
 }
@@ -883449,6 +884108,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 SET combines the byte with its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "5" {
   yield 20:u8
 }
@@ -883464,6 +884124,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 SET combines the byte with its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 000F:u16 CPU clocks
 address:u16 := source "H:L register pair" {
   high:u8 := read H
   low:u8 := read L
@@ -883488,6 +884149,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 SET combines the byte with its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "5" {
   yield 20:u8
 }
@@ -883503,6 +884165,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 SET combines the byte with its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "6" {
   yield 40:u8
 }
@@ -883518,6 +884181,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 SET combines the byte with its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "6" {
   yield 40:u8
 }
@@ -883533,6 +884197,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 SET combines the byte with its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "6" {
   yield 40:u8
 }
@@ -883548,6 +884213,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 SET combines the byte with its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "6" {
   yield 40:u8
 }
@@ -883563,6 +884229,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 SET combines the byte with its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "6" {
   yield 40:u8
 }
@@ -883578,6 +884245,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 SET combines the byte with its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "6" {
   yield 40:u8
 }
@@ -883593,6 +884261,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 SET combines the byte with its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 000F:u16 CPU clocks
 address:u16 := source "H:L register pair" {
   high:u8 := read H
   low:u8 := read L
@@ -883617,6 +884286,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 SET combines the byte with its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "6" {
   yield 40:u8
 }
@@ -883632,6 +884302,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 SET combines the byte with its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "7" {
   yield 80:u8
 }
@@ -883647,6 +884318,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 SET combines the byte with its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "7" {
   yield 80:u8
 }
@@ -883662,6 +884334,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 SET combines the byte with its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "7" {
   yield 80:u8
 }
@@ -883677,6 +884350,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 SET combines the byte with its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "7" {
   yield 80:u8
 }
@@ -883692,6 +884366,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 SET combines the byte with its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "7" {
   yield 80:u8
 }
@@ -883707,6 +884382,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 SET combines the byte with its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "7" {
   yield 80:u8
 }
@@ -883722,6 +884398,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 SET combines the byte with its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 000F:u16 CPU clocks
 address:u16 := source "H:L register pair" {
   high:u8 := read H
   low:u8 := read L
@@ -883746,6 +884423,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 SET combines the byte with its mask. Preserve every flag, and write the result even if unchanged.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 mask:u8 := source "7" {
   yield 80:u8
 }
@@ -883761,6 +884439,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 The word forms use the index register directly, without a displacement. For ADD index,rr (`00 pp 1 001`), pp=10 selects the same index as the destination; the other choices remain BC, DE, and SP. Read the source before the destination, write the result, then update H/N/C while preserving S/Z/PV.
 
 ```text
+instruction timing: 000F:u16 CPU clocks
 right:u16 := source "B:C register pair" {
   high:u8 := read B
   low:u8 := read C
@@ -883783,6 +884462,7 @@ Flags preserved throughout: S, Z, PV.
 The word forms use the index register directly, without a displacement. For ADD index,rr (`00 pp 1 001`), pp=10 selects the same index as the destination; the other choices remain BC, DE, and SP. Read the source before the destination, write the result, then update H/N/C while preserving S/Z/PV.
 
 ```text
+instruction timing: 000F:u16 CPU clocks
 right:u16 := source "D:E register pair" {
   high:u8 := read D
   low:u8 := read E
@@ -883805,7 +884485,9 @@ Flags preserved throughout: S, Z, PV.
 LD index,nn and LD index,(nn) replace the index only after both bytes have been fetched or read. LD (nn),index fetches the full address before capturing the index and writing low then high. Adjacent memory addresses wrap at FFFF; a failed second access retains the first. LD SP,index only copies the word.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 word:u16 := source "immediate word, low byte first" {
+  additional instruction timing: 0006:u16 CPU clocks
   low:u8 := fetch byte
   high:u8 := fetch byte
   yield concatHighLow(high, low)
@@ -883820,7 +884502,9 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 LD index,nn and LD index,(nn) replace the index only after both bytes have been fetched or read. LD (nn),index fetches the full address before capturing the index and writing low then high. Adjacent memory addresses wrap at FFFF; a failed second access retains the first. LD SP,index only copies the word.
 
 ```text
+instruction timing: 000E:u16 CPU clocks
 address:u16 := source "immediate word, low byte first" {
+  additional instruction timing: 0006:u16 CPU clocks
   low:u8 := fetch byte
   high:u8 := fetch byte
   yield concatHighLow(high, low)
@@ -883837,6 +884521,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 INC/DEC index (`00 10 q 011`) wrap at 16 bits without accessing flags or memory.
 
 ```text
+instruction timing: 000A:u16 CPU clocks
 original:u16 := read IX
 write IX:u16 := addWrap(original, 0001:u16)
 ```
@@ -883848,6 +884533,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 The word forms use the index register directly, without a displacement. For ADD index,rr (`00 pp 1 001`), pp=10 selects the same index as the destination; the other choices remain BC, DE, and SP. Read the source before the destination, write the result, then update H/N/C while preserving S/Z/PV.
 
 ```text
+instruction timing: 000F:u16 CPU clocks
 right:u16 := read IX
 left:u16 := read IX
 result := addWrap(left, right)
@@ -883866,7 +884552,9 @@ Flags preserved throughout: S, Z, PV.
 LD index,nn and LD index,(nn) replace the index only after both bytes have been fetched or read. LD (nn),index fetches the full address before capturing the index and writing low then high. Adjacent memory addresses wrap at FFFF; a failed second access retains the first. LD SP,index only copies the word.
 
 ```text
+instruction timing: 000E:u16 CPU clocks
 address:u16 := source "immediate word, low byte first" {
+  additional instruction timing: 0006:u16 CPU clocks
   low:u8 := fetch byte
   high:u8 := fetch byte
   yield concatHighLow(high, low)
@@ -883883,6 +884571,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 INC/DEC index (`00 10 q 011`) wrap at 16 bits without accessing flags or memory.
 
 ```text
+instruction timing: 000A:u16 CPU clocks
 original:u16 := read IX
 write IX:u16 := subtract(original, 0001:u16)
 ```
@@ -883894,6 +884583,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 INC/DEC use the same flag and write ordering as their (HL) forms. The eight accumulator operations (`10 ooo 110`) read the indexed byte before applying their existing arithmetic or logical action; CP retains A. A failed memory read prevents all subsequent register and flag effects.
 
 ```text
+instruction timing: 0017:u16 CPU clocks
 address:u16 := source "IX plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IX
@@ -883921,6 +884611,7 @@ Flags preserved throughout: C.
 INC/DEC use the same flag and write ordering as their (HL) forms. The eight accumulator operations (`10 ooo 110`) read the indexed byte before applying their existing arithmetic or logical action; CP retains A. A failed memory read prevents all subsequent register and flag effects.
 
 ```text
+instruction timing: 0017:u16 CPU clocks
 address:u16 := source "IX plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IX
@@ -883948,6 +884639,7 @@ Flags preserved throughout: C.
 LD r,(index+d) and LD (index+d),r encode the real byte register in rrr. Exclude rrr=110: these pages have no memory-to-memory transfer or prefixed HALT. Stores do not read the destination; transfers preserve every flag.
 
 ```text
+instruction timing: 0013:u16 CPU clocks
 address:u16 := source "IX plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IX
@@ -883964,6 +884656,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 The word forms use the index register directly, without a displacement. For ADD index,rr (`00 pp 1 001`), pp=10 selects the same index as the destination; the other choices remain BC, DE, and SP. Read the source before the destination, write the result, then update H/N/C while preserving S/Z/PV.
 
 ```text
+instruction timing: 000F:u16 CPU clocks
 right:u16 := read SP
 left:u16 := read IX
 result := addWrap(left, right)
@@ -883982,6 +884675,7 @@ Flags preserved throughout: S, Z, PV.
 LD r,(index+d) and LD (index+d),r encode the real byte register in rrr. Exclude rrr=110: these pages have no memory-to-memory transfer or prefixed HALT. Stores do not read the destination; transfers preserve every flag.
 
 ```text
+instruction timing: 0013:u16 CPU clocks
 address:u16 := source "IX plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IX
@@ -883998,6 +884692,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 LD r,(index+d) and LD (index+d),r encode the real byte register in rrr. Exclude rrr=110: these pages have no memory-to-memory transfer or prefixed HALT. Stores do not read the destination; transfers preserve every flag.
 
 ```text
+instruction timing: 0013:u16 CPU clocks
 address:u16 := source "IX plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IX
@@ -884014,6 +884709,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 LD r,(index+d) and LD (index+d),r encode the real byte register in rrr. Exclude rrr=110: these pages have no memory-to-memory transfer or prefixed HALT. Stores do not read the destination; transfers preserve every flag.
 
 ```text
+instruction timing: 0013:u16 CPU clocks
 address:u16 := source "IX plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IX
@@ -884030,6 +884726,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 LD r,(index+d) and LD (index+d),r encode the real byte register in rrr. Exclude rrr=110: these pages have no memory-to-memory transfer or prefixed HALT. Stores do not read the destination; transfers preserve every flag.
 
 ```text
+instruction timing: 0013:u16 CPU clocks
 address:u16 := source "IX plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IX
@@ -884046,6 +884743,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 LD r,(index+d) and LD (index+d),r encode the real byte register in rrr. Exclude rrr=110: these pages have no memory-to-memory transfer or prefixed HALT. Stores do not read the destination; transfers preserve every flag.
 
 ```text
+instruction timing: 0013:u16 CPU clocks
 address:u16 := source "IX plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IX
@@ -884062,6 +884760,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 LD r,(index+d) and LD (index+d),r encode the real byte register in rrr. Exclude rrr=110: these pages have no memory-to-memory transfer or prefixed HALT. Stores do not read the destination; transfers preserve every flag.
 
 ```text
+instruction timing: 0013:u16 CPU clocks
 address:u16 := source "IX plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IX
@@ -884078,6 +884777,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 LD r,(index+d) and LD (index+d),r encode the real byte register in rrr. Exclude rrr=110: these pages have no memory-to-memory transfer or prefixed HALT. Stores do not read the destination; transfers preserve every flag.
 
 ```text
+instruction timing: 0013:u16 CPU clocks
 address:u16 := source "IX plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IX
@@ -884094,6 +884794,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 LD r,(index+d) and LD (index+d),r encode the real byte register in rrr. Exclude rrr=110: these pages have no memory-to-memory transfer or prefixed HALT. Stores do not read the destination; transfers preserve every flag.
 
 ```text
+instruction timing: 0013:u16 CPU clocks
 address:u16 := source "IX plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IX
@@ -884110,6 +884811,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 LD r,(index+d) and LD (index+d),r encode the real byte register in rrr. Exclude rrr=110: these pages have no memory-to-memory transfer or prefixed HALT. Stores do not read the destination; transfers preserve every flag.
 
 ```text
+instruction timing: 0013:u16 CPU clocks
 address:u16 := source "IX plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IX
@@ -884126,6 +884828,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 LD r,(index+d) and LD (index+d),r encode the real byte register in rrr. Exclude rrr=110: these pages have no memory-to-memory transfer or prefixed HALT. Stores do not read the destination; transfers preserve every flag.
 
 ```text
+instruction timing: 0013:u16 CPU clocks
 address:u16 := source "IX plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IX
@@ -884142,6 +884845,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 LD r,(index+d) and LD (index+d),r encode the real byte register in rrr. Exclude rrr=110: these pages have no memory-to-memory transfer or prefixed HALT. Stores do not read the destination; transfers preserve every flag.
 
 ```text
+instruction timing: 0013:u16 CPU clocks
 address:u16 := source "IX plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IX
@@ -884158,6 +884862,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 LD r,(index+d) and LD (index+d),r encode the real byte register in rrr. Exclude rrr=110: these pages have no memory-to-memory transfer or prefixed HALT. Stores do not read the destination; transfers preserve every flag.
 
 ```text
+instruction timing: 0013:u16 CPU clocks
 address:u16 := source "IX plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IX
@@ -884174,6 +884879,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 LD r,(index+d) and LD (index+d),r encode the real byte register in rrr. Exclude rrr=110: these pages have no memory-to-memory transfer or prefixed HALT. Stores do not read the destination; transfers preserve every flag.
 
 ```text
+instruction timing: 0013:u16 CPU clocks
 address:u16 := source "IX plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IX
@@ -884190,6 +884896,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 LD r,(index+d) and LD (index+d),r encode the real byte register in rrr. Exclude rrr=110: these pages have no memory-to-memory transfer or prefixed HALT. Stores do not read the destination; transfers preserve every flag.
 
 ```text
+instruction timing: 0013:u16 CPU clocks
 address:u16 := source "IX plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IX
@@ -884206,6 +884913,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 INC/DEC use the same flag and write ordering as their (HL) forms. The eight accumulator operations (`10 ooo 110`) read the indexed byte before applying their existing arithmetic or logical action; CP retains A. A failed memory read prevents all subsequent register and flag effects.
 
 ```text
+instruction timing: 0013:u16 CPU clocks
 address:u16 := source "IX plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IX
@@ -884235,6 +884943,7 @@ Flags preserved throughout: none.
 INC/DEC use the same flag and write ordering as their (HL) forms. The eight accumulator operations (`10 ooo 110`) read the indexed byte before applying their existing arithmetic or logical action; CP retains A. A failed memory read prevents all subsequent register and flag effects.
 
 ```text
+instruction timing: 0013:u16 CPU clocks
 address:u16 := source "IX plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IX
@@ -884265,6 +884974,7 @@ Flags preserved throughout: none.
 INC/DEC use the same flag and write ordering as their (HL) forms. The eight accumulator operations (`10 ooo 110`) read the indexed byte before applying their existing arithmetic or logical action; CP retains A. A failed memory read prevents all subsequent register and flag effects.
 
 ```text
+instruction timing: 0013:u16 CPU clocks
 address:u16 := source "IX plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IX
@@ -884294,6 +885004,7 @@ Flags preserved throughout: none.
 INC/DEC use the same flag and write ordering as their (HL) forms. The eight accumulator operations (`10 ooo 110`) read the indexed byte before applying their existing arithmetic or logical action; CP retains A. A failed memory read prevents all subsequent register and flag effects.
 
 ```text
+instruction timing: 0013:u16 CPU clocks
 address:u16 := source "IX plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IX
@@ -884324,6 +885035,7 @@ Flags preserved throughout: none.
 INC/DEC use the same flag and write ordering as their (HL) forms. The eight accumulator operations (`10 ooo 110`) read the indexed byte before applying their existing arithmetic or logical action; CP retains A. A failed memory read prevents all subsequent register and flag effects.
 
 ```text
+instruction timing: 0013:u16 CPU clocks
 address:u16 := source "IX plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IX
@@ -884353,6 +885065,7 @@ Flags preserved throughout: none.
 INC/DEC use the same flag and write ordering as their (HL) forms. The eight accumulator operations (`10 ooo 110`) read the indexed byte before applying their existing arithmetic or logical action; CP retains A. A failed memory read prevents all subsequent register and flag effects.
 
 ```text
+instruction timing: 0013:u16 CPU clocks
 address:u16 := source "IX plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IX
@@ -884382,6 +885095,7 @@ Flags preserved throughout: none.
 INC/DEC use the same flag and write ordering as their (HL) forms. The eight accumulator operations (`10 ooo 110`) read the indexed byte before applying their existing arithmetic or logical action; CP retains A. A failed memory read prevents all subsequent register and flag effects.
 
 ```text
+instruction timing: 0013:u16 CPU clocks
 address:u16 := source "IX plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IX
@@ -884411,6 +885125,7 @@ Flags preserved throughout: none.
 INC/DEC use the same flag and write ordering as their (HL) forms. The eight accumulator operations (`10 ooo 110`) read the indexed byte before applying their existing arithmetic or logical action; CP retains A. A failed memory read prevents all subsequent register and flag effects.
 
 ```text
+instruction timing: 0013:u16 CPU clocks
 address:u16 := source "IX plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IX
@@ -884439,6 +885154,7 @@ Flags preserved throughout: none.
 PUSH captures the index before either stack access. POP replaces it only after both reads and SP updates. JP (index) copies the index to PC without reading memory. EX (SP),index captures the index, then SP; it reads low/high, writes high/low, and finally replaces the index. Flags and SP are unchanged by EX, and failed accesses retain completed effects without replacing the index.
 
 ```text
+instruction timing: 000E:u16 CPU clocks
 word:u16 := source "pop little-endian word" {
   low:u8 := source "pop byte through SP" {
     address:u16 := read SP
@@ -884466,6 +885182,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 PUSH captures the index before either stack access. POP replaces it only after both reads and SP updates. JP (index) copies the index to PC without reading memory. EX (SP),index captures the index, then SP; it reads low/high, writes high/low, and finally replaces the index. Flags and SP are unchanged by EX, and failed accesses retain completed effects without replacing the index.
 
 ```text
+instruction timing: 0017:u16 CPU clocks
 original:u16 := read IX
 address:u16 := read SP
 low:u8 := read memory[address]
@@ -884482,6 +885199,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 PUSH captures the index before either stack access. POP replaces it only after both reads and SP updates. JP (index) copies the index to PC without reading memory. EX (SP),index captures the index, then SP; it reads low/high, writes high/low, and finally replaces the index. Flags and SP are unchanged by EX, and failed accesses retain completed effects without replacing the index.
 
 ```text
+instruction timing: 000F:u16 CPU clocks
 word:u16 := read IX
 perform "push a captured word" {
   word:u16 := word
@@ -884509,6 +885227,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 PUSH captures the index before either stack access. POP replaces it only after both reads and SP updates. JP (index) copies the index to PC without reading memory. EX (SP),index captures the index, then SP; it reads low/high, writes high/low, and finally replaces the index. Flags and SP are unchanged by EX, and failed accesses retain completed effects without replacing the index.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 target:u16 := read IX
 write PC:u16 := target
 ```
@@ -884520,6 +885239,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 LD index,nn and LD index,(nn) replace the index only after both bytes have been fetched or read. LD (nn),index fetches the full address before capturing the index and writing low then high. Adjacent memory addresses wrap at FFFF; a failed second access retains the first. LD SP,index only copies the word.
 
 ```text
+instruction timing: 000A:u16 CPU clocks
 word:u16 := read IX
 write SP:u16 := word
 ```
@@ -884531,6 +885251,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 `01 rrr 00 d` selects input (d=0) or output (d=1). The rrr=110 slot is undocumented and excluded. Capture BC before any transfer. Input reads the port before sampling C, replacing flags, and writing the selected register; P/V is parity. A failed input leaves flags and registers unchanged. Output captures the selected byte after BC and does not access flags.
 
 ```text
+instruction timing: 000C:u16 CPU clocks
 port:u16 := source "B:C register pair" {
   high:u8 := read B
   low:u8 := read C
@@ -884556,6 +885277,7 @@ Flags preserved throughout: none.
 `01 rrr 00 d` selects input (d=0) or output (d=1). The rrr=110 slot is undocumented and excluded. Capture BC before any transfer. Input reads the port before sampling C, replacing flags, and writing the selected register; P/V is parity. A failed input leaves flags and registers unchanged. Output captures the selected byte after BC and does not access flags.
 
 ```text
+instruction timing: 000C:u16 CPU clocks
 port:u16 := source "B:C register pair" {
   high:u8 := read B
   low:u8 := read C
@@ -884572,6 +885294,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 `01 pp q 010` selects BC/DE/HL/SP with pp and SBC/ADC with q. Read the source before HL, then capture C. Write H and L before updating flags in S/Z/H/PV/N/C order. Unlike ADD HL,ss, these operations update S/Z/PV. H uses the carry or borrow across bit 11, including incoming C; P/V reports signed overflow. The alternate bank remains untouched.
 
 ```text
+instruction timing: 000F:u16 CPU clocks
 right:u16 := source "B:C register pair" {
   high:u8 := read B
   low:u8 := read C
@@ -884606,7 +885329,9 @@ Flags preserved throughout: none.
 `01 pp d 011` stores (d=0) or loads (d=1) BC/DE/HL/SP. Fetch the complete address before reading a register or data memory. Memory accesses are low byte then high byte, wrapping after $FFFF; pair reads/writes are high byte first. A failed load preserves its destination, while a failed second store retains the first write. All flags are preserved. The ED HL forms have the same behavior as the unprefixed HL transfers.
 
 ```text
+instruction timing: 000E:u16 CPU clocks
 address:u16 := source "immediate word, low byte first" {
+  additional instruction timing: 0006:u16 CPU clocks
   low:u8 := fetch byte
   high:u8 := fetch byte
   yield concatHighLow(high, low)
@@ -884627,6 +885352,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 NEG subtracts captured A from zero. Replace the complete flags object before writing A, with nibble/byte borrow, signed overflow, and N set. It reads no incoming flags. Only $44 is included; undocumented aliases remain unsupported.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 original:u8 := read A
 result := subtract(00:u8, original)
 replace flags "Z80 NEG" simultaneously {
@@ -884647,6 +885373,7 @@ Flags preserved throughout: none.
 RETN and RETI pop and commit the complete PC before reading IFF1 and IFF2. If the latches differ, request IRQ deferral at retirement; then reread IFF2 into IFF1. Both preserve flags and completed stack effects on failure. RETI also requests device notification after architectural retirement. The shared runtime performs that callback: its failure cannot undo the completed return.
 
 ```text
+instruction timing: 000E:u16 CPU clocks
 target:u16 := source "pop little-endian word" {
   low:u8 := source "pop byte through SP" {
     address:u16 := read SP
@@ -884681,6 +885408,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 IM selects a stored mode without changing flags, IFF1, or IFF2. In `01 0 mm 110`, only mm=00/10/11 are documented, selecting modes 0/1/2. The entry table uses that choice after IRQ acknowledgement.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 write control im := 0
 ```
 
@@ -884691,6 +885419,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 The special-register pattern is `01 0 d s 111`: d=0 writes I/R from A and d=1 reads I/R into A. All opcode refresh increments have already occurred. Writing R replaces all eight bits, including bit 7. Reading into A captures the special register, then IFF2, then C; it replaces flags before A. P/V comes from IFF2, not parity. Writing I/R does not access flags or latches.
 
 ```text
+instruction timing: 0009:u16 CPU clocks
 byte:u8 := read A
 write I:u8 := byte
 ```
@@ -884702,6 +885431,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 `01 rrr 00 d` selects input (d=0) or output (d=1). The rrr=110 slot is undocumented and excluded. Capture BC before any transfer. Input reads the port before sampling C, replacing flags, and writing the selected register; P/V is parity. A failed input leaves flags and registers unchanged. Output captures the selected byte after BC and does not access flags.
 
 ```text
+instruction timing: 000C:u16 CPU clocks
 port:u16 := source "B:C register pair" {
   high:u8 := read B
   low:u8 := read C
@@ -884727,6 +885457,7 @@ Flags preserved throughout: none.
 `01 rrr 00 d` selects input (d=0) or output (d=1). The rrr=110 slot is undocumented and excluded. Capture BC before any transfer. Input reads the port before sampling C, replacing flags, and writing the selected register; P/V is parity. A failed input leaves flags and registers unchanged. Output captures the selected byte after BC and does not access flags.
 
 ```text
+instruction timing: 000C:u16 CPU clocks
 port:u16 := source "B:C register pair" {
   high:u8 := read B
   low:u8 := read C
@@ -884743,6 +885474,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 `01 pp q 010` selects BC/DE/HL/SP with pp and SBC/ADC with q. Read the source before HL, then capture C. Write H and L before updating flags in S/Z/H/PV/N/C order. Unlike ADD HL,ss, these operations update S/Z/PV. H uses the carry or borrow across bit 11, including incoming C; P/V reports signed overflow. The alternate bank remains untouched.
 
 ```text
+instruction timing: 000F:u16 CPU clocks
 right:u16 := source "B:C register pair" {
   high:u8 := read B
   low:u8 := read C
@@ -884777,7 +885509,9 @@ Flags preserved throughout: none.
 `01 pp d 011` stores (d=0) or loads (d=1) BC/DE/HL/SP. Fetch the complete address before reading a register or data memory. Memory accesses are low byte then high byte, wrapping after $FFFF; pair reads/writes are high byte first. A failed load preserves its destination, while a failed second store retains the first write. All flags are preserved. The ED HL forms have the same behavior as the unprefixed HL transfers.
 
 ```text
+instruction timing: 000E:u16 CPU clocks
 address:u16 := source "immediate word, low byte first" {
+  additional instruction timing: 0006:u16 CPU clocks
   low:u8 := fetch byte
   high:u8 := fetch byte
   yield concatHighLow(high, low)
@@ -884798,6 +885532,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 RETN and RETI pop and commit the complete PC before reading IFF1 and IFF2. If the latches differ, request IRQ deferral at retirement; then reread IFF2 into IFF1. Both preserve flags and completed stack effects on failure. RETI also requests device notification after architectural retirement. The shared runtime performs that callback: its failure cannot undo the completed return.
 
 ```text
+instruction timing: 000E:u16 CPU clocks
 target:u16 := source "pop little-endian word" {
   low:u8 := source "pop byte through SP" {
     address:u16 := read SP
@@ -884833,6 +885568,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 The special-register pattern is `01 0 d s 111`: d=0 writes I/R from A and d=1 reads I/R into A. All opcode refresh increments have already occurred. Writing R replaces all eight bits, including bit 7. Reading into A captures the special register, then IFF2, then C; it replaces flags before A. P/V comes from IFF2, not parity. Writing I/R does not access flags or latches.
 
 ```text
+instruction timing: 0009:u16 CPU clocks
 byte:u8 := read A
 write R:u8 := byte
 ```
@@ -884844,6 +885580,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 `01 rrr 00 d` selects input (d=0) or output (d=1). The rrr=110 slot is undocumented and excluded. Capture BC before any transfer. Input reads the port before sampling C, replacing flags, and writing the selected register; P/V is parity. A failed input leaves flags and registers unchanged. Output captures the selected byte after BC and does not access flags.
 
 ```text
+instruction timing: 000C:u16 CPU clocks
 port:u16 := source "B:C register pair" {
   high:u8 := read B
   low:u8 := read C
@@ -884869,6 +885606,7 @@ Flags preserved throughout: none.
 `01 rrr 00 d` selects input (d=0) or output (d=1). The rrr=110 slot is undocumented and excluded. Capture BC before any transfer. Input reads the port before sampling C, replacing flags, and writing the selected register; P/V is parity. A failed input leaves flags and registers unchanged. Output captures the selected byte after BC and does not access flags.
 
 ```text
+instruction timing: 000C:u16 CPU clocks
 port:u16 := source "B:C register pair" {
   high:u8 := read B
   low:u8 := read C
@@ -884885,6 +885623,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 `01 pp q 010` selects BC/DE/HL/SP with pp and SBC/ADC with q. Read the source before HL, then capture C. Write H and L before updating flags in S/Z/H/PV/N/C order. Unlike ADD HL,ss, these operations update S/Z/PV. H uses the carry or borrow across bit 11, including incoming C; P/V reports signed overflow. The alternate bank remains untouched.
 
 ```text
+instruction timing: 000F:u16 CPU clocks
 right:u16 := source "D:E register pair" {
   high:u8 := read D
   low:u8 := read E
@@ -884919,7 +885658,9 @@ Flags preserved throughout: none.
 `01 pp d 011` stores (d=0) or loads (d=1) BC/DE/HL/SP. Fetch the complete address before reading a register or data memory. Memory accesses are low byte then high byte, wrapping after $FFFF; pair reads/writes are high byte first. A failed load preserves its destination, while a failed second store retains the first write. All flags are preserved. The ED HL forms have the same behavior as the unprefixed HL transfers.
 
 ```text
+instruction timing: 000E:u16 CPU clocks
 address:u16 := source "immediate word, low byte first" {
+  additional instruction timing: 0006:u16 CPU clocks
   low:u8 := fetch byte
   high:u8 := fetch byte
   yield concatHighLow(high, low)
@@ -884940,6 +885681,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 IM selects a stored mode without changing flags, IFF1, or IFF2. In `01 0 mm 110`, only mm=00/10/11 are documented, selecting modes 0/1/2. The entry table uses that choice after IRQ acknowledgement.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 write control im := 1
 ```
 
@@ -884950,6 +885692,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 The special-register pattern is `01 0 d s 111`: d=0 writes I/R from A and d=1 reads I/R into A. All opcode refresh increments have already occurred. Writing R replaces all eight bits, including bit 7. Reading into A captures the special register, then IFF2, then C; it replaces flags before A. P/V comes from IFF2, not parity. Writing I/R does not access flags or latches.
 
 ```text
+instruction timing: 0009:u16 CPU clocks
 result:u8 := read I
 enabled:flag := read control latch iff2
 carry:flag := read C
@@ -884971,6 +885714,7 @@ Flags preserved throughout: none.
 `01 rrr 00 d` selects input (d=0) or output (d=1). The rrr=110 slot is undocumented and excluded. Capture BC before any transfer. Input reads the port before sampling C, replacing flags, and writing the selected register; P/V is parity. A failed input leaves flags and registers unchanged. Output captures the selected byte after BC and does not access flags.
 
 ```text
+instruction timing: 000C:u16 CPU clocks
 port:u16 := source "B:C register pair" {
   high:u8 := read B
   low:u8 := read C
@@ -884996,6 +885740,7 @@ Flags preserved throughout: none.
 `01 rrr 00 d` selects input (d=0) or output (d=1). The rrr=110 slot is undocumented and excluded. Capture BC before any transfer. Input reads the port before sampling C, replacing flags, and writing the selected register; P/V is parity. A failed input leaves flags and registers unchanged. Output captures the selected byte after BC and does not access flags.
 
 ```text
+instruction timing: 000C:u16 CPU clocks
 port:u16 := source "B:C register pair" {
   high:u8 := read B
   low:u8 := read C
@@ -885012,6 +885757,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 `01 pp q 010` selects BC/DE/HL/SP with pp and SBC/ADC with q. Read the source before HL, then capture C. Write H and L before updating flags in S/Z/H/PV/N/C order. Unlike ADD HL,ss, these operations update S/Z/PV. H uses the carry or borrow across bit 11, including incoming C; P/V reports signed overflow. The alternate bank remains untouched.
 
 ```text
+instruction timing: 000F:u16 CPU clocks
 right:u16 := source "D:E register pair" {
   high:u8 := read D
   low:u8 := read E
@@ -885046,7 +885792,9 @@ Flags preserved throughout: none.
 `01 pp d 011` stores (d=0) or loads (d=1) BC/DE/HL/SP. Fetch the complete address before reading a register or data memory. Memory accesses are low byte then high byte, wrapping after $FFFF; pair reads/writes are high byte first. A failed load preserves its destination, while a failed second store retains the first write. All flags are preserved. The ED HL forms have the same behavior as the unprefixed HL transfers.
 
 ```text
+instruction timing: 000E:u16 CPU clocks
 address:u16 := source "immediate word, low byte first" {
+  additional instruction timing: 0006:u16 CPU clocks
   low:u8 := fetch byte
   high:u8 := fetch byte
   yield concatHighLow(high, low)
@@ -885067,6 +885815,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 IM selects a stored mode without changing flags, IFF1, or IFF2. In `01 0 mm 110`, only mm=00/10/11 are documented, selecting modes 0/1/2. The entry table uses that choice after IRQ acknowledgement.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 write control im := 2
 ```
 
@@ -885077,6 +885826,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 The special-register pattern is `01 0 d s 111`: d=0 writes I/R from A and d=1 reads I/R into A. All opcode refresh increments have already occurred. Writing R replaces all eight bits, including bit 7. Reading into A captures the special register, then IFF2, then C; it replaces flags before A. P/V comes from IFF2, not parity. Writing I/R does not access flags or latches.
 
 ```text
+instruction timing: 0009:u16 CPU clocks
 result:u8 := read R
 enabled:flag := read control latch iff2
 carry:flag := read C
@@ -885098,6 +885848,7 @@ Flags preserved throughout: none.
 `01 rrr 00 d` selects input (d=0) or output (d=1). The rrr=110 slot is undocumented and excluded. Capture BC before any transfer. Input reads the port before sampling C, replacing flags, and writing the selected register; P/V is parity. A failed input leaves flags and registers unchanged. Output captures the selected byte after BC and does not access flags.
 
 ```text
+instruction timing: 000C:u16 CPU clocks
 port:u16 := source "B:C register pair" {
   high:u8 := read B
   low:u8 := read C
@@ -885123,6 +885874,7 @@ Flags preserved throughout: none.
 `01 rrr 00 d` selects input (d=0) or output (d=1). The rrr=110 slot is undocumented and excluded. Capture BC before any transfer. Input reads the port before sampling C, replacing flags, and writing the selected register; P/V is parity. A failed input leaves flags and registers unchanged. Output captures the selected byte after BC and does not access flags.
 
 ```text
+instruction timing: 000C:u16 CPU clocks
 port:u16 := source "B:C register pair" {
   high:u8 := read B
   low:u8 := read C
@@ -885139,6 +885891,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 `01 pp q 010` selects BC/DE/HL/SP with pp and SBC/ADC with q. Read the source before HL, then capture C. Write H and L before updating flags in S/Z/H/PV/N/C order. Unlike ADD HL,ss, these operations update S/Z/PV. H uses the carry or borrow across bit 11, including incoming C; P/V reports signed overflow. The alternate bank remains untouched.
 
 ```text
+instruction timing: 000F:u16 CPU clocks
 right:u16 := source "H:L register pair" {
   high:u8 := read H
   low:u8 := read L
@@ -885173,7 +885926,9 @@ Flags preserved throughout: none.
 `01 pp d 011` stores (d=0) or loads (d=1) BC/DE/HL/SP. Fetch the complete address before reading a register or data memory. Memory accesses are low byte then high byte, wrapping after $FFFF; pair reads/writes are high byte first. A failed load preserves its destination, while a failed second store retains the first write. All flags are preserved. The ED HL forms have the same behavior as the unprefixed HL transfers.
 
 ```text
+instruction timing: 000E:u16 CPU clocks
 address:u16 := source "immediate word, low byte first" {
+  additional instruction timing: 0006:u16 CPU clocks
   low:u8 := fetch byte
   high:u8 := fetch byte
   yield concatHighLow(high, low)
@@ -885194,6 +885949,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 Capture HL, read memory, then capture A. Write memory before reading C, replacing S/Z/parity with H/N clear, and writing A. A failed write therefore preserves A and flags. Later callbacks cannot change the captured address or result. The following policy also serves register port input.
 
 ```text
+instruction timing: 0012:u16 CPU clocks
 address:u16 := source "H:L register pair" {
   high:u8 := read H
   low:u8 := read L
@@ -885222,6 +885978,7 @@ Flags preserved throughout: none.
 `01 rrr 00 d` selects input (d=0) or output (d=1). The rrr=110 slot is undocumented and excluded. Capture BC before any transfer. Input reads the port before sampling C, replacing flags, and writing the selected register; P/V is parity. A failed input leaves flags and registers unchanged. Output captures the selected byte after BC and does not access flags.
 
 ```text
+instruction timing: 000C:u16 CPU clocks
 port:u16 := source "B:C register pair" {
   high:u8 := read B
   low:u8 := read C
@@ -885247,6 +886004,7 @@ Flags preserved throughout: none.
 `01 rrr 00 d` selects input (d=0) or output (d=1). The rrr=110 slot is undocumented and excluded. Capture BC before any transfer. Input reads the port before sampling C, replacing flags, and writing the selected register; P/V is parity. A failed input leaves flags and registers unchanged. Output captures the selected byte after BC and does not access flags.
 
 ```text
+instruction timing: 000C:u16 CPU clocks
 port:u16 := source "B:C register pair" {
   high:u8 := read B
   low:u8 := read C
@@ -885263,6 +886021,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 `01 pp q 010` selects BC/DE/HL/SP with pp and SBC/ADC with q. Read the source before HL, then capture C. Write H and L before updating flags in S/Z/H/PV/N/C order. Unlike ADD HL,ss, these operations update S/Z/PV. H uses the carry or borrow across bit 11, including incoming C; P/V reports signed overflow. The alternate bank remains untouched.
 
 ```text
+instruction timing: 000F:u16 CPU clocks
 right:u16 := source "H:L register pair" {
   high:u8 := read H
   low:u8 := read L
@@ -885297,7 +886056,9 @@ Flags preserved throughout: none.
 `01 pp d 011` stores (d=0) or loads (d=1) BC/DE/HL/SP. Fetch the complete address before reading a register or data memory. Memory accesses are low byte then high byte, wrapping after $FFFF; pair reads/writes are high byte first. A failed load preserves its destination, while a failed second store retains the first write. All flags are preserved. The ED HL forms have the same behavior as the unprefixed HL transfers.
 
 ```text
+instruction timing: 000E:u16 CPU clocks
 address:u16 := source "immediate word, low byte first" {
+  additional instruction timing: 0006:u16 CPU clocks
   low:u8 := fetch byte
   high:u8 := fetch byte
   yield concatHighLow(high, low)
@@ -885318,6 +886079,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 Capture HL, read memory, then capture A. Write memory before reading C, replacing S/Z/parity with H/N clear, and writing A. A failed write therefore preserves A and flags. Later callbacks cannot change the captured address or result. The following policy also serves register port input.
 
 ```text
+instruction timing: 0012:u16 CPU clocks
 address:u16 := source "H:L register pair" {
   high:u8 := read H
   low:u8 := read L
@@ -885346,6 +886108,7 @@ Flags preserved throughout: none.
 `01 pp q 010` selects BC/DE/HL/SP with pp and SBC/ADC with q. Read the source before HL, then capture C. Write H and L before updating flags in S/Z/H/PV/N/C order. Unlike ADD HL,ss, these operations update S/Z/PV. H uses the carry or borrow across bit 11, including incoming C; P/V reports signed overflow. The alternate bank remains untouched.
 
 ```text
+instruction timing: 000F:u16 CPU clocks
 right:u16 := read SP
 left:u16 := source "H:L register pair" {
   high:u8 := read H
@@ -885376,7 +886139,9 @@ Flags preserved throughout: none.
 `01 pp d 011` stores (d=0) or loads (d=1) BC/DE/HL/SP. Fetch the complete address before reading a register or data memory. Memory accesses are low byte then high byte, wrapping after $FFFF; pair reads/writes are high byte first. A failed load preserves its destination, while a failed second store retains the first write. All flags are preserved. The ED HL forms have the same behavior as the unprefixed HL transfers.
 
 ```text
+instruction timing: 000E:u16 CPU clocks
 address:u16 := source "immediate word, low byte first" {
+  additional instruction timing: 0006:u16 CPU clocks
   low:u8 := fetch byte
   high:u8 := fetch byte
   yield concatHighLow(high, low)
@@ -885393,6 +886158,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 `01 rrr 00 d` selects input (d=0) or output (d=1). The rrr=110 slot is undocumented and excluded. Capture BC before any transfer. Input reads the port before sampling C, replacing flags, and writing the selected register; P/V is parity. A failed input leaves flags and registers unchanged. Output captures the selected byte after BC and does not access flags.
 
 ```text
+instruction timing: 000C:u16 CPU clocks
 port:u16 := source "B:C register pair" {
   high:u8 := read B
   low:u8 := read C
@@ -885418,6 +886184,7 @@ Flags preserved throughout: none.
 `01 rrr 00 d` selects input (d=0) or output (d=1). The rrr=110 slot is undocumented and excluded. Capture BC before any transfer. Input reads the port before sampling C, replacing flags, and writing the selected register; P/V is parity. A failed input leaves flags and registers unchanged. Output captures the selected byte after BC and does not access flags.
 
 ```text
+instruction timing: 000C:u16 CPU clocks
 port:u16 := source "B:C register pair" {
   high:u8 := read B
   low:u8 := read C
@@ -885434,6 +886201,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 `01 pp q 010` selects BC/DE/HL/SP with pp and SBC/ADC with q. Read the source before HL, then capture C. Write H and L before updating flags in S/Z/H/PV/N/C order. Unlike ADD HL,ss, these operations update S/Z/PV. H uses the carry or borrow across bit 11, including incoming C; P/V reports signed overflow. The alternate bank remains untouched.
 
 ```text
+instruction timing: 000F:u16 CPU clocks
 right:u16 := read SP
 left:u16 := source "H:L register pair" {
   high:u8 := read H
@@ -885464,7 +886232,9 @@ Flags preserved throughout: none.
 `01 pp d 011` stores (d=0) or loads (d=1) BC/DE/HL/SP. Fetch the complete address before reading a register or data memory. Memory accesses are low byte then high byte, wrapping after $FFFF; pair reads/writes are high byte first. A failed load preserves its destination, while a failed second store retains the first write. All flags are preserved. The ED HL forms have the same behavior as the unprefixed HL transfers.
 
 ```text
+instruction timing: 000E:u16 CPU clocks
 address:u16 := source "immediate word, low byte first" {
+  additional instruction timing: 0006:u16 CPU clocks
   low:u8 := fetch byte
   high:u8 := fetch byte
   yield concatHighLow(high, low)
@@ -885481,6 +886251,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 LDI/LDD/LDIR/LDDR read (HL), then capture BC minus one. Capture DE and write the byte before rereading and adjusting DE. Clear N/H and set P/V from the captured remaining count, preserving S/Z/C. Reread and adjust HL, then write captured BC. Failed accesses retain completed effects and prevent later updates. Repeating copies rewind PC only when the captured count is nonzero.
 
 ```text
+instruction timing: 0010:u16 CPU clocks
 delta:u16 := source "I" {
   yield 0001:u16
 }
@@ -885537,6 +886308,7 @@ perform "write B:C" {
 }
 when not(isZero(repeat)) {
   when not(isZero(count)) {
+    additional instruction timing: 0005:u16 CPU clocks
     perform "rewind current PC for another block iteration" {
       pc:u16 := read PC
       write PC:u16 := subtract(pc, 0002:u16)
@@ -885552,6 +886324,7 @@ Flags preserved throughout: S, Z, C.
 CPI/CPD/CPIR/CPDR read (HL), capture BC minus one, then read A and C. Replace comparison flags while preserving A and captured C; P/V indicates remaining count. Reread and adjust HL before writing captured BC. Repeating searches inspect the updated Z only when the count is nonzero; an unmatched byte then rewinds PC. A failed read prevents all later effects.
 
 ```text
+instruction timing: 0010:u16 CPU clocks
 delta:u16 := source "I" {
   yield 0001:u16
 }
@@ -885600,6 +886373,7 @@ when not(isZero(repeat)) {
   when not(isZero(count)) {
     matched:flag := read Z
     when not(matched) {
+      additional instruction timing: 0005:u16 CPU clocks
       perform "rewind current PC for another block iteration" {
         pc:u16 := read PC
         write PC:u16 := subtract(pc, 0002:u16)
@@ -885616,6 +886390,7 @@ Flags preserved throughout: none.
 Input reads the port at old BC, decrements B, and writes the captured byte to the captured HL. Only after success does it advance HL and read C for the flag addend. INIR/INDR then apply the repeat phase.
 
 ```text
+instruction timing: 0010:u16 CPU clocks
 delta:u16 := source "I" {
   yield 0001:u16
 }
@@ -885654,9 +886429,10 @@ replace flags "Z80 block I/O" simultaneously {
   PV := evenParity8(bitXor(bitAnd(addWrap(byte, right), 07:u8), parityCounter))
 } // Replace the complete flag object.
 when not(isZero(repeat)) {
-  perform "repeat block I/O when live B is nonzero" {
-    remaining:u8 := read B
-    when not(isZero(remaining)) {
+  remaining:u8 := read B
+  when not(isZero(remaining)) {
+    additional instruction timing: 0005:u16 CPU clocks
+    perform "rewind and correct the intermediate block I/O flags" {
       perform "rewind current PC for another block iteration" {
         pc:u16 := read PC
         write PC:u16 := subtract(pc, 0002:u16)
@@ -885699,6 +886475,7 @@ Flags preserved throughout: none.
 Output reads the byte at captured HL, decrements B, then reads the new BC for the port write. After success it advances HL and reads updated L for the flag addend. OTIR/OTDR then apply the same repeat phase.
 
 ```text
+instruction timing: 0010:u16 CPU clocks
 delta:u16 := source "I" {
   yield 0001:u16
 }
@@ -885736,9 +886513,10 @@ replace flags "Z80 block I/O" simultaneously {
   PV := evenParity8(bitXor(bitAnd(addWrap(byte, right), 07:u8), parityCounter))
 } // Replace the complete flag object.
 when not(isZero(repeat)) {
-  perform "repeat block I/O when live B is nonzero" {
-    remaining:u8 := read B
-    when not(isZero(remaining)) {
+  remaining:u8 := read B
+  when not(isZero(remaining)) {
+    additional instruction timing: 0005:u16 CPU clocks
+    perform "rewind and correct the intermediate block I/O flags" {
       perform "rewind current PC for another block iteration" {
         pc:u16 := read PC
         write PC:u16 := subtract(pc, 0002:u16)
@@ -885781,6 +886559,7 @@ Flags preserved throughout: none.
 LDI/LDD/LDIR/LDDR read (HL), then capture BC minus one. Capture DE and write the byte before rereading and adjusting DE. Clear N/H and set P/V from the captured remaining count, preserving S/Z/C. Reread and adjust HL, then write captured BC. Failed accesses retain completed effects and prevent later updates. Repeating copies rewind PC only when the captured count is nonzero.
 
 ```text
+instruction timing: 0010:u16 CPU clocks
 delta:u16 := source "D" {
   yield FFFF:u16
 }
@@ -885837,6 +886616,7 @@ perform "write B:C" {
 }
 when not(isZero(repeat)) {
   when not(isZero(count)) {
+    additional instruction timing: 0005:u16 CPU clocks
     perform "rewind current PC for another block iteration" {
       pc:u16 := read PC
       write PC:u16 := subtract(pc, 0002:u16)
@@ -885852,6 +886632,7 @@ Flags preserved throughout: S, Z, C.
 CPI/CPD/CPIR/CPDR read (HL), capture BC minus one, then read A and C. Replace comparison flags while preserving A and captured C; P/V indicates remaining count. Reread and adjust HL before writing captured BC. Repeating searches inspect the updated Z only when the count is nonzero; an unmatched byte then rewinds PC. A failed read prevents all later effects.
 
 ```text
+instruction timing: 0010:u16 CPU clocks
 delta:u16 := source "D" {
   yield FFFF:u16
 }
@@ -885900,6 +886681,7 @@ when not(isZero(repeat)) {
   when not(isZero(count)) {
     matched:flag := read Z
     when not(matched) {
+      additional instruction timing: 0005:u16 CPU clocks
       perform "rewind current PC for another block iteration" {
         pc:u16 := read PC
         write PC:u16 := subtract(pc, 0002:u16)
@@ -885916,6 +886698,7 @@ Flags preserved throughout: none.
 Input reads the port at old BC, decrements B, and writes the captured byte to the captured HL. Only after success does it advance HL and read C for the flag addend. INIR/INDR then apply the repeat phase.
 
 ```text
+instruction timing: 0010:u16 CPU clocks
 delta:u16 := source "D" {
   yield FFFF:u16
 }
@@ -885954,9 +886737,10 @@ replace flags "Z80 block I/O" simultaneously {
   PV := evenParity8(bitXor(bitAnd(addWrap(byte, right), 07:u8), parityCounter))
 } // Replace the complete flag object.
 when not(isZero(repeat)) {
-  perform "repeat block I/O when live B is nonzero" {
-    remaining:u8 := read B
-    when not(isZero(remaining)) {
+  remaining:u8 := read B
+  when not(isZero(remaining)) {
+    additional instruction timing: 0005:u16 CPU clocks
+    perform "rewind and correct the intermediate block I/O flags" {
       perform "rewind current PC for another block iteration" {
         pc:u16 := read PC
         write PC:u16 := subtract(pc, 0002:u16)
@@ -885999,6 +886783,7 @@ Flags preserved throughout: none.
 Output reads the byte at captured HL, decrements B, then reads the new BC for the port write. After success it advances HL and reads updated L for the flag addend. OTIR/OTDR then apply the same repeat phase.
 
 ```text
+instruction timing: 0010:u16 CPU clocks
 delta:u16 := source "D" {
   yield FFFF:u16
 }
@@ -886036,9 +886821,10 @@ replace flags "Z80 block I/O" simultaneously {
   PV := evenParity8(bitXor(bitAnd(addWrap(byte, right), 07:u8), parityCounter))
 } // Replace the complete flag object.
 when not(isZero(repeat)) {
-  perform "repeat block I/O when live B is nonzero" {
-    remaining:u8 := read B
-    when not(isZero(remaining)) {
+  remaining:u8 := read B
+  when not(isZero(remaining)) {
+    additional instruction timing: 0005:u16 CPU clocks
+    perform "rewind and correct the intermediate block I/O flags" {
       perform "rewind current PC for another block iteration" {
         pc:u16 := read PC
         write PC:u16 := subtract(pc, 0002:u16)
@@ -886081,6 +886867,7 @@ Flags preserved throughout: none.
 LDI/LDD/LDIR/LDDR read (HL), then capture BC minus one. Capture DE and write the byte before rereading and adjusting DE. Clear N/H and set P/V from the captured remaining count, preserving S/Z/C. Reread and adjust HL, then write captured BC. Failed accesses retain completed effects and prevent later updates. Repeating copies rewind PC only when the captured count is nonzero.
 
 ```text
+instruction timing: 0010:u16 CPU clocks
 delta:u16 := source "I" {
   yield 0001:u16
 }
@@ -886137,6 +886924,7 @@ perform "write B:C" {
 }
 when not(isZero(repeat)) {
   when not(isZero(count)) {
+    additional instruction timing: 0005:u16 CPU clocks
     perform "rewind current PC for another block iteration" {
       pc:u16 := read PC
       write PC:u16 := subtract(pc, 0002:u16)
@@ -886152,6 +886940,7 @@ Flags preserved throughout: S, Z, C.
 CPI/CPD/CPIR/CPDR read (HL), capture BC minus one, then read A and C. Replace comparison flags while preserving A and captured C; P/V indicates remaining count. Reread and adjust HL before writing captured BC. Repeating searches inspect the updated Z only when the count is nonzero; an unmatched byte then rewinds PC. A failed read prevents all later effects.
 
 ```text
+instruction timing: 0010:u16 CPU clocks
 delta:u16 := source "I" {
   yield 0001:u16
 }
@@ -886200,6 +886989,7 @@ when not(isZero(repeat)) {
   when not(isZero(count)) {
     matched:flag := read Z
     when not(matched) {
+      additional instruction timing: 0005:u16 CPU clocks
       perform "rewind current PC for another block iteration" {
         pc:u16 := read PC
         write PC:u16 := subtract(pc, 0002:u16)
@@ -886216,6 +887006,7 @@ Flags preserved throughout: none.
 Input reads the port at old BC, decrements B, and writes the captured byte to the captured HL. Only after success does it advance HL and read C for the flag addend. INIR/INDR then apply the repeat phase.
 
 ```text
+instruction timing: 0010:u16 CPU clocks
 delta:u16 := source "I" {
   yield 0001:u16
 }
@@ -886254,9 +887045,10 @@ replace flags "Z80 block I/O" simultaneously {
   PV := evenParity8(bitXor(bitAnd(addWrap(byte, right), 07:u8), parityCounter))
 } // Replace the complete flag object.
 when not(isZero(repeat)) {
-  perform "repeat block I/O when live B is nonzero" {
-    remaining:u8 := read B
-    when not(isZero(remaining)) {
+  remaining:u8 := read B
+  when not(isZero(remaining)) {
+    additional instruction timing: 0005:u16 CPU clocks
+    perform "rewind and correct the intermediate block I/O flags" {
       perform "rewind current PC for another block iteration" {
         pc:u16 := read PC
         write PC:u16 := subtract(pc, 0002:u16)
@@ -886299,6 +887091,7 @@ Flags preserved throughout: none.
 Output reads the byte at captured HL, decrements B, then reads the new BC for the port write. After success it advances HL and reads updated L for the flag addend. OTIR/OTDR then apply the same repeat phase.
 
 ```text
+instruction timing: 0010:u16 CPU clocks
 delta:u16 := source "I" {
   yield 0001:u16
 }
@@ -886336,9 +887129,10 @@ replace flags "Z80 block I/O" simultaneously {
   PV := evenParity8(bitXor(bitAnd(addWrap(byte, right), 07:u8), parityCounter))
 } // Replace the complete flag object.
 when not(isZero(repeat)) {
-  perform "repeat block I/O when live B is nonzero" {
-    remaining:u8 := read B
-    when not(isZero(remaining)) {
+  remaining:u8 := read B
+  when not(isZero(remaining)) {
+    additional instruction timing: 0005:u16 CPU clocks
+    perform "rewind and correct the intermediate block I/O flags" {
       perform "rewind current PC for another block iteration" {
         pc:u16 := read PC
         write PC:u16 := subtract(pc, 0002:u16)
@@ -886381,6 +887175,7 @@ Flags preserved throughout: none.
 LDI/LDD/LDIR/LDDR read (HL), then capture BC minus one. Capture DE and write the byte before rereading and adjusting DE. Clear N/H and set P/V from the captured remaining count, preserving S/Z/C. Reread and adjust HL, then write captured BC. Failed accesses retain completed effects and prevent later updates. Repeating copies rewind PC only when the captured count is nonzero.
 
 ```text
+instruction timing: 0010:u16 CPU clocks
 delta:u16 := source "D" {
   yield FFFF:u16
 }
@@ -886437,6 +887232,7 @@ perform "write B:C" {
 }
 when not(isZero(repeat)) {
   when not(isZero(count)) {
+    additional instruction timing: 0005:u16 CPU clocks
     perform "rewind current PC for another block iteration" {
       pc:u16 := read PC
       write PC:u16 := subtract(pc, 0002:u16)
@@ -886452,6 +887248,7 @@ Flags preserved throughout: S, Z, C.
 CPI/CPD/CPIR/CPDR read (HL), capture BC minus one, then read A and C. Replace comparison flags while preserving A and captured C; P/V indicates remaining count. Reread and adjust HL before writing captured BC. Repeating searches inspect the updated Z only when the count is nonzero; an unmatched byte then rewinds PC. A failed read prevents all later effects.
 
 ```text
+instruction timing: 0010:u16 CPU clocks
 delta:u16 := source "D" {
   yield FFFF:u16
 }
@@ -886500,6 +887297,7 @@ when not(isZero(repeat)) {
   when not(isZero(count)) {
     matched:flag := read Z
     when not(matched) {
+      additional instruction timing: 0005:u16 CPU clocks
       perform "rewind current PC for another block iteration" {
         pc:u16 := read PC
         write PC:u16 := subtract(pc, 0002:u16)
@@ -886516,6 +887314,7 @@ Flags preserved throughout: none.
 Input reads the port at old BC, decrements B, and writes the captured byte to the captured HL. Only after success does it advance HL and read C for the flag addend. INIR/INDR then apply the repeat phase.
 
 ```text
+instruction timing: 0010:u16 CPU clocks
 delta:u16 := source "D" {
   yield FFFF:u16
 }
@@ -886554,9 +887353,10 @@ replace flags "Z80 block I/O" simultaneously {
   PV := evenParity8(bitXor(bitAnd(addWrap(byte, right), 07:u8), parityCounter))
 } // Replace the complete flag object.
 when not(isZero(repeat)) {
-  perform "repeat block I/O when live B is nonzero" {
-    remaining:u8 := read B
-    when not(isZero(remaining)) {
+  remaining:u8 := read B
+  when not(isZero(remaining)) {
+    additional instruction timing: 0005:u16 CPU clocks
+    perform "rewind and correct the intermediate block I/O flags" {
       perform "rewind current PC for another block iteration" {
         pc:u16 := read PC
         write PC:u16 := subtract(pc, 0002:u16)
@@ -886599,6 +887399,7 @@ Flags preserved throughout: none.
 Output reads the byte at captured HL, decrements B, then reads the new BC for the port write. After success it advances HL and reads updated L for the flag addend. OTIR/OTDR then apply the same repeat phase.
 
 ```text
+instruction timing: 0010:u16 CPU clocks
 delta:u16 := source "D" {
   yield FFFF:u16
 }
@@ -886636,9 +887437,10 @@ replace flags "Z80 block I/O" simultaneously {
   PV := evenParity8(bitXor(bitAnd(addWrap(byte, right), 07:u8), parityCounter))
 } // Replace the complete flag object.
 when not(isZero(repeat)) {
-  perform "repeat block I/O when live B is nonzero" {
-    remaining:u8 := read B
-    when not(isZero(remaining)) {
+  remaining:u8 := read B
+  when not(isZero(remaining)) {
+    additional instruction timing: 0005:u16 CPU clocks
+    perform "rewind and correct the intermediate block I/O flags" {
       perform "rewind current PC for another block iteration" {
         pc:u16 := read PC
         write PC:u16 := subtract(pc, 0002:u16)
@@ -886681,6 +887483,7 @@ Flags preserved throughout: none.
 The word forms use the index register directly, without a displacement. For ADD index,rr (`00 pp 1 001`), pp=10 selects the same index as the destination; the other choices remain BC, DE, and SP. Read the source before the destination, write the result, then update H/N/C while preserving S/Z/PV.
 
 ```text
+instruction timing: 000F:u16 CPU clocks
 right:u16 := source "B:C register pair" {
   high:u8 := read B
   low:u8 := read C
@@ -886703,6 +887506,7 @@ Flags preserved throughout: S, Z, PV.
 The word forms use the index register directly, without a displacement. For ADD index,rr (`00 pp 1 001`), pp=10 selects the same index as the destination; the other choices remain BC, DE, and SP. Read the source before the destination, write the result, then update H/N/C while preserving S/Z/PV.
 
 ```text
+instruction timing: 000F:u16 CPU clocks
 right:u16 := source "D:E register pair" {
   high:u8 := read D
   low:u8 := read E
@@ -886725,7 +887529,9 @@ Flags preserved throughout: S, Z, PV.
 LD index,nn and LD index,(nn) replace the index only after both bytes have been fetched or read. LD (nn),index fetches the full address before capturing the index and writing low then high. Adjacent memory addresses wrap at FFFF; a failed second access retains the first. LD SP,index only copies the word.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 word:u16 := source "immediate word, low byte first" {
+  additional instruction timing: 0006:u16 CPU clocks
   low:u8 := fetch byte
   high:u8 := fetch byte
   yield concatHighLow(high, low)
@@ -886740,7 +887546,9 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 LD index,nn and LD index,(nn) replace the index only after both bytes have been fetched or read. LD (nn),index fetches the full address before capturing the index and writing low then high. Adjacent memory addresses wrap at FFFF; a failed second access retains the first. LD SP,index only copies the word.
 
 ```text
+instruction timing: 000E:u16 CPU clocks
 address:u16 := source "immediate word, low byte first" {
+  additional instruction timing: 0006:u16 CPU clocks
   low:u8 := fetch byte
   high:u8 := fetch byte
   yield concatHighLow(high, low)
@@ -886757,6 +887565,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 INC/DEC index (`00 10 q 011`) wrap at 16 bits without accessing flags or memory.
 
 ```text
+instruction timing: 000A:u16 CPU clocks
 original:u16 := read IY
 write IY:u16 := addWrap(original, 0001:u16)
 ```
@@ -886768,6 +887577,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 The word forms use the index register directly, without a displacement. For ADD index,rr (`00 pp 1 001`), pp=10 selects the same index as the destination; the other choices remain BC, DE, and SP. Read the source before the destination, write the result, then update H/N/C while preserving S/Z/PV.
 
 ```text
+instruction timing: 000F:u16 CPU clocks
 right:u16 := read IY
 left:u16 := read IY
 result := addWrap(left, right)
@@ -886786,7 +887596,9 @@ Flags preserved throughout: S, Z, PV.
 LD index,nn and LD index,(nn) replace the index only after both bytes have been fetched or read. LD (nn),index fetches the full address before capturing the index and writing low then high. Adjacent memory addresses wrap at FFFF; a failed second access retains the first. LD SP,index only copies the word.
 
 ```text
+instruction timing: 000E:u16 CPU clocks
 address:u16 := source "immediate word, low byte first" {
+  additional instruction timing: 0006:u16 CPU clocks
   low:u8 := fetch byte
   high:u8 := fetch byte
   yield concatHighLow(high, low)
@@ -886803,6 +887615,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 INC/DEC index (`00 10 q 011`) wrap at 16 bits without accessing flags or memory.
 
 ```text
+instruction timing: 000A:u16 CPU clocks
 original:u16 := read IY
 write IY:u16 := subtract(original, 0001:u16)
 ```
@@ -886814,6 +887627,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 INC/DEC use the same flag and write ordering as their (HL) forms. The eight accumulator operations (`10 ooo 110`) read the indexed byte before applying their existing arithmetic or logical action; CP retains A. A failed memory read prevents all subsequent register and flag effects.
 
 ```text
+instruction timing: 0017:u16 CPU clocks
 address:u16 := source "IY plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IY
@@ -886841,6 +887655,7 @@ Flags preserved throughout: C.
 INC/DEC use the same flag and write ordering as their (HL) forms. The eight accumulator operations (`10 ooo 110`) read the indexed byte before applying their existing arithmetic or logical action; CP retains A. A failed memory read prevents all subsequent register and flag effects.
 
 ```text
+instruction timing: 0017:u16 CPU clocks
 address:u16 := source "IY plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IY
@@ -886868,6 +887683,7 @@ Flags preserved throughout: C.
 LD r,(index+d) and LD (index+d),r encode the real byte register in rrr. Exclude rrr=110: these pages have no memory-to-memory transfer or prefixed HALT. Stores do not read the destination; transfers preserve every flag.
 
 ```text
+instruction timing: 0013:u16 CPU clocks
 address:u16 := source "IY plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IY
@@ -886884,6 +887700,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 The word forms use the index register directly, without a displacement. For ADD index,rr (`00 pp 1 001`), pp=10 selects the same index as the destination; the other choices remain BC, DE, and SP. Read the source before the destination, write the result, then update H/N/C while preserving S/Z/PV.
 
 ```text
+instruction timing: 000F:u16 CPU clocks
 right:u16 := read SP
 left:u16 := read IY
 result := addWrap(left, right)
@@ -886902,6 +887719,7 @@ Flags preserved throughout: S, Z, PV.
 LD r,(index+d) and LD (index+d),r encode the real byte register in rrr. Exclude rrr=110: these pages have no memory-to-memory transfer or prefixed HALT. Stores do not read the destination; transfers preserve every flag.
 
 ```text
+instruction timing: 0013:u16 CPU clocks
 address:u16 := source "IY plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IY
@@ -886918,6 +887736,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 LD r,(index+d) and LD (index+d),r encode the real byte register in rrr. Exclude rrr=110: these pages have no memory-to-memory transfer or prefixed HALT. Stores do not read the destination; transfers preserve every flag.
 
 ```text
+instruction timing: 0013:u16 CPU clocks
 address:u16 := source "IY plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IY
@@ -886934,6 +887753,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 LD r,(index+d) and LD (index+d),r encode the real byte register in rrr. Exclude rrr=110: these pages have no memory-to-memory transfer or prefixed HALT. Stores do not read the destination; transfers preserve every flag.
 
 ```text
+instruction timing: 0013:u16 CPU clocks
 address:u16 := source "IY plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IY
@@ -886950,6 +887770,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 LD r,(index+d) and LD (index+d),r encode the real byte register in rrr. Exclude rrr=110: these pages have no memory-to-memory transfer or prefixed HALT. Stores do not read the destination; transfers preserve every flag.
 
 ```text
+instruction timing: 0013:u16 CPU clocks
 address:u16 := source "IY plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IY
@@ -886966,6 +887787,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 LD r,(index+d) and LD (index+d),r encode the real byte register in rrr. Exclude rrr=110: these pages have no memory-to-memory transfer or prefixed HALT. Stores do not read the destination; transfers preserve every flag.
 
 ```text
+instruction timing: 0013:u16 CPU clocks
 address:u16 := source "IY plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IY
@@ -886982,6 +887804,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 LD r,(index+d) and LD (index+d),r encode the real byte register in rrr. Exclude rrr=110: these pages have no memory-to-memory transfer or prefixed HALT. Stores do not read the destination; transfers preserve every flag.
 
 ```text
+instruction timing: 0013:u16 CPU clocks
 address:u16 := source "IY plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IY
@@ -886998,6 +887821,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 LD r,(index+d) and LD (index+d),r encode the real byte register in rrr. Exclude rrr=110: these pages have no memory-to-memory transfer or prefixed HALT. Stores do not read the destination; transfers preserve every flag.
 
 ```text
+instruction timing: 0013:u16 CPU clocks
 address:u16 := source "IY plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IY
@@ -887014,6 +887838,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 LD r,(index+d) and LD (index+d),r encode the real byte register in rrr. Exclude rrr=110: these pages have no memory-to-memory transfer or prefixed HALT. Stores do not read the destination; transfers preserve every flag.
 
 ```text
+instruction timing: 0013:u16 CPU clocks
 address:u16 := source "IY plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IY
@@ -887030,6 +887855,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 LD r,(index+d) and LD (index+d),r encode the real byte register in rrr. Exclude rrr=110: these pages have no memory-to-memory transfer or prefixed HALT. Stores do not read the destination; transfers preserve every flag.
 
 ```text
+instruction timing: 0013:u16 CPU clocks
 address:u16 := source "IY plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IY
@@ -887046,6 +887872,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 LD r,(index+d) and LD (index+d),r encode the real byte register in rrr. Exclude rrr=110: these pages have no memory-to-memory transfer or prefixed HALT. Stores do not read the destination; transfers preserve every flag.
 
 ```text
+instruction timing: 0013:u16 CPU clocks
 address:u16 := source "IY plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IY
@@ -887062,6 +887889,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 LD r,(index+d) and LD (index+d),r encode the real byte register in rrr. Exclude rrr=110: these pages have no memory-to-memory transfer or prefixed HALT. Stores do not read the destination; transfers preserve every flag.
 
 ```text
+instruction timing: 0013:u16 CPU clocks
 address:u16 := source "IY plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IY
@@ -887078,6 +887906,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 LD r,(index+d) and LD (index+d),r encode the real byte register in rrr. Exclude rrr=110: these pages have no memory-to-memory transfer or prefixed HALT. Stores do not read the destination; transfers preserve every flag.
 
 ```text
+instruction timing: 0013:u16 CPU clocks
 address:u16 := source "IY plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IY
@@ -887094,6 +887923,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 LD r,(index+d) and LD (index+d),r encode the real byte register in rrr. Exclude rrr=110: these pages have no memory-to-memory transfer or prefixed HALT. Stores do not read the destination; transfers preserve every flag.
 
 ```text
+instruction timing: 0013:u16 CPU clocks
 address:u16 := source "IY plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IY
@@ -887110,6 +887940,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 LD r,(index+d) and LD (index+d),r encode the real byte register in rrr. Exclude rrr=110: these pages have no memory-to-memory transfer or prefixed HALT. Stores do not read the destination; transfers preserve every flag.
 
 ```text
+instruction timing: 0013:u16 CPU clocks
 address:u16 := source "IY plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IY
@@ -887126,6 +887957,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 INC/DEC use the same flag and write ordering as their (HL) forms. The eight accumulator operations (`10 ooo 110`) read the indexed byte before applying their existing arithmetic or logical action; CP retains A. A failed memory read prevents all subsequent register and flag effects.
 
 ```text
+instruction timing: 0013:u16 CPU clocks
 address:u16 := source "IY plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IY
@@ -887155,6 +887987,7 @@ Flags preserved throughout: none.
 INC/DEC use the same flag and write ordering as their (HL) forms. The eight accumulator operations (`10 ooo 110`) read the indexed byte before applying their existing arithmetic or logical action; CP retains A. A failed memory read prevents all subsequent register and flag effects.
 
 ```text
+instruction timing: 0013:u16 CPU clocks
 address:u16 := source "IY plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IY
@@ -887185,6 +888018,7 @@ Flags preserved throughout: none.
 INC/DEC use the same flag and write ordering as their (HL) forms. The eight accumulator operations (`10 ooo 110`) read the indexed byte before applying their existing arithmetic or logical action; CP retains A. A failed memory read prevents all subsequent register and flag effects.
 
 ```text
+instruction timing: 0013:u16 CPU clocks
 address:u16 := source "IY plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IY
@@ -887214,6 +888048,7 @@ Flags preserved throughout: none.
 INC/DEC use the same flag and write ordering as their (HL) forms. The eight accumulator operations (`10 ooo 110`) read the indexed byte before applying their existing arithmetic or logical action; CP retains A. A failed memory read prevents all subsequent register and flag effects.
 
 ```text
+instruction timing: 0013:u16 CPU clocks
 address:u16 := source "IY plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IY
@@ -887244,6 +888079,7 @@ Flags preserved throughout: none.
 INC/DEC use the same flag and write ordering as their (HL) forms. The eight accumulator operations (`10 ooo 110`) read the indexed byte before applying their existing arithmetic or logical action; CP retains A. A failed memory read prevents all subsequent register and flag effects.
 
 ```text
+instruction timing: 0013:u16 CPU clocks
 address:u16 := source "IY plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IY
@@ -887273,6 +888109,7 @@ Flags preserved throughout: none.
 INC/DEC use the same flag and write ordering as their (HL) forms. The eight accumulator operations (`10 ooo 110`) read the indexed byte before applying their existing arithmetic or logical action; CP retains A. A failed memory read prevents all subsequent register and flag effects.
 
 ```text
+instruction timing: 0013:u16 CPU clocks
 address:u16 := source "IY plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IY
@@ -887302,6 +888139,7 @@ Flags preserved throughout: none.
 INC/DEC use the same flag and write ordering as their (HL) forms. The eight accumulator operations (`10 ooo 110`) read the indexed byte before applying their existing arithmetic or logical action; CP retains A. A failed memory read prevents all subsequent register and flag effects.
 
 ```text
+instruction timing: 0013:u16 CPU clocks
 address:u16 := source "IY plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IY
@@ -887331,6 +888169,7 @@ Flags preserved throughout: none.
 INC/DEC use the same flag and write ordering as their (HL) forms. The eight accumulator operations (`10 ooo 110`) read the indexed byte before applying their existing arithmetic or logical action; CP retains A. A failed memory read prevents all subsequent register and flag effects.
 
 ```text
+instruction timing: 0013:u16 CPU clocks
 address:u16 := source "IY plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IY
@@ -887359,6 +888198,7 @@ Flags preserved throughout: none.
 PUSH captures the index before either stack access. POP replaces it only after both reads and SP updates. JP (index) copies the index to PC without reading memory. EX (SP),index captures the index, then SP; it reads low/high, writes high/low, and finally replaces the index. Flags and SP are unchanged by EX, and failed accesses retain completed effects without replacing the index.
 
 ```text
+instruction timing: 000E:u16 CPU clocks
 word:u16 := source "pop little-endian word" {
   low:u8 := source "pop byte through SP" {
     address:u16 := read SP
@@ -887386,6 +888226,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 PUSH captures the index before either stack access. POP replaces it only after both reads and SP updates. JP (index) copies the index to PC without reading memory. EX (SP),index captures the index, then SP; it reads low/high, writes high/low, and finally replaces the index. Flags and SP are unchanged by EX, and failed accesses retain completed effects without replacing the index.
 
 ```text
+instruction timing: 0017:u16 CPU clocks
 original:u16 := read IY
 address:u16 := read SP
 low:u8 := read memory[address]
@@ -887402,6 +888243,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 PUSH captures the index before either stack access. POP replaces it only after both reads and SP updates. JP (index) copies the index to PC without reading memory. EX (SP),index captures the index, then SP; it reads low/high, writes high/low, and finally replaces the index. Flags and SP are unchanged by EX, and failed accesses retain completed effects without replacing the index.
 
 ```text
+instruction timing: 000F:u16 CPU clocks
 word:u16 := read IY
 perform "push a captured word" {
   word:u16 := word
@@ -887429,6 +888271,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 PUSH captures the index before either stack access. POP replaces it only after both reads and SP updates. JP (index) copies the index to PC without reading memory. EX (SP),index captures the index, then SP; it reads low/high, writes high/low, and finally replaces the index. Flags and SP are unchanged by EX, and failed accesses retain completed effects without replacing the index.
 
 ```text
+instruction timing: 0008:u16 CPU clocks
 target:u16 := read IY
 write PC:u16 := target
 ```
@@ -887440,6 +888283,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 LD index,nn and LD index,(nn) replace the index only after both bytes have been fetched or read. LD (nn),index fetches the full address before capturing the index and writing low then high. Adjacent memory addresses wrap at FFFF; a failed second access retains the first. LD SP,index only copies the word.
 
 ```text
+instruction timing: 000A:u16 CPU clocks
 word:u16 := read IY
 write SP:u16 := word
 ```
@@ -887452,6 +888296,7 @@ Only rrr=110 is documented: indexed bit operations act on memory without an extr
 
 ```text
 displacement:u8 := input
+instruction timing: 0017:u16 CPU clocks
 base:u16 := read IX
 address := addWrap(base, signExtend16(displacement))
 perform "RLC memory" {
@@ -887478,6 +888323,7 @@ Only rrr=110 is documented: indexed bit operations act on memory without an extr
 
 ```text
 displacement:u8 := input
+instruction timing: 0017:u16 CPU clocks
 base:u16 := read IX
 address := addWrap(base, signExtend16(displacement))
 perform "RRC memory" {
@@ -887504,6 +888350,7 @@ Only rrr=110 is documented: indexed bit operations act on memory without an extr
 
 ```text
 displacement:u8 := input
+instruction timing: 0017:u16 CPU clocks
 base:u16 := read IX
 address := addWrap(base, signExtend16(displacement))
 perform "RL memory" {
@@ -887531,6 +888378,7 @@ Only rrr=110 is documented: indexed bit operations act on memory without an extr
 
 ```text
 displacement:u8 := input
+instruction timing: 0017:u16 CPU clocks
 base:u16 := read IX
 address := addWrap(base, signExtend16(displacement))
 perform "RR memory" {
@@ -887558,6 +888406,7 @@ Only rrr=110 is documented: indexed bit operations act on memory without an extr
 
 ```text
 displacement:u8 := input
+instruction timing: 0017:u16 CPU clocks
 base:u16 := read IX
 address := addWrap(base, signExtend16(displacement))
 perform "SLA memory" {
@@ -887584,6 +888433,7 @@ Only rrr=110 is documented: indexed bit operations act on memory without an extr
 
 ```text
 displacement:u8 := input
+instruction timing: 0017:u16 CPU clocks
 base:u16 := read IX
 address := addWrap(base, signExtend16(displacement))
 perform "SRA memory" {
@@ -887610,6 +888460,7 @@ Only rrr=110 is documented: indexed bit operations act on memory without an extr
 
 ```text
 displacement:u8 := input
+instruction timing: 0017:u16 CPU clocks
 base:u16 := read IX
 address := addWrap(base, signExtend16(displacement))
 perform "SRL memory" {
@@ -887636,6 +888487,7 @@ Only rrr=110 is documented: indexed bit operations act on memory without an extr
 
 ```text
 displacement:u8 := input
+instruction timing: 0014:u16 CPU clocks
 base:u16 := read IX
 address := addWrap(base, signExtend16(displacement))
 mask:u8 := source "0" {
@@ -887664,6 +888516,7 @@ Only rrr=110 is documented: indexed bit operations act on memory without an extr
 
 ```text
 displacement:u8 := input
+instruction timing: 0014:u16 CPU clocks
 base:u16 := read IX
 address := addWrap(base, signExtend16(displacement))
 mask:u8 := source "1" {
@@ -887692,6 +888545,7 @@ Only rrr=110 is documented: indexed bit operations act on memory without an extr
 
 ```text
 displacement:u8 := input
+instruction timing: 0014:u16 CPU clocks
 base:u16 := read IX
 address := addWrap(base, signExtend16(displacement))
 mask:u8 := source "2" {
@@ -887720,6 +888574,7 @@ Only rrr=110 is documented: indexed bit operations act on memory without an extr
 
 ```text
 displacement:u8 := input
+instruction timing: 0014:u16 CPU clocks
 base:u16 := read IX
 address := addWrap(base, signExtend16(displacement))
 mask:u8 := source "3" {
@@ -887748,6 +888603,7 @@ Only rrr=110 is documented: indexed bit operations act on memory without an extr
 
 ```text
 displacement:u8 := input
+instruction timing: 0014:u16 CPU clocks
 base:u16 := read IX
 address := addWrap(base, signExtend16(displacement))
 mask:u8 := source "4" {
@@ -887776,6 +888632,7 @@ Only rrr=110 is documented: indexed bit operations act on memory without an extr
 
 ```text
 displacement:u8 := input
+instruction timing: 0014:u16 CPU clocks
 base:u16 := read IX
 address := addWrap(base, signExtend16(displacement))
 mask:u8 := source "5" {
@@ -887804,6 +888661,7 @@ Only rrr=110 is documented: indexed bit operations act on memory without an extr
 
 ```text
 displacement:u8 := input
+instruction timing: 0014:u16 CPU clocks
 base:u16 := read IX
 address := addWrap(base, signExtend16(displacement))
 mask:u8 := source "6" {
@@ -887832,6 +888690,7 @@ Only rrr=110 is documented: indexed bit operations act on memory without an extr
 
 ```text
 displacement:u8 := input
+instruction timing: 0014:u16 CPU clocks
 base:u16 := read IX
 address := addWrap(base, signExtend16(displacement))
 mask:u8 := source "7" {
@@ -887860,6 +888719,7 @@ Only rrr=110 is documented: indexed bit operations act on memory without an extr
 
 ```text
 displacement:u8 := input
+instruction timing: 0017:u16 CPU clocks
 base:u16 := read IX
 address := addWrap(base, signExtend16(displacement))
 mask:u8 := source "0" {
@@ -887882,6 +888742,7 @@ Only rrr=110 is documented: indexed bit operations act on memory without an extr
 
 ```text
 displacement:u8 := input
+instruction timing: 0017:u16 CPU clocks
 base:u16 := read IX
 address := addWrap(base, signExtend16(displacement))
 mask:u8 := source "1" {
@@ -887904,6 +888765,7 @@ Only rrr=110 is documented: indexed bit operations act on memory without an extr
 
 ```text
 displacement:u8 := input
+instruction timing: 0017:u16 CPU clocks
 base:u16 := read IX
 address := addWrap(base, signExtend16(displacement))
 mask:u8 := source "2" {
@@ -887926,6 +888788,7 @@ Only rrr=110 is documented: indexed bit operations act on memory without an extr
 
 ```text
 displacement:u8 := input
+instruction timing: 0017:u16 CPU clocks
 base:u16 := read IX
 address := addWrap(base, signExtend16(displacement))
 mask:u8 := source "3" {
@@ -887948,6 +888811,7 @@ Only rrr=110 is documented: indexed bit operations act on memory without an extr
 
 ```text
 displacement:u8 := input
+instruction timing: 0017:u16 CPU clocks
 base:u16 := read IX
 address := addWrap(base, signExtend16(displacement))
 mask:u8 := source "4" {
@@ -887970,6 +888834,7 @@ Only rrr=110 is documented: indexed bit operations act on memory without an extr
 
 ```text
 displacement:u8 := input
+instruction timing: 0017:u16 CPU clocks
 base:u16 := read IX
 address := addWrap(base, signExtend16(displacement))
 mask:u8 := source "5" {
@@ -887992,6 +888857,7 @@ Only rrr=110 is documented: indexed bit operations act on memory without an extr
 
 ```text
 displacement:u8 := input
+instruction timing: 0017:u16 CPU clocks
 base:u16 := read IX
 address := addWrap(base, signExtend16(displacement))
 mask:u8 := source "6" {
@@ -888014,6 +888880,7 @@ Only rrr=110 is documented: indexed bit operations act on memory without an extr
 
 ```text
 displacement:u8 := input
+instruction timing: 0017:u16 CPU clocks
 base:u16 := read IX
 address := addWrap(base, signExtend16(displacement))
 mask:u8 := source "7" {
@@ -888036,6 +888903,7 @@ Only rrr=110 is documented: indexed bit operations act on memory without an extr
 
 ```text
 displacement:u8 := input
+instruction timing: 0017:u16 CPU clocks
 base:u16 := read IX
 address := addWrap(base, signExtend16(displacement))
 mask:u8 := source "0" {
@@ -888058,6 +888926,7 @@ Only rrr=110 is documented: indexed bit operations act on memory without an extr
 
 ```text
 displacement:u8 := input
+instruction timing: 0017:u16 CPU clocks
 base:u16 := read IX
 address := addWrap(base, signExtend16(displacement))
 mask:u8 := source "1" {
@@ -888080,6 +888949,7 @@ Only rrr=110 is documented: indexed bit operations act on memory without an extr
 
 ```text
 displacement:u8 := input
+instruction timing: 0017:u16 CPU clocks
 base:u16 := read IX
 address := addWrap(base, signExtend16(displacement))
 mask:u8 := source "2" {
@@ -888102,6 +888972,7 @@ Only rrr=110 is documented: indexed bit operations act on memory without an extr
 
 ```text
 displacement:u8 := input
+instruction timing: 0017:u16 CPU clocks
 base:u16 := read IX
 address := addWrap(base, signExtend16(displacement))
 mask:u8 := source "3" {
@@ -888124,6 +888995,7 @@ Only rrr=110 is documented: indexed bit operations act on memory without an extr
 
 ```text
 displacement:u8 := input
+instruction timing: 0017:u16 CPU clocks
 base:u16 := read IX
 address := addWrap(base, signExtend16(displacement))
 mask:u8 := source "4" {
@@ -888146,6 +889018,7 @@ Only rrr=110 is documented: indexed bit operations act on memory without an extr
 
 ```text
 displacement:u8 := input
+instruction timing: 0017:u16 CPU clocks
 base:u16 := read IX
 address := addWrap(base, signExtend16(displacement))
 mask:u8 := source "5" {
@@ -888168,6 +889041,7 @@ Only rrr=110 is documented: indexed bit operations act on memory without an extr
 
 ```text
 displacement:u8 := input
+instruction timing: 0017:u16 CPU clocks
 base:u16 := read IX
 address := addWrap(base, signExtend16(displacement))
 mask:u8 := source "6" {
@@ -888190,6 +889064,7 @@ Only rrr=110 is documented: indexed bit operations act on memory without an extr
 
 ```text
 displacement:u8 := input
+instruction timing: 0017:u16 CPU clocks
 base:u16 := read IX
 address := addWrap(base, signExtend16(displacement))
 mask:u8 := source "7" {
@@ -888212,6 +889087,7 @@ Only rrr=110 is documented: indexed bit operations act on memory without an extr
 
 ```text
 displacement:u8 := input
+instruction timing: 0017:u16 CPU clocks
 base:u16 := read IY
 address := addWrap(base, signExtend16(displacement))
 perform "RLC memory" {
@@ -888238,6 +889114,7 @@ Only rrr=110 is documented: indexed bit operations act on memory without an extr
 
 ```text
 displacement:u8 := input
+instruction timing: 0017:u16 CPU clocks
 base:u16 := read IY
 address := addWrap(base, signExtend16(displacement))
 perform "RRC memory" {
@@ -888264,6 +889141,7 @@ Only rrr=110 is documented: indexed bit operations act on memory without an extr
 
 ```text
 displacement:u8 := input
+instruction timing: 0017:u16 CPU clocks
 base:u16 := read IY
 address := addWrap(base, signExtend16(displacement))
 perform "RL memory" {
@@ -888291,6 +889169,7 @@ Only rrr=110 is documented: indexed bit operations act on memory without an extr
 
 ```text
 displacement:u8 := input
+instruction timing: 0017:u16 CPU clocks
 base:u16 := read IY
 address := addWrap(base, signExtend16(displacement))
 perform "RR memory" {
@@ -888318,6 +889197,7 @@ Only rrr=110 is documented: indexed bit operations act on memory without an extr
 
 ```text
 displacement:u8 := input
+instruction timing: 0017:u16 CPU clocks
 base:u16 := read IY
 address := addWrap(base, signExtend16(displacement))
 perform "SLA memory" {
@@ -888344,6 +889224,7 @@ Only rrr=110 is documented: indexed bit operations act on memory without an extr
 
 ```text
 displacement:u8 := input
+instruction timing: 0017:u16 CPU clocks
 base:u16 := read IY
 address := addWrap(base, signExtend16(displacement))
 perform "SRA memory" {
@@ -888370,6 +889251,7 @@ Only rrr=110 is documented: indexed bit operations act on memory without an extr
 
 ```text
 displacement:u8 := input
+instruction timing: 0017:u16 CPU clocks
 base:u16 := read IY
 address := addWrap(base, signExtend16(displacement))
 perform "SRL memory" {
@@ -888396,6 +889278,7 @@ Only rrr=110 is documented: indexed bit operations act on memory without an extr
 
 ```text
 displacement:u8 := input
+instruction timing: 0014:u16 CPU clocks
 base:u16 := read IY
 address := addWrap(base, signExtend16(displacement))
 mask:u8 := source "0" {
@@ -888424,6 +889307,7 @@ Only rrr=110 is documented: indexed bit operations act on memory without an extr
 
 ```text
 displacement:u8 := input
+instruction timing: 0014:u16 CPU clocks
 base:u16 := read IY
 address := addWrap(base, signExtend16(displacement))
 mask:u8 := source "1" {
@@ -888452,6 +889336,7 @@ Only rrr=110 is documented: indexed bit operations act on memory without an extr
 
 ```text
 displacement:u8 := input
+instruction timing: 0014:u16 CPU clocks
 base:u16 := read IY
 address := addWrap(base, signExtend16(displacement))
 mask:u8 := source "2" {
@@ -888480,6 +889365,7 @@ Only rrr=110 is documented: indexed bit operations act on memory without an extr
 
 ```text
 displacement:u8 := input
+instruction timing: 0014:u16 CPU clocks
 base:u16 := read IY
 address := addWrap(base, signExtend16(displacement))
 mask:u8 := source "3" {
@@ -888508,6 +889394,7 @@ Only rrr=110 is documented: indexed bit operations act on memory without an extr
 
 ```text
 displacement:u8 := input
+instruction timing: 0014:u16 CPU clocks
 base:u16 := read IY
 address := addWrap(base, signExtend16(displacement))
 mask:u8 := source "4" {
@@ -888536,6 +889423,7 @@ Only rrr=110 is documented: indexed bit operations act on memory without an extr
 
 ```text
 displacement:u8 := input
+instruction timing: 0014:u16 CPU clocks
 base:u16 := read IY
 address := addWrap(base, signExtend16(displacement))
 mask:u8 := source "5" {
@@ -888564,6 +889452,7 @@ Only rrr=110 is documented: indexed bit operations act on memory without an extr
 
 ```text
 displacement:u8 := input
+instruction timing: 0014:u16 CPU clocks
 base:u16 := read IY
 address := addWrap(base, signExtend16(displacement))
 mask:u8 := source "6" {
@@ -888592,6 +889481,7 @@ Only rrr=110 is documented: indexed bit operations act on memory without an extr
 
 ```text
 displacement:u8 := input
+instruction timing: 0014:u16 CPU clocks
 base:u16 := read IY
 address := addWrap(base, signExtend16(displacement))
 mask:u8 := source "7" {
@@ -888620,6 +889510,7 @@ Only rrr=110 is documented: indexed bit operations act on memory without an extr
 
 ```text
 displacement:u8 := input
+instruction timing: 0017:u16 CPU clocks
 base:u16 := read IY
 address := addWrap(base, signExtend16(displacement))
 mask:u8 := source "0" {
@@ -888642,6 +889533,7 @@ Only rrr=110 is documented: indexed bit operations act on memory without an extr
 
 ```text
 displacement:u8 := input
+instruction timing: 0017:u16 CPU clocks
 base:u16 := read IY
 address := addWrap(base, signExtend16(displacement))
 mask:u8 := source "1" {
@@ -888664,6 +889556,7 @@ Only rrr=110 is documented: indexed bit operations act on memory without an extr
 
 ```text
 displacement:u8 := input
+instruction timing: 0017:u16 CPU clocks
 base:u16 := read IY
 address := addWrap(base, signExtend16(displacement))
 mask:u8 := source "2" {
@@ -888686,6 +889579,7 @@ Only rrr=110 is documented: indexed bit operations act on memory without an extr
 
 ```text
 displacement:u8 := input
+instruction timing: 0017:u16 CPU clocks
 base:u16 := read IY
 address := addWrap(base, signExtend16(displacement))
 mask:u8 := source "3" {
@@ -888708,6 +889602,7 @@ Only rrr=110 is documented: indexed bit operations act on memory without an extr
 
 ```text
 displacement:u8 := input
+instruction timing: 0017:u16 CPU clocks
 base:u16 := read IY
 address := addWrap(base, signExtend16(displacement))
 mask:u8 := source "4" {
@@ -888730,6 +889625,7 @@ Only rrr=110 is documented: indexed bit operations act on memory without an extr
 
 ```text
 displacement:u8 := input
+instruction timing: 0017:u16 CPU clocks
 base:u16 := read IY
 address := addWrap(base, signExtend16(displacement))
 mask:u8 := source "5" {
@@ -888752,6 +889648,7 @@ Only rrr=110 is documented: indexed bit operations act on memory without an extr
 
 ```text
 displacement:u8 := input
+instruction timing: 0017:u16 CPU clocks
 base:u16 := read IY
 address := addWrap(base, signExtend16(displacement))
 mask:u8 := source "6" {
@@ -888774,6 +889671,7 @@ Only rrr=110 is documented: indexed bit operations act on memory without an extr
 
 ```text
 displacement:u8 := input
+instruction timing: 0017:u16 CPU clocks
 base:u16 := read IY
 address := addWrap(base, signExtend16(displacement))
 mask:u8 := source "7" {
@@ -888796,6 +889694,7 @@ Only rrr=110 is documented: indexed bit operations act on memory without an extr
 
 ```text
 displacement:u8 := input
+instruction timing: 0017:u16 CPU clocks
 base:u16 := read IY
 address := addWrap(base, signExtend16(displacement))
 mask:u8 := source "0" {
@@ -888818,6 +889717,7 @@ Only rrr=110 is documented: indexed bit operations act on memory without an extr
 
 ```text
 displacement:u8 := input
+instruction timing: 0017:u16 CPU clocks
 base:u16 := read IY
 address := addWrap(base, signExtend16(displacement))
 mask:u8 := source "1" {
@@ -888840,6 +889740,7 @@ Only rrr=110 is documented: indexed bit operations act on memory without an extr
 
 ```text
 displacement:u8 := input
+instruction timing: 0017:u16 CPU clocks
 base:u16 := read IY
 address := addWrap(base, signExtend16(displacement))
 mask:u8 := source "2" {
@@ -888862,6 +889763,7 @@ Only rrr=110 is documented: indexed bit operations act on memory without an extr
 
 ```text
 displacement:u8 := input
+instruction timing: 0017:u16 CPU clocks
 base:u16 := read IY
 address := addWrap(base, signExtend16(displacement))
 mask:u8 := source "3" {
@@ -888884,6 +889786,7 @@ Only rrr=110 is documented: indexed bit operations act on memory without an extr
 
 ```text
 displacement:u8 := input
+instruction timing: 0017:u16 CPU clocks
 base:u16 := read IY
 address := addWrap(base, signExtend16(displacement))
 mask:u8 := source "4" {
@@ -888906,6 +889809,7 @@ Only rrr=110 is documented: indexed bit operations act on memory without an extr
 
 ```text
 displacement:u8 := input
+instruction timing: 0017:u16 CPU clocks
 base:u16 := read IY
 address := addWrap(base, signExtend16(displacement))
 mask:u8 := source "5" {
@@ -888928,6 +889832,7 @@ Only rrr=110 is documented: indexed bit operations act on memory without an extr
 
 ```text
 displacement:u8 := input
+instruction timing: 0017:u16 CPU clocks
 base:u16 := read IY
 address := addWrap(base, signExtend16(displacement))
 mask:u8 := source "6" {
@@ -888950,6 +889855,7 @@ Only rrr=110 is documented: indexed bit operations act on memory without an extr
 
 ```text
 displacement:u8 := input
+instruction timing: 0017:u16 CPU clocks
 base:u16 := read IY
 address := addWrap(base, signExtend16(displacement))
 mask:u8 := source "7" {
@@ -889708,42 +890614,39 @@ flags "repeat parity correction" simultaneously {
 
 Flags preserved throughout: S, Z, H, N, C.
 
-### z80 repeat block I/O when live B is nonzero
+### z80 rewind and correct the intermediate block I/O flags
 
 The flag addend is adjusted C for input and updated L for output. H/C report carry from the transferred byte plus that addend. S/Z use live B, N uses the transferred sign, and P/V uses parity of the sum's low three bits XOR a second capture of live B. Replace flags in S/Z/H/C/N/PV order.
 
 ```text
-remaining:u8 := read B
-when not(isZero(remaining)) {
-  perform "rewind current PC for another block iteration" {
-    pc:u16 := read PC
-    write PC:u16 := subtract(pc, 0002:u16)
-  }
-  repeatCounter:u8 := read B
-  carry:flag := read C
-  when carry {
-    subtract:flag := read N
-    adjusted := select(subtract, subtract(repeatCounter, 01:u8), addWrap(repeatCounter, 01:u8))
-    halfSubtract:flag := read N
-    flags "repeat half-carry correction" simultaneously {
-      H := equal(bitAnd(repeatCounter, 0F:u8), select(halfSubtract, 00:u8, 0F:u8))
+perform "rewind current PC for another block iteration" {
+  pc:u16 := read PC
+  write PC:u16 := subtract(pc, 0002:u16)
+}
+repeatCounter:u8 := read B
+carry:flag := read C
+when carry {
+  subtract:flag := read N
+  adjusted := select(subtract, subtract(repeatCounter, 01:u8), addWrap(repeatCounter, 01:u8))
+  halfSubtract:flag := read N
+  flags "repeat half-carry correction" simultaneously {
+    H := equal(bitAnd(repeatCounter, 0F:u8), select(halfSubtract, 00:u8, 0F:u8))
+  } // Preserve unlisted flags.
+  perform "correct parity between block I/O iterations" {
+    operand:u8 := adjusted
+    parity:flag := read PV
+    flags "repeat parity correction" simultaneously {
+      PV := not(xor(parity, evenParity8(bitAnd(operand, 07:u8))))
     } // Preserve unlisted flags.
-    perform "correct parity between block I/O iterations" {
-      operand:u8 := adjusted
-      parity:flag := read PV
-      flags "repeat parity correction" simultaneously {
-        PV := not(xor(parity, evenParity8(bitAnd(operand, 07:u8))))
-      } // Preserve unlisted flags.
-    }
   }
-  when not(carry) {
-    perform "correct parity between block I/O iterations" {
-      operand:u8 := repeatCounter
-      parity:flag := read PV
-      flags "repeat parity correction" simultaneously {
-        PV := not(xor(parity, evenParity8(bitAnd(operand, 07:u8))))
-      } // Preserve unlisted flags.
-    }
+}
+when not(carry) {
+  perform "correct parity between block I/O iterations" {
+    operand:u8 := repeatCounter
+    parity:flag := read PV
+    flags "repeat parity correction" simultaneously {
+      PV := not(xor(parity, evenParity8(bitAnd(operand, 07:u8))))
+    } // Preserve unlisted flags.
   }
 }
 ```

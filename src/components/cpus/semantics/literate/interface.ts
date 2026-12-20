@@ -69,7 +69,7 @@ export function generateChapterInterface(module: string, state: StateFields, api
   if (execution.interrupt === "external") throw new Error("A public interface requires chapter-owned interrupt entry.");
   if (execution.mode === "word") return generateWordInterface(module, state, api, execution, reset);
   const vectors = execution.interrupt === "vectors", segmented = execution.mode === "segmented";
-  const timed = (segmented || vectors) && execution.timing !== undefined;
+  const timed = "timing" in execution && execution.timing !== undefined;
   const stoppedStep = vectors ? execution.waiting === undefined ? undefined : "WaitingStep" : "HaltedStep";
   const name = api.name, schema = `${name[0]!.toLowerCase() + name.slice(1)}StateDescription`, quoted = JSON.stringify;
   const aliases = [...stateAliases(state), ...(api.banks ?? [])].map(alias => `${name}${alias.name}`);
@@ -81,8 +81,24 @@ export function generateChapterInterface(module: string, state: StateFields, api
     ...(sourceNames.length ? [`export type ${name}InterruptSource = ${sourceNames.join(" | ")};`] : []),
     ...(segmented ? [`export type ${name}InterruptAccess = MemoryAccess | InterruptAcknowledge;`] : vectors ? [] : [`export type ${name}InterruptAccess = ${name}Access | InterruptAcknowledge;`, `export type ${name}InterruptInstruction = InterruptInstruction;`]),
   ].join("\n");
-  const overloads = (method: "interrupt" | "interruptTimed") => named || segmented ? execution.entries.map(entry =>
-    `  ${method}(source: ${quoted(entry.source)}${("vector" in entry ? entry.vector === "acknowledge" : entry.delivery.kind === "acknowledged") ? ", acknowledge: () => number" : ""}): ${name}${method === "interruptTimed" ? "Timed" : ""}InterruptRecord;`).join("\n") + "\n" : "";
+  const signatures = named || segmented ? execution.entries.map(entry => {
+    const acknowledge = "vector" in entry ? entry.vector === "acknowledge" : entry.delivery.kind === "acknowledged";
+    return `source: ${quoted(entry.source)}${acknowledge ? ", acknowledge: () => number" : ""}`;
+  }) : [];
+  function interruptMethod(method: "interrupt" | "interruptTimed") {
+    const record = `${name}${method === "interruptTimed" ? "Timed" : ""}InterruptRecord`;
+    // A union preserves the acknowledgement requirement through Parameters<> in clocked machines.
+    if (method === "interruptTimed" && named) {
+      const parameters = signatures.map(signature => `[${signature}]`).join(" | ");
+      const args = execution.entries.some(entry => entry.delivery.kind === "acknowledged") ? "args[0], args[1]" : "args[0]";
+      return `  ${method}(...args: ${parameters}): ${record} { return this.#execution.${method}(${args}); }`;
+    }
+    const args = vectors ? "source" : named || segmented ? "source, acknowledge" : "acknowledge";
+    return [
+      ...signatures.map(signature => `  ${method}(${signature}): ${record};`),
+      `  ${method}(${interruptParameter}): ${record} { return this.#execution.${method}(${args}); }`,
+    ].join("\n");
+  }
   const initialState = vectors ? `ReadonlyState<${name}State>` : `${name}State`;
   const snapshot = snapshotInterface(api);
   return `// Generated from the chapter's public interface. Do not edit.
@@ -138,8 +154,8 @@ export class ${name} {
   reset(): ${name}ResetRecord { return this.#execution.reset(); }
   step(): ${name}StepRecord { return this.#execution.step(); }
 ${timed ? `  stepTimed(): ${name}TimedStepRecord { return this.#execution.stepTimed(); }
-${overloads("interruptTimed")}  interruptTimed(${interruptParameter}): ${name}TimedInterruptRecord { return this.#execution.interruptTimed(${vectors ? "source" : "source, acknowledge"}); }` : ""}
-${overloads("interrupt")}  interrupt(${interruptParameter}): ${name}InterruptRecord { return this.#execution.interrupt(${vectors ? "source" : named || segmented ? "source, acknowledge" : "acknowledge"}); }
+${interruptMethod("interruptTimed")}` : ""}
+${interruptMethod("interrupt")}
 }
 `;
 }

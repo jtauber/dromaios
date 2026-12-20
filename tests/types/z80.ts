@@ -84,7 +84,7 @@ export function checkZ80Records(record: CpuZ80StepRecord, reset: CpuZ80ResetReco
 }
 
 // Sharing an internal family keeps the public CPU surface limited to CPU operations.
-const publicCpuMethods: Record<keyof CpuZ80, true> = { snapshot: true, reset: true, step: true, interrupt: true };
+const publicCpuMethods: Record<keyof CpuZ80, true> = { snapshot: true, reset: true, step: true, stepTimed: true, interrupt: true, interruptTimed: true };
 
 export function checkZ80Access(access: CpuZ80Access, reset: CpuZ80ResetRecord): void {
   if (access.kind === "input" || access.kind === "output") {
@@ -106,6 +106,17 @@ export function checkZ80Access(access: CpuZ80Access, reset: CpuZ80ResetRecord): 
 }
 
 export function checkZ80Interrupt(cpu: CpuZ80, record: CpuZ80InterruptRecord, access: CpuZ80InterruptAccess): void {
+  const step = cpu.stepTimed();
+  const timed: CpuZ80StepRecord = step;
+  const ticks: number = step.clocks;
+  // @ts-expect-error Captured clock counts are readonly.
+  step.clocks = 0;
+  cpu.interruptTimed("nmi");
+  const irq: CpuZ80InterruptRecord = cpu.interruptTimed("irq", () => 0xff);
+  // @ts-expect-error Timed IRQ still requires an acknowledge callback.
+  cpu.interruptTimed("irq");
+  // @ts-expect-error NMI has no acknowledge cycle.
+  cpu.interruptTimed("nmi", () => 0xff);
   cpu.interrupt("nmi");
   cpu.interrupt("irq", () => 0xff);
   // @ts-expect-error An IRQ requires an acknowledgement callback.

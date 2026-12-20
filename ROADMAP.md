@@ -247,9 +247,9 @@ loading, interaction, and repeatable use. Agree those acceptance criteria before
 implementation, using existing emulators and hardware documentation as references.
 
 The [Sinclair ZX Spectrum 48K](src/machines/z80/spectrum-48k.md) boots
-the original ROM to the copyright screen. Next, give the Z80 and ULA a
-shared clock and reproduce [PRINT 6*7](docs/machines/zx-spectrum-48k.md#from-a-key-switch-to-42)
-through interrupt-driven keyboard scans. Follow with sound and a laboratory,
+the original ROM and runs `PRINT 6*7` through interrupt-driven keyboard scans
+on its own clock. Next, bring the same board into the [laboratory](docs/machines/zx-spectrum-48k.md#3-use-the-laboratory)
+and follow a keypress from the ULA to the display. Add speaker playback,
 then save a BASIC program to tape and load it after a cold boot.
 
 The **Macintosh 128K** has met its [desktop and application milestone](docs/machines/mac-128k.md).

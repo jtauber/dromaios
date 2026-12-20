@@ -21,7 +21,7 @@ emulators do not count toward implementation here.
 | [Intel 8080](#8080) | 1974 | [6,000][intel-transistors] | [0](../../src/components/cpus/specifications/8080.md) | [1,616](../../src/components/cpus/specifications/8080.md) | 510 | 244 / 244 | 100% |
 | [Motorola 6800](#6800) | 1974 | [4,100][6800-transistors] | [0](../../src/components/cpus/specifications/6800.md) | [1,784](../../src/components/cpus/specifications/6800.md) | 745 | 197 / 197 | 100% |
 | [MOS 6502](#6502) | 1975 | [3,510][6502-transistors] | [0](../../src/components/cpus/specifications/6502.md) | [1,951](../../src/components/cpus/specifications/6502.md) | 696 | 151 / 151 | 100% |
-| [Zilog Z80](#z80) | 1976 | [8,500][z80-transistors] | [0](../../src/components/cpus/specifications/z80.md) | [2,911](../../src/components/cpus/specifications/z80.md) | 1,506 | 698 / 698 | 100% |
+| [Zilog Z80](#z80) | 1976 | [8,500][z80-transistors] | [0](../../src/components/cpus/specifications/z80.md) | [3,103](../../src/components/cpus/specifications/z80.md) | 1,656 | 698 / 698 | 100% |
 | [Motorola 6809](#6809) | 1978 | [9,000][6809-transistors] | [0](../../src/components/cpus/specifications/6809.md) | [2,806](../../src/components/cpus/specifications/6809.md) | 1,453 | 268 / 268 | 100% |
 | [Intel 8088](#8088) | 1979 | [29,000][intel-transistors] | [0](../../src/components/cpus/specifications/8088.md) | [4,581](../../src/components/cpus/specifications/8088.md) | 2,944 | 291 / 291 | 100% |
 | [Motorola 68000](#68000) | 1979 | [68,000][68000-transistors] | [0](../../src/components/cpus/specifications/68000.md) | [7,822](../../src/components/cpus/specifications/68000.md) | 4,370 | 36,029 / 36,029 | 100% |
@@ -84,13 +84,13 @@ judging source reduction; all counts include comments and blank lines.
 | --- | ---: |
 | Handwritten CPU cores (all eight) | 0 |
 | CPU-specific instruction definition files | 0 |
-| Other authored CPU source: shared helpers, state schemas, semantic model, builders, validation, generator, reporter, and literate front end | 7,093 |
-| **All authored TypeScript under `src/components/cpus`, excluding both generated directories** | **7,093** |
+| Other authored CPU source: shared helpers, state schemas, semantic model, builders, validation, generator, reporter, and literate front end | 7,184 |
+| **All authored TypeScript under `src/components/cpus`, excluding both generated directories** | **7,184** |
 | Shared CPU/machine Markdown reader (`src/literate.ts`, outside the CPU directory) | 30 |
-| Authored CPU chapters (Markdown, including prose and formal blocks) | 24,907 |
+| Authored CPU chapters (Markdown, including prose and formal blocks) | 25,102 |
 | CPU compilation and generation scripts (`compile-cpu-chapters.ts`, `generate-cpu-chapters.ts`, and `generate-cpu-semantics.ts`) | 166 |
-| Generated executable CPU output, counted separately | 607,474 |
-| Generated chapter data, catalogues, and entry-point metadata, counted separately | 1,006,135 |
+| Generated executable CPU output, counted separately | 608,359 |
+| Generated chapter data, catalogues, and entry-point metadata, counted separately | 1,012,286 |
 | Generated state schemas/types, counted separately | 213 |
 
 Chapter-data generation reuses an existing reference when it encounters the same
@@ -933,6 +933,10 @@ and [program specifications](../README.md#cpu-examples) for acceptance evidence.
 **698 of 698 documented forms are complete (100%): 252 unprefixed, 248 CB,
 58 ED, 39 DD, 39 FD, 31 DD CB, and 31 FD CB forms.** This includes all port
 families, DI/EI, three IM forms, RETI, and RETN, with explicit IRQ/NMI delivery.
+[Nominal T-states](../../src/components/cpus/specifications/z80.md#instruction-clocks)
+cover all 698 forms, conditional paths, repeating blocks, interrupt entry and
+HALT refresh. The [timing tests](../../tests/components/cpus/z80/timing.test.ts)
+also compare bus accesses with untimed execution.
 
 | Opcode | Instruction | Addressing form | Length | Scope |
 | --- | --- | --- | --- | --- |

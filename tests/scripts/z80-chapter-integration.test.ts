@@ -158,7 +158,7 @@ test("Z80 ED prefix, word flags, block steps, ports, modes, and RETI notificatio
     .replace("PC <- subtract(pc, u16(2))", "PC <- subtract(pc, u16(3))")
     .replaceAll("shiftBits(memoryByte, right, 4)", "shiftBits(memoryByte, right, 3)")
     .replace(/policy INPUTFLAGS([\s\S]*?)PV = evenParity\(result\)/, 'policy INPUTFLAGS$1PV = not(evenParity(result))')
-    .replace('family IM2 "01 0 11 110" on ED named "IM 2" {\n  IM <- 2', 'family IM2 "01 0 11 110" on ED named "IM 2" {\n  IM <- 1')
+    .replace("  IM <- 2", "  IM <- 1")
     .replace("  notify reti\n", ""));
   const result = spawnSync(process.execPath, ["--input-type=module", "-e", `
     import assert from "node:assert/strict";

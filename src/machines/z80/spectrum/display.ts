@@ -1,9 +1,10 @@
-import type { createZ80Spectrum48k } from "../../generated/z80/spectrum-48k.js";
+import type { Spectrum } from "./runtime.js";
 
-type Display = Pick<ReturnType<typeof createZ80Spectrum48k>, "ram" | "ula">;
+type Display = Pick<Spectrum, "ram" | "ula" | "clock">;
 
 /** One palette index per active dot, left to right and top to bottom. */
-export function renderSpectrumScreen({ ram, ula }: Display, frame = 0): Uint8Array {
+export function renderSpectrumScreen({ ram, ula, clock }: Display,
+  frame = Math.floor(clock.ticks / ula.frameClocks()) >>> 0): Uint8Array {
   const pixels = new Uint8Array(256 * 192);
   let next = 0;
   for (let y = 0; y < 192; y++) {

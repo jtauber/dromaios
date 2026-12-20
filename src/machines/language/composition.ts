@@ -270,8 +270,9 @@ export function compositionSyntax(syntax: MachineSyntax) {
     },
     finish(cpu: CpuModel, requiredSize: number): CompositionDefinition {
       const definition = finishComponents();
-      if (declarations.has("clock") && cpuModels[cpu].timedExecution !== "vectors") {
-        fail(declarations.get("clock")!, `clock ${clockSource} requires timed instructions and vector interrupts`);
+      const timed = cpuModels[cpu].timedExecution;
+      if (declarations.has("clock") && timed !== "vectors" && timed !== "entries") {
+        fail(declarations.get("clock")!, `clock ${clockSource} requires timed instructions and interrupt entry`);
       }
       for (const target of clockDevices) {
         const value = component(target);

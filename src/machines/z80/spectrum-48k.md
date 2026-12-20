@@ -58,6 +58,7 @@ cpu z80 {
     iff1 = false  iff2 = false  halted = false
 }
 
+clock cpu 3.5 MHz
 reset { cpu }
 ```
 
@@ -79,7 +80,7 @@ ports {
 An even port selects the same five output bits whatever the high byte.
 The bottom three are blue, red and green in order from bit 0, so 7 gives
 us a white border. Bits 3 and 4 drive MIC and the speaker. We expose the
-levels here. Generating sound and recording a tape require a clock.
+levels here. Sound synthesis and cassette signals remain outside this model.
 
 ```device
 device "spectrum-ula"
@@ -160,6 +161,51 @@ source readInput "Combine the selected rows with EAR and the two high bits" (row
 }
 ```
 
+## When the keyboard gets read
+
+The ULA asserts INT at the start of each PAL frame. A line lasts 224
+Z80 clock periods (T-states), and there are 312 lines. That gives 69,888
+T-states per frame, about 50.08 frames per second at 3.5 MHz. The pulse
+lasts only the first 32 T-states. See the [48K timing reference][hardware].
+
+```device
+source frameClocks "One PAL frame in Z80 T-states" : 32 {
+  return multiply(u16(224), u16(312))
+}
+
+source interruptActive "INT is low for the first 32 T-states of a frame" (phase: 32): flag {
+  return lessThan(phase, u32(32), unsigned)
+}
+
+source interruptByte "No peripheral drives the acknowledge bus" : 8 {
+  return u8($FF)
+}
+```
+
+At each instruction boundary, divide the elapsed clock count by the
+frame length. The quotient gives the frame for FLASH and the remainder
+gives the phase for INT. An instruction that ends three clocks into a
+new frame leaves only 29 clocks of the pulse. A masked pulse expires
+even if the CPU never accepts it. The same calculation works after a
+checkpoint restore and while the CPU is halted.
+
+In interrupt mode 1 an accepted request takes 13 T-states and passes
+control to `$0038`. The [ROM interrupt routine][interrupt] increments
+the three-byte FRAMES counter at `$5C78` and calls the keyboard scanner.
+The instruction at `$0296` reads each half-row in turn. Here are the
+switches in order from D0 to D4.
+
+| Port | D0 | D1 | D2 | D3 | D4 |
+| --- | --- | --- | --- | --- | --- |
+| `$FEFE` | Caps Shift | Z | X | C | V |
+| `$FDFE` | A | S | D | F | G |
+| `$FBFE` | Q | W | E | R | T |
+| `$F7FE` | 1 | 2 | 3 | 4 | 5 |
+| `$EFFE` | 0 | 9 | 8 | 7 | 6 |
+| `$DFFE` | P | O | I | U | Y |
+| `$BFFE` | Enter | L | K | J | H |
+| `$7FFE` | Space | Symbol Shift | M | N | B |
+
 ## Finding a row of dots
 
 The picture has 192 scan lines of 256 dots each. The ULA reads 32 bytes
@@ -227,6 +273,9 @@ interface SpectrumUla {
   view border
   view mic
   view speaker
+  view frameClocks
+  view interruptActive
+  view interruptByte
   view bitmapRow
   view attributeRow
   view colour
@@ -241,12 +290,24 @@ drawn the copyright line. Look at `$50E0`, then `$51E0`, through `$57E0`.
 These eight bytes are the shape of the copyright sign from `$3FF8–$3FFF`
 in ROM. Its attribute at `$5AE0` is `$38`, black ink on white paper.
 
-This first model renders the active picture from a snapshot of RAM and
-reports the border colour separately. The caller supplies the frame
-number for FLASH. Execution currently runs without video interrupts,
-contention, floating bus reads or mid-line changes. In particular, the
-ROM sets up interrupt mode 1 but needs the periodic interrupt to start
-scanning the keys.
+## Getting 42 onto the screen
 
+Press **P**. In keyword mode that single switch enters the entire
+`PRINT` token. Release it and press **6**, then **Symbol Shift + B**
+together for multiplication, **7**, and finally **Enter**. In the
+multiplication chord, two switches in the same half-row pull D1 and
+D4 low. The ROM reads `$AD` at `$7FFE`.
+
+The ROM evaluates `PRINT 6*7` and draws **42** at the top left. The
+line at the bottom reads `0 OK, 0:1`. Look at dot (4,1) of the 4.
+Bit 3 of the byte at `$4100` is set and the attribute at `$5800` is
+`$38`, giving black ink on white paper.
+
+This is nominal Z80 timing. RAM contention and I/O delays, floating
+bus reads, keyboard ghosting and mid-line video changes remain outside
+the model. The display reads the current RAM and reports the border
+colour separately.
+
+[interrupt]: https://skoolkit.ca/disassemblies/rom/hex/asm/0038.html
 [service]: https://oldcrap.org/wp-content/uploads/2023/04/sinclair-zx-spectrum-service-manual.pdf
 [hardware]: https://worldofspectrum.org/faq/reference/48kreference.htm

@@ -177,8 +177,9 @@ a false condition supplies `undefined`, declaring unavailable timing. The
 checks its placement before operand effects and governs rejection, prefix costs,
 and timed records. `add-clocks` adds a nonnegative 16-bit cost after that initial
 declaration, including inside family branches, without changing the availability
-decision or repeating prefix costs. The [vector timing contract](literate-specifications.md#vector-instruction-clocks)
-requires a complete base first in every family and also permits additions in
+decision or repeating prefix costs. The [vector](literate-specifications.md#vector-instruction-clocks)
+and [decoded](literate-specifications.md#decoded-instruction-clocks) timing contracts
+require a complete base first in every family and also permit additions in
 address sources. Clock expressions are width-checked like other expressions;
 the execution contract checks their placement and supported effects. Ordinary
 execution has no timing consumer.

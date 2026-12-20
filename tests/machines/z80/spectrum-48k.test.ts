@@ -4,6 +4,9 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { createZ80Spectrum48k, romImages } from "../../../src/machines/generated/z80/spectrum-48k.js";
 import { RomImage } from "../../../src/machines/rom-image.js";
+import { setSpectrumKeys } from "../../../src/machines/z80/spectrum/keyboard.js";
+import type { SpectrumKey } from "../../../src/machines/z80/spectrum/keyboard.js";
+import { stepSpectrum } from "../../../src/machines/z80/spectrum/runtime.js";
 import { renderSpectrumScreen } from "../../../src/machines/z80/spectrum/display.js";
 
 const empty = { firmware: null };
@@ -130,11 +133,24 @@ function sha256(bytes: Uint8Array): string {
 }
 
 const romPath = process.env.SPECTRUM_ROM;
-test("Sinclair 48K cold boot matches the SkoolKit copyright screen without interrupts", {
-  skip: !romPath && "Set SPECTRUM_ROM to the original 16 KiB 48.rom",
-}, async () => {
+const original = { skip: !romPath && "Set SPECTRUM_ROM to the original 16 KiB 48.rom" };
+
+function verify(bytes: Uint8Array) {
+  return RomImage.verify(bytes, romImages.firmware, async data => sha256(data));
+}
+
+function checkLine(pixels: Uint8Array, rom: Uint8Array, row: number, text: string) {
+  const line = text.padEnd(32);
+  for (let x = 0; x < 256; x++) {
+    const glyph = 0x3c00 + line.charCodeAt(x >> 3) * 8;
+    for (let y = 0; y < 8; y++) {
+      assert.equal(pixels[(row * 8 + y) * 256 + x], rom[glyph + y]! & (0x80 >> (x & 7)) ? 0 : 7);
+    }
+  }
+}
+
+test("Sinclair 48K cold boot matches the SkoolKit copyright screen without interrupts", original, async () => {
   const bytes = readFileSync(romPath!);
-  const verify = (data: Uint8Array) => RomImage.verify(data, romImages.firmware, async data => sha256(data));
   await assert.rejects(verify(bytes.subarray(1)), /16384 bytes/);
   const changed = Buffer.from(bytes);
   changed[0] = changed[0]! ^ 1;
@@ -171,16 +187,77 @@ test("Sinclair 48K cold boot matches the SkoolKit copyright screen without inter
     const pixels = renderSpectrumScreen(machine);
     assert.equal(sha256(pixels), "bca0c2ddb0f3a6f1f6b0a76660d06ce8f67e8e85622a6d211e217e4870aa90df");
     // Code 127 is ©. Read the expected glyphs straight from the supplied ROM.
-    const line = "\x7f 1982 Sinclair Research Ltd".padEnd(32);
-    for (let x = 0; x < 256; x++) {
-      const glyph = 0x3c00 + line.charCodeAt(x >> 3) * 8;
-      for (let y = 0; y < 8; y++) {
-        assert.equal(pixels[(184 + y) * 256 + x], bytes[glyph + y]! & (0x80 >> (x & 7)) ? 0 : 7);
-      }
-    }
+    checkLine(pixels, bytes, 23, "\x7f 1982 Sinclair Research Ltd");
   }
   assert.equal(firstScreen, 654_765);
   assert.deepEqual(ports, [{ n: 7, pc: 0x11ce, kind: "output", port: 0x07fe, value: 7 }]);
   assert.equal(cpu.snapshot().im, 1);
   assert.equal(cpu.snapshot().iff1, true);
+});
+
+// Hold each chord for three keyboard scans, leaving four scans between chords.
+// The guest alone chooses when to enable interrupts, scan the switches and execute the line.
+const chords: Readonly<Record<number, readonly SpectrumKey[]>> = {
+  20: ["P"], 23: [], 27: ["6"], 30: [], 34: ["Symbol Shift", "B"], 37: [],
+  41: ["7"], 44: [], 48: ["Enter"], 51: [],
+};
+
+test("the clocked Sinclair ROM scans PRINT 6*7 and displays 42 on its own interrupt schedule", original, async () => {
+  const bytes = readFileSync(romPath!);
+  const firmware = await verify(bytes);
+  const machine = createZ80Spectrum48k({ firmware });
+  machine.reset();
+  let interrupts = 0, instructions = 0, waits = 0, reads = 0, writes = 0;
+  const firstScan: number[] = [], pressed: number[][] = [];
+  while (interrupts < 65 && machine.clock.ticks < 10_300_000) {
+    const record = stepSpectrum(machine);
+    if ("source" in record) {
+      interrupts++;
+      assert.equal(record.outcome, "accepted");
+      assert.equal(record.after.pc, 0x38);
+      assert.equal(record.clocks, 13);
+      assert.ok((machine.clock.ticks - record.clocks) % 69_888 < 32);
+      assert.equal(machine.memory.read(0x5c78), interrupts - 1);
+      const keys = chords[interrupts];
+      if (keys) setSpectrumKeys(machine, ...keys);
+      // SkoolKit 10.0 Simulator, nominal clocks. The counts are observations, never scheduling inputs.
+      if (interrupts === 1) assert.deepEqual([instructions, machine.clock.ticks], [641_030, 5_730_833]);
+      if (interrupts === 20) {
+        assert.deepEqual([instructions, machine.clock.ticks], [771_607, 7_058_703]);
+        checkLine(renderSpectrumScreen(machine), bytes, 23, "\x7f 1982 Sinclair Research Ltd");
+      }
+      if (interrupts === 26) {
+        assert.deepEqual([instructions, machine.clock.ticks], [814_644, 7_478_030]);
+        assert.equal(sha256(Uint8Array.from(machine.snapshot().ram.slice(0, 6912))),
+          "dda3c7cedd7348e8ae9b9087d2c5fc99768c8913a0175da1e8fdedb812e02701");
+      }
+      continue;
+    }
+    if (record.instruction) instructions++;
+    else waits++;
+    for (const access of record.accesses) {
+      if (access.kind === "output") writes++;
+      if (access.kind !== "input") continue;
+      reads++;
+      if (record.before.pc !== 0x0296) continue;
+      if (firstScan.length < 8) firstScan.push(access.port);
+      if ((access.value & 31) !== 31) pressed.push([interrupts, access.port, access.value]);
+    }
+  }
+  assert.deepEqual(firstScan, [0xfefe, 0xfdfe, 0xfbfe, 0xf7fe, 0xeffe, 0xdffe, 0xbffe, 0x7ffe]);
+  assert.deepEqual(pressed, [
+    [20, 0xdffe, 0xbe], [27, 0xeffe, 0xaf], [34, 0x7ffe, 0xad], [41, 0xeffe, 0xb7], [48, 0xbffe, 0xbe],
+  ].flatMap(([start, port, value]) => [0, 1, 2].map(n => [start! + n, port, value])));
+  assert.deepEqual([interrupts, instructions, waits, reads, writes], [65, 1_092_562, 11_522, 513, 11]);
+  assert.equal(machine.clock.ticks, 10_203_667);
+  assert.equal(machine.cpu.snapshot().r, 0x12);
+  const ram = Uint8Array.from(machine.snapshot().ram);
+  assert.equal(sha256(ram), "9b08d5d7dd007ddf4fc1901598014c107c1269ca6263f73d4b92e25f3cc7ca52");
+  assert.equal(sha256(ram.subarray(0, 6912)), "00d98b1173d10f2b5ff4d09b2b5f5677e87d376159a4cce5536370474520a111");
+  const pixels = renderSpectrumScreen(machine);
+  checkLine(pixels, bytes, 0, "42");
+  checkLine(pixels, bytes, 23, "0 OK, 0:1");
+  assert.equal(machine.memory.read(0x4100), 0x08);
+  assert.equal(machine.memory.read(0x5800), 0x38);
+  assert.equal(pixels[256 + 4], 0);
 });
