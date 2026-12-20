@@ -248,9 +248,10 @@ implementation, using existing emulators and hardware documentation as reference
 
 The [Sinclair ZX Spectrum 48K laboratory](src/machines/z80/spectrum-48k.md#using-the-laboratory)
 boots the original ROM and runs `PRINT 6*7` through interrupt-driven keyboard
-scans on its own clock. Next, [trace a keypress](docs/machines/zx-spectrum-48k.md#3-use-the-laboratory)
-from the ULA to the display, add speaker playback, then save a BASIC program
-to tape and load it after a cold boot.
+scans on its own clock. Its [walkthrough](src/machines/z80/spectrum-48k.md#following-print-from-the-keyboard-to-the-screen)
+traces a keypress from the ULA to the display. Next, [play a BASIC tone](docs/machines/zx-spectrum-48k.md#3-use-the-laboratory)
+and verify mid-tone checkpoint recovery, then save a BASIC program to tape
+and load it after a cold boot.
 
 The **Macintosh 128K** has met its [desktop and application milestone](docs/machines/mac-128k.md).
 The ROM boots Finder through the Sony driver. With one or two drives, the

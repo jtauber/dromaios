@@ -42,6 +42,29 @@
 .spectrum-laboratory [data-workspace-panel="states"] h2 { display: none; }
 .spectrum-addresses { display: flex; flex-wrap: wrap; gap: 4px; }
 .spectrum-addresses button { color: var(--accent); font-size: 11px; padding: 3px 6px; }
+.spectrum-laboratory .lab-display-footer button { font-size: 11px; padding: 3px 6px; }
+.spectrum-laboratory :is(.spectrum-addresses, .spectrum-pixel) button[aria-pressed=true] { border-color: #ffcf66; color: #ffcf66; }
+.spectrum-display canvas.is-inspecting { cursor: crosshair; }
+.spectrum-pixel { width: 100%; font: 11px/1.6 var(--mono); }
+.spectrum-pixel > div { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+.spectrum-pixel > div + div { margin-top: 3px; }
+.spectrum-pixel button:last-child { margin-left: auto; }
+.spectrum-laboratory [data-debug-status]:empty { display: none; }
+.spectrum-laboratory [data-debug-status], .spectrum-laboratory [data-guide-status] { color: #ffd18a; }
+.spectrum-laboratory [data-workspace-panel=debugger] > div { border-top: 1px solid #384963; padding-block: 9px; }
+.spectrum-laboratory [data-stop-rows] { font: 11px var(--mono); color: var(--muted); }
+.spectrum-laboratory [data-workspace-panel=walkthrough] { font-size: 13px; line-height: 1.45; }
+.spectrum-laboratory [data-workspace-panel=walkthrough] .basic-controls { margin-bottom: 12px; }
+.spectrum-laboratory [data-workspace-panel=walkthrough] a { margin-left: auto; }
+.spectrum-laboratory [data-guide-choice] { flex: 1; min-width: 180px; }
+.spectrum-laboratory [data-workspace-panel=ula] .basic-readout { font: 11px/1.35 var(--mono); margin-block: 4px; }
+.spectrum-laboratory [data-workspace-panel=ula] button { padding: 3px 5px; font-size: 11px; }
+.spectrum-matrix { border-collapse: collapse; width: 100%; font: 11px/1.3 var(--mono); }
+.spectrum-matrix :is(td, th) { padding: 2px 3px; text-align: center; white-space: nowrap; border: 1px solid #384963; }
+.spectrum-matrix :is(th, td:first-child) { color: var(--muted); }
+.spectrum-matrix .is-read { background: #254a78; }
+.spectrum-matrix .is-down { background: #ffd18a; color: #131c2c; font-weight: 700; }
+.spectrum-laboratory .lab-code td:first-child { white-space: nowrap; min-width: 30px; }
 .spectrum-laboratory .lab-code td:last-child, .spectrum-laboratory .lab-code th:last-child { padding-left: 0; }
 .spectrum-laboratory .lab-code tbody tr.is-executed { opacity: .75; }
 .spectrum-laboratory .lab-code th { position: sticky; top: -10px; background: #18253b; }

@@ -35,7 +35,8 @@ export function createZ80Registers(panel: HTMLElement) {
 
 /** Live and held disassemblies use the observed image. History always uses the actual fetched bytes. */
 export function createZ80Code(panel: HTMLElement, catalogue: Z80Catalogue,
-  memory: { readonly address: number; browse(address: number): void }) {
+  memory: { readonly address: number; browse(address: number): void },
+  breaks: { at(address: number): { enabled: boolean } | undefined; toggle(address: number): void }) {
   const body = panel.querySelector<HTMLTableSectionElement>("[data-code-rows]")!;
   const status = panel.querySelector<HTMLElement>("[data-code-status]")!;
   let pc = 0, halted = false, image: Int16Array = new Int16Array(0x10000).fill(-1);
@@ -49,7 +50,11 @@ export function createZ80Code(panel: HTMLElement, catalogue: Z80Catalogue,
     const bytes = row.insertCell(), assembly = row.insertCell();
     const link = document.createElement("button"); link.type = "button"; address.append(link);
     link.onclick = () => memory.browse(parseInt(link.textContent!, 16));
-    return { row, pointer, link, bytes, assembly };
+    const marker = document.createElement("button"), arrow = document.createElement("span");
+    marker.type = "button"; marker.className = "lab-breakpoint-marker";
+    marker.onclick = () => breaks.toggle(parseInt(link.textContent!, 16));
+    pointer.append(marker, arrow);
+    return { row, marker, arrow, link, bytes, assembly };
   });
   function draw() {
     const start = mode.value === "pc" ? pc : memory.address;
@@ -58,12 +63,17 @@ export function createZ80Code(panel: HTMLElement, catalogue: Z80Catalogue,
     const rows = [...recent, ...disassemblyRows(start, views.length - recent.length, address =>
       decodeZ80(catalogue, address, at => image[at]! < 0 ? undefined : image[at]))];
     status.textContent = `${mode.value.toUpperCase()} · $${hex(start, 4)}` + (halted ? " · HALT, awaiting interrupt" : "");
-    views.forEach(({ row, pointer, link, bytes, assembly }, i) => {
+    views.forEach(({ row, marker, arrow, link, bytes, assembly }, i) => {
       const item = rows[i]; row.hidden = !item;
       if (!item) return;
       const executed = i < recent.length, current = !executed && pc === item.address;
       row.className = `flow-${item.controlFlow}` + (current ? " is-current" : executed ? " is-executed" : "");
-      pointer.textContent = current ? "→" : executed ? "·" : "";
+      arrow.textContent = current ? "→" : executed ? "·" : "";
+      const active = !!breaks.at(item.address)?.enabled;
+      marker.textContent = active ? "●" : "○";
+      marker.setAttribute("aria-pressed", String(active));
+      marker.title = `Toggle breakpoint at $${hex(item.address, 4)}`;
+      marker.setAttribute("aria-label", marker.title);
       link.textContent = hex(item.address, 4); link.title = `View $${link.textContent} in Memory`;
       bytes.textContent = item.bytes.map(b => b === undefined ? "--" : hex(b, 2)).join(" ");
       assembly.textContent = item.assembly;
@@ -71,6 +81,7 @@ export function createZ80Code(panel: HTMLElement, catalogue: Z80Catalogue,
   }
   return {
     controls: mode.element,
+    draw,
     moved() { if (mode.value === "mem") draw(); },
     refresh(cpu: CpuZ80Snapshot, captured: Int16Array, recent: readonly CpuZ80Instruction[]) {
       pc = cpu.pc; halted = cpu.halted; image = captured; history = recent.slice(); draw();

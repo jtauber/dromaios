@@ -8,18 +8,29 @@ import { spectrumKeyRows } from "../../src/machines/z80/spectrum/keyboard.js";
 import { readRomFile } from "../../site/interactive/rom-file.js";
 import { spectrumRows, spectrumScreenKey } from "../../site/interactive/spectrum-input.js";
 import { createSpectrumSession, readSpectrumStorage, spectrumCheckpoints } from "../../site/interactive/spectrum-session.js";
-import { spectrumLayout } from "../../site/interactive/spectrum-workspace.js";
-import { groups } from "../../site/interactive/workspace/layout.js";
+import { migrateSpectrumLayout, spectrumLayout, spectrumWorkspaceKey } from "../../site/interactive/spectrum-workspace.js";
+import { closePanel, groups } from "../../site/interactive/workspace/layout.js";
 import { decodeWorkspaceState, encodeWorkspaceState } from "../../site/interactive/workspace/state.js";
 import { memoryStorage } from "../helpers/browser-storage.js";
 
 const modifiers = { shiftKey: false, altKey: false, ctrlKey: false, metaKey: false, isComposing: false };
 const hostKey = (key: string) => spectrumScreenKey({ key, ...modifiers })!;
 
-test("the eight Spectrum tools dock independently and RAM is visible before a ROM is loaded", () => {
-  const ids = ["screen", "keyboard", "execution", "registers", "code", "memory", "rom", "states"];
+test("the new Spectrum tools join saved layouts without changing the open tabs", () => {
+  const active = ["screen", "keyboard", "execution", "registers", "code", "memory", "rom", "states"];
+  const additions = ["walkthrough", "debugger", "ula"];
+  const ids = [...active, ...additions];
   const layout = decodeWorkspaceState(encodeWorkspaceState(spectrumLayout), ids);
-  assert.deepEqual(groups(layout).map(group => group.active).sort(), ids.sort());
+  assert.deepEqual(groups(layout).flatMap(group => group.panels).sort(), [...ids].sort());
+  const storage = memoryStorage();
+  storage.setItem("dromaios:workspace:spectrum:1", encodeWorkspaceState(additions.reduce(closePanel, layout)));
+  migrateSpectrumLayout(storage, ids);
+  const migrated = decodeWorkspaceState(storage.getItem(spectrumWorkspaceKey)!, ids);
+  assert.deepEqual(groups(migrated).map(group => group.active).sort(), active.sort());
+  assert.deepEqual(migrated, layout);
+});
+
+test("Spectrum RAM is visible before a ROM is loaded", () => {
   const session = createSpectrumSession(null), machine = session.machine;
   machine.ram.write(0, 0x81); machine.ram.write(0xbfff, 0x23);
   machine.memory.read = () => { throw new Error("Inspection must not read the guest bus."); };

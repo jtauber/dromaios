@@ -19,6 +19,7 @@
 {% block main %}
 <main id="main" class="laboratory spectrum-laboratory" data-spectrum-laboratory>
   <script type="application/json" data-spectrum-instructions>{{ spectrum_instructions | tojson }}</script>
+  <script type="application/json" data-spectrum-stops>{{ spectrum_stops | tojson }}</script>
   <noscript><p>Enable JavaScript to run the Spectrum. <a href="{{ calc_url(spectrum_url) }}">Read the guide</a>.</p></noscript>
   <div class="workspace-scroll"><div class="workspace-dock" data-workspace-root aria-label="Spectrum laboratory workspace"></div></div>
   <div data-workspace-panels hidden>
@@ -27,6 +28,7 @@
         <div class="lab-display-area">
           <div class="spectrum-display">
             <canvas width="320" height="240" data-spectrum-screen tabindex="0" aria-label="Spectrum display and keyboard" aria-describedby="spectrum-keys"></canvas>
+            <span class="lab-pixel-marker" data-pixel-marker hidden></span>
             <div class="spectrum-start" data-start>
               <div class="spectrum-stripes" aria-hidden="true"></div>
               <strong>ZX Spectrum <span>48K</span></strong>
@@ -36,7 +38,18 @@
           </div>
         </div>
         <div class="lab-display-footer"><span class="basic-readout" data-screen-status></span>
-          <a href="{{ calc_url(spectrum_url) }}#using-the-laboratory" target="_blank" rel="noopener">Spectrum guide ↗</a></div>
+          <button type="button" data-screen-inspect aria-pressed="false">Inspect pixel</button>
+          <a href="{{ calc_url(spectrum_url) }}#using-the-laboratory" target="_blank" rel="noopener">Spectrum guide ↗</a>
+          <div class="spectrum-pixel" data-pixel-tools hidden>
+            <div class="basic-controls"><span data-pixel-readout></span>
+              <button type="button" data-pixel-until>Run until this pixel changes</button></div>
+            {% for kind, title in [('bitmap', 'Bitmap'), ('attribute', 'Attribute')] %}
+            <div>{{ title }} <button type="button" class="lab-memory-link" data-pixel-{{ kind }}></button>
+              <span data-{{ kind }}-value></span>
+              <button type="button" data-watch-{{ kind }} aria-label="Watch writes to {{ kind }}">Watch writes</button></div>
+            {% endfor %}
+          </div>
+        </div>
       </div>
     </section>
     <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="keyboard" data-panel-title="Keyboard">
@@ -48,6 +61,53 @@
       <p class="lab-hint">Wait for the copyright line. Click the display to type. P enters PRINT. Use * or tap Symbol Shift then B.</p>
       <p class="basic-message" data-key-message role="status"></p>
     </section>
+    <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="walkthrough" data-panel-title="Walkthrough">
+      <div class="basic-controls">
+        <strong>PRINT 6*7</strong>
+        <button type="button" data-queue-print>Queue PRINT 6*7</button>
+        <a href="{{ calc_url(spectrum_url) }}#following-print-from-the-keyboard-to-the-screen" target="_blank" rel="noopener">Follow the ROM ↗</a>
+      </div>
+      <div class="basic-controls">
+        <select data-guide-choice aria-label="Walkthrough stop"></select>
+        <button type="button" data-guide-run>Run to stop</button>
+        <button type="button" data-guide-next>Next stop →</button>
+      </div>
+      <p class="basic-readout" data-guide-condition></p>
+      <p data-guide-note></p>
+      <p class="basic-message" data-guide-status role="status"></p>
+    </section>
+    <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="ula" data-panel-title="ULA" data-panel-live="true">
+      <div class="basic-controls">
+        <span class="basic-readout" data-ula-phase></span>
+        <button type="button" data-next-irq>Next interrupt</button>
+        <button type="button" data-address="5C78" data-ula-frames></button>
+      </div>
+      <p class="basic-readout" data-ula-irq></p>
+      <p class="basic-readout" data-ula-output title="Last output and current latch, border colour, microphone and speaker levels"></p>
+      <p class="basic-readout" data-ula-input></p>
+      <table class="spectrum-matrix" aria-label="Keyboard switches and last ULA read">
+        <thead><tr><th>Line</th><th>Port</th><th>D0</th><th>D1</th><th>D2</th><th>D3</th><th>D4</th></tr></thead>
+        <tbody data-ula-rows></tbody>
+      </table>
+      <p class="lab-hint">Blue rows were selected on the last IN. Gold keys are down now.</p>
+    </section>
+    <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="debugger" data-panel-title="Debugger">
+      <p data-debug-detail class="basic-message"></p>
+      {% for kind, label, hint in [
+        ('execute', 'Breakpoints', 'Before instruction fetch'),
+        ('read', 'Watch reads', 'Data reads from ROM or RAM'),
+        ('write', 'Watch writes', 'All RAM stores, including unchanged bytes')
+      ] %}
+      <div data-points-{{ kind }}>
+        <form class="basic-controls">
+          <label>{{ label }} <input name="address" placeholder="HHHH" aria-label="{{ label }} address" spellcheck="false" maxlength="6" size="6" required></label>
+          <button type="submit">Add</button><span data-stop-count></span>
+        </form>
+        <p class="lab-hint">{{ hint }}</p>
+        <div data-stop-rows></div><p data-stop-status class="basic-message" role="status"></p>
+      </div>
+      {% endfor %}
+    </section>
     <section class="lab-tool lab-panel-body lab-scroll lab-machine-controls" data-workspace-panel="execution" data-panel-title="Execution">
       <div class="basic-controls" role="group" aria-label="Spectrum controls">
         <button type="button" data-machine-run disabled>Run</button>
@@ -57,6 +117,7 @@
         <button type="button" data-machine-power disabled>Fresh power-on</button>
       </div>
       <p class="basic-readout" data-machine-status></p>
+      <p class="basic-message" data-debug-status role="status"></p>
       <p class="basic-message" data-machine-error role="alert"></p>
       <div class="spectrum-clock">{{ run_speed() }}{{ clock_measurements() }}</div>
     </section>
@@ -82,7 +143,9 @@
       <div class="lab-panel-body"><div class="lab-memory-scroll" data-memory-scroll><div class="lab-memory-space" data-memory-space><pre data-memory-output aria-label="Observed memory"></pre></div></div>
         <div class="spectrum-addresses"><button type="button" data-address="0000">ROM</button>
           <button type="button" data-address="4000">Bitmap</button><button type="button" data-address="5800">Attributes</button>
-          <button type="button" data-address="5C78">FRAMES</button></div>
+          <button type="button" data-address="5C78">FRAMES</button>
+          <button type="button" data-watch-read>Watch reads</button>
+          <button type="button" data-watch-write>Watch writes</button></div>
       </div>
     </section>
     <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="states" data-panel-title="Checkpoints">

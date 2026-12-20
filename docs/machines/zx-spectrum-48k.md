@@ -231,11 +231,24 @@ machine and input queue match uninterrupted execution. The
 698 instruction lengths with CPU fetches. In Memory, select `$0296` and
 switch Disassembly to MEM to see `IN A,(C)`.
 
-**Next checks.** Show the ULA latch, selected keyboard rows and interrupt
-phase. Link an inspected pixel to both RAM bytes.
-Restore a checkpoint from before P, catch the read of `$BE` at `$DFFE`
-and follow the edit line into the result. Release host keys on focus loss.
-Check [BEEP](https://worldofspectrum.org/ZXBasicManual/zxmanchap19.html)
+The [PRINT walkthrough](../../src/machines/z80/spectrum-48k.md#following-print-from-the-keyboard-to-the-screen)
+starts at the first visit to `$15D4`. In Chromium, save here and use
+**Next interrupt**. At frame 85 the CPU accepted INT two T-states into
+the pulse at `$15F8`. Entry took 13 T-states and left PC at `$0038`.
+Restore and queue the five taps. Check that the selected row at `$0296`
+contains P and the input is `$BE`. Follow all 16 stops through the edit
+line and calculator. The complete display must match the hash above.
+
+Restore again and replay with a pixel stop at (4,1). The
+[debugger tests](../../tests/site/spectrum-debugger.test.ts) compare the
+entire snapshot here with a watch on `$4100`. Watch `$5800` next. Check
+that a write of the existing colour still stops execution. Reload the page
+with a watch on LAST_K, restore, and verify that the editor reads `$F5`.
+From a second checkpoint with Symbol Shift and B held, the named product
+stop and the seventh write to `$5CE0` both paused at 7,680,041 T-states.
+Run the ROM checks with `SPECTRUM_ROM=media/spectrum/48.rom npm test`.
+
+**Next check.** Try [BEEP](https://worldofspectrum.org/ZXBasicManual/zxmanchap19.html)
 with `BEEP 1,0`. Compare speaker transitions and remaining samples after
 restoring mid-tone. Browser refresh, mute and Run speed must leave guest
 time and output at a chosen stop unchanged.

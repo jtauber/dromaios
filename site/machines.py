@@ -21,13 +21,34 @@ MACHINES = {
 }
 
 
-def _mac_table(source, header):
+def _chapter_table(source, header):
     if source.count(header) != 1:
-        raise ValueError(f"The Macintosh chapter needs one table headed {header}")
+        raise ValueError(f"The chapter needs one table headed {header}")
     rows = source.split(header)[1].split("\n\n", 1)[0].splitlines()
     if len(rows) < 3 or rows[:2] != ["", "| --- " * (header.count("|") - 1) + "|"]:
         raise ValueError(f"Expected a separator and at least one entry after {header}")
     return rows[2:]
+
+
+def spectrum_lab_stops(source):
+    """The PRINT walkthrough names instruction boundaries and observed byte transfers."""
+    stops, labels = [], set()
+    for row in _chapter_table(source, "| Stop | ROM PC | Test | Byte | What to look for |"):
+        match = re.fullmatch(r"\| ([^|]+) \| `\$([0-3][0-9A-F]{3})` \| (RAM|A|IN|Read|Write)"
+                             r"(?: `\$([0-9A-F]{4})`)? \| `\$([0-9A-F]{2})` \| ([^|]+) \|", row)
+        if not match:
+            raise ValueError(f"Invalid Spectrum stop: {row}")
+        label, pc, test, address, value, note = match.groups()
+        if (label in labels or (test != "A") != bool(address)
+                or test == "IN" and int(address, 16) % 2
+                or test in ("Write", "RAM") and int(address, 16) < 0x4000):
+            raise ValueError(f"Invalid Spectrum stop: {row}")
+        labels.add(label)
+        stop = dict(label=label, pc=int(pc, 16), kind=test.lower(), value=int(value, 16), note=note)
+        if address:
+            stop["address"] = int(address, 16)
+        stops.append(stop)
+    return stops
 
 
 def mac_file_traps(source):
@@ -35,7 +56,7 @@ def mac_file_traps(source):
     sizes = {"code pointer": 4, "result word": 2, "string pointer": 4, "signed word": 2, "file reference": 2,
              "buffer pointer": 4, "byte count": 4, "position mode": 2, "signed offset": 4}
     fields, occupied = {}, set()
-    for row in _mac_table(source, "| Parameter block field | Offset from A0 | Representation |"):
+    for row in _chapter_table(source, "| Parameter block field | Offset from A0 | Representation |"):
         match = re.fullmatch(r"\| `(io\w+)` \| \+(\d+) \| ([^|]+) \|", row)
         if not match or match[3] not in sizes:
             raise ValueError(f"Invalid parameter block field: {row}")
@@ -53,7 +74,7 @@ def mac_file_traps(source):
         return [fields[name] for name in names]
 
     traps, names = {}, set()
-    for row in _mac_table(source, "| File Manager trap | Opcode | Extra async inputs | Inputs | Outputs |"):
+    for row in _chapter_table(source, "| File Manager trap | Opcode | Extra async inputs | Inputs | Outputs |"):
         match = re.fullmatch(r"\| `(_[A-Za-z]\w*)` \| `\$(A0[0-9A-F]{2})` \| ([^|]+) \| ([^|]+) \| ([^|]+) \|", row)
         if not match:
             raise ValueError(f"Invalid File Manager trap: {row}")
@@ -73,7 +94,7 @@ def mac_file_traps(source):
 def mac_toolbox_traps(source):
     """Read the canonical inline words. Bit 10 selects the auto-pop form at execution."""
     def table(header):
-        return _mac_table(source, header)
+        return _chapter_table(source, header)
 
     traps = {}
     opcodes = set()

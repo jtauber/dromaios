@@ -1,0 +1,142 @@
+import { spectrumHalfRows } from "../../src/machines/z80/spectrum/keyboard.js";
+import type { Spectrum } from "../../src/machines/z80/spectrum/runtime.js";
+import { createBreakpointView } from "./breakpoint-view.js";
+import { hex } from "./hex.js";
+import { decodeInstructionBreakpoints, type InstructionBreakpoint } from "./instruction-debugger.js";
+import { parseMemoryAddress } from "./memory-window.js";
+import { spectrumColour, type SpectrumDebugger, type SpectrumStop, type SpectrumTarget } from "./spectrum-debugger.js";
+import type { createSpectrumSession } from "./spectrum-session.js";
+
+const address = (n: number) => `$${hex(n, 4)}`;
+const byte = (n: number) => `$${hex(n, 2)}`;
+type Run = (target: SpectrumTarget) => void;
+
+export function createSpectrumPoints(root: HTMLElement, debug: SpectrumDebugger,
+  memory: { applyAddress(): number | undefined; readonly inputAddress: number | undefined }, changed: () => void) {
+  function list(kind: "execute" | "read" | "write") {
+    let points: readonly InstructionBreakpoint[] = [];
+    return createBreakpointView(root.querySelector(`[data-points-${kind}]`), {
+      kind: kind === "execute" ? "breakpoint" : "watchpoint", key: `dromaios:spectrum:${kind}:1`, maximum: 0xffff,
+      decode: text => decodeInstructionBreakpoints(text, [], 0xffff).filter(p => kind !== "write" || p.address >= 0x4000),
+      parseAddress(text) {
+        const address = parseMemoryAddress(text, 0xffff);
+        if (kind === "write" && address < 0x4000) throw new Error("RAM starts at $4000.");
+        return { address };
+      },
+      values: () => points,
+      set(values) {
+        points = values;
+        const enabled = values.filter(point => point.enabled).map(point => point.address);
+        if (kind === "execute") debug.setBreakpoints(values);
+        else if (kind === "read") debug.setReads(enabled);
+        else debug.setWrites(enabled);
+      },
+      changed,
+    })!;
+  }
+  const breaks = list("execute"), reads = list("read"), writes = list("write");
+  const controls = (["read", "write"] as const).map(kind => {
+    const button = root.querySelector<HTMLButtonElement>(`[data-watch-${kind}]`)!;
+    const points = kind === "read" ? reads : writes;
+    button.onclick = () => {
+      const at = memory.applyAddress();
+      if (at !== undefined && (kind === "read" || at >= 0x4000)) points.toggle(at);
+    };
+    return () => {
+      const at = memory.inputAddress;
+      const valid = at !== undefined && (kind === "read" || at >= 0x4000);
+      button.disabled = !valid;
+      button.title = valid ? `Toggle ${kind} watch at ${address(at)}`
+        : "Select a valid address in " + (kind === "read" ? "Memory" : "RAM");
+      button.setAttribute("aria-pressed", String(at !== undefined && !!points.at(at)?.enabled));
+    };
+  });
+  return { breaks, writes, refresh: () => controls.forEach(update => update()) };
+}
+
+export function createSpectrumUlaView(panel: HTMLElement, debug: SpectrumDebugger, run: Run) {
+  const at = (name: string) => panel.querySelector<HTMLElement>(`[data-ula-${name}]`)!;
+  const table = panel.querySelector<HTMLTableSectionElement>("[data-ula-rows]")!;
+  const button = panel.querySelector<HTMLButtonElement>("[data-next-irq]")!;
+  button.onclick = () => run({ kind: "irq" });
+  const matrix = spectrumHalfRows.map((keys, index) => {
+    const row = table.insertRow();
+    row.insertCell().textContent = `A${index + 8}`;
+    row.insertCell().textContent = address(0xfffe ^ (0x100 << index));
+    const cells = keys.map(key => {
+      const cell = row.insertCell(); cell.textContent = key;
+      return cell;
+    });
+    return { row, cells };
+  });
+  function transfer(port: SpectrumDebugger["input"]) {
+    return port ? `${address(port.pc)} · ${address(port.port)} = ${byte(port.value)}` : "—";
+  }
+  return (machine: Spectrum) => {
+    const { ula, clock, ram } = machine;
+    const { output, keys } = ula.snapshot(), { input, interrupt } = debug;
+    const phase = clock.ticks % ula.frameClocks();
+    const counter = 0x5c78 - 0x4000;
+    const frames = ram.read(counter) | ram.read(counter + 1) << 8 | ram.read(counter + 2) << 16;
+    at("phase").textContent = `Line ${Math.floor(phase / ula.lineClocks())} · T ${phase % ula.lineClocks()} · INT ${ula.interruptActive(phase) ? "low" : "high"}`;
+    at("frames").textContent = `FRAMES ${frames.toLocaleString()}`;
+    at("irq").textContent = interrupt ? `INT ${address(interrupt.pc)} → ${address(interrupt.destination)} · frame ${Math.floor(interrupt.ticks / ula.frameClocks())} +${interrupt.ticks % ula.frameClocks()} · ${interrupt.clocks} T` : "No INT observed";
+    at("output").textContent = `OUT ${transfer(debug.output)} · latch ${byte(output)} · ${spectrumColour(ula.border())} · MIC ${+ula.mic()} · SPK ${+ula.speaker()}`;
+    at("input").textContent = `IN ${transfer(input)}` + (input ? ` · D4…D0 ${(input.value & 31).toString(2).padStart(5, "0")}` : "");
+    matrix.forEach(({ row, cells }, index) => {
+      row.classList.toggle("is-read", !!input && !(input.port & (0x100 << index)));
+      cells.forEach((cell, bit) => cell.classList.toggle("is-down", !!(keys[index]! & (1 << bit))));
+    });
+  };
+}
+
+export function createSpectrumWalkthrough(root: HTMLElement, debug: SpectrumDebugger, run: Run,
+  browse: (address: number) => void, current: () => ReturnType<typeof createSpectrumSession>, changed: () => void) {
+  const stops: SpectrumStop[] = JSON.parse(root.querySelector("[data-spectrum-stops]")!.textContent!);
+  const choice = root.querySelector<HTMLSelectElement>("[data-guide-choice]")!;
+  const button = (name: string) => root.querySelector<HTMLButtonElement>(`[data-${name}]`)!;
+  const queue = button("queue-print"), go = button("guide-run"), next = button("guide-next");
+  const condition = root.querySelector<HTMLElement>("[data-guide-condition]")!;
+  const status = root.querySelector<HTMLElement>("[data-guide-status]")!;
+  const note = root.querySelector<HTMLElement>("[data-guide-note]")!;
+  stops.forEach(({ label }, i) => choice.add(new Option(`${i + 1}. ${label}`)));
+  const selected = () => stops[choice.selectedIndex]!;
+  function link(at: number) {
+    const element = document.createElement("button");
+    element.className = "lab-memory-link"; element.type = "button";
+    element.textContent = address(at); element.title = "Show in Memory"; element.onclick = () => browse(at);
+    return element;
+  }
+  function show(index: number) {
+    choice.selectedIndex = index;
+    const stop = selected();
+    condition.replaceChildren("ROM ", link(stop.pc));
+    if (stop.kind === "ram") condition.append(" · RAM ", link(stop.address), ` = ${byte(stop.value)} on entry`);
+    else if (stop.kind === "a") condition.append(` · A = ${byte(stop.value)} on entry`);
+    else if (stop.kind === "in") condition.append(` · IN ${address(stop.address)} = ${byte(stop.value)}`);
+    else condition.append(` · ${stop.kind} `, link(stop.address), ` = ${byte(stop.value)}`);
+    note.textContent = stop.note;
+  }
+  choice.onchange = () => { show(choice.selectedIndex); changed(); };
+  queue.onclick = () => {
+    current().keyboard.send([["P"], ["6"], ["Symbol Shift", "B"], ["7"], ["Enter"]]);
+    show(1); changed();
+  };
+  go.onclick = () => run(selected());
+  next.onclick = () => { show(choice.selectedIndex + 1); run(selected()); };
+  show(0);
+  function refresh(runnable: boolean, running: boolean, message: string) {
+    const { keyboard, machine } = current();
+    const reached = debug.target === selected() && (debug.stop?.kind === "target" || debug.stop?.kind === "event");
+    queue.disabled = !runnable || !machine.clock.ticks || !!keyboard.pending;
+    choice.disabled = running;
+    go.disabled = !runnable || reached;
+    next.disabled = !runnable || !reached || choice.selectedIndex === stops.length - 1 || choice.selectedIndex === 0;
+    if (reached) status.textContent = `Reached ${selected().label}. ${debug.stop?.detail ?? ""}`;
+    else if (running) status.textContent = debug.target === selected() ? `Running to ${selected().label}…` : "";
+    else if (debug.stop && debug.target === selected()) status.textContent = message;
+    else if (keyboard.pending) status.textContent = "Input queued. Run to the selected stop.";
+    else status.textContent = machine.clock.ticks ? "Queue the keys from the copyright screen." : "Load the ROM and run to the copyright screen.";
+  }
+  return { refresh, reset: () => show(0) };
+}

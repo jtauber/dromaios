@@ -150,3 +150,12 @@ export function collapsedHeight(node: LayoutNode, headerHeight: number, gap: num
   }
   return node.axis === "vertical" ? heights.reduce((sum, height) => sum + height, gap * (heights.length - 1)) : Math.max(...heights);
 }
+
+/** Add a new inspector to a saved workspace without changing the selected tab or expanding the group. */
+export function withTab(layout: WorkspaceLayout, panel: string, beside: string): WorkspaceLayout {
+  if (panelGroup(layout, panel)) return layout;
+  const group = panelGroup(layout, beside);
+  if (!group) return openPanel(layout, panel);
+  const added = movePanel(layout, panel, { group: group.id, side: "tab" });
+  return collapseGroup(activatePanel(added, group.active), group.id, group.collapsed);
+}

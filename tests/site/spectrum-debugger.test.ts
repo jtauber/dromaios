@@ -1,0 +1,167 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { compileCpuChapter } from "../../src/components/cpus/semantics/literate/compile.js";
+import { createZ80Spectrum48k, romImages } from "../../src/machines/generated/z80/spectrum-48k.js";
+import { inspectSpectrumPixel, renderSpectrumScreen } from "../../src/machines/z80/spectrum/display.js";
+import { setSpectrumKeys } from "../../src/machines/z80/spectrum/keyboard.js";
+import { stepSpectrum } from "../../src/machines/z80/spectrum/runtime.js";
+import { readRomFile } from "../../site/interactive/rom-file.js";
+import { createSpectrumDebugger, type SpectrumTarget } from "../../site/interactive/spectrum-debugger.js";
+import { createSpectrumSession } from "../../site/interactive/spectrum-session.js";
+import { z80Catalogue } from "../../site/z80-instruction-catalogue.js";
+
+const catalogue = z80Catalogue(compileCpuChapter(readFileSync("src/components/cpus/specifications/z80.md", "utf8")));
+const empty = { firmware: null };
+const frame = 69_888;
+
+function program(bytes: number[], ticks = 0) {
+  const snapshot = createZ80Spectrum48k(empty).snapshot();
+  const machine = createZ80Spectrum48k(empty, {
+    ...snapshot, clock: { ticks }, cpu: { ...snapshot.cpu, pc: 0x8000, sp: 0xff00, im: 1 },
+  });
+  bytes.forEach((value, i) => machine.memory.write(0x8000 + i, value));
+  const debug = createSpectrumDebugger(() => machine, catalogue, 20);
+  const step = () => debug.capture(() => stepSpectrum(machine));
+  return { machine, debug, step };
+}
+
+test("a breakpoint precedes the fetch, resumes once and survives restoration with the data watches", () => {
+  // Load the first opcode as data, store it over itself and loop.
+  let { machine } = program([0x3a, 0x00, 0x80, 0x32, 0x00, 0x80, 0x18, 0xf8]);
+  const snapshot = machine.snapshot();
+  const debug = createSpectrumDebugger(() => machine, catalogue);
+  const step = () => debug.capture(() => stepSpectrum(machine));
+  debug.setBreakpoints([{ address: 0x8000, enabled: true }]);
+  debug.setReads([0x8000, 0x8001]);
+  debug.setWrites([0x8000]);
+  for (let visit = 0; visit < 2; visit++) {
+    debug.run();
+    assert.equal(debug.beforeStep(), true);
+    assert.equal(debug.stop?.kind, "breakpoint");
+    assert.equal(machine.clock.ticks, 0);
+    debug.run();
+    assert.equal(debug.beforeStep(), false);
+    step();
+    assert.match(debug.stop!.detail!, /\$8000 LD A,\(\$8000\) · read \$8000 = \$3A/);
+    debug.run(); step();
+    assert.match(debug.stop!.detail!, /\$8003 LD \(\$8000\),A · wrote \$8000 · \$3A → \$3A/);
+    debug.run(); step();
+    assert.equal(debug.beforeStep(), true);
+    assert.equal(debug.stop?.kind, "breakpoint");
+    machine = createZ80Spectrum48k(empty, snapshot);
+    debug.reset();
+  }
+});
+
+test("EI and HALT allow INT to preempt the next PC and a masked pulse cannot satisfy an interrupt stop", () => {
+  const { machine, debug, step } = program([0xfb, 0x76, 0], frame - 12);
+  debug.setBreakpoints([{ address: 0x8002, enabled: true }]);
+  debug.run({ kind: "irq" });
+  while (!debug.beforeStep()) step();
+  assert.equal(debug.stop!.kind, "event");
+  assert.deepEqual(debug.interrupt, { pc: 0x8002, destination: 0x0038, ticks: frame, clocks: 13 });
+  assert.equal(machine.ula.lineClocks() * 312, frame);
+  const masked = program([0x76]);
+  masked.debug.run({ kind: "irq" });
+  while (!masked.debug.beforeStep()) masked.step();
+  assert.equal(masked.debug.stop!.kind, "limit");
+  assert.equal(masked.debug.interrupt, undefined);
+});
+
+test("ULA inspection reports the actual even input and output ports and ignores odd port traffic", () => {
+  const { machine, debug, step } = program([
+    0x3e, 0x1d, 0xd3, 0x00, // OUT ($00),A
+    0x01, 0xfe, 0x7f, 0xed, 0x78, // LD BC,$7FFE / IN A,(C)
+    0xdb, 0x01, 0xd3, 0xff,
+  ]);
+  setSpectrumKeys(machine, "Symbol Shift", "B");
+  for (let i = 0; i < 6; i++) step();
+  assert.deepEqual(debug.output, { pc: 0x8002, port: 0x1d00, value: 0x1d });
+  assert.equal(machine.ula.border(), 5);
+  assert.deepEqual(debug.input, { pc: 0x8007, port: 0x7ffe, value: 0xed });
+  debug.reset();
+  assert.equal(debug.input, undefined);
+  assert.equal(debug.output, undefined);
+});
+
+test("all active dots agree with rendering across the interleaved bitmap, attributes and FLASH", () => {
+  const { machine } = program([], 16 * frame);
+  for (let i = 0; i < 6912; i++) machine.ram.write(i, i * 73 & 255);
+  machine.memory.read = () => { throw new Error("Inspection must not read the guest bus."); };
+  const rendered = renderSpectrumScreen(machine);
+  for (let i = 0; i < rendered.length; i++) {
+    const dot = inspectSpectrumPixel(machine, i % 256, i >>> 8);
+    assert.equal(dot.colour, rendered[i]);
+  }
+  assert.throws(() => inspectSpectrumPixel(machine, 256, 0), RangeError);
+  assert.throws(() => inspectSpectrumPixel(machine, 0, -1), RangeError);
+});
+
+test("a pixel stop ignores neighbouring bits and invisible ink changes but catches paper and FLASH", () => {
+  const { machine, debug, step } = program([
+    0x3e, 1, 0x32, 0x00, 0x41, // set the rightmost dot
+    0x3e, 0x39, 0x32, 0x00, 0x58, // change ink
+    0x3e, 0x19, 0x32, 0x00, 0x58, // change paper
+  ]);
+  machine.memory.write(0x5800, 0x38);
+  const target = { kind: "pixel", x: 4, y: 1 } as const;
+  debug.run(target);
+  while (!debug.beforeStep()) step();
+  assert.match(debug.stop!.detail!, /800C.*white → magenta.*5800.*39 → \$19/);
+  const flash = program([0x76], 16 * frame - 8);
+  flash.machine.memory.write(0x5800, 0xb8);
+  flash.debug.run(target);
+  while (!flash.debug.beforeStep()) flash.step();
+  assert.equal(flash.machine.clock.ticks, 16 * frame);
+  assert.match(flash.debug.stop!.detail!, /HALT.*white → black.*FLASH/);
+});
+
+const romPath = process.env.SPECTRUM_ROM;
+test("one queued PRINT follows the ULA, editor, calculator and glyph, then replays as a pixel stop",
+  { skip: !romPath && "Set SPECTRUM_ROM to the original 16 KiB 48.rom" }, async () => {
+    const bytes = new Uint8Array(readFileSync(romPath!));
+    const { image } = await readRomFile({ name: "48.rom", size: bytes.length, async arrayBuffer() { return bytes.buffer; } },
+      romImages.firmware);
+    let session = createSpectrumSession(image);
+    const debug = createSpectrumDebugger(() => session.machine, catalogue);
+    function run(target?: SpectrumTarget) {
+      debug.run(target);
+      while (!debug.beforeStep()) {
+        debug.capture(session.step);
+        if (session.machine.clock.ticks > 120 * frame) assert.fail("Missed the expected stop");
+      }
+      assert.notEqual(debug.stop?.kind, "limit");
+      return debug.stop!;
+    }
+    const editor = { kind: "ram", pc: 0x15d4, address: 0x4101, value: 0, label: "Editor", note: "" } as const;
+    assert.equal(run(editor).kind, "target");
+    const start = session.snapshot();
+    const queue = () => session.keyboard.send([["P"], ["6"], ["Symbol Shift", "B"], ["7"], ["Enter"]]);
+    queue();
+    for (const [kind, pc, address, value] of [
+      ["in", 0x0296, 0xdffe, 0xbe], ["write", 0x0308, 0x5c08, 0xf5], ["read", 0x10b5, 0x5c08, 0xf5],
+      ["write", 0x0f8b, 0x5ccc, 0xf5], ["in", 0x0296, 0x7ffe, 0xad], ["write", 0x0f8b, 0x5ccf, 0x37],
+      ["read", 0x007b, 0x5ccc, 0xf5], ["read", 0x2d82, 0x5ce0, 6], ["read", 0x2d82, 0x5ce5, 7],
+      ["write", 0x2d97, 0x5ce0, 42],
+    ] as const) {
+      assert.equal(run({ kind, pc, address, value, label: "", note: "" }).kind, "event");
+      if (pc === 0x007b) assert.deepEqual(Array.from({ length: 6 }, (_, i) => session.machine.memory.read(0x5ccc + i)),
+        [0xf5, 0x36, 0x2a, 0x37, 0x0d, 0x80]);
+    }
+    assert.equal(run({ kind: "a", pc: 0x09f4, value: 0x34, label: "", note: "" }).kind, "target");
+    assert.equal(run({ kind: "read", pc: 0x0bba, address: 0x3da1, value: 8, label: "", note: "" }).kind, "event");
+    debug.setWrites([0x4100, 0x5800]);
+    assert.match(run().detail!, /0BBC.*4100.*00 → \$08/);
+    const drawn = session.snapshot();
+    assert.match(run().detail!, /0C08.*5800.*38 → \$38/);
+    assert.equal(run({ ...editor, value: 0x3c }).kind, "target");
+    assert.equal(session.machine.memory.read(0x4101), 0x3c);
+    session = createSpectrumSession(image, start);
+    debug.reset(); debug.setWrites([]);
+    queue();
+    assert.match(run({ kind: "pixel", x: 4, y: 1 }).detail!, /0BBC.*white → black.*4100.*00 → \$08/);
+    assert.deepEqual(session.snapshot(), drawn);
+    assert.deepEqual(inspectSpectrumPixel(session.machine, 4, 1),
+      { x: 4, y: 1, bit: 3, bitmap: 0x4100, attribute: 0x5800, byte: 8, colours: 0x38, colour: 0 });
+  });

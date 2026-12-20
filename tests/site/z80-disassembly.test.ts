@@ -24,6 +24,9 @@ test("all 698 disassembly rows match the actual Z80 instruction fetches", () => 
     const record = cpu.stepTimed();
     assert.equal(row.complete, true, form.name);
     assert.deepEqual(row.bytes, record.instruction!.bytes, form.name);
+    // Data read watches skip exactly this leading run of encoding bytes.
+    assert.deepEqual(record.accesses.slice(0, row.bytes.length), row.bytes.map((value, i) =>
+      ({ kind: "read", address: state.pc + i, value })), form.name);
     assert.equal(/[nde]/.test(row.assembly), false, form.name);
   }
 });

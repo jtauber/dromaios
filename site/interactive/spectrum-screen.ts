@@ -1,7 +1,10 @@
-import { renderSpectrumScreen } from "../../src/machines/z80/spectrum/display.js";
+import { inspectSpectrumPixel, renderSpectrumScreen } from "../../src/machines/z80/spectrum/display.js";
 import type { Spectrum } from "../../src/machines/z80/spectrum/runtime.js";
 import type { SpectrumKey } from "../../src/machines/z80/spectrum/keyboard.js";
 import { keywords, spectrumRows, spectrumScreenKey, symbols, type SpectrumChord } from "./spectrum-input.js";
+import { hex } from "./hex.js";
+import { rasterPixelAt } from "./raster-pixel.js";
+import { spectrumColour, type SpectrumTarget } from "./spectrum-debugger.js";
 
 const colours = Array.from({ length: 16 }, (_, index) => {
   const high = index & 8 ? 255 : 205;
@@ -22,8 +25,62 @@ export function createSpectrumDisplay(canvas: HTMLCanvasElement) {
     }
     context.fillStyle = `rgb(${colours[machine.ula.border()]!.join(",")})`;
     context.fillRect(0, 0, canvas.width, canvas.height);
-    context.putImageData(image, 32, 24);
+    context.putImageData(image, (canvas.width - image.width) / 2, (canvas.height - image.height) / 2);
   };
+}
+
+export function createSpectrumPixelView(root: HTMLElement, screen: HTMLCanvasElement,
+  run: (target: SpectrumTarget) => void, browse: (address: number) => void,
+  writes: { at(address: number): { enabled: boolean } | undefined; toggle(address: number): void }) {
+  const at = <T extends HTMLElement = HTMLElement>(key: string) => root.querySelector<T>(`[data-${key}]`)!;
+  const button = (key: string) => at<HTMLButtonElement>(key);
+  const toggle = button("screen-inspect"), until = button("pixel-until"), marker = at("pixel-marker");
+  const left = (screen.width - 256) / 2, top = (screen.height - 192) / 2;
+  let enabled = false, paused: Spectrum | undefined, runnable = false;
+  let x = 4, y = 1;
+  function field(key: string, address: number, detail: string) {
+    const link = button("pixel-" + key), watch = button("watch-" + key);
+    link.textContent = `$${hex(address, 4)}`;
+    link.title = "Show in Memory"; link.onclick = () => browse(address);
+    at(key + "-value").textContent = detail;
+    watch.setAttribute("aria-pressed", String(!!writes.at(address)?.enabled));
+    watch.onclick = () => writes.toggle(address);
+  }
+  function draw() {
+    toggle.disabled = !paused; toggle.setAttribute("aria-pressed", String(enabled));
+    marker.hidden = at("pixel-tools").hidden = !enabled || !paused;
+    screen.classList.toggle("is-inspecting", !marker.hidden);
+    if (!enabled || !paused) return;
+    until.disabled = !runnable;
+    marker.style.left = `${100 * (left + x + .5) / screen.width}%`;
+    marker.style.top = `${100 * (top + y + .5) / screen.height}%`;
+    const dot = inspectSpectrumPixel(paused, x, y);
+    at("pixel-readout").textContent = `(${x},${y}) · ${spectrumColour(dot.colour)}`;
+    field("bitmap", dot.bitmap, `= $${hex(dot.byte, 2)} · bit ${dot.bit} = ${dot.byte >> dot.bit & 1}`);
+    field("attribute", dot.attribute, `= $${hex(dot.colours, 2)} · ink ${spectrumColour(dot.colours & 7)} · paper ${spectrumColour(dot.colours >> 3 & 7)}`
+      + (dot.colours & 64 ? " · BRIGHT" : "") + (dot.colours & 128 ? " · FLASH" : ""));
+  }
+  toggle.onclick = () => { enabled = !enabled; draw(); screen.focus({ preventScroll: true }); };
+  until.onclick = () => run({ kind: "pixel", x, y });
+  screen.addEventListener("pointerdown", event => {
+    if (!enabled || !paused || !event.isPrimary || event.button !== 0) return;
+    const dot = rasterPixelAt(screen.getBoundingClientRect(), event.clientX, event.clientY, screen.width, screen.height);
+    if (!dot || dot.x < left || dot.y < top || dot.x >= left + 256 || dot.y >= top + 192) return;
+    x = dot.x - left; y = dot.y - top; draw();
+  });
+  screen.addEventListener("keydown", event => {
+    if (!enabled || !paused) return;
+    switch (event.key) {
+      case "ArrowLeft": x = Math.max(0, x - 1); break;
+      case "ArrowRight": x = Math.min(255, x + 1); break;
+      case "ArrowUp": y = Math.max(0, y - 1); break;
+      case "ArrowDown": y = Math.min(191, y + 1); break;
+      case "Escape": enabled = false; break;
+      default: return;
+    }
+    event.preventDefault(); draw();
+  }, true);
+  return (machine: Spectrum | undefined, ready: boolean) => { paused = machine; runnable = ready; draw(); };
 }
 
 /** Select a shift key for one tap. The ULA receives the pair together. */
@@ -75,7 +132,7 @@ export function createSpectrumKeyboard(root: HTMLElement, screen: HTMLCanvasElem
   }
   select();
   screen.addEventListener("keydown", event => {
-    if (!enabled) return;
+    if (!enabled || event.defaultPrevented) return;
     const chord = spectrumScreenKey(event);
     if (!chord) return;
     event.preventDefault();

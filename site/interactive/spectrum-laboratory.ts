@@ -1,6 +1,7 @@
 import type { CpuZ80Instruction } from "../../src/components/cpus/generated/z80-cpu.js";
 import { romImages } from "../../src/machines/generated/z80/spectrum-48k.js";
 import { createCheckpointView } from "./checkpoint-view.js";
+import { debuggerStatus } from "./debugger-status.js";
 import { createExecutionController } from "./execution-controller.js";
 import { createExecutionIntervalView } from "./execution-interval-view.js";
 import { createExecutionSpeedControls } from "./execution-speed-controls.js";
@@ -10,9 +11,11 @@ import { createPanelUpdates } from "./panel-updates.js";
 import { createRefreshCadence } from "./refresh-cadence.js";
 import { readRomFile, type RomFile } from "./rom-file.js";
 import { romFileStorage } from "./rom-storage.js";
-import { createSpectrumDisplay, createSpectrumKeyboard } from "./spectrum-screen.js";
+import { createSpectrumDebugger, type SpectrumTarget } from "./spectrum-debugger.js";
+import { createSpectrumPoints, createSpectrumUlaView, createSpectrumWalkthrough } from "./spectrum-inspectors.js";
+import { createSpectrumDisplay, createSpectrumKeyboard, createSpectrumPixelView } from "./spectrum-screen.js";
 import { createSpectrumSession, readSpectrumStorage, spectrumCheckpoints } from "./spectrum-session.js";
-import { spectrumLayout } from "./spectrum-workspace.js";
+import { migrateSpectrumLayout, spectrumLayout, spectrumWorkspaceKey } from "./spectrum-workspace.js";
 import { mountWorkspaceControls } from "./workspace/controls.js";
 import { createWorkspace } from "./workspace/dock.js";
 import { createZ80Code, createZ80Registers } from "./z80-inspectors.js";
@@ -30,10 +33,13 @@ function mountSpectrum(root: HTMLElement): void {
     file => readRomFile(file, romImages.firmware));
   let rom: RomFile | undefined, selecting = true;
   let session = createSpectrumSession(null);
+  const catalogue = JSON.parse(at("spectrum-instructions").textContent!);
+  const debug = createSpectrumDebugger(() => session.machine, catalogue);
   const recent: CpuZ80Instruction[] = [];
   const execution = createExecutionController({
+    pauseBeforeStep: debug.beforeStep,
     step() {
-      const record = session.step();
+      const record = debug.capture(session.step);
       if (!("source" in record) && record.instruction) {
         recent.push(record.instruction);
         if (recent.length > 3) recent.shift();
@@ -60,7 +66,7 @@ function mountSpectrum(root: HTMLElement): void {
   });
   const panels = [...root.querySelectorAll<HTMLElement>("[data-workspace-panel]")];
   const panel = (id: string) => panels.find(item => item.dataset.workspacePanel === id)!;
-  const memory = createMemoryInspector(panel("memory"), "dromaios:spectrum:memory", () => code.moved(),
+  const memory = createMemoryInspector(panel("memory"), "dromaios:spectrum:memory", () => { code.moved(); points.refresh(); },
     { initialAddress: 0x4000, selectOnClick: true });
   function browse(address: number) {
     memory.browse(address);
@@ -69,8 +75,16 @@ function mountSpectrum(root: HTMLElement): void {
   for (const link of root.querySelectorAll<HTMLButtonElement>("[data-address]")) {
     link.onclick = () => browse(parseInt(link.dataset.address!, 16));
   }
-  const code = createZ80Code(panel("code"), JSON.parse(at("spectrum-instructions").textContent!),
-    { get address() { return memory.address; }, browse });
+  function resume(target?: SpectrumTarget) {
+    intervals.clearStep(); debug.run(target); execution.run();
+  }
+  const points = createSpectrumPoints(root, debug, memory, () => { code.draw(); refresh(); });
+  memory.controls.addEventListener("input", points.refresh);
+  const code = createZ80Code(panel("code"), catalogue,
+    { get address() { return memory.address; }, browse }, points.breaks);
+  const pixels = createSpectrumPixelView(root, screen, resume, browse, points.writes);
+  const ula = createSpectrumUlaView(panel("ula"), debug, resume);
+  const walkthrough = createSpectrumWalkthrough(root, debug, resume, browse, () => session, () => refresh());
   const registers = createZ80Registers(panel("registers"));
   const checkpoints = createCheckpointView(panel("states"), spectrumCheckpoints(() => localStorage), {
     capture: () => session.snapshot(),
@@ -80,13 +94,15 @@ function mountSpectrum(root: HTMLElement): void {
   const updates = createPanelUpdates(root, id => refresh(id), "dromaios:inspectors:spectrum:live");
   const controls = new Map([["memory", memory.controls], ["code", code.controls], ["registers", registers.controls]]);
   const status = document.createElement("span"); status.className = "workspace-status"; status.setAttribute("role", "status");
+  try { migrateSpectrumLayout(localStorage, panels.map(item => item.dataset.workspacePanel!)); }
+  catch { /* The workspace can still use the default layout. */ }
   const workspace = createWorkspace(at("workspace-root"), at("workspace-panels"), panels.map(content => {
     const id = content.dataset.workspacePanel!, tools = document.createElement("span"); tools.className = "lab-inspector-controls";
     for (const control of [controls.get(id), updates.controls(id)]) if (control) tools.append(control);
     return { id, title: content.dataset.panelTitle!, heading: content.dataset.panelHeading,
       detail: content.dataset.panelDetail, content, controls: tools };
   }), {
-    defaults: spectrumLayout, storageKey: "dromaios:workspace:spectrum:1",
+    defaults: spectrumLayout, storageKey: spectrumWorkspaceKey,
     onShow: id => queueMicrotask(() => refresh(id)), onStatus: message => { status.textContent = message; },
   });
   mountWorkspaceControls(document.getElementById("spectrum-layout-controls")!, workspace, status);
@@ -119,8 +135,16 @@ function mountSpectrum(root: HTMLElement): void {
     const ticks = machine.clock.ticks;
     at("machine-status").textContent = `${running ? "Running" : "Paused"} · ${ticks.toLocaleString()} T-states · Frame ${Math.floor(ticks / machine.ula.frameClocks()).toLocaleString()}`;
     at("machine-error").textContent = error ?? "";
+    const runnable = !unavailable && !running && !error;
+    const message = debuggerStatus(debug.stop, undefined, running);
+    at("debug-status").textContent = at("debug-detail").textContent = message;
+    pixels(!running && !busy && ticks ? machine : undefined, runnable);
+    button("next-irq").disabled = !runnable;
+    if (update("ula")) ula(machine);
+    points.refresh();
+    walkthrough.refresh(runnable, running, message);
     speed.refresh(busy);
-    intervals.refresh({ running, unavailable, stop: error ? "error" : "step" });
+    intervals.refresh({ running, unavailable, stop: error ? "error" : debug.stop?.kind ?? "step" });
     checkpoints.refresh(!unavailable && !running, !busy && !running);
     const last = error ? undefined : execution.records.at(-1);
     const cpu = last?.after ?? machine.cpu.snapshot();
@@ -135,17 +159,18 @@ function mountSpectrum(root: HTMLElement): void {
 
   function replace(next: typeof session) {
     execution.reset(); recent.length = 0; memory.reset(); keyboard.clear();
-    intervals.clearStep(); session = next;
+    intervals.clearStep(); session = next; debug.reset();
+    if (!session.machine.clock.ticks) walkthrough.reset();
   }
   function boot(next: RomFile | undefined) {
     replace(createSpectrumSession(next?.image ?? null));
     rom = next;
   }
   run.onclick = () => {
-    intervals.clearStep(); execution.run(); screen.focus({ preventScroll: true });
+    resume(); screen.focus({ preventScroll: true });
   };
   pause.onclick = () => execution.stop();
-  step.onclick = () => { intervals.begin("step"); execution.step(); };
+  step.onclick = () => { intervals.begin("step"); debug.run(); execution.step(); };
   reset.onclick = () => { session.reset(); replace(session); refresh(); };
   power.onclick = () => { boot(rom); refresh(); };
   window.addEventListener("blur", () => {

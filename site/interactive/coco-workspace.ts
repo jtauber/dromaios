@@ -1,5 +1,5 @@
 import type { LayoutNode, SplitItem, WorkspaceLayout } from "./workspace/layout.js";
-import { activatePanel, collapseGroup, movePanel, openPanel, panelGroup } from "./workspace/layout.js";
+import { activatePanel, collapseGroup, movePanel, openPanel, panelGroup, withTab } from "./workspace/layout.js";
 import { decodeWorkspaceState, encodeWorkspaceState } from "./workspace/state.js";
 
 const group = (...panels: string[]): LayoutNode => ({ kind: "tabs", id: `coco-${panels[0]}`, panels, active: panels[0]!, collapsed: false });
@@ -74,12 +74,4 @@ const withLog = (layout: WorkspaceLayout) => withTab(layout, "log", "code");
 
 function withNewTools(layout: WorkspaceLayout): WorkspaceLayout {
   return withLog(withTab(withTab(withTab(layout, "walkthrough", "rom"), "debugger", "execution"), "calls", "stack-s"));
-}
-
-function withTab(layout: WorkspaceLayout, panel: string, beside: string): WorkspaceLayout {
-  if (panelGroup(layout, panel)) return layout;
-  const group = panelGroup(layout, beside);
-  if (!group) return openPanel(layout, panel);
-  const added = movePanel(layout, panel, { group: group.id, side: "tab" });
-  return collapseGroup(activatePanel(added, group.active), group.id, group.collapsed);
 }

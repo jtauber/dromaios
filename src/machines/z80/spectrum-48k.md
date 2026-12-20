@@ -169,8 +169,13 @@ T-states per frame, about 50.08 frames per second at 3.5 MHz. The pulse
 lasts only the first 32 T-states. See the [48K timing reference][hardware].
 
 ```device
+source lineClocks "One PAL line in Z80 T-states" : 16 {
+  return u16(224)
+}
+
 source frameClocks "One PAL frame in Z80 T-states" : 32 {
-  return multiply(u16(224), u16(312))
+  line = source lineClocks()
+  return multiply(line, u16(312))
 }
 
 source interruptActive "INT is low for the first 32 T-states of a frame" (phase: 32): flag {
@@ -273,6 +278,7 @@ interface SpectrumUla {
   view border
   view mic
   view speaker
+  view lineClocks
   view frameClocks
   view interruptActive
   view interruptByte
@@ -340,8 +346,66 @@ power-on** starts again with zeroed RAM and the installed ROM.
 **Step** advances one instruction, interrupt entry or halted refresh period.
 The Z80 panel can show either register bank. Disassembly follows **PC**,
 with the previous three instructions above it. Select **MEM** to follow the
-address in Memory. Try `$0296` for the keyboard scan, then look at `$4100`
-and `$5800` after the calculation to find the dot and its colours.
+address in Memory. Click the circle by an instruction to break just before
+it executes. **Watch reads** in Memory catches data reads, including reads
+from ROM. It ignores instruction fetches. **Watch writes** catches RAM
+stores even when the value stays the same. Both pause after the instruction.
+Manage all three lists in **Debugger**. They survive a checkpoint restore.
+
+## Following PRINT from the keyboard to the screen
+
+Open **Walkthrough** after a fresh power-on. Choose **Run to stop** for
+the copyright screen. Save a checkpoint here, before pressing P. In
+**Walkthrough**, choose **Queue PRINT 6*7** and **Run to stop**. The five
+taps go through the same switches as the pictured keys. **Next stop**
+continues with the remaining taps. To skip ahead, select any later stop
+and run to it. These addresses assume an empty BASIC program.
+
+The ROM visits `$15D4` many times. The first and last stops check RAM
+on entry so they can tell the blank screen from the result. The second
+row of the digit 2 is `$3C` at `$4101`. The **A** test also stops before
+execution. **IN**, **Read** and **Write** show the completed transfer.
+
+| Stop | ROM PC | Test | Byte | What to look for |
+| --- | --- | --- | --- | --- |
+| Copyright screen | `$15D4` | RAM `$4101` | `$00` | Save a checkpoint here. Queue the five taps before continuing. |
+| Scan P | `$0296` | IN `$DFFE` | `$BE` | A13 selects the P half-row. P pulls D0 low. Look at the ULA matrix. |
+| Decode PRINT | `$0308` | Write `$5C08` | `$F5` | The interrupt routine puts the PRINT token into LAST_K. |
+| Collect the key | `$10B5` | Read `$5C08` | `$F5` | The editor picks up the token after the interrupt. |
+| Insert PRINT | `$0F8B` | Write `$5CCC` | `$F5` | One byte in the edit line stands for the entire keyword. |
+| Scan Symbol Shift + B | `$0296` | IN `$7FFE` | `$AD` | D1 and D4 go low together to give the multiplication sign. |
+| Finish the expression | `$0F8B` | Write `$5CCF` | `$37` | Read from $5CCC. F5 36 2A 37 means PRINT, 6, asterisk, 7. |
+| Interpret PRINT | `$007B` | Read `$5CCC` | `$F5` | After Enter the ROM reads the token again to interpret the line. |
+| First operand | `$2D82` | Read `$5CE0` | `$06` | The calculator reads the number 6. The character 6 was $36. |
+| Second operand | `$2D82` | Read `$5CE5` | `$07` | Each calculator value takes five bytes, so 7 is five bytes further on. |
+| Store the product | `$2D97` | Write `$5CE0` | `$2A` | The result replaces the first operand. Here $2A means 42. |
+| Print the first digit | `$09F4` | A | `$34` | The print routine receives the character code for 4 in A. |
+| Read the glyph | `$0BBA` | Read `$3DA1` | `$08` | XOR combines the second row of the ROM glyph with the blank bitmap byte. |
+| Draw the dot | `$0BBC` | Write `$4100` | `$08` | Bit 3 becomes 1. Inspect (4,1) to see black ink replace white paper. |
+| Set the colours | `$0C08` | Write `$5800` | `$38` | The ROM writes the same black ink and white paper back to the cell. |
+| Back to the editor | `$15D4` | RAM `$4101` | `$3C` | The second digit and the report are complete. Look for 42 and 0 OK, 0:1. |
+
+Try saving a second checkpoint at **Scan Symbol Shift + B**. In Memory
+watch writes to `$5CE0` and run. Why does the debugger stop before the
+multiplication? The ROM reuses this part of RAM as it builds the line and
+evaluates it. Four stores write zero over zero. Then `LDDR` at `$1661`
+writes 7 and `LDIR` at `$33C3` writes 6. Only the seventh store puts 42
+there. The **Store the product** stop picks it out by matching the
+instruction address and byte. Disable the general watch to try that
+shortcut from the same checkpoint.
+
+Restore the copyright checkpoint and try **Next interrupt** in **ULA**. This stops
+after the Z80 accepts INT, before the handler increments FRAMES. Compare
+the three bytes at `$5C78` with the frame count since power-on. The ROM
+counts serviced interrupts and misses pulses while it tests RAM. The
+matrix shows switches held now. The highlighted rows show which address
+lines were low on the last ULA read.
+
+For a shorter replay, restore the copyright screen, queue the keys and
+choose **Inspect pixel** while paused. Select (4,1) or use the arrows to move
+one dot at a time. **Run until this pixel changes** catches the bitmap
+store. Arm **Watch writes** for the attribute and continue. All 64 dots
+in the cell share that byte. The store leaves their colours unchanged.
 
 [interrupt]: https://skoolkit.ca/disassemblies/rom/hex/asm/0038.html
 [service]: https://oldcrap.org/wp-content/uploads/2023/04/sinclair-zx-spectrum-service-manual.pdf

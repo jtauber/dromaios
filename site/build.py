@@ -20,7 +20,7 @@ from check import check_site
 from diagrams import state_diagram
 from lessons import BASIC_LESSONS, LESSON_GROUPS
 from lesson_rendering import basic_lesson_catalogue, lesson_markdown
-from machines import ALTAIR, APPLE2, COCO, XT, MAC128K, SPECTRUM, MACHINES, mac_file_traps, mac_lab_stops, mac_toolbox_traps, media_record, rom_container_record
+from machines import ALTAIR, APPLE2, COCO, XT, MAC128K, SPECTRUM, MACHINES, mac_file_traps, mac_lab_stops, mac_toolbox_traps, media_record, rom_container_record, spectrum_lab_stops
 from apple2_rom import APPLE2_ROM, explorer_catalogue, dos_walkthroughs
 from apple2_software import MYSTERY_HOUSE, ULTIMA_IV, software_walkthroughs
 from coco_rom import coco_annotations
@@ -163,7 +163,8 @@ def build(base):
                                                       check=True, capture_output=True, text=True).stdout)
     site.render_template("spectrum-laboratory.html", f"{spectrum_lab}index.html",
                          {"spectrum_url": MACHINES[SPECTRUM], "title": "ZX Spectrum 48K laboratory",
-                          "spectrum_instructions": spectrum_instructions})
+                          "spectrum_instructions": spectrum_instructions,
+                          "spectrum_stops": spectrum_lab_stops(SPECTRUM.read_text())})
     coco_lab = machine_guide(COCO, "Motorola 6809", "CoCo",
                              "Explore the TRS-80 Color Computer's executable specification and run Color BASIC in its laboratory.")
     coco_instructions = json.loads(subprocess.run(["node", "site/coco-instructions.ts"], cwd=ROOT,

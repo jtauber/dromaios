@@ -1,7 +1,7 @@
 import type { Spectrum } from "./runtime.js";
 
 // Address lines A8–A15 select half-rows. The five switches pull D0–D4 low.
-const rows = [
+export const spectrumHalfRows = [
   ["Caps Shift", "Z", "X", "C", "V"],
   ["A", "S", "D", "F", "G"],
   ["Q", "W", "E", "R", "T"],
@@ -11,14 +11,14 @@ const rows = [
   ["Enter", "L", "K", "J", "H"],
   ["Space", "Symbol Shift", "M", "N", "B"],
 ] as const;
-export type SpectrumKey = typeof rows[number][number];
+export type SpectrumKey = typeof spectrumHalfRows[number][number];
 
 const positions = new Map<SpectrumKey, { row: number; mask: number }>();
-rows.forEach((keys, row) => keys.forEach((key, column) => positions.set(key, { row, mask: 1 << column })));
+spectrumHalfRows.forEach((keys, row) => keys.forEach((key, column) => positions.set(key, { row, mask: 1 << column })));
 
 /** Convert a set of switches to ULA half-row masks without touching the machine. */
 export function spectrumKeyRows(keys: readonly SpectrumKey[]): Uint8Array {
-  const masks = new Uint8Array(rows.length);
+  const masks = new Uint8Array(spectrumHalfRows.length);
   for (const key of keys) {
     const position = positions.get(key);
     if (!position) throw new RangeError(`Unknown Spectrum key: ${key}`);

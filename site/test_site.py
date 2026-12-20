@@ -13,7 +13,7 @@ from markdown import Markdown
 from check import check_site
 from diagrams import state_diagram
 from rendering import CHAPTERS, REPOSITORY, ChapterRendering, chapter_link, github_slug
-from machines import ALTAIR, APPLE2, COCO, MAC128K, SPECTRUM, MACHINES, mac_file_traps, mac_lab_stops, mac_toolbox_traps, media_record, rom_container_record
+from machines import ALTAIR, APPLE2, COCO, MAC128K, SPECTRUM, MACHINES, mac_file_traps, mac_lab_stops, mac_toolbox_traps, media_record, rom_container_record, spectrum_lab_stops
 from lessons import BASIC_LESSONS
 from lesson_rendering import basic_lesson_catalogue, lesson_markdown
 from apple2_rom import APPLE2_ROM, rom_annotations, explorer_catalogue, dos_walkthroughs
@@ -531,6 +531,18 @@ class PublishingTests(unittest.TestCase):
         self.assertEqual(chapter_link("coco.md#using-the-laboratory", COCO, "/demo/"),
                          f"/demo/{MACHINES[COCO]}#using-the-laboratory")
         self.assertIn("5375b1caef9df815b781d9cd6df81ecdaddd2642b06a01adac521e40f1329751", output)
+
+    def test_spectrum_stops_distinguish_port_memory_and_register_values(self):
+        source = SPECTRUM.read_text()
+        stops = spectrum_lab_stops(source)
+        self.assertEqual([(stop["pc"], stop["kind"], stop.get("address"), stop.get("value"))
+                          for stop in stops if stop["kind"] in ("in", "a")],
+                         [(0x0296, "in", 0xDFFE, 0xBE), (0x0296, "in", 0x7FFE, 0xAD), (0x09F4, "a", None, 0x34)])
+        self.assertEqual([stop["address"] for stop in stops if stop["kind"] == "write"][-2:], [0x4100, 0x5800])
+        for old, new in [("IN `$DFFE`", "IN `$DFFF`"), ("Write `$5800`", "Write `$3800`"),
+                         ("Read `$5C08`", "Read"), ("| Scan P |", "| Decode PRINT |"), ("| A | `$34`", "| A | —")]:
+            with self.assertRaises(ValueError):
+                spectrum_lab_stops(source.replace(old, new))
 
     def test_spectrum_guide_preserves_board_and_ula_definitions(self):
         source = SPECTRUM.read_text()
