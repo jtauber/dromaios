@@ -52,22 +52,30 @@ for (const { prefix, index } of indexes) {
     }
   });
 
-  test(`Z80 ${index.toUpperCase()} memory ALU and INC/DEC share byte semantics without changing the pointer`, () => {
+  test(`Z80 ${index.toUpperCase()} ALU and INC/DEC select a register half or displaced memory`, () => {
     const ram = new ObservedRam();
     for (let value = 0; value < 256; value++) for (const carry of [false, true]) {
       const before = initialState({ a: (value * 73 + 7) % 256, [index]: 0x80, flags: { ...flagPattern(value % 32), c: carry } });
+      const high = { ...before, [index]: value * 256 + 0x35 };
+      const low = { ...before, [index]: 0x8600 + value };
       ram.write(0, value);
       for (const { name, opcodes } of aluForms) {
-        checkPrefixedStep(ram, before, [prefix, opcodes[6]!, 0x80], expectedAlu(name, before.a, value, carry), [readAccess(0, value)]);
+        const expected = expectedAlu(name, before.a, value, carry);
+        checkPrefixedStep(ram, high, [prefix, opcodes[4]!], expected);
+        checkPrefixedStep(ram, low, [prefix, opcodes[5]!], expected);
+        checkPrefixedStep(ram, before, [prefix, opcodes[6]!, 0x80], expected, [readAccess(0, value)]);
       }
-      for (const [opcode, delta] of [[0x34, 1], [0x35, -1]] as const) {
+      for (const [h, l, opcode, delta] of [[0x24, 0x2c, 0x34, 1], [0x25, 0x2d, 0x35, -1]] as const) {
         ram.write(0, value);
         const result = (value + delta + 256) % 256;
         const signed = (value < 128 ? value : value - 256) + delta;
-        checkPrefixedStep(ram, before, [prefix, opcode, 0x80], { flags: {
+        const flags = {
           s: result >= 128, z: result === 0, h: value % 16 + delta < 0 || value % 16 + delta > 15,
           pv: signed < -128 || signed > 127, n: delta < 0, c: carry,
-        } }, [readAccess(0, value), writeAccess(0, result)]);
+        };
+        checkPrefixedStep(ram, high, [prefix, h], { flags, [index]: result * 256 + 0x35 });
+        checkPrefixedStep(ram, low, [prefix, l], { flags, [index]: 0x8600 + result });
+        checkPrefixedStep(ram, before, [prefix, opcode, 0x80], { flags }, [readAccess(0, value), writeAccess(0, result)]);
       }
     }
   });

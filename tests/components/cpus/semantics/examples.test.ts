@@ -311,7 +311,7 @@ test("the review artifact is reproducible from the inert definitions and their a
   assert.equal(readFileSync("docs/cpus/semantic-examples.md", "utf8"), document);
   assert.equal(JSON.stringify(instructionDefinitions), before);
   assert.equal(describeInstructions(instructionDefinitions), document);
-  assert.equal(instructionDefinitions.length, 10174);
+  assert.equal(instructionDefinitions.length, 10214);
 });
 
 test("8080 ALU explanations expose carry-before-A capture, parity, auxiliary carry, and flags before writeback", () => {
@@ -342,10 +342,14 @@ test("Z80 ALU explanations expose overflow versus parity, borrow half-carry, and
   assert.match(sbc, /H := halfBorrow4\(left, right, carry\)/);
   assert.match(sbc, /N := 1:flag/);
   const cp = description("z80", "CP (IX+d)");
-  assert.match(cp, /address:u16/); assert.match(cp, /right:u8 := read memory\[address\]/);
+  assert.match(cp, /right:u8 := source "byte at IX plus displacement"/);
+  assert.match(cp, /byte:u8 := read memory\[address\]\s+yield byte/);
   assert.ok(cp.indexOf("fetch byte") < cp.indexOf("read IX"));
   assert.ok(cp.indexOf("read IX") < cp.indexOf("read memory"));
   assert.doesNotMatch(cp, /:= read C|write A/);
+  const half = description("z80", "CP IXH");
+  assert.match(half, /word:u16 := read IX\s+yield highByte\(word\)/);
+  assert.doesNotMatch(half, /fetch byte|read memory|write A/);
   for (const mnemonic of ["AND", "XOR", "OR"]) {
     const text = description("z80", `${mnemonic} B`);
     assert.match(text, /PV := evenParity8\(result\)/);

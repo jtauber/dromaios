@@ -193,7 +193,7 @@ test("Z80 interrupt mode 0 runs all supported forms through the same decoder usi
       ...indexOpcodes.map(opcode => [prefix, opcode]), ...cbRows.map(row => [prefix, 0xcb, 0, row.base + 6]),
     ]),
   ];
-  assert.equal(encodings.length, 698 + 52);
+  assert.equal(encodings.length, 698 + 92);
   for (const encoding of encodings) {
     const ram = new ObservedRam();
     const state = initialState({ im: 0, iff1: true, iff2: true });

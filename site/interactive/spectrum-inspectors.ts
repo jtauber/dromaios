@@ -160,7 +160,7 @@ export function createSpectrumWalkthrough(root: HTMLElement, debug: SpectrumDebu
     else if (running) status.textContent = debug.target === selected() ? `Running to ${selected().label}…` : "";
     else if (debug.stop && debug.target === selected()) status.textContent = message;
     else if (keyboard.pending) status.textContent = "Input queued. Run to the selected stop.";
-    else status.textContent = machine.clock.ticks ? "For SAVE, record on a blank tape. For LOAD, mount or rewind a TAP." : "Load the ROM and run to the copyright screen.";
+    else status.textContent = machine.clock.ticks ? "For SAVE, record on a blank tape. For LOAD, mount or rewind a TAP or TZX." : "Load the ROM and run to the copyright screen.";
   }
   return { refresh, reset: () => show(0) };
 }

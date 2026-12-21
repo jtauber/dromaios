@@ -884528,6 +884528,60 @@ write IX:u16 := addWrap(original, 0001:u16)
 
 Flags preserved throughout: S, Z, H, PV, N, C.
 
+### z80 INC IXH
+
+In `00 10r 10d`, r selects the high or low byte and d selects INC or DEC. Write the result back to that half only. The displaced forms change memory and leave the whole index register alone. Both preserve carry.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+original:u8 := source "high byte of IX" {
+  word:u16 := read IX
+  yield highByte(word)
+}
+result := addWrap(original, 01:u8)
+flags "Z80 INC, preserving C" simultaneously {
+  S := topBit(result)
+  Z := isZero(result)
+  H := halfCarry4(original, 01:u8)
+  PV := addOverflow(original, 01:u8)
+  N := 0:flag
+} // Preserve unlisted flags.
+perform "replace the high byte of IX" {
+  byte:u8 := result
+  word:u16 := read IX
+  write IX:u16 := concatHighLow(byte, lowByte(word))
+}
+```
+
+Flags preserved throughout: C.
+
+### z80 DEC IXH
+
+In `00 10r 10d`, r selects the high or low byte and d selects INC or DEC. Write the result back to that half only. The displaced forms change memory and leave the whole index register alone. Both preserve carry.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+original:u8 := source "high byte of IX" {
+  word:u16 := read IX
+  yield highByte(word)
+}
+result := subtract(original, 01:u8)
+flags "Z80 DEC, preserving C" simultaneously {
+  S := topBit(result)
+  Z := isZero(result)
+  H := halfBorrow4(original, 01:u8)
+  PV := subtractOverflow(original, 01:u8)
+  N := 1:flag
+} // Preserve unlisted flags.
+perform "replace the high byte of IX" {
+  byte:u8 := result
+  word:u16 := read IX
+  write IX:u16 := concatHighLow(byte, lowByte(word))
+}
+```
+
+Flags preserved throughout: C.
+
 ### z80 LD IXH,n
 
 In `00 10d 110`, bit d selects the high or low byte of IX or IY. The next byte supplies the new value. The other half stays unchanged.
@@ -884598,6 +884652,60 @@ write IX:u16 := subtract(original, 0001:u16)
 
 Flags preserved throughout: S, Z, H, PV, N, C.
 
+### z80 INC IXL
+
+In `00 10r 10d`, r selects the high or low byte and d selects INC or DEC. Write the result back to that half only. The displaced forms change memory and leave the whole index register alone. Both preserve carry.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+original:u8 := source "low byte of IX" {
+  word:u16 := read IX
+  yield lowByte(word)
+}
+result := addWrap(original, 01:u8)
+flags "Z80 INC, preserving C" simultaneously {
+  S := topBit(result)
+  Z := isZero(result)
+  H := halfCarry4(original, 01:u8)
+  PV := addOverflow(original, 01:u8)
+  N := 0:flag
+} // Preserve unlisted flags.
+perform "replace the low byte of IX" {
+  byte:u8 := result
+  word:u16 := read IX
+  write IX:u16 := concatHighLow(highByte(word), byte)
+}
+```
+
+Flags preserved throughout: C.
+
+### z80 DEC IXL
+
+In `00 10r 10d`, r selects the high or low byte and d selects INC or DEC. Write the result back to that half only. The displaced forms change memory and leave the whole index register alone. Both preserve carry.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+original:u8 := source "low byte of IX" {
+  word:u16 := read IX
+  yield lowByte(word)
+}
+result := subtract(original, 01:u8)
+flags "Z80 DEC, preserving C" simultaneously {
+  S := topBit(result)
+  Z := isZero(result)
+  H := halfBorrow4(original, 01:u8)
+  PV := subtractOverflow(original, 01:u8)
+  N := 1:flag
+} // Preserve unlisted flags.
+perform "replace the low byte of IX" {
+  byte:u8 := result
+  word:u16 := read IX
+  write IX:u16 := concatHighLow(highByte(word), byte)
+}
+```
+
+Flags preserved throughout: C.
+
 ### z80 LD IXL,n
 
 In `00 10d 110`, bit d selects the high or low byte of IX or IY. The next byte supplies the new value. The other half stays unchanged.
@@ -884620,7 +884728,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 
 ### z80 INC (IX+d)
 
-INC/DEC use the same flag and write ordering as their (HL) forms. The eight accumulator operations (`10 ooo 110`) read the indexed byte before applying their existing arithmetic or logical action; CP retains A. A failed memory read prevents all subsequent register and flag effects.
+In `00 10r 10d`, r selects the high or low byte and d selects INC or DEC. Write the result back to that half only. The displaced forms change memory and leave the whole index register alone. Both preserve carry.
 
 ```text
 instruction timing: 0017:u16 CPU clocks
@@ -884648,7 +884756,7 @@ Flags preserved throughout: C.
 
 ### z80 DEC (IX+d)
 
-INC/DEC use the same flag and write ordering as their (HL) forms. The eight accumulator operations (`10 ooo 110`) read the indexed byte before applying their existing arithmetic or logical action; CP retains A. A failed memory read prevents all subsequent register and flag effects.
+In `00 10r 10d`, r selects the high or low byte and d selects INC or DEC. Write the result back to that half only. The displaced forms change memory and leave the whole index register alone. Both preserve carry.
 
 ```text
 instruction timing: 0017:u16 CPU clocks
@@ -885334,18 +885442,16 @@ write A:u8 := byte
 
 Flags preserved throughout: S, Z, H, PV, N, C.
 
-### z80 ADD A,(IX+d)
+### z80 ADD A,IXH
 
-INC/DEC use the same flag and write ordering as their (HL) forms. The eight accumulator operations (`10 ooo 110`) read the indexed byte before applying their existing arithmetic or logical action; CP retains A. A failed memory read prevents all subsequent register and flag effects.
+In `10 ooo sss`, ooo chooses the same operation as on the base page. The undocumented selectors `100` and `101` supply the high or low byte directly. *Elite* uses `DD BC` at `$5DB0` to compare A with IXH. Both registers survive the comparison. Selector `110` fetches a displacement and reads memory, adding eleven T-states to the two opcode fetches.
 
 ```text
-instruction timing: 0013:u16 CPU clocks
-address:u16 := source "IX plus fetched signed displacement" {
-  displacement:u8 := fetch byte
-  base:u16 := read IX
-  yield addWrap(base, signExtend16(displacement))
+instruction timing: 0008:u16 CPU clocks
+right:u8 := source "high byte of IX" {
+  word:u16 := read IX
+  yield highByte(word)
 }
-right:u8 := read memory[address]
 perform "ADD with a captured byte" {
   right:u8 := right
   left:u8 := read A
@@ -885364,18 +885470,78 @@ perform "ADD with a captured byte" {
 
 Flags preserved throughout: none.
 
-### z80 ADC A,(IX+d)
+### z80 ADD A,IXL
 
-INC/DEC use the same flag and write ordering as their (HL) forms. The eight accumulator operations (`10 ooo 110`) read the indexed byte before applying their existing arithmetic or logical action; CP retains A. A failed memory read prevents all subsequent register and flag effects.
+In `10 ooo sss`, ooo chooses the same operation as on the base page. The undocumented selectors `100` and `101` supply the high or low byte directly. *Elite* uses `DD BC` at `$5DB0` to compare A with IXH. Both registers survive the comparison. Selector `110` fetches a displacement and reads memory, adding eleven T-states to the two opcode fetches.
 
 ```text
-instruction timing: 0013:u16 CPU clocks
-address:u16 := source "IX plus fetched signed displacement" {
-  displacement:u8 := fetch byte
-  base:u16 := read IX
-  yield addWrap(base, signExtend16(displacement))
+instruction timing: 0008:u16 CPU clocks
+right:u8 := source "low byte of IX" {
+  word:u16 := read IX
+  yield lowByte(word)
 }
-right:u8 := read memory[address]
+perform "ADD with a captured byte" {
+  right:u8 := right
+  left:u8 := read A
+  result := addWrap(left, right)
+  flags "Z80 byte result flags" simultaneously {
+    S := topBit(result)
+    Z := isZero(result)
+    H := halfCarry4(left, right)
+    PV := addOverflow(left, right)
+    N := 0:flag
+    C := carry(left, right)
+  } // Preserve unlisted flags.
+  write A:u8 := result
+}
+```
+
+Flags preserved throughout: none.
+
+### z80 ADD A,(IX+d)
+
+In `10 ooo sss`, ooo chooses the same operation as on the base page. The undocumented selectors `100` and `101` supply the high or low byte directly. *Elite* uses `DD BC` at `$5DB0` to compare A with IXH. Both registers survive the comparison. Selector `110` fetches a displacement and reads memory, adding eleven T-states to the two opcode fetches.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+right:u8 := source "byte at IX plus displacement" {
+  additional instruction timing: 000B:u16 CPU clocks
+  address:u16 := source "IX plus fetched signed displacement" {
+    displacement:u8 := fetch byte
+    base:u16 := read IX
+    yield addWrap(base, signExtend16(displacement))
+  }
+  byte:u8 := read memory[address]
+  yield byte
+}
+perform "ADD with a captured byte" {
+  right:u8 := right
+  left:u8 := read A
+  result := addWrap(left, right)
+  flags "Z80 byte result flags" simultaneously {
+    S := topBit(result)
+    Z := isZero(result)
+    H := halfCarry4(left, right)
+    PV := addOverflow(left, right)
+    N := 0:flag
+    C := carry(left, right)
+  } // Preserve unlisted flags.
+  write A:u8 := result
+}
+```
+
+Flags preserved throughout: none.
+
+### z80 ADC A,IXH
+
+In `10 ooo sss`, ooo chooses the same operation as on the base page. The undocumented selectors `100` and `101` supply the high or low byte directly. *Elite* uses `DD BC` at `$5DB0` to compare A with IXH. Both registers survive the comparison. Selector `110` fetches a displacement and reads memory, adding eleven T-states to the two opcode fetches.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+right:u8 := source "high byte of IX" {
+  word:u16 := read IX
+  yield highByte(word)
+}
 perform "ADC with a captured byte" {
   right:u8 := right
   carry:flag := read C
@@ -885395,18 +885561,80 @@ perform "ADC with a captured byte" {
 
 Flags preserved throughout: none.
 
-### z80 SUB (IX+d)
+### z80 ADC A,IXL
 
-INC/DEC use the same flag and write ordering as their (HL) forms. The eight accumulator operations (`10 ooo 110`) read the indexed byte before applying their existing arithmetic or logical action; CP retains A. A failed memory read prevents all subsequent register and flag effects.
+In `10 ooo sss`, ooo chooses the same operation as on the base page. The undocumented selectors `100` and `101` supply the high or low byte directly. *Elite* uses `DD BC` at `$5DB0` to compare A with IXH. Both registers survive the comparison. Selector `110` fetches a displacement and reads memory, adding eleven T-states to the two opcode fetches.
 
 ```text
-instruction timing: 0013:u16 CPU clocks
-address:u16 := source "IX plus fetched signed displacement" {
-  displacement:u8 := fetch byte
-  base:u16 := read IX
-  yield addWrap(base, signExtend16(displacement))
+instruction timing: 0008:u16 CPU clocks
+right:u8 := source "low byte of IX" {
+  word:u16 := read IX
+  yield lowByte(word)
 }
-right:u8 := read memory[address]
+perform "ADC with a captured byte" {
+  right:u8 := right
+  carry:flag := read C
+  left:u8 := read A
+  result := addWrap(left, right, carry)
+  flags "Z80 byte result flags" simultaneously {
+    S := topBit(result)
+    Z := isZero(result)
+    H := halfCarry4(left, right, carry)
+    PV := addOverflow(left, right, carry)
+    N := 0:flag
+    C := carry(left, right, carry)
+  } // Preserve unlisted flags.
+  write A:u8 := result
+}
+```
+
+Flags preserved throughout: none.
+
+### z80 ADC A,(IX+d)
+
+In `10 ooo sss`, ooo chooses the same operation as on the base page. The undocumented selectors `100` and `101` supply the high or low byte directly. *Elite* uses `DD BC` at `$5DB0` to compare A with IXH. Both registers survive the comparison. Selector `110` fetches a displacement and reads memory, adding eleven T-states to the two opcode fetches.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+right:u8 := source "byte at IX plus displacement" {
+  additional instruction timing: 000B:u16 CPU clocks
+  address:u16 := source "IX plus fetched signed displacement" {
+    displacement:u8 := fetch byte
+    base:u16 := read IX
+    yield addWrap(base, signExtend16(displacement))
+  }
+  byte:u8 := read memory[address]
+  yield byte
+}
+perform "ADC with a captured byte" {
+  right:u8 := right
+  carry:flag := read C
+  left:u8 := read A
+  result := addWrap(left, right, carry)
+  flags "Z80 byte result flags" simultaneously {
+    S := topBit(result)
+    Z := isZero(result)
+    H := halfCarry4(left, right, carry)
+    PV := addOverflow(left, right, carry)
+    N := 0:flag
+    C := carry(left, right, carry)
+  } // Preserve unlisted flags.
+  write A:u8 := result
+}
+```
+
+Flags preserved throughout: none.
+
+### z80 SUB IXH
+
+In `10 ooo sss`, ooo chooses the same operation as on the base page. The undocumented selectors `100` and `101` supply the high or low byte directly. *Elite* uses `DD BC` at `$5DB0` to compare A with IXH. Both registers survive the comparison. Selector `110` fetches a displacement and reads memory, adding eleven T-states to the two opcode fetches.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+right:u8 := source "high byte of IX" {
+  word:u16 := read IX
+  yield highByte(word)
+}
 perform "SUB with a captured byte" {
   right:u8 := right
   left:u8 := read A
@@ -885425,18 +885653,78 @@ perform "SUB with a captured byte" {
 
 Flags preserved throughout: none.
 
-### z80 SBC A,(IX+d)
+### z80 SUB IXL
 
-INC/DEC use the same flag and write ordering as their (HL) forms. The eight accumulator operations (`10 ooo 110`) read the indexed byte before applying their existing arithmetic or logical action; CP retains A. A failed memory read prevents all subsequent register and flag effects.
+In `10 ooo sss`, ooo chooses the same operation as on the base page. The undocumented selectors `100` and `101` supply the high or low byte directly. *Elite* uses `DD BC` at `$5DB0` to compare A with IXH. Both registers survive the comparison. Selector `110` fetches a displacement and reads memory, adding eleven T-states to the two opcode fetches.
 
 ```text
-instruction timing: 0013:u16 CPU clocks
-address:u16 := source "IX plus fetched signed displacement" {
-  displacement:u8 := fetch byte
-  base:u16 := read IX
-  yield addWrap(base, signExtend16(displacement))
+instruction timing: 0008:u16 CPU clocks
+right:u8 := source "low byte of IX" {
+  word:u16 := read IX
+  yield lowByte(word)
 }
-right:u8 := read memory[address]
+perform "SUB with a captured byte" {
+  right:u8 := right
+  left:u8 := read A
+  result := subtract(left, right)
+  flags "Z80 byte result flags" simultaneously {
+    S := topBit(result)
+    Z := isZero(result)
+    H := halfBorrow4(left, right)
+    PV := subtractOverflow(left, right)
+    N := 1:flag
+    C := borrow(left, right)
+  } // Preserve unlisted flags.
+  write A:u8 := result
+}
+```
+
+Flags preserved throughout: none.
+
+### z80 SUB (IX+d)
+
+In `10 ooo sss`, ooo chooses the same operation as on the base page. The undocumented selectors `100` and `101` supply the high or low byte directly. *Elite* uses `DD BC` at `$5DB0` to compare A with IXH. Both registers survive the comparison. Selector `110` fetches a displacement and reads memory, adding eleven T-states to the two opcode fetches.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+right:u8 := source "byte at IX plus displacement" {
+  additional instruction timing: 000B:u16 CPU clocks
+  address:u16 := source "IX plus fetched signed displacement" {
+    displacement:u8 := fetch byte
+    base:u16 := read IX
+    yield addWrap(base, signExtend16(displacement))
+  }
+  byte:u8 := read memory[address]
+  yield byte
+}
+perform "SUB with a captured byte" {
+  right:u8 := right
+  left:u8 := read A
+  result := subtract(left, right)
+  flags "Z80 byte result flags" simultaneously {
+    S := topBit(result)
+    Z := isZero(result)
+    H := halfBorrow4(left, right)
+    PV := subtractOverflow(left, right)
+    N := 1:flag
+    C := borrow(left, right)
+  } // Preserve unlisted flags.
+  write A:u8 := result
+}
+```
+
+Flags preserved throughout: none.
+
+### z80 SBC A,IXH
+
+In `10 ooo sss`, ooo chooses the same operation as on the base page. The undocumented selectors `100` and `101` supply the high or low byte directly. *Elite* uses `DD BC` at `$5DB0` to compare A with IXH. Both registers survive the comparison. Selector `110` fetches a displacement and reads memory, adding eleven T-states to the two opcode fetches.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+right:u8 := source "high byte of IX" {
+  word:u16 := read IX
+  yield highByte(word)
+}
 perform "SBC with a captured byte" {
   right:u8 := right
   carry:flag := read C
@@ -885456,18 +885744,80 @@ perform "SBC with a captured byte" {
 
 Flags preserved throughout: none.
 
-### z80 AND (IX+d)
+### z80 SBC A,IXL
 
-INC/DEC use the same flag and write ordering as their (HL) forms. The eight accumulator operations (`10 ooo 110`) read the indexed byte before applying their existing arithmetic or logical action; CP retains A. A failed memory read prevents all subsequent register and flag effects.
+In `10 ooo sss`, ooo chooses the same operation as on the base page. The undocumented selectors `100` and `101` supply the high or low byte directly. *Elite* uses `DD BC` at `$5DB0` to compare A with IXH. Both registers survive the comparison. Selector `110` fetches a displacement and reads memory, adding eleven T-states to the two opcode fetches.
 
 ```text
-instruction timing: 0013:u16 CPU clocks
-address:u16 := source "IX plus fetched signed displacement" {
-  displacement:u8 := fetch byte
-  base:u16 := read IX
-  yield addWrap(base, signExtend16(displacement))
+instruction timing: 0008:u16 CPU clocks
+right:u8 := source "low byte of IX" {
+  word:u16 := read IX
+  yield lowByte(word)
 }
-right:u8 := read memory[address]
+perform "SBC with a captured byte" {
+  right:u8 := right
+  carry:flag := read C
+  left:u8 := read A
+  result := subtract(left, right, carry)
+  flags "Z80 byte result flags" simultaneously {
+    S := topBit(result)
+    Z := isZero(result)
+    H := halfBorrow4(left, right, carry)
+    PV := subtractOverflow(left, right, carry)
+    N := 1:flag
+    C := borrow(left, right, carry)
+  } // Preserve unlisted flags.
+  write A:u8 := result
+}
+```
+
+Flags preserved throughout: none.
+
+### z80 SBC A,(IX+d)
+
+In `10 ooo sss`, ooo chooses the same operation as on the base page. The undocumented selectors `100` and `101` supply the high or low byte directly. *Elite* uses `DD BC` at `$5DB0` to compare A with IXH. Both registers survive the comparison. Selector `110` fetches a displacement and reads memory, adding eleven T-states to the two opcode fetches.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+right:u8 := source "byte at IX plus displacement" {
+  additional instruction timing: 000B:u16 CPU clocks
+  address:u16 := source "IX plus fetched signed displacement" {
+    displacement:u8 := fetch byte
+    base:u16 := read IX
+    yield addWrap(base, signExtend16(displacement))
+  }
+  byte:u8 := read memory[address]
+  yield byte
+}
+perform "SBC with a captured byte" {
+  right:u8 := right
+  carry:flag := read C
+  left:u8 := read A
+  result := subtract(left, right, carry)
+  flags "Z80 byte result flags" simultaneously {
+    S := topBit(result)
+    Z := isZero(result)
+    H := halfBorrow4(left, right, carry)
+    PV := subtractOverflow(left, right, carry)
+    N := 1:flag
+    C := borrow(left, right, carry)
+  } // Preserve unlisted flags.
+  write A:u8 := result
+}
+```
+
+Flags preserved throughout: none.
+
+### z80 AND IXH
+
+In `10 ooo sss`, ooo chooses the same operation as on the base page. The undocumented selectors `100` and `101` supply the high or low byte directly. *Elite* uses `DD BC` at `$5DB0` to compare A with IXH. Both registers survive the comparison. Selector `110` fetches a displacement and reads memory, adding eleven T-states to the two opcode fetches.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+right:u8 := source "high byte of IX" {
+  word:u16 := read IX
+  yield highByte(word)
+}
 perform "AND with a captured byte" {
   right:u8 := right
   left:u8 := read A
@@ -885486,18 +885836,78 @@ perform "AND with a captured byte" {
 
 Flags preserved throughout: none.
 
-### z80 XOR (IX+d)
+### z80 AND IXL
 
-INC/DEC use the same flag and write ordering as their (HL) forms. The eight accumulator operations (`10 ooo 110`) read the indexed byte before applying their existing arithmetic or logical action; CP retains A. A failed memory read prevents all subsequent register and flag effects.
+In `10 ooo sss`, ooo chooses the same operation as on the base page. The undocumented selectors `100` and `101` supply the high or low byte directly. *Elite* uses `DD BC` at `$5DB0` to compare A with IXH. Both registers survive the comparison. Selector `110` fetches a displacement and reads memory, adding eleven T-states to the two opcode fetches.
 
 ```text
-instruction timing: 0013:u16 CPU clocks
-address:u16 := source "IX plus fetched signed displacement" {
-  displacement:u8 := fetch byte
-  base:u16 := read IX
-  yield addWrap(base, signExtend16(displacement))
+instruction timing: 0008:u16 CPU clocks
+right:u8 := source "low byte of IX" {
+  word:u16 := read IX
+  yield lowByte(word)
 }
-right:u8 := read memory[address]
+perform "AND with a captured byte" {
+  right:u8 := right
+  left:u8 := read A
+  result := bitAnd(left, right)
+  flags "Z80 byte result flags" simultaneously {
+    S := topBit(result)
+    Z := isZero(result)
+    H := 1:flag
+    PV := evenParity8(result)
+    N := 0:flag
+    C := 0:flag
+  } // Preserve unlisted flags.
+  write A:u8 := result
+}
+```
+
+Flags preserved throughout: none.
+
+### z80 AND (IX+d)
+
+In `10 ooo sss`, ooo chooses the same operation as on the base page. The undocumented selectors `100` and `101` supply the high or low byte directly. *Elite* uses `DD BC` at `$5DB0` to compare A with IXH. Both registers survive the comparison. Selector `110` fetches a displacement and reads memory, adding eleven T-states to the two opcode fetches.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+right:u8 := source "byte at IX plus displacement" {
+  additional instruction timing: 000B:u16 CPU clocks
+  address:u16 := source "IX plus fetched signed displacement" {
+    displacement:u8 := fetch byte
+    base:u16 := read IX
+    yield addWrap(base, signExtend16(displacement))
+  }
+  byte:u8 := read memory[address]
+  yield byte
+}
+perform "AND with a captured byte" {
+  right:u8 := right
+  left:u8 := read A
+  result := bitAnd(left, right)
+  flags "Z80 byte result flags" simultaneously {
+    S := topBit(result)
+    Z := isZero(result)
+    H := 1:flag
+    PV := evenParity8(result)
+    N := 0:flag
+    C := 0:flag
+  } // Preserve unlisted flags.
+  write A:u8 := result
+}
+```
+
+Flags preserved throughout: none.
+
+### z80 XOR IXH
+
+In `10 ooo sss`, ooo chooses the same operation as on the base page. The undocumented selectors `100` and `101` supply the high or low byte directly. *Elite* uses `DD BC` at `$5DB0` to compare A with IXH. Both registers survive the comparison. Selector `110` fetches a displacement and reads memory, adding eleven T-states to the two opcode fetches.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+right:u8 := source "high byte of IX" {
+  word:u16 := read IX
+  yield highByte(word)
+}
 perform "XOR with a captured byte" {
   right:u8 := right
   left:u8 := read A
@@ -885516,18 +885926,78 @@ perform "XOR with a captured byte" {
 
 Flags preserved throughout: none.
 
-### z80 OR (IX+d)
+### z80 XOR IXL
 
-INC/DEC use the same flag and write ordering as their (HL) forms. The eight accumulator operations (`10 ooo 110`) read the indexed byte before applying their existing arithmetic or logical action; CP retains A. A failed memory read prevents all subsequent register and flag effects.
+In `10 ooo sss`, ooo chooses the same operation as on the base page. The undocumented selectors `100` and `101` supply the high or low byte directly. *Elite* uses `DD BC` at `$5DB0` to compare A with IXH. Both registers survive the comparison. Selector `110` fetches a displacement and reads memory, adding eleven T-states to the two opcode fetches.
 
 ```text
-instruction timing: 0013:u16 CPU clocks
-address:u16 := source "IX plus fetched signed displacement" {
-  displacement:u8 := fetch byte
-  base:u16 := read IX
-  yield addWrap(base, signExtend16(displacement))
+instruction timing: 0008:u16 CPU clocks
+right:u8 := source "low byte of IX" {
+  word:u16 := read IX
+  yield lowByte(word)
 }
-right:u8 := read memory[address]
+perform "XOR with a captured byte" {
+  right:u8 := right
+  left:u8 := read A
+  result := bitXor(left, right)
+  flags "Z80 byte result flags" simultaneously {
+    S := topBit(result)
+    Z := isZero(result)
+    H := 0:flag
+    PV := evenParity8(result)
+    N := 0:flag
+    C := 0:flag
+  } // Preserve unlisted flags.
+  write A:u8 := result
+}
+```
+
+Flags preserved throughout: none.
+
+### z80 XOR (IX+d)
+
+In `10 ooo sss`, ooo chooses the same operation as on the base page. The undocumented selectors `100` and `101` supply the high or low byte directly. *Elite* uses `DD BC` at `$5DB0` to compare A with IXH. Both registers survive the comparison. Selector `110` fetches a displacement and reads memory, adding eleven T-states to the two opcode fetches.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+right:u8 := source "byte at IX plus displacement" {
+  additional instruction timing: 000B:u16 CPU clocks
+  address:u16 := source "IX plus fetched signed displacement" {
+    displacement:u8 := fetch byte
+    base:u16 := read IX
+    yield addWrap(base, signExtend16(displacement))
+  }
+  byte:u8 := read memory[address]
+  yield byte
+}
+perform "XOR with a captured byte" {
+  right:u8 := right
+  left:u8 := read A
+  result := bitXor(left, right)
+  flags "Z80 byte result flags" simultaneously {
+    S := topBit(result)
+    Z := isZero(result)
+    H := 0:flag
+    PV := evenParity8(result)
+    N := 0:flag
+    C := 0:flag
+  } // Preserve unlisted flags.
+  write A:u8 := result
+}
+```
+
+Flags preserved throughout: none.
+
+### z80 OR IXH
+
+In `10 ooo sss`, ooo chooses the same operation as on the base page. The undocumented selectors `100` and `101` supply the high or low byte directly. *Elite* uses `DD BC` at `$5DB0` to compare A with IXH. Both registers survive the comparison. Selector `110` fetches a displacement and reads memory, adding eleven T-states to the two opcode fetches.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+right:u8 := source "high byte of IX" {
+  word:u16 := read IX
+  yield highByte(word)
+}
 perform "OR with a captured byte" {
   right:u8 := right
   left:u8 := read A
@@ -885546,18 +886016,138 @@ perform "OR with a captured byte" {
 
 Flags preserved throughout: none.
 
-### z80 CP (IX+d)
+### z80 OR IXL
 
-INC/DEC use the same flag and write ordering as their (HL) forms. The eight accumulator operations (`10 ooo 110`) read the indexed byte before applying their existing arithmetic or logical action; CP retains A. A failed memory read prevents all subsequent register and flag effects.
+In `10 ooo sss`, ooo chooses the same operation as on the base page. The undocumented selectors `100` and `101` supply the high or low byte directly. *Elite* uses `DD BC` at `$5DB0` to compare A with IXH. Both registers survive the comparison. Selector `110` fetches a displacement and reads memory, adding eleven T-states to the two opcode fetches.
 
 ```text
-instruction timing: 0013:u16 CPU clocks
-address:u16 := source "IX plus fetched signed displacement" {
-  displacement:u8 := fetch byte
-  base:u16 := read IX
-  yield addWrap(base, signExtend16(displacement))
+instruction timing: 0008:u16 CPU clocks
+right:u8 := source "low byte of IX" {
+  word:u16 := read IX
+  yield lowByte(word)
 }
-right:u8 := read memory[address]
+perform "OR with a captured byte" {
+  right:u8 := right
+  left:u8 := read A
+  result := bitOr(left, right)
+  flags "Z80 byte result flags" simultaneously {
+    S := topBit(result)
+    Z := isZero(result)
+    H := 0:flag
+    PV := evenParity8(result)
+    N := 0:flag
+    C := 0:flag
+  } // Preserve unlisted flags.
+  write A:u8 := result
+}
+```
+
+Flags preserved throughout: none.
+
+### z80 OR (IX+d)
+
+In `10 ooo sss`, ooo chooses the same operation as on the base page. The undocumented selectors `100` and `101` supply the high or low byte directly. *Elite* uses `DD BC` at `$5DB0` to compare A with IXH. Both registers survive the comparison. Selector `110` fetches a displacement and reads memory, adding eleven T-states to the two opcode fetches.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+right:u8 := source "byte at IX plus displacement" {
+  additional instruction timing: 000B:u16 CPU clocks
+  address:u16 := source "IX plus fetched signed displacement" {
+    displacement:u8 := fetch byte
+    base:u16 := read IX
+    yield addWrap(base, signExtend16(displacement))
+  }
+  byte:u8 := read memory[address]
+  yield byte
+}
+perform "OR with a captured byte" {
+  right:u8 := right
+  left:u8 := read A
+  result := bitOr(left, right)
+  flags "Z80 byte result flags" simultaneously {
+    S := topBit(result)
+    Z := isZero(result)
+    H := 0:flag
+    PV := evenParity8(result)
+    N := 0:flag
+    C := 0:flag
+  } // Preserve unlisted flags.
+  write A:u8 := result
+}
+```
+
+Flags preserved throughout: none.
+
+### z80 CP IXH
+
+In `10 ooo sss`, ooo chooses the same operation as on the base page. The undocumented selectors `100` and `101` supply the high or low byte directly. *Elite* uses `DD BC` at `$5DB0` to compare A with IXH. Both registers survive the comparison. Selector `110` fetches a displacement and reads memory, adding eleven T-states to the two opcode fetches.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+right:u8 := source "high byte of IX" {
+  word:u16 := read IX
+  yield highByte(word)
+}
+perform "CP with a captured byte" {
+  right:u8 := right
+  left:u8 := read A
+  result := subtract(left, right)
+  flags "Z80 byte result flags" simultaneously {
+    S := topBit(result)
+    Z := isZero(result)
+    H := halfBorrow4(left, right)
+    PV := subtractOverflow(left, right)
+    N := 1:flag
+    C := borrow(left, right)
+  } // Preserve unlisted flags.
+}
+```
+
+Flags preserved throughout: none.
+
+### z80 CP IXL
+
+In `10 ooo sss`, ooo chooses the same operation as on the base page. The undocumented selectors `100` and `101` supply the high or low byte directly. *Elite* uses `DD BC` at `$5DB0` to compare A with IXH. Both registers survive the comparison. Selector `110` fetches a displacement and reads memory, adding eleven T-states to the two opcode fetches.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+right:u8 := source "low byte of IX" {
+  word:u16 := read IX
+  yield lowByte(word)
+}
+perform "CP with a captured byte" {
+  right:u8 := right
+  left:u8 := read A
+  result := subtract(left, right)
+  flags "Z80 byte result flags" simultaneously {
+    S := topBit(result)
+    Z := isZero(result)
+    H := halfBorrow4(left, right)
+    PV := subtractOverflow(left, right)
+    N := 1:flag
+    C := borrow(left, right)
+  } // Preserve unlisted flags.
+}
+```
+
+Flags preserved throughout: none.
+
+### z80 CP (IX+d)
+
+In `10 ooo sss`, ooo chooses the same operation as on the base page. The undocumented selectors `100` and `101` supply the high or low byte directly. *Elite* uses `DD BC` at `$5DB0` to compare A with IXH. Both registers survive the comparison. Selector `110` fetches a displacement and reads memory, adding eleven T-states to the two opcode fetches.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+right:u8 := source "byte at IX plus displacement" {
+  additional instruction timing: 000B:u16 CPU clocks
+  address:u16 := source "IX plus fetched signed displacement" {
+    displacement:u8 := fetch byte
+    base:u16 := read IX
+    yield addWrap(base, signExtend16(displacement))
+  }
+  byte:u8 := read memory[address]
+  yield byte
+}
 perform "CP with a captured byte" {
   right:u8 := right
   left:u8 := read A
@@ -887998,6 +888588,60 @@ write IY:u16 := addWrap(original, 0001:u16)
 
 Flags preserved throughout: S, Z, H, PV, N, C.
 
+### z80 INC IYH
+
+In `00 10r 10d`, r selects the high or low byte and d selects INC or DEC. Write the result back to that half only. The displaced forms change memory and leave the whole index register alone. Both preserve carry.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+original:u8 := source "high byte of IY" {
+  word:u16 := read IY
+  yield highByte(word)
+}
+result := addWrap(original, 01:u8)
+flags "Z80 INC, preserving C" simultaneously {
+  S := topBit(result)
+  Z := isZero(result)
+  H := halfCarry4(original, 01:u8)
+  PV := addOverflow(original, 01:u8)
+  N := 0:flag
+} // Preserve unlisted flags.
+perform "replace the high byte of IY" {
+  byte:u8 := result
+  word:u16 := read IY
+  write IY:u16 := concatHighLow(byte, lowByte(word))
+}
+```
+
+Flags preserved throughout: C.
+
+### z80 DEC IYH
+
+In `00 10r 10d`, r selects the high or low byte and d selects INC or DEC. Write the result back to that half only. The displaced forms change memory and leave the whole index register alone. Both preserve carry.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+original:u8 := source "high byte of IY" {
+  word:u16 := read IY
+  yield highByte(word)
+}
+result := subtract(original, 01:u8)
+flags "Z80 DEC, preserving C" simultaneously {
+  S := topBit(result)
+  Z := isZero(result)
+  H := halfBorrow4(original, 01:u8)
+  PV := subtractOverflow(original, 01:u8)
+  N := 1:flag
+} // Preserve unlisted flags.
+perform "replace the high byte of IY" {
+  byte:u8 := result
+  word:u16 := read IY
+  write IY:u16 := concatHighLow(byte, lowByte(word))
+}
+```
+
+Flags preserved throughout: C.
+
 ### z80 LD IYH,n
 
 In `00 10d 110`, bit d selects the high or low byte of IX or IY. The next byte supplies the new value. The other half stays unchanged.
@@ -888068,6 +888712,60 @@ write IY:u16 := subtract(original, 0001:u16)
 
 Flags preserved throughout: S, Z, H, PV, N, C.
 
+### z80 INC IYL
+
+In `00 10r 10d`, r selects the high or low byte and d selects INC or DEC. Write the result back to that half only. The displaced forms change memory and leave the whole index register alone. Both preserve carry.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+original:u8 := source "low byte of IY" {
+  word:u16 := read IY
+  yield lowByte(word)
+}
+result := addWrap(original, 01:u8)
+flags "Z80 INC, preserving C" simultaneously {
+  S := topBit(result)
+  Z := isZero(result)
+  H := halfCarry4(original, 01:u8)
+  PV := addOverflow(original, 01:u8)
+  N := 0:flag
+} // Preserve unlisted flags.
+perform "replace the low byte of IY" {
+  byte:u8 := result
+  word:u16 := read IY
+  write IY:u16 := concatHighLow(highByte(word), byte)
+}
+```
+
+Flags preserved throughout: C.
+
+### z80 DEC IYL
+
+In `00 10r 10d`, r selects the high or low byte and d selects INC or DEC. Write the result back to that half only. The displaced forms change memory and leave the whole index register alone. Both preserve carry.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+original:u8 := source "low byte of IY" {
+  word:u16 := read IY
+  yield lowByte(word)
+}
+result := subtract(original, 01:u8)
+flags "Z80 DEC, preserving C" simultaneously {
+  S := topBit(result)
+  Z := isZero(result)
+  H := halfBorrow4(original, 01:u8)
+  PV := subtractOverflow(original, 01:u8)
+  N := 1:flag
+} // Preserve unlisted flags.
+perform "replace the low byte of IY" {
+  byte:u8 := result
+  word:u16 := read IY
+  write IY:u16 := concatHighLow(highByte(word), byte)
+}
+```
+
+Flags preserved throughout: C.
+
 ### z80 LD IYL,n
 
 In `00 10d 110`, bit d selects the high or low byte of IX or IY. The next byte supplies the new value. The other half stays unchanged.
@@ -888090,7 +888788,7 @@ Flags preserved throughout: S, Z, H, PV, N, C.
 
 ### z80 INC (IY+d)
 
-INC/DEC use the same flag and write ordering as their (HL) forms. The eight accumulator operations (`10 ooo 110`) read the indexed byte before applying their existing arithmetic or logical action; CP retains A. A failed memory read prevents all subsequent register and flag effects.
+In `00 10r 10d`, r selects the high or low byte and d selects INC or DEC. Write the result back to that half only. The displaced forms change memory and leave the whole index register alone. Both preserve carry.
 
 ```text
 instruction timing: 0017:u16 CPU clocks
@@ -888118,7 +888816,7 @@ Flags preserved throughout: C.
 
 ### z80 DEC (IY+d)
 
-INC/DEC use the same flag and write ordering as their (HL) forms. The eight accumulator operations (`10 ooo 110`) read the indexed byte before applying their existing arithmetic or logical action; CP retains A. A failed memory read prevents all subsequent register and flag effects.
+In `00 10r 10d`, r selects the high or low byte and d selects INC or DEC. Write the result back to that half only. The displaced forms change memory and leave the whole index register alone. Both preserve carry.
 
 ```text
 instruction timing: 0017:u16 CPU clocks
@@ -888804,18 +889502,16 @@ write A:u8 := byte
 
 Flags preserved throughout: S, Z, H, PV, N, C.
 
-### z80 ADD A,(IY+d)
+### z80 ADD A,IYH
 
-INC/DEC use the same flag and write ordering as their (HL) forms. The eight accumulator operations (`10 ooo 110`) read the indexed byte before applying their existing arithmetic or logical action; CP retains A. A failed memory read prevents all subsequent register and flag effects.
+In `10 ooo sss`, ooo chooses the same operation as on the base page. The undocumented selectors `100` and `101` supply the high or low byte directly. *Elite* uses `DD BC` at `$5DB0` to compare A with IXH. Both registers survive the comparison. Selector `110` fetches a displacement and reads memory, adding eleven T-states to the two opcode fetches.
 
 ```text
-instruction timing: 0013:u16 CPU clocks
-address:u16 := source "IY plus fetched signed displacement" {
-  displacement:u8 := fetch byte
-  base:u16 := read IY
-  yield addWrap(base, signExtend16(displacement))
+instruction timing: 0008:u16 CPU clocks
+right:u8 := source "high byte of IY" {
+  word:u16 := read IY
+  yield highByte(word)
 }
-right:u8 := read memory[address]
 perform "ADD with a captured byte" {
   right:u8 := right
   left:u8 := read A
@@ -888834,18 +889530,78 @@ perform "ADD with a captured byte" {
 
 Flags preserved throughout: none.
 
-### z80 ADC A,(IY+d)
+### z80 ADD A,IYL
 
-INC/DEC use the same flag and write ordering as their (HL) forms. The eight accumulator operations (`10 ooo 110`) read the indexed byte before applying their existing arithmetic or logical action; CP retains A. A failed memory read prevents all subsequent register and flag effects.
+In `10 ooo sss`, ooo chooses the same operation as on the base page. The undocumented selectors `100` and `101` supply the high or low byte directly. *Elite* uses `DD BC` at `$5DB0` to compare A with IXH. Both registers survive the comparison. Selector `110` fetches a displacement and reads memory, adding eleven T-states to the two opcode fetches.
 
 ```text
-instruction timing: 0013:u16 CPU clocks
-address:u16 := source "IY plus fetched signed displacement" {
-  displacement:u8 := fetch byte
-  base:u16 := read IY
-  yield addWrap(base, signExtend16(displacement))
+instruction timing: 0008:u16 CPU clocks
+right:u8 := source "low byte of IY" {
+  word:u16 := read IY
+  yield lowByte(word)
 }
-right:u8 := read memory[address]
+perform "ADD with a captured byte" {
+  right:u8 := right
+  left:u8 := read A
+  result := addWrap(left, right)
+  flags "Z80 byte result flags" simultaneously {
+    S := topBit(result)
+    Z := isZero(result)
+    H := halfCarry4(left, right)
+    PV := addOverflow(left, right)
+    N := 0:flag
+    C := carry(left, right)
+  } // Preserve unlisted flags.
+  write A:u8 := result
+}
+```
+
+Flags preserved throughout: none.
+
+### z80 ADD A,(IY+d)
+
+In `10 ooo sss`, ooo chooses the same operation as on the base page. The undocumented selectors `100` and `101` supply the high or low byte directly. *Elite* uses `DD BC` at `$5DB0` to compare A with IXH. Both registers survive the comparison. Selector `110` fetches a displacement and reads memory, adding eleven T-states to the two opcode fetches.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+right:u8 := source "byte at IY plus displacement" {
+  additional instruction timing: 000B:u16 CPU clocks
+  address:u16 := source "IY plus fetched signed displacement" {
+    displacement:u8 := fetch byte
+    base:u16 := read IY
+    yield addWrap(base, signExtend16(displacement))
+  }
+  byte:u8 := read memory[address]
+  yield byte
+}
+perform "ADD with a captured byte" {
+  right:u8 := right
+  left:u8 := read A
+  result := addWrap(left, right)
+  flags "Z80 byte result flags" simultaneously {
+    S := topBit(result)
+    Z := isZero(result)
+    H := halfCarry4(left, right)
+    PV := addOverflow(left, right)
+    N := 0:flag
+    C := carry(left, right)
+  } // Preserve unlisted flags.
+  write A:u8 := result
+}
+```
+
+Flags preserved throughout: none.
+
+### z80 ADC A,IYH
+
+In `10 ooo sss`, ooo chooses the same operation as on the base page. The undocumented selectors `100` and `101` supply the high or low byte directly. *Elite* uses `DD BC` at `$5DB0` to compare A with IXH. Both registers survive the comparison. Selector `110` fetches a displacement and reads memory, adding eleven T-states to the two opcode fetches.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+right:u8 := source "high byte of IY" {
+  word:u16 := read IY
+  yield highByte(word)
+}
 perform "ADC with a captured byte" {
   right:u8 := right
   carry:flag := read C
@@ -888865,18 +889621,80 @@ perform "ADC with a captured byte" {
 
 Flags preserved throughout: none.
 
-### z80 SUB (IY+d)
+### z80 ADC A,IYL
 
-INC/DEC use the same flag and write ordering as their (HL) forms. The eight accumulator operations (`10 ooo 110`) read the indexed byte before applying their existing arithmetic or logical action; CP retains A. A failed memory read prevents all subsequent register and flag effects.
+In `10 ooo sss`, ooo chooses the same operation as on the base page. The undocumented selectors `100` and `101` supply the high or low byte directly. *Elite* uses `DD BC` at `$5DB0` to compare A with IXH. Both registers survive the comparison. Selector `110` fetches a displacement and reads memory, adding eleven T-states to the two opcode fetches.
 
 ```text
-instruction timing: 0013:u16 CPU clocks
-address:u16 := source "IY plus fetched signed displacement" {
-  displacement:u8 := fetch byte
-  base:u16 := read IY
-  yield addWrap(base, signExtend16(displacement))
+instruction timing: 0008:u16 CPU clocks
+right:u8 := source "low byte of IY" {
+  word:u16 := read IY
+  yield lowByte(word)
 }
-right:u8 := read memory[address]
+perform "ADC with a captured byte" {
+  right:u8 := right
+  carry:flag := read C
+  left:u8 := read A
+  result := addWrap(left, right, carry)
+  flags "Z80 byte result flags" simultaneously {
+    S := topBit(result)
+    Z := isZero(result)
+    H := halfCarry4(left, right, carry)
+    PV := addOverflow(left, right, carry)
+    N := 0:flag
+    C := carry(left, right, carry)
+  } // Preserve unlisted flags.
+  write A:u8 := result
+}
+```
+
+Flags preserved throughout: none.
+
+### z80 ADC A,(IY+d)
+
+In `10 ooo sss`, ooo chooses the same operation as on the base page. The undocumented selectors `100` and `101` supply the high or low byte directly. *Elite* uses `DD BC` at `$5DB0` to compare A with IXH. Both registers survive the comparison. Selector `110` fetches a displacement and reads memory, adding eleven T-states to the two opcode fetches.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+right:u8 := source "byte at IY plus displacement" {
+  additional instruction timing: 000B:u16 CPU clocks
+  address:u16 := source "IY plus fetched signed displacement" {
+    displacement:u8 := fetch byte
+    base:u16 := read IY
+    yield addWrap(base, signExtend16(displacement))
+  }
+  byte:u8 := read memory[address]
+  yield byte
+}
+perform "ADC with a captured byte" {
+  right:u8 := right
+  carry:flag := read C
+  left:u8 := read A
+  result := addWrap(left, right, carry)
+  flags "Z80 byte result flags" simultaneously {
+    S := topBit(result)
+    Z := isZero(result)
+    H := halfCarry4(left, right, carry)
+    PV := addOverflow(left, right, carry)
+    N := 0:flag
+    C := carry(left, right, carry)
+  } // Preserve unlisted flags.
+  write A:u8 := result
+}
+```
+
+Flags preserved throughout: none.
+
+### z80 SUB IYH
+
+In `10 ooo sss`, ooo chooses the same operation as on the base page. The undocumented selectors `100` and `101` supply the high or low byte directly. *Elite* uses `DD BC` at `$5DB0` to compare A with IXH. Both registers survive the comparison. Selector `110` fetches a displacement and reads memory, adding eleven T-states to the two opcode fetches.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+right:u8 := source "high byte of IY" {
+  word:u16 := read IY
+  yield highByte(word)
+}
 perform "SUB with a captured byte" {
   right:u8 := right
   left:u8 := read A
@@ -888895,18 +889713,78 @@ perform "SUB with a captured byte" {
 
 Flags preserved throughout: none.
 
-### z80 SBC A,(IY+d)
+### z80 SUB IYL
 
-INC/DEC use the same flag and write ordering as their (HL) forms. The eight accumulator operations (`10 ooo 110`) read the indexed byte before applying their existing arithmetic or logical action; CP retains A. A failed memory read prevents all subsequent register and flag effects.
+In `10 ooo sss`, ooo chooses the same operation as on the base page. The undocumented selectors `100` and `101` supply the high or low byte directly. *Elite* uses `DD BC` at `$5DB0` to compare A with IXH. Both registers survive the comparison. Selector `110` fetches a displacement and reads memory, adding eleven T-states to the two opcode fetches.
 
 ```text
-instruction timing: 0013:u16 CPU clocks
-address:u16 := source "IY plus fetched signed displacement" {
-  displacement:u8 := fetch byte
-  base:u16 := read IY
-  yield addWrap(base, signExtend16(displacement))
+instruction timing: 0008:u16 CPU clocks
+right:u8 := source "low byte of IY" {
+  word:u16 := read IY
+  yield lowByte(word)
 }
-right:u8 := read memory[address]
+perform "SUB with a captured byte" {
+  right:u8 := right
+  left:u8 := read A
+  result := subtract(left, right)
+  flags "Z80 byte result flags" simultaneously {
+    S := topBit(result)
+    Z := isZero(result)
+    H := halfBorrow4(left, right)
+    PV := subtractOverflow(left, right)
+    N := 1:flag
+    C := borrow(left, right)
+  } // Preserve unlisted flags.
+  write A:u8 := result
+}
+```
+
+Flags preserved throughout: none.
+
+### z80 SUB (IY+d)
+
+In `10 ooo sss`, ooo chooses the same operation as on the base page. The undocumented selectors `100` and `101` supply the high or low byte directly. *Elite* uses `DD BC` at `$5DB0` to compare A with IXH. Both registers survive the comparison. Selector `110` fetches a displacement and reads memory, adding eleven T-states to the two opcode fetches.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+right:u8 := source "byte at IY plus displacement" {
+  additional instruction timing: 000B:u16 CPU clocks
+  address:u16 := source "IY plus fetched signed displacement" {
+    displacement:u8 := fetch byte
+    base:u16 := read IY
+    yield addWrap(base, signExtend16(displacement))
+  }
+  byte:u8 := read memory[address]
+  yield byte
+}
+perform "SUB with a captured byte" {
+  right:u8 := right
+  left:u8 := read A
+  result := subtract(left, right)
+  flags "Z80 byte result flags" simultaneously {
+    S := topBit(result)
+    Z := isZero(result)
+    H := halfBorrow4(left, right)
+    PV := subtractOverflow(left, right)
+    N := 1:flag
+    C := borrow(left, right)
+  } // Preserve unlisted flags.
+  write A:u8 := result
+}
+```
+
+Flags preserved throughout: none.
+
+### z80 SBC A,IYH
+
+In `10 ooo sss`, ooo chooses the same operation as on the base page. The undocumented selectors `100` and `101` supply the high or low byte directly. *Elite* uses `DD BC` at `$5DB0` to compare A with IXH. Both registers survive the comparison. Selector `110` fetches a displacement and reads memory, adding eleven T-states to the two opcode fetches.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+right:u8 := source "high byte of IY" {
+  word:u16 := read IY
+  yield highByte(word)
+}
 perform "SBC with a captured byte" {
   right:u8 := right
   carry:flag := read C
@@ -888926,18 +889804,80 @@ perform "SBC with a captured byte" {
 
 Flags preserved throughout: none.
 
-### z80 AND (IY+d)
+### z80 SBC A,IYL
 
-INC/DEC use the same flag and write ordering as their (HL) forms. The eight accumulator operations (`10 ooo 110`) read the indexed byte before applying their existing arithmetic or logical action; CP retains A. A failed memory read prevents all subsequent register and flag effects.
+In `10 ooo sss`, ooo chooses the same operation as on the base page. The undocumented selectors `100` and `101` supply the high or low byte directly. *Elite* uses `DD BC` at `$5DB0` to compare A with IXH. Both registers survive the comparison. Selector `110` fetches a displacement and reads memory, adding eleven T-states to the two opcode fetches.
 
 ```text
-instruction timing: 0013:u16 CPU clocks
-address:u16 := source "IY plus fetched signed displacement" {
-  displacement:u8 := fetch byte
-  base:u16 := read IY
-  yield addWrap(base, signExtend16(displacement))
+instruction timing: 0008:u16 CPU clocks
+right:u8 := source "low byte of IY" {
+  word:u16 := read IY
+  yield lowByte(word)
 }
-right:u8 := read memory[address]
+perform "SBC with a captured byte" {
+  right:u8 := right
+  carry:flag := read C
+  left:u8 := read A
+  result := subtract(left, right, carry)
+  flags "Z80 byte result flags" simultaneously {
+    S := topBit(result)
+    Z := isZero(result)
+    H := halfBorrow4(left, right, carry)
+    PV := subtractOverflow(left, right, carry)
+    N := 1:flag
+    C := borrow(left, right, carry)
+  } // Preserve unlisted flags.
+  write A:u8 := result
+}
+```
+
+Flags preserved throughout: none.
+
+### z80 SBC A,(IY+d)
+
+In `10 ooo sss`, ooo chooses the same operation as on the base page. The undocumented selectors `100` and `101` supply the high or low byte directly. *Elite* uses `DD BC` at `$5DB0` to compare A with IXH. Both registers survive the comparison. Selector `110` fetches a displacement and reads memory, adding eleven T-states to the two opcode fetches.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+right:u8 := source "byte at IY plus displacement" {
+  additional instruction timing: 000B:u16 CPU clocks
+  address:u16 := source "IY plus fetched signed displacement" {
+    displacement:u8 := fetch byte
+    base:u16 := read IY
+    yield addWrap(base, signExtend16(displacement))
+  }
+  byte:u8 := read memory[address]
+  yield byte
+}
+perform "SBC with a captured byte" {
+  right:u8 := right
+  carry:flag := read C
+  left:u8 := read A
+  result := subtract(left, right, carry)
+  flags "Z80 byte result flags" simultaneously {
+    S := topBit(result)
+    Z := isZero(result)
+    H := halfBorrow4(left, right, carry)
+    PV := subtractOverflow(left, right, carry)
+    N := 1:flag
+    C := borrow(left, right, carry)
+  } // Preserve unlisted flags.
+  write A:u8 := result
+}
+```
+
+Flags preserved throughout: none.
+
+### z80 AND IYH
+
+In `10 ooo sss`, ooo chooses the same operation as on the base page. The undocumented selectors `100` and `101` supply the high or low byte directly. *Elite* uses `DD BC` at `$5DB0` to compare A with IXH. Both registers survive the comparison. Selector `110` fetches a displacement and reads memory, adding eleven T-states to the two opcode fetches.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+right:u8 := source "high byte of IY" {
+  word:u16 := read IY
+  yield highByte(word)
+}
 perform "AND with a captured byte" {
   right:u8 := right
   left:u8 := read A
@@ -888956,18 +889896,78 @@ perform "AND with a captured byte" {
 
 Flags preserved throughout: none.
 
-### z80 XOR (IY+d)
+### z80 AND IYL
 
-INC/DEC use the same flag and write ordering as their (HL) forms. The eight accumulator operations (`10 ooo 110`) read the indexed byte before applying their existing arithmetic or logical action; CP retains A. A failed memory read prevents all subsequent register and flag effects.
+In `10 ooo sss`, ooo chooses the same operation as on the base page. The undocumented selectors `100` and `101` supply the high or low byte directly. *Elite* uses `DD BC` at `$5DB0` to compare A with IXH. Both registers survive the comparison. Selector `110` fetches a displacement and reads memory, adding eleven T-states to the two opcode fetches.
 
 ```text
-instruction timing: 0013:u16 CPU clocks
-address:u16 := source "IY plus fetched signed displacement" {
-  displacement:u8 := fetch byte
-  base:u16 := read IY
-  yield addWrap(base, signExtend16(displacement))
+instruction timing: 0008:u16 CPU clocks
+right:u8 := source "low byte of IY" {
+  word:u16 := read IY
+  yield lowByte(word)
 }
-right:u8 := read memory[address]
+perform "AND with a captured byte" {
+  right:u8 := right
+  left:u8 := read A
+  result := bitAnd(left, right)
+  flags "Z80 byte result flags" simultaneously {
+    S := topBit(result)
+    Z := isZero(result)
+    H := 1:flag
+    PV := evenParity8(result)
+    N := 0:flag
+    C := 0:flag
+  } // Preserve unlisted flags.
+  write A:u8 := result
+}
+```
+
+Flags preserved throughout: none.
+
+### z80 AND (IY+d)
+
+In `10 ooo sss`, ooo chooses the same operation as on the base page. The undocumented selectors `100` and `101` supply the high or low byte directly. *Elite* uses `DD BC` at `$5DB0` to compare A with IXH. Both registers survive the comparison. Selector `110` fetches a displacement and reads memory, adding eleven T-states to the two opcode fetches.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+right:u8 := source "byte at IY plus displacement" {
+  additional instruction timing: 000B:u16 CPU clocks
+  address:u16 := source "IY plus fetched signed displacement" {
+    displacement:u8 := fetch byte
+    base:u16 := read IY
+    yield addWrap(base, signExtend16(displacement))
+  }
+  byte:u8 := read memory[address]
+  yield byte
+}
+perform "AND with a captured byte" {
+  right:u8 := right
+  left:u8 := read A
+  result := bitAnd(left, right)
+  flags "Z80 byte result flags" simultaneously {
+    S := topBit(result)
+    Z := isZero(result)
+    H := 1:flag
+    PV := evenParity8(result)
+    N := 0:flag
+    C := 0:flag
+  } // Preserve unlisted flags.
+  write A:u8 := result
+}
+```
+
+Flags preserved throughout: none.
+
+### z80 XOR IYH
+
+In `10 ooo sss`, ooo chooses the same operation as on the base page. The undocumented selectors `100` and `101` supply the high or low byte directly. *Elite* uses `DD BC` at `$5DB0` to compare A with IXH. Both registers survive the comparison. Selector `110` fetches a displacement and reads memory, adding eleven T-states to the two opcode fetches.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+right:u8 := source "high byte of IY" {
+  word:u16 := read IY
+  yield highByte(word)
+}
 perform "XOR with a captured byte" {
   right:u8 := right
   left:u8 := read A
@@ -888986,18 +889986,78 @@ perform "XOR with a captured byte" {
 
 Flags preserved throughout: none.
 
-### z80 OR (IY+d)
+### z80 XOR IYL
 
-INC/DEC use the same flag and write ordering as their (HL) forms. The eight accumulator operations (`10 ooo 110`) read the indexed byte before applying their existing arithmetic or logical action; CP retains A. A failed memory read prevents all subsequent register and flag effects.
+In `10 ooo sss`, ooo chooses the same operation as on the base page. The undocumented selectors `100` and `101` supply the high or low byte directly. *Elite* uses `DD BC` at `$5DB0` to compare A with IXH. Both registers survive the comparison. Selector `110` fetches a displacement and reads memory, adding eleven T-states to the two opcode fetches.
 
 ```text
-instruction timing: 0013:u16 CPU clocks
-address:u16 := source "IY plus fetched signed displacement" {
-  displacement:u8 := fetch byte
-  base:u16 := read IY
-  yield addWrap(base, signExtend16(displacement))
+instruction timing: 0008:u16 CPU clocks
+right:u8 := source "low byte of IY" {
+  word:u16 := read IY
+  yield lowByte(word)
 }
-right:u8 := read memory[address]
+perform "XOR with a captured byte" {
+  right:u8 := right
+  left:u8 := read A
+  result := bitXor(left, right)
+  flags "Z80 byte result flags" simultaneously {
+    S := topBit(result)
+    Z := isZero(result)
+    H := 0:flag
+    PV := evenParity8(result)
+    N := 0:flag
+    C := 0:flag
+  } // Preserve unlisted flags.
+  write A:u8 := result
+}
+```
+
+Flags preserved throughout: none.
+
+### z80 XOR (IY+d)
+
+In `10 ooo sss`, ooo chooses the same operation as on the base page. The undocumented selectors `100` and `101` supply the high or low byte directly. *Elite* uses `DD BC` at `$5DB0` to compare A with IXH. Both registers survive the comparison. Selector `110` fetches a displacement and reads memory, adding eleven T-states to the two opcode fetches.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+right:u8 := source "byte at IY plus displacement" {
+  additional instruction timing: 000B:u16 CPU clocks
+  address:u16 := source "IY plus fetched signed displacement" {
+    displacement:u8 := fetch byte
+    base:u16 := read IY
+    yield addWrap(base, signExtend16(displacement))
+  }
+  byte:u8 := read memory[address]
+  yield byte
+}
+perform "XOR with a captured byte" {
+  right:u8 := right
+  left:u8 := read A
+  result := bitXor(left, right)
+  flags "Z80 byte result flags" simultaneously {
+    S := topBit(result)
+    Z := isZero(result)
+    H := 0:flag
+    PV := evenParity8(result)
+    N := 0:flag
+    C := 0:flag
+  } // Preserve unlisted flags.
+  write A:u8 := result
+}
+```
+
+Flags preserved throughout: none.
+
+### z80 OR IYH
+
+In `10 ooo sss`, ooo chooses the same operation as on the base page. The undocumented selectors `100` and `101` supply the high or low byte directly. *Elite* uses `DD BC` at `$5DB0` to compare A with IXH. Both registers survive the comparison. Selector `110` fetches a displacement and reads memory, adding eleven T-states to the two opcode fetches.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+right:u8 := source "high byte of IY" {
+  word:u16 := read IY
+  yield highByte(word)
+}
 perform "OR with a captured byte" {
   right:u8 := right
   left:u8 := read A
@@ -889016,18 +890076,138 @@ perform "OR with a captured byte" {
 
 Flags preserved throughout: none.
 
-### z80 CP (IY+d)
+### z80 OR IYL
 
-INC/DEC use the same flag and write ordering as their (HL) forms. The eight accumulator operations (`10 ooo 110`) read the indexed byte before applying their existing arithmetic or logical action; CP retains A. A failed memory read prevents all subsequent register and flag effects.
+In `10 ooo sss`, ooo chooses the same operation as on the base page. The undocumented selectors `100` and `101` supply the high or low byte directly. *Elite* uses `DD BC` at `$5DB0` to compare A with IXH. Both registers survive the comparison. Selector `110` fetches a displacement and reads memory, adding eleven T-states to the two opcode fetches.
 
 ```text
-instruction timing: 0013:u16 CPU clocks
-address:u16 := source "IY plus fetched signed displacement" {
-  displacement:u8 := fetch byte
-  base:u16 := read IY
-  yield addWrap(base, signExtend16(displacement))
+instruction timing: 0008:u16 CPU clocks
+right:u8 := source "low byte of IY" {
+  word:u16 := read IY
+  yield lowByte(word)
 }
-right:u8 := read memory[address]
+perform "OR with a captured byte" {
+  right:u8 := right
+  left:u8 := read A
+  result := bitOr(left, right)
+  flags "Z80 byte result flags" simultaneously {
+    S := topBit(result)
+    Z := isZero(result)
+    H := 0:flag
+    PV := evenParity8(result)
+    N := 0:flag
+    C := 0:flag
+  } // Preserve unlisted flags.
+  write A:u8 := result
+}
+```
+
+Flags preserved throughout: none.
+
+### z80 OR (IY+d)
+
+In `10 ooo sss`, ooo chooses the same operation as on the base page. The undocumented selectors `100` and `101` supply the high or low byte directly. *Elite* uses `DD BC` at `$5DB0` to compare A with IXH. Both registers survive the comparison. Selector `110` fetches a displacement and reads memory, adding eleven T-states to the two opcode fetches.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+right:u8 := source "byte at IY plus displacement" {
+  additional instruction timing: 000B:u16 CPU clocks
+  address:u16 := source "IY plus fetched signed displacement" {
+    displacement:u8 := fetch byte
+    base:u16 := read IY
+    yield addWrap(base, signExtend16(displacement))
+  }
+  byte:u8 := read memory[address]
+  yield byte
+}
+perform "OR with a captured byte" {
+  right:u8 := right
+  left:u8 := read A
+  result := bitOr(left, right)
+  flags "Z80 byte result flags" simultaneously {
+    S := topBit(result)
+    Z := isZero(result)
+    H := 0:flag
+    PV := evenParity8(result)
+    N := 0:flag
+    C := 0:flag
+  } // Preserve unlisted flags.
+  write A:u8 := result
+}
+```
+
+Flags preserved throughout: none.
+
+### z80 CP IYH
+
+In `10 ooo sss`, ooo chooses the same operation as on the base page. The undocumented selectors `100` and `101` supply the high or low byte directly. *Elite* uses `DD BC` at `$5DB0` to compare A with IXH. Both registers survive the comparison. Selector `110` fetches a displacement and reads memory, adding eleven T-states to the two opcode fetches.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+right:u8 := source "high byte of IY" {
+  word:u16 := read IY
+  yield highByte(word)
+}
+perform "CP with a captured byte" {
+  right:u8 := right
+  left:u8 := read A
+  result := subtract(left, right)
+  flags "Z80 byte result flags" simultaneously {
+    S := topBit(result)
+    Z := isZero(result)
+    H := halfBorrow4(left, right)
+    PV := subtractOverflow(left, right)
+    N := 1:flag
+    C := borrow(left, right)
+  } // Preserve unlisted flags.
+}
+```
+
+Flags preserved throughout: none.
+
+### z80 CP IYL
+
+In `10 ooo sss`, ooo chooses the same operation as on the base page. The undocumented selectors `100` and `101` supply the high or low byte directly. *Elite* uses `DD BC` at `$5DB0` to compare A with IXH. Both registers survive the comparison. Selector `110` fetches a displacement and reads memory, adding eleven T-states to the two opcode fetches.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+right:u8 := source "low byte of IY" {
+  word:u16 := read IY
+  yield lowByte(word)
+}
+perform "CP with a captured byte" {
+  right:u8 := right
+  left:u8 := read A
+  result := subtract(left, right)
+  flags "Z80 byte result flags" simultaneously {
+    S := topBit(result)
+    Z := isZero(result)
+    H := halfBorrow4(left, right)
+    PV := subtractOverflow(left, right)
+    N := 1:flag
+    C := borrow(left, right)
+  } // Preserve unlisted flags.
+}
+```
+
+Flags preserved throughout: none.
+
+### z80 CP (IY+d)
+
+In `10 ooo sss`, ooo chooses the same operation as on the base page. The undocumented selectors `100` and `101` supply the high or low byte directly. *Elite* uses `DD BC` at `$5DB0` to compare A with IXH. Both registers survive the comparison. Selector `110` fetches a displacement and reads memory, adding eleven T-states to the two opcode fetches.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+right:u8 := source "byte at IY plus displacement" {
+  additional instruction timing: 000B:u16 CPU clocks
+  address:u16 := source "IY plus fetched signed displacement" {
+    displacement:u8 := fetch byte
+    base:u16 := read IY
+    yield addWrap(base, signExtend16(displacement))
+  }
+  byte:u8 := read memory[address]
+  yield byte
+}
 perform "CP with a captured byte" {
   right:u8 := right
   left:u8 := read A

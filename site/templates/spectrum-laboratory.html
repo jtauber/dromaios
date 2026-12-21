@@ -160,8 +160,8 @@
     <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="cassette" data-panel-title="Cassette">
       <p class="basic-readout" data-cassette-medium>No tape mounted</p>
       <div class="basic-controls">
-        <input type="file" accept=".tap" data-cassette-file hidden>
-        <button type="button" data-cassette-load disabled>Load TAP…</button>
+        <input type="file" accept=".tap,.tzx" data-cassette-file hidden>
+        <button type="button" data-cassette-load disabled>Load TAP / TZX…</button>
         <button type="button" data-cassette-blank disabled>New blank</button>
         <button type="button" data-cassette-export disabled>Export TAP</button>
         <button type="button" data-cassette-eject disabled>Eject</button>
@@ -174,10 +174,16 @@
       <p class="basic-readout" data-cassette-status></p>
       <p class="basic-message" data-cassette-message role="status"></p>
       <p class="lab-hint" data-cassette-hint></p>
+      <details class="spectrum-lens" data-cassette-lens hidden>
+        <summary>Elite · Lenslok viewer</summary>
+        <canvas width="16" height="16" aria-label="View through Elite’s lens"></canvas>
+        <p class="lab-hint">Leave the pattern at its original size. When the lens shows OK, press Enter on the Spectrum, then type the two characters you see here.</p>
+      </details>
       <nav aria-label="Cassette guides">
         <div><a href="{{ calc_url(spectrum_url) }}#saving-a-program" target="_blank" rel="noopener">Save and reload a BASIC program ↗</a></div>
         <div><a href="{{ calc_url(spectrum_url) }}#saving-an-adventure-in-the-hobbit" target="_blank" rel="noopener">Save an adventure in The Hobbit ↗</a></div>
         <div><a href="{{ calc_url(spectrum_url) }}#playing-jet-set-willy" target="_blank" rel="noopener">Play Jet Set Willy ↗</a></div>
+        <div><a href="{{ calc_url(spectrum_url) }}#launching-from-lave-in-elite" target="_blank" rel="noopener">Launch from Lave in Elite ↗</a></div>
       </nav>
     </section>
     <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="states" data-panel-title="Checkpoints">

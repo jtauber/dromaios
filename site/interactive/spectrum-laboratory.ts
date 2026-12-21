@@ -64,7 +64,7 @@ function mountSpectrum(root: HTMLElement): void {
     clock, unit: "T-states", setPacing: execution.setPacing, changed: () => refresh("execution"),
   });
   const intervals = createExecutionIntervalView(root, clock, "T-states", clock().hertz);
-  const display = createSpectrumDisplay(screen);
+  const display = createSpectrumDisplay(screen, at<HTMLDetailsElement>("cassette-lens"));
   const keyboard = createSpectrumKeyboard(root, screen, () => session, () => {
     if (!execution.running) refresh();
   });
@@ -178,7 +178,7 @@ function mountSpectrum(root: HTMLElement): void {
     const { name, length } = tape.inspect();
     if (name) {
       tape.stop();
-      if (length) fresh.cassette.insert(name, tape.exportTap());
+      if (length) fresh.cassette.insert(name, tape.exportImage());
       else fresh.cassette.blank();
     }
     replace(fresh);

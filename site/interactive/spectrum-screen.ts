@@ -12,9 +12,24 @@ const colours = Array.from({ length: 16 }, (_, index) => {
   return [index & 2 ? high : 0, index & 4 ? high : 0, index & 1 ? high : 0] as const;
 });
 
-export function createSpectrumDisplay(canvas: HTMLCanvasElement) {
+// The Elite viewer samples vertical strips of the displayed image. These
+// columns correspond to the LensKey prism positions at the 48K default size
+// (centre x=127, half-width 60). The spaces between characters stay dark.
+// https://simonowen.com/spectrum/lenskey/
+const lensColumns = [null, 102, 93, 81, 133, 110, 116, null, null, 153, 121, 140, 146, 173, 162, null];
+
+export function createSpectrumDisplay(canvas: HTMLCanvasElement, lens: HTMLDetailsElement) {
   const context = canvas.getContext("2d", { alpha: false })!;
   const image = context.createImageData(256, 192);
+  const viewer = lens.querySelector("canvas")!.getContext("2d", { alpha: false })!;
+  const left = (canvas.width - 256) / 2, top = (canvas.height - 192) / 2;
+  function showLens() {
+    if (!lens.open || lens.hidden) return;
+    lensColumns.forEach((column, i) => {
+      if (column !== null) viewer.drawImage(canvas, left + column, top + 57, 1, 16, i, 0, 1, 16);
+    });
+  }
+  lens.ontoggle = showLens;
   return (machine: Spectrum) => {
     const pixels = renderSpectrumScreen(machine);
     for (let i = 0; i < pixels.length; i++) {
@@ -26,7 +41,8 @@ export function createSpectrumDisplay(canvas: HTMLCanvasElement) {
     }
     context.fillStyle = `rgb(${colours[machine.ula.border()]!.join(",")})`;
     context.fillRect(0, 0, canvas.width, canvas.height);
-    context.putImageData(image, (canvas.width - image.width) / 2, (canvas.height - image.height) / 2);
+    context.putImageData(image, left, top);
+    showLens();
   };
 }
 

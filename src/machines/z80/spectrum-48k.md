@@ -215,9 +215,28 @@ MIC changes at the end. Its external recorder recognises standard pulses
 and stores complete blocks in [TAP format][tap]. Each starts with a
 little-endian length counting the flag, payload and checksum. Playback
 regenerates the pulses with a tenth of a second of initial silence and
-one second between blocks. The ROM checks the checksum itself. TAP loses
-the exact spacing of the original recording. Custom loaders with other
-timings and the analogue behaviour of the sockets are outside this model.
+one second between blocks. The ROM checks the checksum itself.
+
+Some programs replace the ROM reader as soon as the first few blocks
+have loaded. A [TZX recording][tzx] can describe the faster pulses and
+the pauses such a program expects. The deck plays three kinds of data
+block from TZX 1.x.
+
+| Block | How the deck produces the signal |
+| --- | --- |
+| Standard speed (`$10`) | Use the ROM timings above and the pause specified in the file. |
+| Turbo speed (`$11`) | Read the pilot count and the lengths of the pilot, sync and data pulses from the file. |
+| Pure data (`$14`) | Start directly with the first bit, using the supplied pulse lengths. |
+
+The last byte of a turbo or pure data block can end after just its
+first few bits. A zero pause joins two blocks without a break in the
+signal. In particular, a pure data block can continue a turbo block
+without giving the reader another pilot tone to lock on to.
+
+The deck skips group markers, descriptions and archive information.
+It rejects other block types, including loops and direct recordings.
+Export preserves the original TZX bytes. New recordings use TAP.
+The model does not simulate the analogue behaviour of the sockets.
 
 ## When the keyboard gets read
 
@@ -564,7 +583,7 @@ with `17 00 FF` and ending in checksum `36`.
 
 ## Loading the recording
 
-Choose **Eject**, then **Fresh power-on**. Choose **Load TAP** and open
+Choose **Eject**, then **Fresh power-on**. Choose **Load TAP / TZX…** and open
 the exported file. Run to **Copyright screen**. Choose **Queue LOAD ""**
 and **Run to stop**. The two empty quotes tell the ROM to accept the
 first program it finds. To type it yourself, press J, Symbol Shift + P
@@ -641,7 +660,7 @@ game can read the switches directly. Try keeping a direction pressed
 while you start a jump.
 
 1. Use **Fresh power-on** with the ROM loaded. In **Cassette**, choose
-   **Load TAP…** and select the original 48K `JETSET.TAP`. Run to
+   **Load TAP / TZX…** and select the original 48K `JETSET.TAP`. Run to
    **Copyright screen** in **Walkthrough**, choose **Queue LOAD ""**
    and **Run to stop**. At **Listen for the header**, choose **Play**
    in Cassette and **Run** in Execution. Allow about three minutes at
@@ -665,8 +684,52 @@ floor. The byte at `$85D1` returns to zero when he lands. Restore **Jump** and r
 the same stops. The game remembers the direction of the jump, even
 though you have let go of both keys.
 
+## Launching from Lave in Elite
+
+The first blocks of the original 48K *Elite* tape sound ordinary.
+Then the program takes over from the ROM. Its reader measures pulses
+of 673 or 1,346 T-states in place of the usual 855 or 1,710. Watch
+the block number in **Cassette** as the picture takes shape.
+
+1. With the 48K ROM loaded, choose **Fresh power-on**. Eject any
+   previous tape. In **Cassette**, choose **Load TAP / TZX…** and open
+   the original Firebird 48K TZX. In **Walkthrough**, run to **Copyright
+   screen**, choose **Queue LOAD ""**, then **Run to stop**.
+2. At **Listen for the header**, choose **Play** in Cassette and **Run**
+   in Execution. Allow about five and a half minutes at Normal speed
+   for all 34 blocks. You can pause during the fast section, save a
+   checkpoint and resume from inside the same pulse.
+3. When the striped pattern appears, open **Elite · Lenslok viewer**
+   in Cassette. The original game came with a small lens to hold
+   against the television. The [viewer][lens] samples strips of the
+   displayed picture at the game's default size. Leave the pattern
+   at that size. With **Tap** selected, wait for **OK** in the viewer,
+   click the Spectrum screen and press Enter. At **ENTER CODE**, type
+   the two characters now visible in the viewer.
+4. At the rotating ship, choose **Normal**, enable **Sound** and switch
+   the keyboard to **Hold**. Click the screen, press **N** to decline
+   loading a commander, then **Space**. Check that Commander Jameson
+   is at Lave with 100 credits and a front pulse laser.
+5. Press **1** to launch. Listen for the launch sound and wait for
+   the rings to clear. Pause at **Front View** and save **Flight**.
+
+Run from **Flight** for each experiment. Hold **N** or **M** and watch
+the roll needle (RL). Try **S** and **X** for pitch (DC). **Space**
+increases speed (SP) and **Symbol Shift** on the on-screen keyboard
+slows the ship. Press **2** to look back at the station and **1** to
+face forward. Hold **A** to fire the pulse laser.
+
+To hear the same part of a shot twice, restore **Flight** and add
+`9638` under **Breakpoints** in **Debugger**. Run and hold **A**.
+When the Z80 stops at `OUT ($FE),A`, release **A** and choose **Step**
+once. Save **Midshot** at `$963A`. Disable the first breakpoint, add
+`9610` and run. Look for the two beams converging on the sight.
+Restore **Midshot** and run to the same stop again without pressing A.
+
 [interrupt]: https://skoolkit.ca/disassemblies/rom/hex/asm/0038.html
 [service]: https://oldcrap.org/wp-content/uploads/2023/04/sinclair-zx-spectrum-service-manual.pdf
 [hardware]: https://worldofspectrum.org/faq/reference/48kreference.htm
 [tape]: https://sinclair.wiki.zxnet.co.uk/wiki/Spectrum_tape_interface
 [tap]: https://worldofspectrum.org/faq/reference/formats.htm
+[tzx]: https://k1.spdns.de/Develop/Projects/zasm/Info/TZX%20format.html
+[lens]: https://simonowen.com/spectrum/lenskey/

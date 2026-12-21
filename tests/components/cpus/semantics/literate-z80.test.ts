@@ -28,7 +28,7 @@ const opcodes = [...baseOpcodes, ...cbOpcodes, ...edOpcodes,
   ...[0xdd, 0xfd].flatMap(prefix => [...indexOpcodes.map(opcode => prefix * 256 + opcode),
     ...indexBits.map(opcode => prefix * 65536 + 0xcb00 + opcode)])].sort((a, b) => a - b);
 
-test("the Z80 chapter owns both banks, numeric interrupt mode, 698 documented forms and 52 index-byte loads", () => {
+test("the Z80 chapter owns both banks, numeric interrupt mode, 698 documented forms and 92 index-byte operations", () => {
   const bank = defineState({ a: unsigned(8), b: unsigned(8), c: unsigned(8), d: unsigned(8), e: unsigned(8), h: unsigned(8), l: unsigned(8),
     flags: group({ s: flag, z: flag, h: flag, pv: flag, n: flag, c: flag }) });
   const expected = defineState({ ...bank, alternate: group(bank), ix: unsigned(16), iy: unsigned(16), pc: unsigned(16), sp: unsigned(16),
@@ -36,8 +36,8 @@ test("the Z80 chapter owns both banks, numeric interrupt mode, 698 documented fo
   assert.deepEqual(chapter.state, expected); assert.deepEqual(cpuZ80StateDescription, expected);
   assert.deepEqual(Object.keys(cpuZ80StateDescription), Object.keys(expected));
   assert.equal(baseOpcodes.length, 252); assert.equal(cbOpcodes.length, 248);
-  assert.equal(edOpcodes.length, 58); assert.equal(new Set(opcodes).size, 698 + 52);
-  assert.equal(indexOpcodes.length, 39 + 26); assert.equal(indexBits.length, 31);
+  assert.equal(edOpcodes.length, 58); assert.equal(new Set(opcodes).size, 698 + 92);
+  assert.equal(indexOpcodes.length, 39 + 46); assert.equal(indexBits.length, 31);
   assert.deepEqual(chapter.pages, { CB: 0xcb, ED: 0xed, DD: 0xdd, FD: 0xfd,
     DDCB: { prefix: 0xcb, on: "DD", operands: ["displacement"], opcodeFetch: false },
     FDCB: { prefix: 0xcb, on: "FD", operands: ["displacement"], opcodeFetch: false } });

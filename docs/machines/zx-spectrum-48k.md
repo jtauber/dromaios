@@ -11,8 +11,10 @@ nominal timing. The [cassette round trip](#4-save-export-and-load-through-the-ca
 also reproduces the independent recording byte for byte. In the laboratory,
 [The Hobbit](#5-save-and-restore-the-hobbit) loads from tape and restores
 a saved adventure after a cold boot. [Jet Set Willy](#6-replay-a-jump-in-jet-set-willy)
-exercises simultaneous keys, room changes and music. The earlier audit below used a
-reference interrupt schedule to check the CPU in isolation.
+exercises simultaneous keys, room changes and music. [Elite](#7-launch-from-lave-in-elite)
+loads a mixture of standard and turbo blocks and resumes in the middle
+of a laser shot. The earlier audit below used a reference interrupt
+schedule to check the CPU in isolation.
 
 ## Selected hardware and references
 
@@ -177,7 +179,7 @@ interleave and [colour attributes][colour]. FLASH follows the board clock.
 
 The [Z80 chapter](../../src/components/cpus/specifications/z80.md#instruction-clocks)
 supplies nominal T-states. The [CPU tests](../../tests/components/cpus/z80/timing.test.ts)
-cover all 698 documented forms and 52 index-byte loads, both paths through
+cover all 698 documented forms and 92 index-byte operations, both paths through
 conditional instructions, block iterations, interrupt entry and HALT refresh.
 At each boundary
 [`stepSpectrum`](../../src/machines/z80/spectrum/runtime.ts) samples the
@@ -231,7 +233,7 @@ The [session tests](../../tests/site/spectrum-laboratory.test.ts) also
 restore during the multiplication chord. Check that the entire final
 machine and input queue match uninterrupted execution. The
 [disassembly checks](../../tests/site/z80-disassembly.test.ts) compare all
-750 instruction lengths with CPU fetches. In Memory, select `$0296` and
+790 instruction lengths with CPU fetches. In Memory, select `$0296` and
 switch Disassembly to MEM to see `IN A,(C)`.
 
 The [PRINT walkthrough](../../src/machines/z80/spectrum-48k.md#following-print-from-the-keyboard-to-the-screen)
@@ -391,6 +393,76 @@ audio samples and the final checkpoint. Set `SPECTRUM_ROM` to the ROM
 path, `SPECTRUM_JSW` to the TAP path and `SPECTRUM_JSW_COLOURS` to
 the four digits for I4 on the sheet before running `npm test`.
 
+### 7. Launch from Lave in Elite
+
+Use the [original Firebird 48K release][elite] by Torus. The 65,242-byte
+TZX 1.13 image has SHA-256
+`aae9e7081e09a15ad2d9818e9655d135a9eabe6a27ee07c8015fbf4129632fb4`.
+Keep the ROM and tape in `media/spectrum/`. Follow
+[Launching from Lave](../../src/machines/z80/spectrum-48k.md#launching-from-lave-in-elite)
+in the laboratory. The machine starts at reset and reads EAR throughout.
+
+The deck counts 34 data blocks. The archive information and two group
+markers carry no signal.
+
+| Blocks | Reader and signal |
+| --- | --- |
+| 1–2 | The ROM loads the header for `E L I T E` and 387 bytes of BASIC. Line 0 starts the loader. |
+| 3 | The loader listens for 8,101 pilot pulses of 2,165 T-states, sync pulses of 667 and 735, then 7,170 bytes. |
+| 4–32 | The same signal continues through 29 pure data blocks with no intervening gaps. Each bit takes two pulses of 673 or 1,346 T-states. The final pause lasts 4,315 ms. |
+| 33–34 | Two standard-speed blocks of 12,016 and 1,354 bytes complete the recording. |
+
+At `$5DB0` the loader executes `DD BC` (`CP IXH`). Check that the Z80
+[compares A with the high byte of IX](../../src/components/cpus/specifications/z80.md#increment-decrement-and-accumulator-operations)
+in eight T-states. Neither operand changes and no displacement follows.
+In Chromium, restore at T-state 465,386,608, 581 T-states into pulse
+177,240 of the block at file offset 16,725. Check that the tape
+finishes without another pilot between the pure data blocks.
+
+For an independent picture use [SkoolKit 10.0][commands] with fast
+loading and acceleration disabled (`fast-load=0`, `accelerator=none`,
+`pause=0`, `finish-tape=1`, `timeout=410`). All 6,912 display bytes in
+the Torus picture matched the Dromaios capture during the final
+standard-speed section. Their SHA-256 was
+`c61e6b4f507d056c619316ec435f644aabb7172a7eb1fa3e9275192c036c1651`.
+
+Use the lens at the original scale, start a new commander and launch.
+Chromium played the launch sound and showed the station in Rear View.
+From the same **Flight** checkpoint, compare the gauges after about
+half a second of holding each key. Measure from x = 192 on the
+256 × 192 display. The first red dot on row 139 marks the end of the
+speed bar. The white needles on rows 147 and 155 show roll and pitch.
+
+| Gauge | No keys held | First direction | Opposite direction |
+| --- | ---: | --- | --- |
+| Speed | 16 | Space → 30 | Symbol Shift → 1 |
+| Roll | 19 | N → 4 | M → 34 |
+| Pitch | 19 | S → 26 | X → 12 |
+
+Hold A for the front pulse laser. Save just after the speaker write at
+`$9638` and compare two runs to `$9610`. In Chromium each took 233,065
+T-states. Both drew the same beams and produced identical checkpoints
+and 3,196 identical Web Audio samples, including 29 rising edges.
+
+Run [SkoolKit's nominal simulator][skoolkit] from the same **Midshot**
+checkpoint with all keys up. It reached `$9610` at the same T-state with
+the same picture, documented registers and ULA output. All 58 speaker
+transitions matched by instruction address, start time and level. The
+only difference in 48 KiB of RAM was at `$FFB7`. The `PUSH AF` at
+`$FF30` stored `$08` there in SkoolKit and `$00` in Dromaios. The
+[Z80 model](../../src/components/cpus/specifications/z80.md#flags-distinguish-parity-from-overflow)
+packs undocumented flag bits 3 and 5 as zero.
+
+The [session test](../../tests/site/spectrum-elite.test.ts) uses fixed
+intervals of 1,600,000 T-states for the controls, so the gauge readings
+are repeatable even on a slow host. Set `SPECTRUM_ROM` and
+`SPECTRUM_ELITE` to the ROM and TZX paths before running `npm test`.
+The tape check ends at the calibration picture. For the flight check,
+also set `SPECTRUM_ELITE_LENS` to the two characters shown after pressing
+Enter at the first instruction boundary at or beyond 1,180,000,000
+T-states. The challenge depends on when Enter is pressed.
+
+[elite]: https://worldofspectrum.net/item/0001601/
 [jsw]: https://worldofspectrum.net/item/0002589/
 [jsw-state]: https://skoolkit.ca/disassemblies/jet_set_willy/buffers/gbuffer.html
 [jsw-routines]: https://skoolkit.ca/disassemblies/jet_set_willy/maps/routines.html

@@ -33,14 +33,14 @@ test("Z80 has 252 implemented unprefixed forms, and every new form increments on
   }
 });
 
-test("Z80 accepts 698 documented forms plus 52 index-byte loads and rejects other prefix encodings atomically", () => {
+test("Z80 accepts 698 documented forms plus 92 index-byte operations and rejects other prefix encodings atomically", () => {
   const ram = new ObservedRam();
   const pages = [
     { prefix: [0xed], codes: edOpcodes },
     ...indexes.flatMap(({ prefix }) => [{ prefix: [prefix], codes: indexOpcodes },
       { prefix: [prefix, 0xcb, 0x80], codes: cbRows.map(row => row.base + 6) }]),
   ];
-  assert.equal(252 + 248 + pages.reduce((sum, page) => sum + new Set(page.codes).size, 0), 698 + 52);
+  assert.equal(252 + 248 + pages.reduce((sum, page) => sum + new Set(page.codes).size, 0), 698 + 92);
   for (const { prefix, codes } of pages) for (let opcode = 0; opcode < 256; opcode++) {
     // CB on DD/FD is a further page selector, checked separately with all final bytes.
     if (prefix.length === 1 && prefix[0] !== 0xed && opcode === 0xcb) continue;

@@ -117,3 +117,83 @@ test("record MIC changes across a partial byte and ignore unrelated clicks and u
   tape.eject();
   assert.equal(tape.inspect().name, null);
 });
+
+const tzxHeader = [0x5a, 0x58, 0x54, 0x61, 0x70, 0x65, 0x21, 0x1a, 1, 13];
+const turbo = [0x11, 0x75, 8, 0x9b, 2, 0xdf, 2, 0xa1, 2, 0x42, 5, 3, 0, 2, 0, 0, 1, 0, 0, 0x8f];
+const pure = [0x14, 0xa1, 2, 0x42, 5, 1, 3, 0, 1, 0, 0, 0x7f];
+
+test("TZX joins turbo and pure data without a gap and restores the level across a partial final byte", () => {
+  const machine = createZ80Spectrum48k(empty);
+  const tape = new SpectrumCassette(machine);
+  const image = Uint8Array.from([...tzxHeader, 0x32, 1, 0, 0, 0x21, 1, 65, ...turbo, ...pure, 0x22]);
+  tape.insert("test.tzx", image);
+  const start = tape.snapshot();
+  assert.equal(tape.inspect().format, "TZX");
+  assert.equal(tape.inspect().blocks, 2);
+  assert.throws(() => tape.exportTap(), /timing/);
+  tape.play();
+  let high = false;
+  // Three pilot pulses, two sync pulses and only the first two bits (10) of $8F.
+  for (const duration of [2165, 2165, 2165, 667, 735, 1346, 1346, 673, 673]) {
+    tape.advance(duration - 1);
+    assert.equal(machine.ula.ear(), high);
+    tape.advance(1);
+    high = !high;
+    assert.equal(machine.ula.ear(), high);
+  }
+  assert.equal(tape.inspect().current, 1);
+  assert.equal(tape.inspect().phase, "data");
+  tape.advance(570);
+  const board = createZ80Spectrum48k(empty, machine.snapshot());
+  const restored = new SpectrumCassette(board, tape.snapshot());
+  for (const [m, t] of [[machine, tape], [board, restored]] as const) {
+    t.stop(); t.play();
+    assert.equal(m.ula.ear(), true);
+    t.advance(103);
+    assert.equal(m.ula.ear(), false);
+    t.advance(673 + 3499);
+    assert.equal(m.ula.ear(), true, "the last edge of $7F lasts a millisecond");
+    t.advance(1);
+    assert.equal(m.ula.ear(), false);
+    t.advance(6999);
+    assert.equal(t.inspect().mode, "play");
+    t.advance(1);
+    assert.equal(t.inspect().mode, "stop");
+    assert.deepEqual(t.exportImage(), image);
+    t.rewind();
+    assert.deepEqual(t.snapshot(), start);
+  }
+});
+
+test("TZX uses the standard ROM pulses and the recorded pause, independent of the filename", () => {
+  const machine = createZ80Spectrum48k(empty);
+  const tape = new SpectrumCassette(machine);
+  tape.insert("original", Uint8Array.from([...tzxHeader, 0x30, 2, 65, 66, 0x10, 2, 0, 2, 0, 255, 0, ...pure]));
+  tape.play();
+  tape.advance(3223 * 2168 + 667 + 735 + 16 * (1710 + 855) + 7000 + 12);
+  assert.equal(tape.inspect().current, 1);
+  assert.equal(tape.inspect().elapsed, 12);
+  assert.equal(machine.ula.ear(), false, "a pause resets the level before the next block");
+});
+
+test("the final TZX edge survives for one millisecond even without a recorded pause", () => {
+  const machine = createZ80Spectrum48k(empty);
+  const tape = new SpectrumCassette(machine);
+  tape.insert("test.tzx", Uint8Array.from([...tzxHeader, ...turbo]));
+  tape.play();
+  tape.advance(3 * 2165 + 667 + 735 + 2 * (1346 + 673) + 3499);
+  assert.equal(machine.ula.ear(), true);
+  tape.advance(1);
+  assert.equal(tape.inspect().mode, "stop");
+});
+
+test("TZX rejects malformed or unsupported blocks before replacing a cassette", () => {
+  const tape = new SpectrumCassette(createZ80Spectrum48k(empty));
+  tape.insert("previous.tap", Uint8Array.of(2, 0, 255, 255));
+  const saved = tape.snapshot();
+  for (const data of [[], [0x30, 0], [0x20, 0, 0], [0x10, 0, 0, 1, 0], turbo.slice(0, -1),
+    [0x14, 1, 0, 1, 0, 9, 0, 0, 1, 0, 0, 0], [0x14, 0, 0, ...pure.slice(3)], [...pure, 0x32, 3, 0, 1]]) {
+    assert.throws(() => tape.insert("bad.tzx", Uint8Array.from([...tzxHeader, ...data])), /TZX/);
+    assert.deepEqual(tape.snapshot(), saved);
+  }
+});

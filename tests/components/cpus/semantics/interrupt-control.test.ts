@@ -124,7 +124,7 @@ test("twenty documented interrupt/control forms and two external entry helpers a
   for (const [definitions, keys, names] of inventories) assert.deepEqual(keys.map(k => definitions[k]!.name), names);
   assert.equal(Object.keys(instructions6502).length, 151);
   assert.equal(Object.keys(instructions8080).length, 244 + 7); // Documented forms and NOP aliases.
-  assert.equal(Object.keys(instructionsZ80).length, 698 + 52); // Documented forms and index-byte loads.
+  assert.equal(Object.keys(instructionsZ80).length, 698 + 92); // Documented forms and index-byte operations.
   assert.equal("pullFrame" in m6809, false, "RTI replaces the old partial-return helper");
 });
 

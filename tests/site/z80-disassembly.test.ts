@@ -12,7 +12,7 @@ const decode = (bytes: readonly number[], start = 0x8000) =>
   decodeZ80(catalogue, start, address => bytes[(address - start) & 0xffff]);
 
 test("all Z80 disassembly rows match the actual Z80 instruction fetches", () => {
-  assert.equal(Object.keys(catalogue.instructions).length, 698 + 52);
+  assert.equal(Object.keys(catalogue.instructions).length, 698 + 92);
   for (const [encoded, form] of Object.entries(catalogue.instructions)) {
     const opcode = Number(encoded);
     const bytes = opcode > 0xffff ? [opcode >>> 16, 0xcb, 0xfe, opcode & 255]
@@ -34,6 +34,8 @@ test("all Z80 disassembly rows match the actual Z80 instruction fetches", () => 
 test("Z80 disassembly distinguishes operand order, control flow, missing bytes and wrapped targets", () => {
   assert.equal(decode([0xed, 0x78]).assembly, "IN A,(C)");
   assert.equal(decode([0x21, 0x78, 0x5c]).assembly, "LD HL,$5C78");
+  assert.equal(decode([0xdd, 0xbc]).assembly, "CP IXH");
+  assert.equal(decode([0xfd, 0x2d]).assembly, "DEC IYL");
   assert.equal(decode([0xdd, 0x7d]).assembly, "LD A,IXL");
   assert.equal(decode([0xfd, 0x26, 0x83]).assembly, "LD IYH,$83");
   assert.equal(decode([0xdd, 0x36, 0x03, 0x82]).assembly, "LD (IX+$03),$82");

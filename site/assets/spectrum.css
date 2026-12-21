@@ -83,3 +83,7 @@
 .spectrum-laboratory [data-workspace-panel=cassette] button[aria-pressed=true] { color: #ffd18a; border-color: currentColor; opacity: 1; }
 .spectrum-laboratory [data-cassette-record][aria-pressed=true] { background: #732f3a; }
 .spectrum-laboratory [data-cassette-medium] { overflow-wrap: anywhere; }
+
+.spectrum-lens { margin: 8px 0; }
+.spectrum-lens summary { cursor: pointer; color: var(--ink); }
+.spectrum-lens canvas { display: block; width: 144px; height: 72px; image-rendering: pixelated; margin-top: 8px; }

@@ -22,16 +22,17 @@ export function createSpectrumCassetteView(root: HTMLElement, current: () => Spe
     if (!chosen || load.disabled) return;
     controls.selecting(true);
     try {
-      if (chosen.size > spectrumTapeLimit) throw new RangeError("Choose a TAP of at most 1 MiB.");
+      if (chosen.size > spectrumTapeLimit) throw new RangeError("Choose a TAP or TZX of at most 1 MiB.");
       current().insert(chosen.name, new Uint8Array(await chosen.arrayBuffer()));
       message.textContent = "";
     } catch (error) { message.textContent = (error as Error).message; }
     finally { file.value = ""; controls.selecting(false); }
   };
   download.onclick = () => action(tape => {
-    const base = tape.inspect().name!.replace(/(?:-saved)?\.tap$/i, "");
-    const bytes = tape.exportTap();
-    const filename = downloadImage(base + "-saved.tap", bytes);
+    const { name, format } = tape.inspect();
+    const base = name!.replace(/(?:-saved)?\.(tap|tzx)$/i, "");
+    const bytes = tape.exportImage();
+    const filename = downloadImage(base + "-saved." + format.toLowerCase(), bytes);
     message.textContent = `Exported ${filename} · ${bytes.length} bytes`;
   });
 
@@ -42,6 +43,7 @@ export function createSpectrumCassetteView(root: HTMLElement, current: () => Spe
     const end = block === blocks;
     at("medium").textContent = name ? `${name} · ${blocks} block${blocks === 1 ? "" : "s"} · ${length} bytes` : "No tape mounted";
     load.disabled = button("blank").disabled = locked || !!name;
+    download.textContent = `Export ${tape.format}`;
     download.disabled = locked || !blocks;
     button("eject").disabled = locked || !name;
     button("play").disabled = busy || !stopped || end;
@@ -50,8 +52,9 @@ export function createSpectrumCassetteView(root: HTMLElement, current: () => Spe
     button("rewind").disabled = busy || !stopped || !blocks;
     for (const command of ["play", "record", "stop"]) button(command).setAttribute("aria-pressed", String(mode === command));
 
+    at("lens").hidden = tape.program !== "E L I T E";
     at("status").textContent = position(tape);
-    at("hint").textContent = !name ? "Pause to load a standard-speed TAP or create a blank tape."
+    at("hint").textContent = !name ? "Pause to load a TAP or TZX, or create a blank tape."
       : mode === "record" ? "Choose Stop when BASIC reports 0 OK or the program asks you to rewind. Pause to export."
       : !length ? "Choose Record before saving. For the BASIC example, use Queue SAVE in Walkthrough."
       : !stopped ? "Pause the computer to checkpoint the exact tape position. Stop disconnects EAR."
