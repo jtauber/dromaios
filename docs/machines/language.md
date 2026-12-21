@@ -438,7 +438,7 @@ cpu z80 {
         A = 00  B = 00  C = 00  D = 00  E = 00  H = 00  L = 00
         flags { S = 0  Z = 0  Y = 0  H = 0  X = 0  PV = 0  N = 0  C = 0 }
     }
-    IX = 0000  IY = 0000  PC = 0000  SP = 0000
+    IX = 0000  IY = 0000  PC = 0000  SP = 0000  WZ = 0000
     I = 00  R = 00  IM = 0
     iff1 = false  iff2 = false  halted = false
     interruptDeferred = false  nmiDeferred = false

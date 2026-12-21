@@ -175,6 +175,11 @@ test("Next wait follows the ROM RAM test and restores the timing choice and phas
   assert.deepEqual(nextWait(), second);
   assert.deepEqual(session.snapshot(), after);
   const legacy = JSON.parse(JSON.stringify(saved));
+  delete legacy.machine.cpu.wz;
+  assert.equal(createSpectrumSession(image, legacy).machine.cpu.snapshot().wz, 0);
+  legacy.machine.cpu.wz = 0x10000;
+  assert.throws(() => createSpectrumSession(image, legacy), RangeError);
+  delete legacy.machine.cpu.wz;
   legacy.timing = "invalid";
   assert.throws(() => createSpectrumSession(image, legacy), /timing/);
   delete legacy.timing;

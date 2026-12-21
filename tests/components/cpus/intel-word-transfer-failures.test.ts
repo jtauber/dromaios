@@ -53,6 +53,7 @@ for (const name of ["8080", "z80"] as const) {
           const result = operation === "copy" ? original : operation === "immediate" ? operand : loaded;
           const after = { ...before, pc: external || !decoded ? state.pc : (state.pc + fetched) % 65536,
             halted: false, interruptDeferred: !external && !success,
+            ...(z80 && success && memory ? { wz: (address + 1) % 65536 } : {}),
             ...(z80 ? { r: 0x80 + (127 + refresh) % 128, iff1: !external, iff2: !external, nmiDeferred: !success }
               : { interruptEnabled: !external }),
             ...(success && operation !== "store" ? wordChanges(operation === "copy" ? ["sp"] : fields, result) : {}),

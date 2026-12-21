@@ -40,15 +40,15 @@ for (const { prefix, index } of indexes) {
       const before = initialState({ [index]: pointer, flags: flagPattern(displacement % 64) });
       for (const { register, load, store } of transfers) {
         ram.write(target, value);
-        checkPrefixedStep(ram, before, [prefix, load, displacement], { [register]: value }, [readAccess(target, value)]);
-        checkPrefixedStep(ram, { ...before, [register]: value }, [prefix, store, displacement], {}, [writeAccess(target, value)]);
+        checkPrefixedStep(ram, before, [prefix, load, displacement], { wz: target, [register]: value }, [readAccess(target, value)]);
+        checkPrefixedStep(ram, { ...before, [register]: value }, [prefix, store, displacement], { wz: target }, [writeAccess(target, value)]);
       }
-      checkPrefixedStep(ram, before, [prefix, 0x36, displacement, value], {}, [writeAccess(target, value)]);
+      checkPrefixedStep(ram, before, [prefix, 0x36, displacement, value], { wz: target }, [writeAccess(target, value)]);
     }
     for (const target of [0xffff, 0, 1, 2]) {
       // The immediate store can overwrite its prefix, opcode, displacement, or immediate.
       const before = initialState({ pc: 0xffff, [index]: target });
-      checkPrefixedStep(ram, before, [prefix, 0x36, 0, 0x9a], {}, [writeAccess(target, 0x9a)]);
+      checkPrefixedStep(ram, before, [prefix, 0x36, 0, 0x9a], { wz: target }, [writeAccess(target, 0x9a)]);
     }
   });
 
@@ -63,7 +63,7 @@ for (const { prefix, index } of indexes) {
         const expected = expectedAlu(name, before.a, value, carry);
         checkPrefixedStep(ram, high, [prefix, opcodes[4]!], expected);
         checkPrefixedStep(ram, low, [prefix, opcodes[5]!], expected);
-        checkPrefixedStep(ram, before, [prefix, opcodes[6]!, 0x80], expected, [readAccess(0, value)]);
+        checkPrefixedStep(ram, before, [prefix, opcodes[6]!, 0x80], { ...expected, wz: 0 }, [readAccess(0, value)]);
       }
       for (const [h, l, opcode, delta] of [[0x24, 0x2c, 0x34, 1], [0x25, 0x2d, 0x35, -1]] as const) {
         ram.write(0, value);
@@ -75,7 +75,7 @@ for (const { prefix, index } of indexes) {
         };
         checkPrefixedStep(ram, high, [prefix, h], { flags, [index]: result * 256 + 0x35 });
         checkPrefixedStep(ram, low, [prefix, l], { flags, [index]: 0x8600 + result });
-        checkPrefixedStep(ram, before, [prefix, opcode, 0x80], { flags }, [readAccess(0, value), writeAccess(0, result)]);
+        checkPrefixedStep(ram, before, [prefix, opcode, 0x80], { flags, wz: 0 }, [readAccess(0, value), writeAccess(0, result)]);
       }
     }
   });
@@ -94,7 +94,7 @@ for (const { prefix, index } of indexes) {
       for (const [pair, opcode] of [["bc", 0x09], ["de", 0x19], [index, 0x29], ["sp", 0x39]] as const) {
         const right = pair === "bc" ? 0x2233 : pair === "de" ? 0x4455 : before[pair];
         const sum = value + right;
-        checkPrefixedStep(ram, before, [prefix, opcode], { [index]: sum % 65536,
+        checkPrefixedStep(ram, before, [prefix, opcode], { wz: (value + 1) % 65536, [index]: sum % 65536,
           flags: { ...before.flags, ...xy(sum >>> 8), h: value % 4096 + right % 4096 >= 4096, n: false, c: sum >= 65536 } });
       }
       // Data/stack wraps across FFFF; code is elsewhere for these cases.
@@ -102,7 +102,7 @@ for (const { prefix, index } of indexes) {
       ram.write(0xffff, 0x34); ram.write(0, 0x12);
       checkPrefixedStep(ram, state, [prefix, 0x2a, 0xff, 0xff], { [index]: 0x1234 }, [readAccess(0xffff, 0x34), readAccess(0, 0x12)]);
       checkPrefixedStep(ram, state, [prefix, 0xe1], { [index]: 0x1234, sp: 1 }, [readAccess(0xffff, 0x34), readAccess(0, 0x12)]);
-      checkPrefixedStep(ram, state, [prefix, 0xe3], { [index]: 0x1234 },
+      checkPrefixedStep(ram, state, [prefix, 0xe3], { wz: 0x1234, [index]: 0x1234 },
         [readAccess(0xffff, 0x34), readAccess(0, 0x12), writeAccess(0, Math.floor(value / 256)), writeAccess(0xffff, value % 256)]);
       checkPrefixedStep(ram, state, [prefix, 0x22, 0xff, 0xff], {}, [writeAccess(0xffff, value % 256), writeAccess(0, Math.floor(value / 256))]);
       checkPrefixedStep(ram, { ...state, sp: 1 }, [prefix, 0xe5], { sp: 0xffff }, [writeAccess(0, Math.floor(value / 256)), writeAccess(0xffff, value % 256)]);
@@ -113,7 +113,7 @@ for (const { prefix, index } of indexes) {
       ram.write(1, 0x56); ram.write(2, 0x34);
       const low = sp === 0xffff ? prefix : sp === 0 ? 0xe3 : 0x56;
       const high = sp === 0xffff ? 0xe3 : sp === 0 ? 0x56 : 0x34;
-      checkPrefixedStep(ram, before, [prefix, 0xe3], { [index]: high * 256 + low },
+      checkPrefixedStep(ram, before, [prefix, 0xe3], { wz: high * 256 + low, [index]: high * 256 + low },
         [readAccess(sp, low), readAccess((sp + 1) % 65536, high), writeAccess((sp + 1) % 65536, 0x7e), writeAccess(sp, 0x9a)]);
     }
   });
@@ -127,7 +127,7 @@ for (const { prefix, index } of indexes) {
       const before = initialState({ [index]: 1, r: value, flags: { ...flagPattern(value % 32), c: carry } });
       const expected = expectedCb(name, bit, value, before.flags, address >>> 8);
       ram.write(address, value);
-      checkPrefixedStep(ram, before, [prefix, 0xcb, displacement, base + 6], { flags: expected.flags },
+      checkPrefixedStep(ram, before, [prefix, 0xcb, displacement, base + 6], { wz: address, flags: expected.flags },
         [readAccess(address, value), ...(name === "BIT" ? [] : [writeAccess(address, expected.value)])]);
     }
     for (const { name, bit, base } of cbRows) for (let overlap = 0; overlap < 4; overlap++) {
@@ -136,7 +136,7 @@ for (const { prefix, index } of indexes) {
       const before = initialState({ pc: 0xfffe, [index]: address });
       const value = bytes[overlap]!;
       const expected = expectedCb(name, bit, value, before.flags, address >>> 8);
-      checkPrefixedStep(ram, before, bytes, { flags: expected.flags },
+      checkPrefixedStep(ram, before, bytes, { wz: address, flags: expected.flags },
         [readAccess(address, value), ...(name === "BIT" ? [] : [writeAccess(address, expected.value)])]);
     }
   });

@@ -18,7 +18,7 @@ function expectedInitialState(): CpuZ80Snapshot {
       bc: 0x99aa, de: 0xbbcc, hl: 0xddee,
       flags: { s: false, z: true, y: false, h: false, x: false, pv: true, n: false, c: true },
     },
-    ix: 0x1234, iy: 0x5678, pc: 0x0200, sp: 0xabcd, i: 0x42, r: 0xfe,
+    ix: 0x1234, iy: 0x5678, pc: 0x0200, sp: 0xabcd, wz: 0, i: 0x42, r: 0xfe,
     interruptDeferred: false, nmiDeferred: false, iff1: true, iff2: false, im: 2, halted: false,
   };
 }
@@ -40,13 +40,13 @@ function expectedRecords(): readonly CpuZ80StepRecord[] {
     { bytes: [0x3e, 0], changes: { pc: 0x0204, a: 0, r: 0x80 } },
     { bytes: [0xc6, 5], changes: { pc: 0x0206, a: 5, r: 0x81,
       flags: { s: false, z: false, y: false, h: false, x: false, pv: false, n: false, c: false } } },
-    { bytes: [0x10, 0xfc], changes: { pc: 0x0204, b: 2, bc: 0x0233, r: 0x82 } },
+    { bytes: [0x10, 0xfc], changes: { wz: 0x0204, pc: 0x0204, b: 2, bc: 0x0233, r: 0x82 } },
     { bytes: [0xc6, 5], changes: { pc: 0x0206, a: 0x0a, r: 0x83,
       flags: { s: false, z: false, y: false, h: false, x: true, pv: false, n: false, c: false } } },
     { bytes: [0x10, 0xfc], changes: { pc: 0x0204, b: 1, bc: 0x0133, r: 0x84 } },
     { bytes: [0xc6, 5], changes: { pc: 0x0206, a: 0x0f, r: 0x85 } },
     { bytes: [0x10, 0xfc], changes: { pc: 0x0208, b: 0, bc: 0x0033, r: 0x86 } },
-    { bytes: [0x32, 0x80, 0], changes: { pc: 0x020b, r: 0x87 },
+    { bytes: [0x32, 0x80, 0], changes: { wz: 0x0f81, pc: 0x020b, r: 0x87 },
       data: [{ kind: "write", address: 0x0080, value: 0x0f }] },
     { bytes: [0x76], changes: { pc: 0x020c, r: 0x88, halted: true } },
   ];
@@ -97,7 +97,7 @@ test("the Z80 counted loop adds five three times, preserves DJNZ flags, stores f
     accesses.flatMap(access => access.kind === "read" ? [[access.address]] : []));
   assert.deepEqual(write.mock.calls.map(call => call.arguments), [[0x0080, 0x0f]]);
   const final = {
-    ...expectedInitialState(), a: 0x0f, b: 0, bc: 0x0033, pc: 0x020c, r: 0x88, halted: true,
+    ...expectedInitialState(), a: 0x0f, b: 0, bc: 0x0033, wz: 0x0f81, pc: 0x020c, r: 0x88, halted: true,
     flags: { s: false, z: false, y: false, h: false, x: true, pv: false, n: false, c: false },
   };
   assert.deepEqual(cpu.snapshot(), final);
@@ -124,7 +124,7 @@ test("the Z80 counted loop resumes before DJNZ, resets to zero while preserving 
   assert.equal(rest.stopReason, "halted");
   assert.deepEqual([...first.records, ...rest.records], expectedRecords());
   const before = cpu.snapshot();
-  const afterReset = { ...before, pc: 0, i: 0, r: 0, interruptDeferred: false, nmiDeferred: false, iff1: false, iff2: false, im: 0, halted: false };
+  const afterReset = { ...before, pc: 0, wz: 0, i: 0, r: 0, interruptDeferred: false, nmiDeferred: false, iff1: false, iff2: false, im: 0, halted: false };
   assert.deepEqual(cpu.reset(), { before, after: afterReset, accesses: [] });
   checkMemory(ram, 0x0f);
   assert.deepEqual(cpu.step(), {
@@ -149,7 +149,7 @@ test("a zero initial Z80 loop count wraps B and runs 256 iterations under bounde
   assert.equal(first.stopReason, "step-limit");
   assert.equal(first.records.length, 10);
   assert.deepEqual(cpu.snapshot(), {
-    ...expectedInitialState(), a: 0x14, b: 0xfc, bc: 0xfc33, pc: 0x0204, r: 0x88,
+    ...expectedInitialState(), a: 0x14, b: 0xfc, bc: 0xfc33, wz: 0x0204, pc: 0x0204, r: 0x88,
     flags: { s: false, z: false, y: false, h: true, x: false, pv: false, n: false, c: false },
   });
   checkMemory(ram, 0, 0);
@@ -158,7 +158,7 @@ test("a zero initial Z80 loop count wraps B and runs 256 iterations under bounde
   assert.equal(rest.stopReason, "halted");
   assert.equal(rest.records.length, 506);
   assert.deepEqual(cpu.snapshot(), {
-    ...expectedInitialState(), a: 0, b: 0, bc: 0x0033, pc: 0x020c, r: 0x82, halted: true,
+    ...expectedInitialState(), a: 0, b: 0, bc: 0x0033, wz: 0x0081, pc: 0x020c, r: 0x82, halted: true,
     flags: { s: false, z: true, y: false, h: true, x: false, pv: false, n: false, c: true },
   });
   assert.deepEqual(write.mock.calls.map(call => call.arguments), [[0x80, 0]]);

@@ -40,7 +40,7 @@ for (const { mnemonic, opcode, takenConditions } of relativeJumps) {
         ram.accesses.length = 0;
         const record = cpu.step();
         assert.deepEqual(record, {
-          before: snapshot(before), after: snapshot({ ...before, pc: take ? target : fallthrough, r: 0 }),
+          before: snapshot(before), after: snapshot({ ...before, wz: take ? target : before.wz, pc: take ? target : fallthrough, r: 0 }),
           instruction: { address: pc, bytes: [opcode, displacement] }, outcome: "executed",
           accesses: [
             { kind: "read", address: pc, value: opcode },
@@ -66,7 +66,7 @@ test("Z80 DJNZ decrements every B value, ignores and preserves all flags, and up
       const record = cpu.step();
       assert.deepEqual(record, {
         before: snapshot(before),
-        after: snapshot({ ...before, b: (b + 255) % 256, pc: b === 1 ? 1 : 0xffff, r: 0 }),
+        after: snapshot({ ...before, b: (b + 255) % 256, wz: b === 1 ? before.wz : 0xffff, pc: b === 1 ? 1 : 0xffff, r: 0 }),
         instruction: { address: 0xffff, bytes: [0x10, 0xfe] }, outcome: "executed",
         accesses: [{ kind: "read", address: 0xffff, value: 0x10 }, { kind: "read", address: 0, value: 0xfe }],
       });
@@ -100,7 +100,7 @@ test("Z80 JR and DJNZ decode every displacement from PC after the operand, on ea
         const record = cpu.step();
         assert.deepEqual(record, {
           before: snapshot(before),
-          after: snapshot({ ...before, b: opcode === 0x10 ? (b + 255) % 256 : b, pc: target, r: 0x80 }),
+          after: snapshot({ ...before, b: opcode === 0x10 ? (b + 255) % 256 : b, wz: take ? target : before.wz, pc: target, r: 0x80 }),
           instruction: { address: pc, bytes: [opcode, displacement] }, outcome: "executed",
           accesses: [
             { kind: "read", address: pc, value: opcode },
@@ -125,12 +125,12 @@ test("Z80 jumps use live flags after ADD replaces them, DJNZ preserves them, and
   assert.deepEqual(cpu.step().after, snapshot(afterAdd));
   const afterDjnz = { ...afterAdd, b: 0, pc: 0x2004, r: 0x80 };
   assert.deepEqual(cpu.step().after, snapshot(afterDjnz));
-  assert.deepEqual(cpu.step().after, snapshot({ ...afterDjnz, pc: 0x2008, r: 0x81 }));
-  const afterIncrement = { ...afterDjnz, c: 0x34, pc: 0x2009, r: 0x82,
+  assert.deepEqual(cpu.step().after, snapshot({ ...afterDjnz, wz: 0x2008, pc: 0x2008, r: 0x81 }));
+  const afterIncrement = { ...afterDjnz, c: 0x34, wz: 0x2008, pc: 0x2009, r: 0x82,
     flags: { s: false, z: false, y: true, h: false, x: false, pv: false, n: false, c: true } };
   assert.deepEqual(cpu.step().after, snapshot(afterIncrement));
   assert.deepEqual(cpu.step().after, snapshot({ ...afterIncrement, pc: 0x200b, r: 0x83 })); // JR NC untaken
-  assert.deepEqual(cpu.step().after, snapshot({ ...afterIncrement, pc: 0x200f, r: 0x84 })); // JR NZ taken
+  assert.deepEqual(cpu.step().after, snapshot({ ...afterIncrement, wz: 0x200f, pc: 0x200f, r: 0x84 })); // JR NZ taken
 });
 
 test("Z80 relative jumps and loads fetch current operands and retain independent records across reset and caller edits", () => {
@@ -243,7 +243,7 @@ for (const { call, ret, take } of callReturnForms) {
           if (taken) accesses.push({ kind: "write", address: (sp + 65535) % 65536, value: Math.floor(next / 256) },
             { kind: "write", address: (sp + 65534) % 65536, value: next % 256 });
           assert.deepEqual(record, { before: snapshot(before), after: snapshot({ ...before,
-            pc: taken ? 0x1234 : next, sp: taken ? (sp + 65534) % 65536 : sp,
+            wz: 0x1234, pc: taken ? 0x1234 : next, sp: taken ? (sp + 65534) % 65536 : sp,
             r: Math.floor(before.r / 128) * 128 + (before.r + 1) % 128 }), outcome: "executed",
             instruction: { address: pc, bytes }, accesses });
           assert.deepEqual(ram.accesses, accesses);
@@ -258,6 +258,7 @@ for (const { call, ret, take } of callReturnForms) {
           if (taken) returnAccesses.push({ kind: "read", address: sp, value: low },
             { kind: "read", address: (sp + 1) % 65536, value: high });
           assert.deepEqual(returned, { before: snapshot(before), after: snapshot({ ...before,
+            wz: taken ? high * 256 + low : before.wz,
             pc: taken ? high * 256 + low : (pc + 1) % 65536, sp: taken ? (sp + 2) % 65536 : sp,
             r: Math.floor(before.r / 128) * 128 + (before.r + 1) % 128 }), outcome: "executed",
             instruction: { address: pc, bytes: [ret] }, accesses: returnAccesses });
@@ -289,7 +290,7 @@ test("Z80 EX (SP),HL covers every stack address with low/high reads, high/low wr
     const low = sp === before.pc ? 0xe3 : 0xa5;
     const high = highAddress === before.pc ? 0xe3 : 0x5a;
     ram.write(sp, low); ram.write(highAddress, high);
-    checkBaseStep(ram, before, [0xe3], { h: high, l: low }, [
+    checkBaseStep(ram, before, [0xe3], { wz: high * 256 + low, h: high, l: low }, [
       { kind: "read", address: sp, value: low }, { kind: "read", address: highAddress, value: high },
       { kind: "write", address: highAddress, value: before.h }, { kind: "write", address: sp, value: before.l },
     ]);
@@ -312,7 +313,7 @@ test("Z80 absolute jumps test all conditions and flags, fetch both address bytes
       const flags = flagPattern(bits);
       const code = Number(flags.z) + 2 * Number(flags.c) + 4 * Number(flags.pv) + 8 * Number(flags.s);
       const take = (truthSet as readonly number[]).includes(code);
-      checkBaseStep(ram, initialState({ pc, flags }), [opcode, target % 256, Math.floor(target / 256)], { pc: take ? target : (pc + 3) % 65536 });
+      checkBaseStep(ram, initialState({ pc, flags }), [opcode, target % 256, Math.floor(target / 256)], { wz: target, pc: take ? target : (pc + 3) % 65536 });
     }
   }
 });
@@ -324,7 +325,7 @@ test("Z80 RST uses every fixed vector as an ordinary call with wrapped return ad
       for (const sp of [0, 1, 0xffff, pc, (pc + 1) % 65536, (pc + 2) % 65536]) {
         const before = initialState({ pc, sp, flags: flagPattern(bits), interruptDeferred: false, nmiDeferred: false, iff1: false, iff2: true });
         const next = (pc + 1) % 65536;
-        checkBaseStep(ram, before, [opcode!], { pc: target!, sp: (sp + 65534) % 65536 }, [
+        checkBaseStep(ram, before, [opcode!], { wz: target!, pc: target!, sp: (sp + 65534) % 65536 }, [
           { kind: "write", address: (sp + 65535) % 65536, value: Math.floor(next / 256) },
           { kind: "write", address: (sp + 65534) % 65536, value: next % 256 },
         ]);

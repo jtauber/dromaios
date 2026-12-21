@@ -40,11 +40,12 @@ test("Z80 generated memory bit operations retain one address, current flag stora
   for (const operation of operations) for (const bit of bits) for (const address of [0, 0xffff]) for (const value of [0, 0xff]) {
     for (const failAt of operation === "bit" ? ["none", "read"] : ["none", "read", "write"]) {
       const state = initialState(), before = structuredClone(state), oldFlags = state.flags;
-      const currentFlags = flagPattern(value === 0 ? 63 : 0), expected = expectedCb(operation.toUpperCase(), bit, value, { ...currentFlags });
+      const currentFlags = flagPattern(value === 0 ? 63 : 0), expected = expectedCb(operation.toUpperCase(), bit, value, { ...currentFlags }, before.wz >>> 8);
       const events: string[] = [], failure = new Error("bit access failure");
       const observed = new Proxy(state, {
         get(target, key, receiver) {
-          assert.equal(operation, "bit", "RES/SET do not access state for resolved memory"); assert.equal(key, "flags");
+          assert.equal(operation, "bit", "RES/SET do not access state for resolved memory");
+          if (key === "wz") events.push("read wz"); else assert.equal(key, "flags");
           return Reflect.get(target, key, receiver);
         },
         set() { assert.fail("No register writes or flag-storage replacement"); },
@@ -68,7 +69,7 @@ test("Z80 generated memory bit operations retain one address, current flag stora
       });
       if (failAt === "none") run(); else assert.throws(run, error => error === failure);
       assert.deepEqual(events, failAt === "read" ? ["read"] : ["read", ...(operation === "bit"
-        ? ["flag s", "flag z", "flag h", "flag pv", "flag n", "flag y", "flag x"] : ["write"])]);
+        ? ["read wz", "flag s", "flag z", "flag h", "flag pv", "flag n", "flag y", "flag x"] : ["write"])]);
       assert.deepEqual({ ...state, flags: failAt === "read" ? oldFlags : currentFlags }, failAt === "read" ? before
         : { ...before, h: 0x55, l: 0x55, ix: 0x5555, iy: 0x5555, flags: expected.flags });
       assert.deepEqual(oldFlags, before.flags);

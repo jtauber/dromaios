@@ -62,8 +62,16 @@ const x86: Case<Cpu8088State>[] = ([
   },
 }));
 const z80: Case<CpuZ80State>[] = [
-  { key: String(0xdb), execute: iz80.input, reference(s, c) { s.a = c.readPort(s.a * 256 + c.fetchByte()); } },
-  { key: String(0xd3), execute: iz80.output, reference(s, c) { c.writePort(s.a * 256 + c.fetchByte(), s.a); } },
+  { key: String(0xdb), execute: iz80.input, reference(s, c) {
+    const port = s.a * 256 + c.fetchByte();
+    s.a = c.readPort(port);
+    s.wz = word(port + 1);
+  } },
+  { key: String(0xd3), execute: iz80.output, reference(s, c) {
+    const port = s.a * 256 + c.fetchByte(), value = s.a;
+    c.writePort(port, value);
+    s.wz = value * 256 + byte(port + 1);
+  } },
   ...([["b", "B", 0], ["c", "C", 1], ["d", "D", 2], ["e", "E", 3], ["h", "H", 4], ["l", "L", 5], ["a", "A", 7]] as const).flatMap(([register, suffix, code]) => [false, true].map(output => ({
     key: String(0xed40 + code * 8 + (output ? 1 : 0)),
     execute: iz80[`${output ? "output" : "input"}${suffix}`]!,
@@ -75,6 +83,7 @@ const z80: Case<CpuZ80State>[] = [
         s.flags = { ...xy(contents), s: contents >= 128, z: contents === 0, h: false, pv: parity(contents), n: false, c: carry };
         s[register] = contents;
       }
+      s.wz = word(port + 1);
     },
   }))),
 ];
@@ -83,16 +92,19 @@ const blocks = [
   ["outi", 1, true, false, 0xeda3], ["outd", -1, true, false, 0xedab], ["otir", 1, true, true, 0xedb3], ["otdr", -1, true, true, 0xedbb],
 ] as const;
 for (const [key, delta, output, repeat, opcode] of blocks) z80.push({ key: String(opcode), execute: iz80[key], reference(s, c) {
-  const address = s.h * 256 + s.l, contents = output ? c.readByte(address) : c.readPort(s.b * 256 + s.c);
+  const address = s.h * 256 + s.l;
+  let port = output ? 0 : s.b * 256 + s.c;
+  const contents = output ? c.readByte(address) : c.readPort(port);
   s.b = byte(s.b - 1);
-  if (output) c.writePort(s.b * 256 + s.c, contents); else c.writeByte(address, contents);
+  if (output) { port = s.b * 256 + s.c; c.writePort(port, contents); } else c.writeByte(address, contents);
+  s.wz = word(port + delta);
   const next = word(address + delta); s.h = Math.floor(next / 256); s.l = next % 256;
   const sum = contents + (output ? s.l : byte(s.c + delta)), result = s.b, parityCounter = s.b;
   s.flags = { ...xy(result), s: result >= 128, z: result === 0, h: sum >= 256,
     pv: parity(sum % 8) === parity(parityCounter), n: contents >= 128, c: sum >= 256 };
   if (repeat && s.b !== 0) {
     const pc = word(s.pc - 2);
-    s.pc = pc;
+    s.pc = pc; s.wz = word(pc + 1);
     Object.assign(s.flags, xy(pc >>> 8));
     const count = s.b, flags = s.flags;
     let adjusted = count;

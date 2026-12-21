@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import type { CpuZ80Flags } from "../../src/components/cpus/generated/z80-cpu.js";
 import { romImages } from "../../src/machines/generated/z80/spectrum-48k.js";
 import { renderSpectrumScreen } from "../../src/machines/z80/spectrum/display.js";
 import type { SpectrumKey } from "../../src/machines/z80/spectrum/keyboard.js";
@@ -13,6 +14,11 @@ import { memoryStorage } from "../helpers/browser-storage.js";
 const { SPECTRUM_ROM, SPECTRUM_ELITE, SPECTRUM_ELITE_LENS } = process.env;
 const needsTape = !(SPECTRUM_ROM && SPECTRUM_ELITE) && "Set SPECTRUM_ROM and SPECTRUM_ELITE for the original 48K TZX";
 const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
+
+function flagByte(flags: CpuZ80Flags) {
+  const bits = [flags.s, flags.z, flags.y, flags.h, flags.x, flags.pv, flags.n, flags.c];
+  return bits.reduce((byte, set) => byte * 2 + Number(set), 0);
+}
 
 test("Elite loads the original 48K tape through the ROM and its own turbo reader", { skip: needsTape }, async t => {
   const tape = readFileSync(SPECTRUM_ELITE!);
@@ -142,5 +148,24 @@ test("Elite loads the original 48K tape through the ROM and its own turbo reader
       // SkoolKit 10.0, nominal timing, from the same $963A with all keys up.
       assert.equal(sha256(Uint8Array.from(session.machine.snapshot().ram)),
         "c46ed775a966ed1e5e9376dd20cae47a4f7cbadc6178048b4b20a76d753d1121");
+
+      // SkoolKit 10.0 CMIOSimulator, one F, F′, Z, W tuple per instruction or interrupt entry.
+      session = createSpectrumSession(image, await checkpoints.restore("Midshot"));
+      session.timing = "ram+io";
+      const trace = createHash("sha256");
+      for (let i = 0; i < 17_705; i++) {
+        const { before, after } = session.step();
+        const f = flagByte(after.flags), alternate = flagByte(after.alternate.flags);
+        trace.update(Uint8Array.of(f, alternate, after.wz & 0xff, after.wz >>> 8));
+        if (before.pc === 0xfca9) {
+          assert.equal(before.hl, 0xfc08);
+          assert.equal(before.wz, 0xfca1);
+          assert.equal(f, 0x7c);
+          assert.equal(alternate, 0x19);
+        }
+      }
+      assert.equal(session.machine.cpu.snapshot().pc, 0x9610);
+      assert.equal(ticks() - start, 233_094);
+      assert.equal(trace.digest("hex"), "26f9dd500ee5419710016b4b4bb5c8094bb19c019e9334a13b7f6676fa1d80cd");
     });
 });

@@ -41,6 +41,7 @@ for (const name of ["8080", "z80"] as const) {
             const after = { ...before, pc: external ? pc : (pc + fetched) % 65536,
               ...(success && operation === "load" ? { a: memoryBefore } : {}),
               halted: false, interruptDeferred: !external && !success,
+              ...(z80 && success ? { wz: operation === "load" ? (address + 1) % 65536 : a * 256 + (address + 1) % 256 } : {}),
               ...(z80 ? { r: external || fetched > 0 ? 0x80 : 0xff, iff1: !external, iff2: !external, nmiDeferred: !success }
                 : { interruptEnabled: !external }),
             };

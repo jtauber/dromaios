@@ -133,5 +133,5 @@ export function arithmeticChanges(cpu: "8080" | "z80", form: WordArithmeticForm,
       if (withCarry) Object.assign(flags, { s: result >= 32768, z: result === 0, pv: signedTotal < -32768 || signedTotal > 32767 });
     }
   }
-  return { ...wordChanges(form.destination, result), flags };
+  return { ...wordChanges(form.destination, result), flags, ...(cpu === "z80" && form.source ? { wz: (left + 1) % 65536 } : {}) };
 }

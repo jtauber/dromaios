@@ -76,7 +76,7 @@ for (const opcode of [0x45, 0x4d]) {
         ram.write(sp, 0x34); ram.write((sp + 1) % 65536, 0x12);
         ram.write(0x2000, 0xed); ram.write(0x2001, opcode);
         const low = ram.read(sp), high = ram.read((sp + 1) % 65536);
-        const after = snapshot({ ...state, sp: (sp + 2) % 65536, pc: low + high * 256, r: 0x80,
+        const after = snapshot({ ...state, sp: (sp + 2) % 65536, wz: low + high * 256, pc: low + high * 256, r: 0x80,
           iff1: iff2, interruptDeferred: iff1 !== iff2, nmiDeferred: false });
         let notifications = 0;
         const cpu = new CpuZ80(ram, state, undefined, () => {
@@ -176,7 +176,7 @@ for (const im of [1, 2] as const) {
       });
       const accesses = [writeAccess(highAddress, Math.floor(state.pc / 256)), writeAccess(lowAddress, state.pc % 256),
         ...(im === 2 ? [readAccess(pointer, memory.get(pointer)!), readAccess(pointerHigh, memory.get(pointerHigh)!)] : [])];
-      assert.deepEqual(record, { before: snapshot(state), after: snapshot({ ...state, pc, sp: lowAddress,
+      assert.deepEqual(record, { before: snapshot(state), after: snapshot({ ...state, pc, wz: pc, sp: lowAddress,
         r: Math.floor(vector / 128) * 128 + (vector + 1) % 128, iff1: false, iff2: false, halted: false }),
         source: "irq", outcome: "accepted", instruction: null, accesses: [{ kind: "acknowledge", value: vector }, ...accesses] });
       assert.deepEqual(ram.accesses, accesses);
@@ -191,7 +191,7 @@ test("Z80 interrupt NMI preserves IFF2, bypasses EI inhibition, and requires an 
     const state = initialState({ pc: 0xabcd, sp, iff1, iff2, halted: true, interruptDeferred: true });
     const cpu = new CpuZ80(ram, state);
     const record = cpu.interrupt("nmi");
-    const expected = snapshot({ ...state, pc: 0x66, sp: (sp + 65534) % 65536, r: 0xff, iff1: false, halted: false, nmiDeferred: true });
+    const expected = snapshot({ ...state, wz: 0x66, pc: 0x66, sp: (sp + 65534) % 65536, r: 0xff, iff1: false, halted: false, nmiDeferred: true });
     assert.deepEqual(record, { before: snapshot(state), after: expected, source: "nmi", outcome: "accepted", instruction: null,
       accesses: [writeAccess((sp + 65535) % 65536, 0xab), writeAccess((sp + 65534) % 65536, 0xcd)] });
     assert.deepEqual(ram.accesses, record.accesses);
@@ -251,7 +251,7 @@ test("Z80 interrupt mode 0 supplies complete CALL, jump, and relative operands w
       const cpu = new CpuZ80(ram, before);
       const record = cpu.interrupt("irq", () => bytes[cursor++]!);
       const call = opcode === 0xcd || opcode === 0xc4;
-      assert.deepEqual(record.after, snapshot({ ...before, pc: opcode === 0xcc ? pc : 0x1234,
+      assert.deepEqual(record.after, snapshot({ ...before, wz: 0x1234, pc: opcode === 0xcc ? pc : 0x1234,
         sp: call ? (sp + 65534) % 65536 : sp, r: 0xff, iff1: false, iff2: false }));
       assert.deepEqual(record.instruction, { source: "interrupt", bytes });
       const writes = call ? [writeAccess((sp + 65535) % 65536, Math.floor(pc / 256)), writeAccess((sp + 65534) % 65536, pc % 256)] : [];
@@ -288,7 +288,7 @@ test("Z80 interrupt mode 0 keeps indexed operands, data memory, port input, and 
   let cursor = 0;
   ram.accesses.length = 0;
   const record = new CpuZ80(ram, state).interrupt("irq", () => bytes[cursor++]!);
-  assert.deepEqual(record.after, snapshot({ ...state, r: 0x80, iff1: false, iff2: false,
+  assert.deepEqual(record.after, snapshot({ ...state, wz: 0x3ffe, r: 0x80, iff1: false, iff2: false,
     flags: { s: false, z: false, y: false, h: false, x: false, pv: false, n: false, c: true } }));
   assert.deepEqual(record.accesses, [...bytes.map(value => ({ kind: "acknowledge", value })), readAccess(0x3ffe, 0x80), writeAccess(0x3ffe, 1)]);
   assert.deepEqual(ram.accesses, [readAccess(0x3ffe, 0x80), writeAccess(0x3ffe, 1)]);
@@ -417,7 +417,7 @@ test("Z80 interrupt return faults preserve partial SP, and notification failures
     ram.accesses.length = 0;
     assert.throws(() => cpu.step(), failure => failure === error);
     const decoded = failAt >= 2, retired = failAt === 4;
-    assert.deepEqual(cpu.snapshot(), snapshot({ ...state, pc: retired ? 0x5678 : decoded ? 0x2002 : 0x2000,
+    assert.deepEqual(cpu.snapshot(), snapshot({ ...state, wz: retired ? 0x5678 : state.wz, pc: retired ? 0x5678 : decoded ? 0x2002 : 0x2000,
       sp: retired ? 1 : failAt === 3 ? 0 : 0xffff, r: decoded ? 0x80 : state.r,
       iff1: retired, nmiDeferred: !retired }));
     assert.equal(notifications, retired ? 1 : 0);
@@ -467,7 +467,7 @@ test("Z80 interrupt inhibition survives thrown ordinary instructions and clears 
   ram.observe = undefined;
   const before = cpu.snapshot();
   const reset = cpu.reset();
-  assert.deepEqual(reset.after, snapshot({ ...before, pc: 0, i: 0, r: 0, iff1: false, iff2: false, im: 0,
+  assert.deepEqual(reset.after, snapshot({ ...before, pc: 0, wz: 0, i: 0, r: 0, iff1: false, iff2: false, im: 0,
     halted: false, interruptDeferred: false, nmiDeferred: false }));
   assert.deepEqual(reset.accesses, []);
 });

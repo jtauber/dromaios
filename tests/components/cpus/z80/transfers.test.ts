@@ -198,7 +198,7 @@ test("Z80 LD (nn),A reads low then high, wraps PC, and records overlapping and u
         const before = initialState({ pc, a: 0xa5, flags: flagPattern(bits) });
         const record = new CpuZ80(ram, before).step();
         assert.deepEqual(record, {
-          before: snapshot(before), after: snapshot({ ...before, pc: (pc + 3) % 0x10000, r: 0xff }),
+          before: snapshot(before), after: snapshot({ ...before, wz: 0xa500 + (address + 1) % 256, pc: (pc + 3) % 0x10000, r: 0xff }),
           instruction: { address: pc, bytes }, outcome: "executed",
           accesses: [...bytes.map((value, offset) => ({ kind: "read", address: (pc + offset) % 0x10000, value })),
             { kind: "write", address, value: 0xa5 }],
@@ -221,7 +221,8 @@ test("Z80 BC/DE and absolute A transfers cover bytes, flags, wrapping, code over
       const image = new Map([[address, value]]);
       bytes.forEach((byte, i) => image.set((pc + i) % 65536, byte));
       ram.write(address, value);
-      checkBaseStep(ram, before, bytes, store ? {} : { a: image.get(address)! },
+      checkBaseStep(ram, before, bytes,
+        store ? { wz: value * 256 + (address + 1) % 256 } : { wz: (address + 1) % 65536, a: image.get(address)! },
         [{ kind: store ? "write" : "read", address, value: store ? value : image.get(address)! }]);
     }
   }
@@ -242,7 +243,7 @@ for (const opcode of [0x22, 0x2a]) {
       const store = opcode === 0x22;
       const low = store ? value % 256 : image.get(address)!;
       const high = store ? Math.floor(value / 256) : image.get(highAddress)!;
-      checkBaseStep(ram, before, bytes, store ? {} : { h: high, l: low }, [
+      checkBaseStep(ram, before, bytes, store ? { wz: highAddress } : { wz: highAddress, h: high, l: low }, [
         { kind: store ? "write" : "read", address, value: low },
         { kind: store ? "write" : "read", address: highAddress, value: high },
       ]);

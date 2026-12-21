@@ -46,7 +46,7 @@ test("Z80 reads declared getters once, including nested non-enumerable fields, a
   }
   const cpu = new CpuZ80(new Ram(0x10000), supplied);
   assert.deepEqual(cpu.snapshot(), expected);
-  assert.equal(calls.size, 45);
+  assert.equal(calls.size, 46);
   assert.ok([...calls.values()].every(count => count === 1));
 });
 
@@ -85,7 +85,7 @@ test("Z80 validates both banks, control fields, and RAM size before accessing me
       }
     }
   }
-  for (const [name, maximum] of [["ix", 0xffff], ["iy", 0xffff], ["pc", 0xffff], ["sp", 0xffff],
+  for (const [name, maximum] of [["ix", 0xffff], ["iy", 0xffff], ["pc", 0xffff], ["sp", 0xffff], ["wz", 0xffff],
     ["i", 0xff], ["r", 0xff], ["im", 2]] as const) {
     for (const value of [0, maximum]) {
       const state = initialState();

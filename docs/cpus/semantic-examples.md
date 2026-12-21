@@ -873717,6 +873717,7 @@ address:u16 := source "B:C register pair" {
 }
 result:u8 := read A
 write memory[address] := result
+write WZ:u16 := concatHighLow(result, addWrap(lowByte(address), 01:u8))
 ```
 
 Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
@@ -873867,6 +873868,7 @@ flags "Z80 ADD word flags (H at bit 11)" simultaneously {
   Y := bit(result, 13)
   X := bit(result, 11)
 } // Preserve unlisted flags.
+write WZ:u16 := addWrap(left, 0001:u16)
 ```
 
 Flags preserved throughout: S, Z, PV.
@@ -873884,6 +873886,7 @@ address:u16 := source "B:C register pair" {
 }
 result:u8 := read memory[address]
 write A:u8 := result
+write WZ:u16 := addWrap(address, 0001:u16)
 ```
 
 Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
@@ -874005,7 +874008,11 @@ when not(isZero(remaining)) {
   perform "add a signed displacement to live PC" {
     offset:u8 := offset
     pc:u16 := read PC
-    write PC:u16 := addWrap(pc, signExtend16(offset))
+    perform "write the branch destination to WZ and PC" {
+      target:u16 := addWrap(pc, signExtend16(offset))
+      write WZ:u16 := target
+      write PC:u16 := target
+    }
   }
 }
 ```
@@ -874046,6 +874053,7 @@ address:u16 := source "D:E register pair" {
 }
 result:u8 := read A
 write memory[address] := result
+write WZ:u16 := concatHighLow(result, addWrap(lowByte(address), 01:u8))
 ```
 
 Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
@@ -874163,7 +874171,11 @@ offset:u8 := fetch byte
 perform "add a signed displacement to live PC" {
   offset:u8 := offset
   pc:u16 := read PC
-  write PC:u16 := addWrap(pc, signExtend16(offset))
+  perform "write the branch destination to WZ and PC" {
+    target:u16 := addWrap(pc, signExtend16(offset))
+    write WZ:u16 := target
+    write PC:u16 := target
+  }
 }
 ```
 
@@ -874198,6 +874210,7 @@ flags "Z80 ADD word flags (H at bit 11)" simultaneously {
   Y := bit(result, 13)
   X := bit(result, 11)
 } // Preserve unlisted flags.
+write WZ:u16 := addWrap(left, 0001:u16)
 ```
 
 Flags preserved throughout: S, Z, PV.
@@ -874215,6 +874228,7 @@ address:u16 := source "D:E register pair" {
 }
 result:u8 := read memory[address]
 write A:u8 := result
+write WZ:u16 := addWrap(address, 0001:u16)
 ```
 
 Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
@@ -874335,7 +874349,11 @@ when not(condition0) {
   perform "add a signed displacement to live PC" {
     offset:u8 := offset
     pc:u16 := read PC
-    write PC:u16 := addWrap(pc, signExtend16(offset))
+    perform "write the branch destination to WZ and PC" {
+      target:u16 := addWrap(pc, signExtend16(offset))
+      write WZ:u16 := target
+      write PC:u16 := target
+    }
   }
 }
 ```
@@ -874382,6 +874400,7 @@ result:u16 := source "H:L register pair" {
 }
 write memory[address] := lowByte(result)
 write memory[addWrap(address, 0001:u16)] := highByte(result)
+write WZ:u16 := addWrap(address, 0001:u16)
 ```
 
 Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
@@ -874511,7 +874530,11 @@ when condition0 {
   perform "add a signed displacement to live PC" {
     offset:u8 := offset
     pc:u16 := read PC
-    write PC:u16 := addWrap(pc, signExtend16(offset))
+    perform "write the branch destination to WZ and PC" {
+      target:u16 := addWrap(pc, signExtend16(offset))
+      write WZ:u16 := target
+      write PC:u16 := target
+    }
   }
 }
 ```
@@ -874547,6 +874570,7 @@ flags "Z80 ADD word flags (H at bit 11)" simultaneously {
   Y := bit(result, 13)
   X := bit(result, 11)
 } // Preserve unlisted flags.
+write WZ:u16 := addWrap(left, 0001:u16)
 ```
 
 Flags preserved throughout: S, Z, PV.
@@ -874570,6 +874594,7 @@ perform "write H:L" {
   write H:u8 := highByte(word)
   write L:u8 := lowByte(word)
 }
+write WZ:u16 := addWrap(address, 0001:u16)
 ```
 
 Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
@@ -874686,7 +874711,11 @@ when not(condition0) {
   perform "add a signed displacement to live PC" {
     offset:u8 := offset
     pc:u16 := read PC
-    write PC:u16 := addWrap(pc, signExtend16(offset))
+    perform "write the branch destination to WZ and PC" {
+      target:u16 := addWrap(pc, signExtend16(offset))
+      write WZ:u16 := target
+      write PC:u16 := target
+    }
   }
 }
 ```
@@ -874724,6 +874753,7 @@ address:u16 := source "immediate word, low byte first" {
 }
 result:u8 := read A
 write memory[address] := result
+write WZ:u16 := concatHighLow(result, addWrap(lowByte(address), 01:u8))
 ```
 
 Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
@@ -874856,7 +874886,11 @@ when condition0 {
   perform "add a signed displacement to live PC" {
     offset:u8 := offset
     pc:u16 := read PC
-    write PC:u16 := addWrap(pc, signExtend16(offset))
+    perform "write the branch destination to WZ and PC" {
+      target:u16 := addWrap(pc, signExtend16(offset))
+      write WZ:u16 := target
+      write PC:u16 := target
+    }
   }
 }
 ```
@@ -874888,6 +874922,7 @@ flags "Z80 ADD word flags (H at bit 11)" simultaneously {
   Y := bit(result, 13)
   X := bit(result, 11)
 } // Preserve unlisted flags.
+write WZ:u16 := addWrap(left, 0001:u16)
 ```
 
 Flags preserved throughout: S, Z, PV.
@@ -874906,6 +874941,7 @@ address:u16 := source "immediate word, low byte first" {
 }
 result:u8 := read memory[address]
 write A:u8 := result
+write WZ:u16 := addWrap(address, 0001:u16)
 ```
 
 Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
@@ -877941,7 +877977,11 @@ when not(condition0) {
     }
     yield concatHighLow(high, low)
   }
-  write PC:u16 := returnPC
+  perform "write the branch destination to WZ and PC" {
+    target:u16 := returnPC
+    write WZ:u16 := target
+    write PC:u16 := target
+  }
 }
 ```
 
@@ -877981,15 +878021,19 @@ Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 JP NZ,nn
 
-For absolute jumps, calls, and returns, `ccc` means Z/C/PV/S selected by its high two bits, with its low bit selecting clear or set. PO/PE test P/V, which may represent parity or signed overflow depending on the preceding instruction. JP cc,nn fetches both target bytes before reading its condition. An untaken path never reads or writes PC; a taken path does not read target memory.
+For absolute jumps, calls, and returns, `ccc` means Z/C/PV/S selected by its high two bits, with its low bit selecting clear or set. PO/PE test P/V, which may represent parity or signed overflow depending on the preceding instruction. JP cc,nn fetches both target bytes into WZ before testing the condition. Only a taken jump replaces PC. Neither path reads target memory.
 
 ```text
 instruction timing: 0004:u16 CPU clocks
-target:u16 := source "immediate word, low byte first" {
-  additional instruction timing: 0006:u16 CPU clocks
-  low:u8 := fetch byte
-  high:u8 := fetch byte
-  yield concatHighLow(high, low)
+target:u16 := source "latch the encoded jump target even when the condition fails" {
+  target:u16 := source "immediate word, low byte first" {
+    additional instruction timing: 0006:u16 CPU clocks
+    low:u8 := fetch byte
+    high:u8 := fetch byte
+    yield concatHighLow(high, low)
+  }
+  write WZ:u16 := target
+  yield target
 }
 condition0:flag := read Z
 when not(condition0) {
@@ -878001,15 +878045,19 @@ Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 JP nn
 
-For absolute jumps, calls, and returns, `ccc` means Z/C/PV/S selected by its high two bits, with its low bit selecting clear or set. PO/PE test P/V, which may represent parity or signed overflow depending on the preceding instruction. JP cc,nn fetches both target bytes before reading its condition. An untaken path never reads or writes PC; a taken path does not read target memory.
+For absolute jumps, calls, and returns, `ccc` means Z/C/PV/S selected by its high two bits, with its low bit selecting clear or set. PO/PE test P/V, which may represent parity or signed overflow depending on the preceding instruction. JP cc,nn fetches both target bytes into WZ before testing the condition. Only a taken jump replaces PC. Neither path reads target memory.
 
 ```text
 instruction timing: 0004:u16 CPU clocks
-target:u16 := source "immediate word, low byte first" {
-  additional instruction timing: 0006:u16 CPU clocks
-  low:u8 := fetch byte
-  high:u8 := fetch byte
-  yield concatHighLow(high, low)
+target:u16 := source "latch the encoded jump target even when the condition fails" {
+  target:u16 := source "immediate word, low byte first" {
+    additional instruction timing: 0006:u16 CPU clocks
+    low:u8 := fetch byte
+    high:u8 := fetch byte
+    yield concatHighLow(high, low)
+  }
+  write WZ:u16 := target
+  yield target
 }
 write PC:u16 := target
 ```
@@ -878018,7 +878066,7 @@ Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 CALL NZ,nn
 
-CALL captures its complete target before the condition. On a taken path it captures the return PC, pushes both bytes, then changes PC. RST uses `11 ttt 111` to call one of eight fixed addresses in the first 64 bytes. The shared action ensures both retain completed stack effects on failure, with PC replaced only after both writes succeed.
+CALL captures its complete target before the condition. On a taken path it captures the return PC, pushes both bytes, then changes PC. RST uses `11 ttt 111` to call one of eight fixed addresses in the first 64 bytes. The shared action ensures both retain completed stack effects on failure, with PC replaced only after both writes succeed. WZ retains the target even when a conditional CALL falls through without using the stack.
 
 ```text
 instruction timing: 0004:u16 CPU clocks
@@ -878054,6 +878102,7 @@ when not(condition0) {
     write PC:u16 := target
   }
 }
+write WZ:u16 := target
 ```
 
 Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
@@ -878123,7 +878172,7 @@ Flags preserved throughout: none.
 
 ### z80 RST 00H
 
-CALL captures its complete target before the condition. On a taken path it captures the return PC, pushes both bytes, then changes PC. RST uses `11 ttt 111` to call one of eight fixed addresses in the first 64 bytes. The shared action ensures both retain completed stack effects on failure, with PC replaced only after both writes succeed.
+CALL captures its complete target before the condition. On a taken path it captures the return PC, pushes both bytes, then changes PC. RST uses `11 ttt 111` to call one of eight fixed addresses in the first 64 bytes. The shared action ensures both retain completed stack effects on failure, with PC replaced only after both writes succeed. WZ retains the target even when a conditional CALL falls through without using the stack.
 
 ```text
 instruction timing: 000B:u16 CPU clocks
@@ -878152,6 +878201,7 @@ perform "push return PC then jump" {
   }
   write PC:u16 := target
 }
+write WZ:u16 := target
 ```
 
 Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
@@ -878182,7 +878232,11 @@ when condition0 {
     }
     yield concatHighLow(high, low)
   }
-  write PC:u16 := returnPC
+  perform "write the branch destination to WZ and PC" {
+    target:u16 := returnPC
+    write WZ:u16 := target
+    write PC:u16 := target
+  }
 }
 ```
 
@@ -878211,22 +878265,30 @@ returnPC:u16 := source "pop little-endian word" {
   }
   yield concatHighLow(high, low)
 }
-write PC:u16 := returnPC
+perform "write the branch destination to WZ and PC" {
+  target:u16 := returnPC
+  write WZ:u16 := target
+  write PC:u16 := target
+}
 ```
 
 Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 JP Z,nn
 
-For absolute jumps, calls, and returns, `ccc` means Z/C/PV/S selected by its high two bits, with its low bit selecting clear or set. PO/PE test P/V, which may represent parity or signed overflow depending on the preceding instruction. JP cc,nn fetches both target bytes before reading its condition. An untaken path never reads or writes PC; a taken path does not read target memory.
+For absolute jumps, calls, and returns, `ccc` means Z/C/PV/S selected by its high two bits, with its low bit selecting clear or set. PO/PE test P/V, which may represent parity or signed overflow depending on the preceding instruction. JP cc,nn fetches both target bytes into WZ before testing the condition. Only a taken jump replaces PC. Neither path reads target memory.
 
 ```text
 instruction timing: 0004:u16 CPU clocks
-target:u16 := source "immediate word, low byte first" {
-  additional instruction timing: 0006:u16 CPU clocks
-  low:u8 := fetch byte
-  high:u8 := fetch byte
-  yield concatHighLow(high, low)
+target:u16 := source "latch the encoded jump target even when the condition fails" {
+  target:u16 := source "immediate word, low byte first" {
+    additional instruction timing: 0006:u16 CPU clocks
+    low:u8 := fetch byte
+    high:u8 := fetch byte
+    yield concatHighLow(high, low)
+  }
+  write WZ:u16 := target
+  yield target
 }
 condition0:flag := read Z
 when condition0 {
@@ -878238,7 +878300,7 @@ Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 CALL Z,nn
 
-CALL captures its complete target before the condition. On a taken path it captures the return PC, pushes both bytes, then changes PC. RST uses `11 ttt 111` to call one of eight fixed addresses in the first 64 bytes. The shared action ensures both retain completed stack effects on failure, with PC replaced only after both writes succeed.
+CALL captures its complete target before the condition. On a taken path it captures the return PC, pushes both bytes, then changes PC. RST uses `11 ttt 111` to call one of eight fixed addresses in the first 64 bytes. The shared action ensures both retain completed stack effects on failure, with PC replaced only after both writes succeed. WZ retains the target even when a conditional CALL falls through without using the stack.
 
 ```text
 instruction timing: 0004:u16 CPU clocks
@@ -878274,13 +878336,14 @@ when condition0 {
     write PC:u16 := target
   }
 }
+write WZ:u16 := target
 ```
 
 Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 CALL nn
 
-CALL captures its complete target before the condition. On a taken path it captures the return PC, pushes both bytes, then changes PC. RST uses `11 ttt 111` to call one of eight fixed addresses in the first 64 bytes. The shared action ensures both retain completed stack effects on failure, with PC replaced only after both writes succeed.
+CALL captures its complete target before the condition. On a taken path it captures the return PC, pushes both bytes, then changes PC. RST uses `11 ttt 111` to call one of eight fixed addresses in the first 64 bytes. The shared action ensures both retain completed stack effects on failure, with PC replaced only after both writes succeed. WZ retains the target even when a conditional CALL falls through without using the stack.
 
 ```text
 instruction timing: 000B:u16 CPU clocks
@@ -878312,6 +878375,7 @@ perform "push return PC then jump" {
   }
   write PC:u16 := target
 }
+write WZ:u16 := target
 ```
 
 Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
@@ -878350,7 +878414,7 @@ Flags preserved throughout: none.
 
 ### z80 RST 08H
 
-CALL captures its complete target before the condition. On a taken path it captures the return PC, pushes both bytes, then changes PC. RST uses `11 ttt 111` to call one of eight fixed addresses in the first 64 bytes. The shared action ensures both retain completed stack effects on failure, with PC replaced only after both writes succeed.
+CALL captures its complete target before the condition. On a taken path it captures the return PC, pushes both bytes, then changes PC. RST uses `11 ttt 111` to call one of eight fixed addresses in the first 64 bytes. The shared action ensures both retain completed stack effects on failure, with PC replaced only after both writes succeed. WZ retains the target even when a conditional CALL falls through without using the stack.
 
 ```text
 instruction timing: 000B:u16 CPU clocks
@@ -878379,6 +878443,7 @@ perform "push return PC then jump" {
   }
   write PC:u16 := target
 }
+write WZ:u16 := target
 ```
 
 Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
@@ -878409,7 +878474,11 @@ when not(condition0) {
     }
     yield concatHighLow(high, low)
   }
-  write PC:u16 := returnPC
+  perform "write the branch destination to WZ and PC" {
+    target:u16 := returnPC
+    write WZ:u16 := target
+    write PC:u16 := target
+  }
 }
 ```
 
@@ -878449,15 +878518,19 @@ Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 JP NC,nn
 
-For absolute jumps, calls, and returns, `ccc` means Z/C/PV/S selected by its high two bits, with its low bit selecting clear or set. PO/PE test P/V, which may represent parity or signed overflow depending on the preceding instruction. JP cc,nn fetches both target bytes before reading its condition. An untaken path never reads or writes PC; a taken path does not read target memory.
+For absolute jumps, calls, and returns, `ccc` means Z/C/PV/S selected by its high two bits, with its low bit selecting clear or set. PO/PE test P/V, which may represent parity or signed overflow depending on the preceding instruction. JP cc,nn fetches both target bytes into WZ before testing the condition. Only a taken jump replaces PC. Neither path reads target memory.
 
 ```text
 instruction timing: 0004:u16 CPU clocks
-target:u16 := source "immediate word, low byte first" {
-  additional instruction timing: 0006:u16 CPU clocks
-  low:u8 := fetch byte
-  high:u8 := fetch byte
-  yield concatHighLow(high, low)
+target:u16 := source "latch the encoded jump target even when the condition fails" {
+  target:u16 := source "immediate word, low byte first" {
+    additional instruction timing: 0006:u16 CPU clocks
+    low:u8 := fetch byte
+    high:u8 := fetch byte
+    yield concatHighLow(high, low)
+  }
+  write WZ:u16 := target
+  yield target
 }
 condition0:flag := read C
 when not(condition0) {
@@ -878480,13 +878553,14 @@ port:u16 := source "old A and immediate port byte" {
 }
 byte:u8 := read A
 write port[port] := byte
+write WZ:u16 := concatHighLow(byte, addWrap(lowByte(port), 01:u8))
 ```
 
 Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 CALL NC,nn
 
-CALL captures its complete target before the condition. On a taken path it captures the return PC, pushes both bytes, then changes PC. RST uses `11 ttt 111` to call one of eight fixed addresses in the first 64 bytes. The shared action ensures both retain completed stack effects on failure, with PC replaced only after both writes succeed.
+CALL captures its complete target before the condition. On a taken path it captures the return PC, pushes both bytes, then changes PC. RST uses `11 ttt 111` to call one of eight fixed addresses in the first 64 bytes. The shared action ensures both retain completed stack effects on failure, with PC replaced only after both writes succeed. WZ retains the target even when a conditional CALL falls through without using the stack.
 
 ```text
 instruction timing: 0004:u16 CPU clocks
@@ -878522,6 +878596,7 @@ when not(condition0) {
     write PC:u16 := target
   }
 }
+write WZ:u16 := target
 ```
 
 Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
@@ -878591,7 +878666,7 @@ Flags preserved throughout: none.
 
 ### z80 RST 10H
 
-CALL captures its complete target before the condition. On a taken path it captures the return PC, pushes both bytes, then changes PC. RST uses `11 ttt 111` to call one of eight fixed addresses in the first 64 bytes. The shared action ensures both retain completed stack effects on failure, with PC replaced only after both writes succeed.
+CALL captures its complete target before the condition. On a taken path it captures the return PC, pushes both bytes, then changes PC. RST uses `11 ttt 111` to call one of eight fixed addresses in the first 64 bytes. The shared action ensures both retain completed stack effects on failure, with PC replaced only after both writes succeed. WZ retains the target even when a conditional CALL falls through without using the stack.
 
 ```text
 instruction timing: 000B:u16 CPU clocks
@@ -878620,6 +878695,7 @@ perform "push return PC then jump" {
   }
   write PC:u16 := target
 }
+write WZ:u16 := target
 ```
 
 Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
@@ -878650,7 +878726,11 @@ when condition0 {
     }
     yield concatHighLow(high, low)
   }
-  write PC:u16 := returnPC
+  perform "write the branch destination to WZ and PC" {
+    target:u16 := returnPC
+    write WZ:u16 := target
+    write PC:u16 := target
+  }
 }
 ```
 
@@ -878692,15 +878772,19 @@ Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 JP C,nn
 
-For absolute jumps, calls, and returns, `ccc` means Z/C/PV/S selected by its high two bits, with its low bit selecting clear or set. PO/PE test P/V, which may represent parity or signed overflow depending on the preceding instruction. JP cc,nn fetches both target bytes before reading its condition. An untaken path never reads or writes PC; a taken path does not read target memory.
+For absolute jumps, calls, and returns, `ccc` means Z/C/PV/S selected by its high two bits, with its low bit selecting clear or set. PO/PE test P/V, which may represent parity or signed overflow depending on the preceding instruction. JP cc,nn fetches both target bytes into WZ before testing the condition. Only a taken jump replaces PC. Neither path reads target memory.
 
 ```text
 instruction timing: 0004:u16 CPU clocks
-target:u16 := source "immediate word, low byte first" {
-  additional instruction timing: 0006:u16 CPU clocks
-  low:u8 := fetch byte
-  high:u8 := fetch byte
-  yield concatHighLow(high, low)
+target:u16 := source "latch the encoded jump target even when the condition fails" {
+  target:u16 := source "immediate word, low byte first" {
+    additional instruction timing: 0006:u16 CPU clocks
+    low:u8 := fetch byte
+    high:u8 := fetch byte
+    yield concatHighLow(high, low)
+  }
+  write WZ:u16 := target
+  yield target
 }
 condition0:flag := read C
 when condition0 {
@@ -878723,13 +878807,14 @@ port:u16 := source "old A and immediate port byte" {
 }
 byte:u8 := read port[port]
 write A:u8 := byte
+write WZ:u16 := addWrap(port, 0001:u16)
 ```
 
 Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 CALL C,nn
 
-CALL captures its complete target before the condition. On a taken path it captures the return PC, pushes both bytes, then changes PC. RST uses `11 ttt 111` to call one of eight fixed addresses in the first 64 bytes. The shared action ensures both retain completed stack effects on failure, with PC replaced only after both writes succeed.
+CALL captures its complete target before the condition. On a taken path it captures the return PC, pushes both bytes, then changes PC. RST uses `11 ttt 111` to call one of eight fixed addresses in the first 64 bytes. The shared action ensures both retain completed stack effects on failure, with PC replaced only after both writes succeed. WZ retains the target even when a conditional CALL falls through without using the stack.
 
 ```text
 instruction timing: 0004:u16 CPU clocks
@@ -878765,6 +878850,7 @@ when condition0 {
     write PC:u16 := target
   }
 }
+write WZ:u16 := target
 ```
 
 Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
@@ -878803,7 +878889,7 @@ Flags preserved throughout: none.
 
 ### z80 RST 18H
 
-CALL captures its complete target before the condition. On a taken path it captures the return PC, pushes both bytes, then changes PC. RST uses `11 ttt 111` to call one of eight fixed addresses in the first 64 bytes. The shared action ensures both retain completed stack effects on failure, with PC replaced only after both writes succeed.
+CALL captures its complete target before the condition. On a taken path it captures the return PC, pushes both bytes, then changes PC. RST uses `11 ttt 111` to call one of eight fixed addresses in the first 64 bytes. The shared action ensures both retain completed stack effects on failure, with PC replaced only after both writes succeed. WZ retains the target even when a conditional CALL falls through without using the stack.
 
 ```text
 instruction timing: 000B:u16 CPU clocks
@@ -878832,6 +878918,7 @@ perform "push return PC then jump" {
   }
   write PC:u16 := target
 }
+write WZ:u16 := target
 ```
 
 Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
@@ -878862,7 +878949,11 @@ when not(condition0) {
     }
     yield concatHighLow(high, low)
   }
-  write PC:u16 := returnPC
+  perform "write the branch destination to WZ and PC" {
+    target:u16 := returnPC
+    write WZ:u16 := target
+    write PC:u16 := target
+  }
 }
 ```
 
@@ -878902,15 +878993,19 @@ Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 JP PO,nn
 
-For absolute jumps, calls, and returns, `ccc` means Z/C/PV/S selected by its high two bits, with its low bit selecting clear or set. PO/PE test P/V, which may represent parity or signed overflow depending on the preceding instruction. JP cc,nn fetches both target bytes before reading its condition. An untaken path never reads or writes PC; a taken path does not read target memory.
+For absolute jumps, calls, and returns, `ccc` means Z/C/PV/S selected by its high two bits, with its low bit selecting clear or set. PO/PE test P/V, which may represent parity or signed overflow depending on the preceding instruction. JP cc,nn fetches both target bytes into WZ before testing the condition. Only a taken jump replaces PC. Neither path reads target memory.
 
 ```text
 instruction timing: 0004:u16 CPU clocks
-target:u16 := source "immediate word, low byte first" {
-  additional instruction timing: 0006:u16 CPU clocks
-  low:u8 := fetch byte
-  high:u8 := fetch byte
-  yield concatHighLow(high, low)
+target:u16 := source "latch the encoded jump target even when the condition fails" {
+  target:u16 := source "immediate word, low byte first" {
+    additional instruction timing: 0006:u16 CPU clocks
+    low:u8 := fetch byte
+    high:u8 := fetch byte
+    yield concatHighLow(high, low)
+  }
+  write WZ:u16 := target
+  yield target
 }
 condition0:flag := read PV
 when not(condition0) {
@@ -878941,13 +879036,14 @@ perform "write H:L" {
   write H:u8 := highByte(word)
   write L:u8 := lowByte(word)
 }
+write WZ:u16 := concatHighLow(high, low)
 ```
 
 Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 CALL PO,nn
 
-CALL captures its complete target before the condition. On a taken path it captures the return PC, pushes both bytes, then changes PC. RST uses `11 ttt 111` to call one of eight fixed addresses in the first 64 bytes. The shared action ensures both retain completed stack effects on failure, with PC replaced only after both writes succeed.
+CALL captures its complete target before the condition. On a taken path it captures the return PC, pushes both bytes, then changes PC. RST uses `11 ttt 111` to call one of eight fixed addresses in the first 64 bytes. The shared action ensures both retain completed stack effects on failure, with PC replaced only after both writes succeed. WZ retains the target even when a conditional CALL falls through without using the stack.
 
 ```text
 instruction timing: 0004:u16 CPU clocks
@@ -878983,6 +879079,7 @@ when not(condition0) {
     write PC:u16 := target
   }
 }
+write WZ:u16 := target
 ```
 
 Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
@@ -879052,7 +879149,7 @@ Flags preserved throughout: none.
 
 ### z80 RST 20H
 
-CALL captures its complete target before the condition. On a taken path it captures the return PC, pushes both bytes, then changes PC. RST uses `11 ttt 111` to call one of eight fixed addresses in the first 64 bytes. The shared action ensures both retain completed stack effects on failure, with PC replaced only after both writes succeed.
+CALL captures its complete target before the condition. On a taken path it captures the return PC, pushes both bytes, then changes PC. RST uses `11 ttt 111` to call one of eight fixed addresses in the first 64 bytes. The shared action ensures both retain completed stack effects on failure, with PC replaced only after both writes succeed. WZ retains the target even when a conditional CALL falls through without using the stack.
 
 ```text
 instruction timing: 000B:u16 CPU clocks
@@ -879081,6 +879178,7 @@ perform "push return PC then jump" {
   }
   write PC:u16 := target
 }
+write WZ:u16 := target
 ```
 
 Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
@@ -879111,7 +879209,11 @@ when condition0 {
     }
     yield concatHighLow(high, low)
   }
-  write PC:u16 := returnPC
+  perform "write the branch destination to WZ and PC" {
+    target:u16 := returnPC
+    write WZ:u16 := target
+    write PC:u16 := target
+  }
 }
 ```
 
@@ -879119,7 +879221,7 @@ Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 JP (HL)
 
-For absolute jumps, calls, and returns, `ccc` means Z/C/PV/S selected by its high two bits, with its low bit selecting clear or set. PO/PE test P/V, which may represent parity or signed overflow depending on the preceding instruction. JP cc,nn fetches both target bytes before reading its condition. An untaken path never reads or writes PC; a taken path does not read target memory.
+For absolute jumps, calls, and returns, `ccc` means Z/C/PV/S selected by its high two bits, with its low bit selecting clear or set. PO/PE test P/V, which may represent parity or signed overflow depending on the preceding instruction. JP cc,nn fetches both target bytes into WZ before testing the condition. Only a taken jump replaces PC. Neither path reads target memory.
 
 ```text
 instruction timing: 0004:u16 CPU clocks
@@ -879135,15 +879237,19 @@ Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 JP PE,nn
 
-For absolute jumps, calls, and returns, `ccc` means Z/C/PV/S selected by its high two bits, with its low bit selecting clear or set. PO/PE test P/V, which may represent parity or signed overflow depending on the preceding instruction. JP cc,nn fetches both target bytes before reading its condition. An untaken path never reads or writes PC; a taken path does not read target memory.
+For absolute jumps, calls, and returns, `ccc` means Z/C/PV/S selected by its high two bits, with its low bit selecting clear or set. PO/PE test P/V, which may represent parity or signed overflow depending on the preceding instruction. JP cc,nn fetches both target bytes into WZ before testing the condition. Only a taken jump replaces PC. Neither path reads target memory.
 
 ```text
 instruction timing: 0004:u16 CPU clocks
-target:u16 := source "immediate word, low byte first" {
-  additional instruction timing: 0006:u16 CPU clocks
-  low:u8 := fetch byte
-  high:u8 := fetch byte
-  yield concatHighLow(high, low)
+target:u16 := source "latch the encoded jump target even when the condition fails" {
+  target:u16 := source "immediate word, low byte first" {
+    additional instruction timing: 0006:u16 CPU clocks
+    low:u8 := fetch byte
+    high:u8 := fetch byte
+    yield concatHighLow(high, low)
+  }
+  write WZ:u16 := target
+  yield target
 }
 condition0:flag := read PV
 when condition0 {
@@ -879173,7 +879279,7 @@ Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 CALL PE,nn
 
-CALL captures its complete target before the condition. On a taken path it captures the return PC, pushes both bytes, then changes PC. RST uses `11 ttt 111` to call one of eight fixed addresses in the first 64 bytes. The shared action ensures both retain completed stack effects on failure, with PC replaced only after both writes succeed.
+CALL captures its complete target before the condition. On a taken path it captures the return PC, pushes both bytes, then changes PC. RST uses `11 ttt 111` to call one of eight fixed addresses in the first 64 bytes. The shared action ensures both retain completed stack effects on failure, with PC replaced only after both writes succeed. WZ retains the target even when a conditional CALL falls through without using the stack.
 
 ```text
 instruction timing: 0004:u16 CPU clocks
@@ -879209,6 +879315,7 @@ when condition0 {
     write PC:u16 := target
   }
 }
+write WZ:u16 := target
 ```
 
 Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
@@ -879246,7 +879353,7 @@ Flags preserved throughout: none.
 
 ### z80 RST 28H
 
-CALL captures its complete target before the condition. On a taken path it captures the return PC, pushes both bytes, then changes PC. RST uses `11 ttt 111` to call one of eight fixed addresses in the first 64 bytes. The shared action ensures both retain completed stack effects on failure, with PC replaced only after both writes succeed.
+CALL captures its complete target before the condition. On a taken path it captures the return PC, pushes both bytes, then changes PC. RST uses `11 ttt 111` to call one of eight fixed addresses in the first 64 bytes. The shared action ensures both retain completed stack effects on failure, with PC replaced only after both writes succeed. WZ retains the target even when a conditional CALL falls through without using the stack.
 
 ```text
 instruction timing: 000B:u16 CPU clocks
@@ -879275,6 +879382,7 @@ perform "push return PC then jump" {
   }
   write PC:u16 := target
 }
+write WZ:u16 := target
 ```
 
 Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
@@ -879305,7 +879413,11 @@ when not(condition0) {
     }
     yield concatHighLow(high, low)
   }
-  write PC:u16 := returnPC
+  perform "write the branch destination to WZ and PC" {
+    target:u16 := returnPC
+    write WZ:u16 := target
+    write PC:u16 := target
+  }
 }
 ```
 
@@ -879357,15 +879469,19 @@ Flags preserved throughout: none.
 
 ### z80 JP P,nn
 
-For absolute jumps, calls, and returns, `ccc` means Z/C/PV/S selected by its high two bits, with its low bit selecting clear or set. PO/PE test P/V, which may represent parity or signed overflow depending on the preceding instruction. JP cc,nn fetches both target bytes before reading its condition. An untaken path never reads or writes PC; a taken path does not read target memory.
+For absolute jumps, calls, and returns, `ccc` means Z/C/PV/S selected by its high two bits, with its low bit selecting clear or set. PO/PE test P/V, which may represent parity or signed overflow depending on the preceding instruction. JP cc,nn fetches both target bytes into WZ before testing the condition. Only a taken jump replaces PC. Neither path reads target memory.
 
 ```text
 instruction timing: 0004:u16 CPU clocks
-target:u16 := source "immediate word, low byte first" {
-  additional instruction timing: 0006:u16 CPU clocks
-  low:u8 := fetch byte
-  high:u8 := fetch byte
-  yield concatHighLow(high, low)
+target:u16 := source "latch the encoded jump target even when the condition fails" {
+  target:u16 := source "immediate word, low byte first" {
+    additional instruction timing: 0006:u16 CPU clocks
+    low:u8 := fetch byte
+    high:u8 := fetch byte
+    yield concatHighLow(high, low)
+  }
+  write WZ:u16 := target
+  yield target
 }
 condition0:flag := read S
 when not(condition0) {
@@ -879389,7 +879505,7 @@ Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 CALL P,nn
 
-CALL captures its complete target before the condition. On a taken path it captures the return PC, pushes both bytes, then changes PC. RST uses `11 ttt 111` to call one of eight fixed addresses in the first 64 bytes. The shared action ensures both retain completed stack effects on failure, with PC replaced only after both writes succeed.
+CALL captures its complete target before the condition. On a taken path it captures the return PC, pushes both bytes, then changes PC. RST uses `11 ttt 111` to call one of eight fixed addresses in the first 64 bytes. The shared action ensures both retain completed stack effects on failure, with PC replaced only after both writes succeed. WZ retains the target even when a conditional CALL falls through without using the stack.
 
 ```text
 instruction timing: 0004:u16 CPU clocks
@@ -879425,6 +879541,7 @@ when not(condition0) {
     write PC:u16 := target
   }
 }
+write WZ:u16 := target
 ```
 
 Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
@@ -879504,7 +879621,7 @@ Flags preserved throughout: none.
 
 ### z80 RST 30H
 
-CALL captures its complete target before the condition. On a taken path it captures the return PC, pushes both bytes, then changes PC. RST uses `11 ttt 111` to call one of eight fixed addresses in the first 64 bytes. The shared action ensures both retain completed stack effects on failure, with PC replaced only after both writes succeed.
+CALL captures its complete target before the condition. On a taken path it captures the return PC, pushes both bytes, then changes PC. RST uses `11 ttt 111` to call one of eight fixed addresses in the first 64 bytes. The shared action ensures both retain completed stack effects on failure, with PC replaced only after both writes succeed. WZ retains the target even when a conditional CALL falls through without using the stack.
 
 ```text
 instruction timing: 000B:u16 CPU clocks
@@ -879533,6 +879650,7 @@ perform "push return PC then jump" {
   }
   write PC:u16 := target
 }
+write WZ:u16 := target
 ```
 
 Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
@@ -879563,7 +879681,11 @@ when condition0 {
     }
     yield concatHighLow(high, low)
   }
-  write PC:u16 := returnPC
+  perform "write the branch destination to WZ and PC" {
+    target:u16 := returnPC
+    write WZ:u16 := target
+    write PC:u16 := target
+  }
 }
 ```
 
@@ -879587,15 +879709,19 @@ Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 JP M,nn
 
-For absolute jumps, calls, and returns, `ccc` means Z/C/PV/S selected by its high two bits, with its low bit selecting clear or set. PO/PE test P/V, which may represent parity or signed overflow depending on the preceding instruction. JP cc,nn fetches both target bytes before reading its condition. An untaken path never reads or writes PC; a taken path does not read target memory.
+For absolute jumps, calls, and returns, `ccc` means Z/C/PV/S selected by its high two bits, with its low bit selecting clear or set. PO/PE test P/V, which may represent parity or signed overflow depending on the preceding instruction. JP cc,nn fetches both target bytes into WZ before testing the condition. Only a taken jump replaces PC. Neither path reads target memory.
 
 ```text
 instruction timing: 0004:u16 CPU clocks
-target:u16 := source "immediate word, low byte first" {
-  additional instruction timing: 0006:u16 CPU clocks
-  low:u8 := fetch byte
-  high:u8 := fetch byte
-  yield concatHighLow(high, low)
+target:u16 := source "latch the encoded jump target even when the condition fails" {
+  target:u16 := source "immediate word, low byte first" {
+    additional instruction timing: 0006:u16 CPU clocks
+    low:u8 := fetch byte
+    high:u8 := fetch byte
+    yield concatHighLow(high, low)
+  }
+  write WZ:u16 := target
+  yield target
 }
 condition0:flag := read S
 when condition0 {
@@ -879620,7 +879746,7 @@ Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 CALL M,nn
 
-CALL captures its complete target before the condition. On a taken path it captures the return PC, pushes both bytes, then changes PC. RST uses `11 ttt 111` to call one of eight fixed addresses in the first 64 bytes. The shared action ensures both retain completed stack effects on failure, with PC replaced only after both writes succeed.
+CALL captures its complete target before the condition. On a taken path it captures the return PC, pushes both bytes, then changes PC. RST uses `11 ttt 111` to call one of eight fixed addresses in the first 64 bytes. The shared action ensures both retain completed stack effects on failure, with PC replaced only after both writes succeed. WZ retains the target even when a conditional CALL falls through without using the stack.
 
 ```text
 instruction timing: 0004:u16 CPU clocks
@@ -879656,6 +879782,7 @@ when condition0 {
     write PC:u16 := target
   }
 }
+write WZ:u16 := target
 ```
 
 Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
@@ -879692,7 +879819,7 @@ Flags preserved throughout: none.
 
 ### z80 RST 38H
 
-CALL captures its complete target before the condition. On a taken path it captures the return PC, pushes both bytes, then changes PC. RST uses `11 ttt 111` to call one of eight fixed addresses in the first 64 bytes. The shared action ensures both retain completed stack effects on failure, with PC replaced only after both writes succeed.
+CALL captures its complete target before the condition. On a taken path it captures the return PC, pushes both bytes, then changes PC. RST uses `11 ttt 111` to call one of eight fixed addresses in the first 64 bytes. The shared action ensures both retain completed stack effects on failure, with PC replaced only after both writes succeed. WZ retains the target even when a conditional CALL falls through without using the stack.
 
 ```text
 instruction timing: 000B:u16 CPU clocks
@@ -879721,6 +879848,7 @@ perform "push return PC then jump" {
   }
   write PC:u16 := target
 }
+write WZ:u16 := target
 ```
 
 Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
@@ -881087,7 +881215,7 @@ Flags preserved throughout: none.
 
 ### z80 BIT 0,B
 
-BIT isolates the selected bit and applies the test flags without writeback.
+BIT isolates the selected bit and applies the test flags without writeback. Both memory forms take Y and X from WZ. The (HL) form leaves the latch untouched. Indexed addressing has already replaced it with the effective address by the time the memory read begins.
 
 ```text
 instruction timing: 0008:u16 CPU clocks
@@ -881111,7 +881239,7 @@ Flags preserved throughout: C.
 
 ### z80 BIT 0,C
 
-BIT isolates the selected bit and applies the test flags without writeback.
+BIT isolates the selected bit and applies the test flags without writeback. Both memory forms take Y and X from WZ. The (HL) form leaves the latch untouched. Indexed addressing has already replaced it with the effective address by the time the memory read begins.
 
 ```text
 instruction timing: 0008:u16 CPU clocks
@@ -881135,7 +881263,7 @@ Flags preserved throughout: C.
 
 ### z80 BIT 0,D
 
-BIT isolates the selected bit and applies the test flags without writeback.
+BIT isolates the selected bit and applies the test flags without writeback. Both memory forms take Y and X from WZ. The (HL) form leaves the latch untouched. Indexed addressing has already replaced it with the effective address by the time the memory read begins.
 
 ```text
 instruction timing: 0008:u16 CPU clocks
@@ -881159,7 +881287,7 @@ Flags preserved throughout: C.
 
 ### z80 BIT 0,E
 
-BIT isolates the selected bit and applies the test flags without writeback.
+BIT isolates the selected bit and applies the test flags without writeback. Both memory forms take Y and X from WZ. The (HL) form leaves the latch untouched. Indexed addressing has already replaced it with the effective address by the time the memory read begins.
 
 ```text
 instruction timing: 0008:u16 CPU clocks
@@ -881183,7 +881311,7 @@ Flags preserved throughout: C.
 
 ### z80 BIT 0,H
 
-BIT isolates the selected bit and applies the test flags without writeback.
+BIT isolates the selected bit and applies the test flags without writeback. Both memory forms take Y and X from WZ. The (HL) form leaves the latch untouched. Indexed addressing has already replaced it with the effective address by the time the memory read begins.
 
 ```text
 instruction timing: 0008:u16 CPU clocks
@@ -881207,7 +881335,7 @@ Flags preserved throughout: C.
 
 ### z80 BIT 0,L
 
-BIT isolates the selected bit and applies the test flags without writeback.
+BIT isolates the selected bit and applies the test flags without writeback. Both memory forms take Y and X from WZ. The (HL) form leaves the latch untouched. Indexed addressing has already replaced it with the effective address by the time the memory read begins.
 
 ```text
 instruction timing: 0008:u16 CPU clocks
@@ -881231,7 +881359,7 @@ Flags preserved throughout: C.
 
 ### z80 BIT 0,(HL)
 
-BIT isolates the selected bit and applies the test flags without writeback.
+BIT isolates the selected bit and applies the test flags without writeback. Both memory forms take Y and X from WZ. The (HL) form leaves the latch untouched. Indexed addressing has already replaced it with the effective address by the time the memory read begins.
 
 ```text
 instruction timing: 000C:u16 CPU clocks
@@ -881248,14 +881376,15 @@ perform "BIT at a resolved address" {
   mask:u8 := mask
   original:u8 := read memory[address]
   result := bitAnd(original, mask)
+  latched:u16 := read WZ
   flags "Z80 BIT, preserving C" simultaneously {
     S := topBit(result)
     Z := isZero(result)
     H := 1:flag
     PV := isZero(result)
     N := 0:flag
-    Y := bit(original, 5)
-    X := bit(original, 3)
+    Y := bit(highByte(latched), 5)
+    X := bit(highByte(latched), 3)
   } // Preserve unlisted flags.
 }
 ```
@@ -881264,7 +881393,7 @@ Flags preserved throughout: C.
 
 ### z80 BIT 0,A
 
-BIT isolates the selected bit and applies the test flags without writeback.
+BIT isolates the selected bit and applies the test flags without writeback. Both memory forms take Y and X from WZ. The (HL) form leaves the latch untouched. Indexed addressing has already replaced it with the effective address by the time the memory read begins.
 
 ```text
 instruction timing: 0008:u16 CPU clocks
@@ -881288,7 +881417,7 @@ Flags preserved throughout: C.
 
 ### z80 BIT 1,B
 
-BIT isolates the selected bit and applies the test flags without writeback.
+BIT isolates the selected bit and applies the test flags without writeback. Both memory forms take Y and X from WZ. The (HL) form leaves the latch untouched. Indexed addressing has already replaced it with the effective address by the time the memory read begins.
 
 ```text
 instruction timing: 0008:u16 CPU clocks
@@ -881312,7 +881441,7 @@ Flags preserved throughout: C.
 
 ### z80 BIT 1,C
 
-BIT isolates the selected bit and applies the test flags without writeback.
+BIT isolates the selected bit and applies the test flags without writeback. Both memory forms take Y and X from WZ. The (HL) form leaves the latch untouched. Indexed addressing has already replaced it with the effective address by the time the memory read begins.
 
 ```text
 instruction timing: 0008:u16 CPU clocks
@@ -881336,7 +881465,7 @@ Flags preserved throughout: C.
 
 ### z80 BIT 1,D
 
-BIT isolates the selected bit and applies the test flags without writeback.
+BIT isolates the selected bit and applies the test flags without writeback. Both memory forms take Y and X from WZ. The (HL) form leaves the latch untouched. Indexed addressing has already replaced it with the effective address by the time the memory read begins.
 
 ```text
 instruction timing: 0008:u16 CPU clocks
@@ -881360,7 +881489,7 @@ Flags preserved throughout: C.
 
 ### z80 BIT 1,E
 
-BIT isolates the selected bit and applies the test flags without writeback.
+BIT isolates the selected bit and applies the test flags without writeback. Both memory forms take Y and X from WZ. The (HL) form leaves the latch untouched. Indexed addressing has already replaced it with the effective address by the time the memory read begins.
 
 ```text
 instruction timing: 0008:u16 CPU clocks
@@ -881384,7 +881513,7 @@ Flags preserved throughout: C.
 
 ### z80 BIT 1,H
 
-BIT isolates the selected bit and applies the test flags without writeback.
+BIT isolates the selected bit and applies the test flags without writeback. Both memory forms take Y and X from WZ. The (HL) form leaves the latch untouched. Indexed addressing has already replaced it with the effective address by the time the memory read begins.
 
 ```text
 instruction timing: 0008:u16 CPU clocks
@@ -881408,7 +881537,7 @@ Flags preserved throughout: C.
 
 ### z80 BIT 1,L
 
-BIT isolates the selected bit and applies the test flags without writeback.
+BIT isolates the selected bit and applies the test flags without writeback. Both memory forms take Y and X from WZ. The (HL) form leaves the latch untouched. Indexed addressing has already replaced it with the effective address by the time the memory read begins.
 
 ```text
 instruction timing: 0008:u16 CPU clocks
@@ -881432,7 +881561,7 @@ Flags preserved throughout: C.
 
 ### z80 BIT 1,(HL)
 
-BIT isolates the selected bit and applies the test flags without writeback.
+BIT isolates the selected bit and applies the test flags without writeback. Both memory forms take Y and X from WZ. The (HL) form leaves the latch untouched. Indexed addressing has already replaced it with the effective address by the time the memory read begins.
 
 ```text
 instruction timing: 000C:u16 CPU clocks
@@ -881449,14 +881578,15 @@ perform "BIT at a resolved address" {
   mask:u8 := mask
   original:u8 := read memory[address]
   result := bitAnd(original, mask)
+  latched:u16 := read WZ
   flags "Z80 BIT, preserving C" simultaneously {
     S := topBit(result)
     Z := isZero(result)
     H := 1:flag
     PV := isZero(result)
     N := 0:flag
-    Y := bit(original, 5)
-    X := bit(original, 3)
+    Y := bit(highByte(latched), 5)
+    X := bit(highByte(latched), 3)
   } // Preserve unlisted flags.
 }
 ```
@@ -881465,7 +881595,7 @@ Flags preserved throughout: C.
 
 ### z80 BIT 1,A
 
-BIT isolates the selected bit and applies the test flags without writeback.
+BIT isolates the selected bit and applies the test flags without writeback. Both memory forms take Y and X from WZ. The (HL) form leaves the latch untouched. Indexed addressing has already replaced it with the effective address by the time the memory read begins.
 
 ```text
 instruction timing: 0008:u16 CPU clocks
@@ -881489,7 +881619,7 @@ Flags preserved throughout: C.
 
 ### z80 BIT 2,B
 
-BIT isolates the selected bit and applies the test flags without writeback.
+BIT isolates the selected bit and applies the test flags without writeback. Both memory forms take Y and X from WZ. The (HL) form leaves the latch untouched. Indexed addressing has already replaced it with the effective address by the time the memory read begins.
 
 ```text
 instruction timing: 0008:u16 CPU clocks
@@ -881513,7 +881643,7 @@ Flags preserved throughout: C.
 
 ### z80 BIT 2,C
 
-BIT isolates the selected bit and applies the test flags without writeback.
+BIT isolates the selected bit and applies the test flags without writeback. Both memory forms take Y and X from WZ. The (HL) form leaves the latch untouched. Indexed addressing has already replaced it with the effective address by the time the memory read begins.
 
 ```text
 instruction timing: 0008:u16 CPU clocks
@@ -881537,7 +881667,7 @@ Flags preserved throughout: C.
 
 ### z80 BIT 2,D
 
-BIT isolates the selected bit and applies the test flags without writeback.
+BIT isolates the selected bit and applies the test flags without writeback. Both memory forms take Y and X from WZ. The (HL) form leaves the latch untouched. Indexed addressing has already replaced it with the effective address by the time the memory read begins.
 
 ```text
 instruction timing: 0008:u16 CPU clocks
@@ -881561,7 +881691,7 @@ Flags preserved throughout: C.
 
 ### z80 BIT 2,E
 
-BIT isolates the selected bit and applies the test flags without writeback.
+BIT isolates the selected bit and applies the test flags without writeback. Both memory forms take Y and X from WZ. The (HL) form leaves the latch untouched. Indexed addressing has already replaced it with the effective address by the time the memory read begins.
 
 ```text
 instruction timing: 0008:u16 CPU clocks
@@ -881585,7 +881715,7 @@ Flags preserved throughout: C.
 
 ### z80 BIT 2,H
 
-BIT isolates the selected bit and applies the test flags without writeback.
+BIT isolates the selected bit and applies the test flags without writeback. Both memory forms take Y and X from WZ. The (HL) form leaves the latch untouched. Indexed addressing has already replaced it with the effective address by the time the memory read begins.
 
 ```text
 instruction timing: 0008:u16 CPU clocks
@@ -881609,7 +881739,7 @@ Flags preserved throughout: C.
 
 ### z80 BIT 2,L
 
-BIT isolates the selected bit and applies the test flags without writeback.
+BIT isolates the selected bit and applies the test flags without writeback. Both memory forms take Y and X from WZ. The (HL) form leaves the latch untouched. Indexed addressing has already replaced it with the effective address by the time the memory read begins.
 
 ```text
 instruction timing: 0008:u16 CPU clocks
@@ -881633,7 +881763,7 @@ Flags preserved throughout: C.
 
 ### z80 BIT 2,(HL)
 
-BIT isolates the selected bit and applies the test flags without writeback.
+BIT isolates the selected bit and applies the test flags without writeback. Both memory forms take Y and X from WZ. The (HL) form leaves the latch untouched. Indexed addressing has already replaced it with the effective address by the time the memory read begins.
 
 ```text
 instruction timing: 000C:u16 CPU clocks
@@ -881650,14 +881780,15 @@ perform "BIT at a resolved address" {
   mask:u8 := mask
   original:u8 := read memory[address]
   result := bitAnd(original, mask)
+  latched:u16 := read WZ
   flags "Z80 BIT, preserving C" simultaneously {
     S := topBit(result)
     Z := isZero(result)
     H := 1:flag
     PV := isZero(result)
     N := 0:flag
-    Y := bit(original, 5)
-    X := bit(original, 3)
+    Y := bit(highByte(latched), 5)
+    X := bit(highByte(latched), 3)
   } // Preserve unlisted flags.
 }
 ```
@@ -881666,7 +881797,7 @@ Flags preserved throughout: C.
 
 ### z80 BIT 2,A
 
-BIT isolates the selected bit and applies the test flags without writeback.
+BIT isolates the selected bit and applies the test flags without writeback. Both memory forms take Y and X from WZ. The (HL) form leaves the latch untouched. Indexed addressing has already replaced it with the effective address by the time the memory read begins.
 
 ```text
 instruction timing: 0008:u16 CPU clocks
@@ -881690,7 +881821,7 @@ Flags preserved throughout: C.
 
 ### z80 BIT 3,B
 
-BIT isolates the selected bit and applies the test flags without writeback.
+BIT isolates the selected bit and applies the test flags without writeback. Both memory forms take Y and X from WZ. The (HL) form leaves the latch untouched. Indexed addressing has already replaced it with the effective address by the time the memory read begins.
 
 ```text
 instruction timing: 0008:u16 CPU clocks
@@ -881714,7 +881845,7 @@ Flags preserved throughout: C.
 
 ### z80 BIT 3,C
 
-BIT isolates the selected bit and applies the test flags without writeback.
+BIT isolates the selected bit and applies the test flags without writeback. Both memory forms take Y and X from WZ. The (HL) form leaves the latch untouched. Indexed addressing has already replaced it with the effective address by the time the memory read begins.
 
 ```text
 instruction timing: 0008:u16 CPU clocks
@@ -881738,7 +881869,7 @@ Flags preserved throughout: C.
 
 ### z80 BIT 3,D
 
-BIT isolates the selected bit and applies the test flags without writeback.
+BIT isolates the selected bit and applies the test flags without writeback. Both memory forms take Y and X from WZ. The (HL) form leaves the latch untouched. Indexed addressing has already replaced it with the effective address by the time the memory read begins.
 
 ```text
 instruction timing: 0008:u16 CPU clocks
@@ -881762,7 +881893,7 @@ Flags preserved throughout: C.
 
 ### z80 BIT 3,E
 
-BIT isolates the selected bit and applies the test flags without writeback.
+BIT isolates the selected bit and applies the test flags without writeback. Both memory forms take Y and X from WZ. The (HL) form leaves the latch untouched. Indexed addressing has already replaced it with the effective address by the time the memory read begins.
 
 ```text
 instruction timing: 0008:u16 CPU clocks
@@ -881786,7 +881917,7 @@ Flags preserved throughout: C.
 
 ### z80 BIT 3,H
 
-BIT isolates the selected bit and applies the test flags without writeback.
+BIT isolates the selected bit and applies the test flags without writeback. Both memory forms take Y and X from WZ. The (HL) form leaves the latch untouched. Indexed addressing has already replaced it with the effective address by the time the memory read begins.
 
 ```text
 instruction timing: 0008:u16 CPU clocks
@@ -881810,7 +881941,7 @@ Flags preserved throughout: C.
 
 ### z80 BIT 3,L
 
-BIT isolates the selected bit and applies the test flags without writeback.
+BIT isolates the selected bit and applies the test flags without writeback. Both memory forms take Y and X from WZ. The (HL) form leaves the latch untouched. Indexed addressing has already replaced it with the effective address by the time the memory read begins.
 
 ```text
 instruction timing: 0008:u16 CPU clocks
@@ -881834,7 +881965,7 @@ Flags preserved throughout: C.
 
 ### z80 BIT 3,(HL)
 
-BIT isolates the selected bit and applies the test flags without writeback.
+BIT isolates the selected bit and applies the test flags without writeback. Both memory forms take Y and X from WZ. The (HL) form leaves the latch untouched. Indexed addressing has already replaced it with the effective address by the time the memory read begins.
 
 ```text
 instruction timing: 000C:u16 CPU clocks
@@ -881851,14 +881982,15 @@ perform "BIT at a resolved address" {
   mask:u8 := mask
   original:u8 := read memory[address]
   result := bitAnd(original, mask)
+  latched:u16 := read WZ
   flags "Z80 BIT, preserving C" simultaneously {
     S := topBit(result)
     Z := isZero(result)
     H := 1:flag
     PV := isZero(result)
     N := 0:flag
-    Y := bit(original, 5)
-    X := bit(original, 3)
+    Y := bit(highByte(latched), 5)
+    X := bit(highByte(latched), 3)
   } // Preserve unlisted flags.
 }
 ```
@@ -881867,7 +881999,7 @@ Flags preserved throughout: C.
 
 ### z80 BIT 3,A
 
-BIT isolates the selected bit and applies the test flags without writeback.
+BIT isolates the selected bit and applies the test flags without writeback. Both memory forms take Y and X from WZ. The (HL) form leaves the latch untouched. Indexed addressing has already replaced it with the effective address by the time the memory read begins.
 
 ```text
 instruction timing: 0008:u16 CPU clocks
@@ -881891,7 +882023,7 @@ Flags preserved throughout: C.
 
 ### z80 BIT 4,B
 
-BIT isolates the selected bit and applies the test flags without writeback.
+BIT isolates the selected bit and applies the test flags without writeback. Both memory forms take Y and X from WZ. The (HL) form leaves the latch untouched. Indexed addressing has already replaced it with the effective address by the time the memory read begins.
 
 ```text
 instruction timing: 0008:u16 CPU clocks
@@ -881915,7 +882047,7 @@ Flags preserved throughout: C.
 
 ### z80 BIT 4,C
 
-BIT isolates the selected bit and applies the test flags without writeback.
+BIT isolates the selected bit and applies the test flags without writeback. Both memory forms take Y and X from WZ. The (HL) form leaves the latch untouched. Indexed addressing has already replaced it with the effective address by the time the memory read begins.
 
 ```text
 instruction timing: 0008:u16 CPU clocks
@@ -881939,7 +882071,7 @@ Flags preserved throughout: C.
 
 ### z80 BIT 4,D
 
-BIT isolates the selected bit and applies the test flags without writeback.
+BIT isolates the selected bit and applies the test flags without writeback. Both memory forms take Y and X from WZ. The (HL) form leaves the latch untouched. Indexed addressing has already replaced it with the effective address by the time the memory read begins.
 
 ```text
 instruction timing: 0008:u16 CPU clocks
@@ -881963,7 +882095,7 @@ Flags preserved throughout: C.
 
 ### z80 BIT 4,E
 
-BIT isolates the selected bit and applies the test flags without writeback.
+BIT isolates the selected bit and applies the test flags without writeback. Both memory forms take Y and X from WZ. The (HL) form leaves the latch untouched. Indexed addressing has already replaced it with the effective address by the time the memory read begins.
 
 ```text
 instruction timing: 0008:u16 CPU clocks
@@ -881987,7 +882119,7 @@ Flags preserved throughout: C.
 
 ### z80 BIT 4,H
 
-BIT isolates the selected bit and applies the test flags without writeback.
+BIT isolates the selected bit and applies the test flags without writeback. Both memory forms take Y and X from WZ. The (HL) form leaves the latch untouched. Indexed addressing has already replaced it with the effective address by the time the memory read begins.
 
 ```text
 instruction timing: 0008:u16 CPU clocks
@@ -882011,7 +882143,7 @@ Flags preserved throughout: C.
 
 ### z80 BIT 4,L
 
-BIT isolates the selected bit and applies the test flags without writeback.
+BIT isolates the selected bit and applies the test flags without writeback. Both memory forms take Y and X from WZ. The (HL) form leaves the latch untouched. Indexed addressing has already replaced it with the effective address by the time the memory read begins.
 
 ```text
 instruction timing: 0008:u16 CPU clocks
@@ -882035,7 +882167,7 @@ Flags preserved throughout: C.
 
 ### z80 BIT 4,(HL)
 
-BIT isolates the selected bit and applies the test flags without writeback.
+BIT isolates the selected bit and applies the test flags without writeback. Both memory forms take Y and X from WZ. The (HL) form leaves the latch untouched. Indexed addressing has already replaced it with the effective address by the time the memory read begins.
 
 ```text
 instruction timing: 000C:u16 CPU clocks
@@ -882052,14 +882184,15 @@ perform "BIT at a resolved address" {
   mask:u8 := mask
   original:u8 := read memory[address]
   result := bitAnd(original, mask)
+  latched:u16 := read WZ
   flags "Z80 BIT, preserving C" simultaneously {
     S := topBit(result)
     Z := isZero(result)
     H := 1:flag
     PV := isZero(result)
     N := 0:flag
-    Y := bit(original, 5)
-    X := bit(original, 3)
+    Y := bit(highByte(latched), 5)
+    X := bit(highByte(latched), 3)
   } // Preserve unlisted flags.
 }
 ```
@@ -882068,7 +882201,7 @@ Flags preserved throughout: C.
 
 ### z80 BIT 4,A
 
-BIT isolates the selected bit and applies the test flags without writeback.
+BIT isolates the selected bit and applies the test flags without writeback. Both memory forms take Y and X from WZ. The (HL) form leaves the latch untouched. Indexed addressing has already replaced it with the effective address by the time the memory read begins.
 
 ```text
 instruction timing: 0008:u16 CPU clocks
@@ -882092,7 +882225,7 @@ Flags preserved throughout: C.
 
 ### z80 BIT 5,B
 
-BIT isolates the selected bit and applies the test flags without writeback.
+BIT isolates the selected bit and applies the test flags without writeback. Both memory forms take Y and X from WZ. The (HL) form leaves the latch untouched. Indexed addressing has already replaced it with the effective address by the time the memory read begins.
 
 ```text
 instruction timing: 0008:u16 CPU clocks
@@ -882116,7 +882249,7 @@ Flags preserved throughout: C.
 
 ### z80 BIT 5,C
 
-BIT isolates the selected bit and applies the test flags without writeback.
+BIT isolates the selected bit and applies the test flags without writeback. Both memory forms take Y and X from WZ. The (HL) form leaves the latch untouched. Indexed addressing has already replaced it with the effective address by the time the memory read begins.
 
 ```text
 instruction timing: 0008:u16 CPU clocks
@@ -882140,7 +882273,7 @@ Flags preserved throughout: C.
 
 ### z80 BIT 5,D
 
-BIT isolates the selected bit and applies the test flags without writeback.
+BIT isolates the selected bit and applies the test flags without writeback. Both memory forms take Y and X from WZ. The (HL) form leaves the latch untouched. Indexed addressing has already replaced it with the effective address by the time the memory read begins.
 
 ```text
 instruction timing: 0008:u16 CPU clocks
@@ -882164,7 +882297,7 @@ Flags preserved throughout: C.
 
 ### z80 BIT 5,E
 
-BIT isolates the selected bit and applies the test flags without writeback.
+BIT isolates the selected bit and applies the test flags without writeback. Both memory forms take Y and X from WZ. The (HL) form leaves the latch untouched. Indexed addressing has already replaced it with the effective address by the time the memory read begins.
 
 ```text
 instruction timing: 0008:u16 CPU clocks
@@ -882188,7 +882321,7 @@ Flags preserved throughout: C.
 
 ### z80 BIT 5,H
 
-BIT isolates the selected bit and applies the test flags without writeback.
+BIT isolates the selected bit and applies the test flags without writeback. Both memory forms take Y and X from WZ. The (HL) form leaves the latch untouched. Indexed addressing has already replaced it with the effective address by the time the memory read begins.
 
 ```text
 instruction timing: 0008:u16 CPU clocks
@@ -882212,7 +882345,7 @@ Flags preserved throughout: C.
 
 ### z80 BIT 5,L
 
-BIT isolates the selected bit and applies the test flags without writeback.
+BIT isolates the selected bit and applies the test flags without writeback. Both memory forms take Y and X from WZ. The (HL) form leaves the latch untouched. Indexed addressing has already replaced it with the effective address by the time the memory read begins.
 
 ```text
 instruction timing: 0008:u16 CPU clocks
@@ -882236,7 +882369,7 @@ Flags preserved throughout: C.
 
 ### z80 BIT 5,(HL)
 
-BIT isolates the selected bit and applies the test flags without writeback.
+BIT isolates the selected bit and applies the test flags without writeback. Both memory forms take Y and X from WZ. The (HL) form leaves the latch untouched. Indexed addressing has already replaced it with the effective address by the time the memory read begins.
 
 ```text
 instruction timing: 000C:u16 CPU clocks
@@ -882253,14 +882386,15 @@ perform "BIT at a resolved address" {
   mask:u8 := mask
   original:u8 := read memory[address]
   result := bitAnd(original, mask)
+  latched:u16 := read WZ
   flags "Z80 BIT, preserving C" simultaneously {
     S := topBit(result)
     Z := isZero(result)
     H := 1:flag
     PV := isZero(result)
     N := 0:flag
-    Y := bit(original, 5)
-    X := bit(original, 3)
+    Y := bit(highByte(latched), 5)
+    X := bit(highByte(latched), 3)
   } // Preserve unlisted flags.
 }
 ```
@@ -882269,7 +882403,7 @@ Flags preserved throughout: C.
 
 ### z80 BIT 5,A
 
-BIT isolates the selected bit and applies the test flags without writeback.
+BIT isolates the selected bit and applies the test flags without writeback. Both memory forms take Y and X from WZ. The (HL) form leaves the latch untouched. Indexed addressing has already replaced it with the effective address by the time the memory read begins.
 
 ```text
 instruction timing: 0008:u16 CPU clocks
@@ -882293,7 +882427,7 @@ Flags preserved throughout: C.
 
 ### z80 BIT 6,B
 
-BIT isolates the selected bit and applies the test flags without writeback.
+BIT isolates the selected bit and applies the test flags without writeback. Both memory forms take Y and X from WZ. The (HL) form leaves the latch untouched. Indexed addressing has already replaced it with the effective address by the time the memory read begins.
 
 ```text
 instruction timing: 0008:u16 CPU clocks
@@ -882317,7 +882451,7 @@ Flags preserved throughout: C.
 
 ### z80 BIT 6,C
 
-BIT isolates the selected bit and applies the test flags without writeback.
+BIT isolates the selected bit and applies the test flags without writeback. Both memory forms take Y and X from WZ. The (HL) form leaves the latch untouched. Indexed addressing has already replaced it with the effective address by the time the memory read begins.
 
 ```text
 instruction timing: 0008:u16 CPU clocks
@@ -882341,7 +882475,7 @@ Flags preserved throughout: C.
 
 ### z80 BIT 6,D
 
-BIT isolates the selected bit and applies the test flags without writeback.
+BIT isolates the selected bit and applies the test flags without writeback. Both memory forms take Y and X from WZ. The (HL) form leaves the latch untouched. Indexed addressing has already replaced it with the effective address by the time the memory read begins.
 
 ```text
 instruction timing: 0008:u16 CPU clocks
@@ -882365,7 +882499,7 @@ Flags preserved throughout: C.
 
 ### z80 BIT 6,E
 
-BIT isolates the selected bit and applies the test flags without writeback.
+BIT isolates the selected bit and applies the test flags without writeback. Both memory forms take Y and X from WZ. The (HL) form leaves the latch untouched. Indexed addressing has already replaced it with the effective address by the time the memory read begins.
 
 ```text
 instruction timing: 0008:u16 CPU clocks
@@ -882389,7 +882523,7 @@ Flags preserved throughout: C.
 
 ### z80 BIT 6,H
 
-BIT isolates the selected bit and applies the test flags without writeback.
+BIT isolates the selected bit and applies the test flags without writeback. Both memory forms take Y and X from WZ. The (HL) form leaves the latch untouched. Indexed addressing has already replaced it with the effective address by the time the memory read begins.
 
 ```text
 instruction timing: 0008:u16 CPU clocks
@@ -882413,7 +882547,7 @@ Flags preserved throughout: C.
 
 ### z80 BIT 6,L
 
-BIT isolates the selected bit and applies the test flags without writeback.
+BIT isolates the selected bit and applies the test flags without writeback. Both memory forms take Y and X from WZ. The (HL) form leaves the latch untouched. Indexed addressing has already replaced it with the effective address by the time the memory read begins.
 
 ```text
 instruction timing: 0008:u16 CPU clocks
@@ -882437,7 +882571,7 @@ Flags preserved throughout: C.
 
 ### z80 BIT 6,(HL)
 
-BIT isolates the selected bit and applies the test flags without writeback.
+BIT isolates the selected bit and applies the test flags without writeback. Both memory forms take Y and X from WZ. The (HL) form leaves the latch untouched. Indexed addressing has already replaced it with the effective address by the time the memory read begins.
 
 ```text
 instruction timing: 000C:u16 CPU clocks
@@ -882454,14 +882588,15 @@ perform "BIT at a resolved address" {
   mask:u8 := mask
   original:u8 := read memory[address]
   result := bitAnd(original, mask)
+  latched:u16 := read WZ
   flags "Z80 BIT, preserving C" simultaneously {
     S := topBit(result)
     Z := isZero(result)
     H := 1:flag
     PV := isZero(result)
     N := 0:flag
-    Y := bit(original, 5)
-    X := bit(original, 3)
+    Y := bit(highByte(latched), 5)
+    X := bit(highByte(latched), 3)
   } // Preserve unlisted flags.
 }
 ```
@@ -882470,7 +882605,7 @@ Flags preserved throughout: C.
 
 ### z80 BIT 6,A
 
-BIT isolates the selected bit and applies the test flags without writeback.
+BIT isolates the selected bit and applies the test flags without writeback. Both memory forms take Y and X from WZ. The (HL) form leaves the latch untouched. Indexed addressing has already replaced it with the effective address by the time the memory read begins.
 
 ```text
 instruction timing: 0008:u16 CPU clocks
@@ -882494,7 +882629,7 @@ Flags preserved throughout: C.
 
 ### z80 BIT 7,B
 
-BIT isolates the selected bit and applies the test flags without writeback.
+BIT isolates the selected bit and applies the test flags without writeback. Both memory forms take Y and X from WZ. The (HL) form leaves the latch untouched. Indexed addressing has already replaced it with the effective address by the time the memory read begins.
 
 ```text
 instruction timing: 0008:u16 CPU clocks
@@ -882518,7 +882653,7 @@ Flags preserved throughout: C.
 
 ### z80 BIT 7,C
 
-BIT isolates the selected bit and applies the test flags without writeback.
+BIT isolates the selected bit and applies the test flags without writeback. Both memory forms take Y and X from WZ. The (HL) form leaves the latch untouched. Indexed addressing has already replaced it with the effective address by the time the memory read begins.
 
 ```text
 instruction timing: 0008:u16 CPU clocks
@@ -882542,7 +882677,7 @@ Flags preserved throughout: C.
 
 ### z80 BIT 7,D
 
-BIT isolates the selected bit and applies the test flags without writeback.
+BIT isolates the selected bit and applies the test flags without writeback. Both memory forms take Y and X from WZ. The (HL) form leaves the latch untouched. Indexed addressing has already replaced it with the effective address by the time the memory read begins.
 
 ```text
 instruction timing: 0008:u16 CPU clocks
@@ -882566,7 +882701,7 @@ Flags preserved throughout: C.
 
 ### z80 BIT 7,E
 
-BIT isolates the selected bit and applies the test flags without writeback.
+BIT isolates the selected bit and applies the test flags without writeback. Both memory forms take Y and X from WZ. The (HL) form leaves the latch untouched. Indexed addressing has already replaced it with the effective address by the time the memory read begins.
 
 ```text
 instruction timing: 0008:u16 CPU clocks
@@ -882590,7 +882725,7 @@ Flags preserved throughout: C.
 
 ### z80 BIT 7,H
 
-BIT isolates the selected bit and applies the test flags without writeback.
+BIT isolates the selected bit and applies the test flags without writeback. Both memory forms take Y and X from WZ. The (HL) form leaves the latch untouched. Indexed addressing has already replaced it with the effective address by the time the memory read begins.
 
 ```text
 instruction timing: 0008:u16 CPU clocks
@@ -882614,7 +882749,7 @@ Flags preserved throughout: C.
 
 ### z80 BIT 7,L
 
-BIT isolates the selected bit and applies the test flags without writeback.
+BIT isolates the selected bit and applies the test flags without writeback. Both memory forms take Y and X from WZ. The (HL) form leaves the latch untouched. Indexed addressing has already replaced it with the effective address by the time the memory read begins.
 
 ```text
 instruction timing: 0008:u16 CPU clocks
@@ -882638,7 +882773,7 @@ Flags preserved throughout: C.
 
 ### z80 BIT 7,(HL)
 
-BIT isolates the selected bit and applies the test flags without writeback.
+BIT isolates the selected bit and applies the test flags without writeback. Both memory forms take Y and X from WZ. The (HL) form leaves the latch untouched. Indexed addressing has already replaced it with the effective address by the time the memory read begins.
 
 ```text
 instruction timing: 000C:u16 CPU clocks
@@ -882655,14 +882790,15 @@ perform "BIT at a resolved address" {
   mask:u8 := mask
   original:u8 := read memory[address]
   result := bitAnd(original, mask)
+  latched:u16 := read WZ
   flags "Z80 BIT, preserving C" simultaneously {
     S := topBit(result)
     Z := isZero(result)
     H := 1:flag
     PV := isZero(result)
     N := 0:flag
-    Y := bit(original, 5)
-    X := bit(original, 3)
+    Y := bit(highByte(latched), 5)
+    X := bit(highByte(latched), 3)
   } // Preserve unlisted flags.
 }
 ```
@@ -882671,7 +882807,7 @@ Flags preserved throughout: C.
 
 ### z80 BIT 7,A
 
-BIT isolates the selected bit and applies the test flags without writeback.
+BIT isolates the selected bit and applies the test flags without writeback. Both memory forms take Y and X from WZ. The (HL) form leaves the latch untouched. Indexed addressing has already replaced it with the effective address by the time the memory read begins.
 
 ```text
 instruction timing: 0008:u16 CPU clocks
@@ -884906,6 +885042,7 @@ flags "Z80 ADD word flags (H at bit 11)" simultaneously {
   Y := bit(result, 13)
   X := bit(result, 11)
 } // Preserve unlisted flags.
+write WZ:u16 := addWrap(left, 0001:u16)
 ```
 
 Flags preserved throughout: S, Z, PV.
@@ -884931,6 +885068,7 @@ flags "Z80 ADD word flags (H at bit 11)" simultaneously {
   Y := bit(result, 13)
   X := bit(result, 11)
 } // Preserve unlisted flags.
+write WZ:u16 := addWrap(left, 0001:u16)
 ```
 
 Flags preserved throughout: S, Z, PV.
@@ -884967,6 +885105,7 @@ address:u16 := source "immediate word, low byte first" {
 word:u16 := read IX
 write memory[address] := lowByte(word)
 write memory[addWrap(address, 0001:u16)] := highByte(word)
+write WZ:u16 := addWrap(address, 0001:u16)
 ```
 
 Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
@@ -885078,6 +885217,7 @@ flags "Z80 ADD word flags (H at bit 11)" simultaneously {
   Y := bit(result, 13)
   X := bit(result, 11)
 } // Preserve unlisted flags.
+write WZ:u16 := addWrap(left, 0001:u16)
 ```
 
 Flags preserved throughout: S, Z, PV.
@@ -885097,6 +885237,7 @@ address:u16 := source "immediate word, low byte first" {
 low:u8 := read memory[address]
 high:u8 := read memory[addWrap(address, 0001:u16)]
 write IX:u16 := concatHighLow(high, low)
+write WZ:u16 := addWrap(address, 0001:u16)
 ```
 
 Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
@@ -885200,7 +885341,14 @@ instruction timing: 0017:u16 CPU clocks
 address:u16 := source "IX plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IX
-  yield addWrap(base, signExtend16(displacement))
+  address:u16 := source "latch the displaced address" {
+    base:u16 := base
+    offset:u8 := displacement
+    address := addWrap(base, signExtend16(offset))
+    write WZ:u16 := address
+    yield address
+  }
+  yield address
 }
 perform "INC at a resolved address" {
   address:u16 := address
@@ -885230,7 +885378,14 @@ instruction timing: 0017:u16 CPU clocks
 address:u16 := source "IX plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IX
-  yield addWrap(base, signExtend16(displacement))
+  address:u16 := source "latch the displaced address" {
+    base:u16 := base
+    offset:u8 := displacement
+    address := addWrap(base, signExtend16(offset))
+    write WZ:u16 := address
+    yield address
+  }
+  yield address
 }
 perform "DEC at a resolved address" {
   address:u16 := address
@@ -885260,7 +885415,14 @@ instruction timing: 0013:u16 CPU clocks
 address:u16 := source "IX plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IX
-  yield addWrap(base, signExtend16(displacement))
+  address:u16 := source "latch the displaced address" {
+    base:u16 := base
+    offset:u8 := displacement
+    address := addWrap(base, signExtend16(offset))
+    write WZ:u16 := address
+    yield address
+  }
+  yield address
 }
 byte:u8 := fetch byte
 write memory[address] := byte
@@ -885285,6 +885447,7 @@ flags "Z80 ADD word flags (H at bit 11)" simultaneously {
   Y := bit(result, 13)
   X := bit(result, 11)
 } // Preserve unlisted flags.
+write WZ:u16 := addWrap(left, 0001:u16)
 ```
 
 Flags preserved throughout: S, Z, PV.
@@ -885328,7 +885491,14 @@ instruction timing: 0013:u16 CPU clocks
 address:u16 := source "IX plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IX
-  yield addWrap(base, signExtend16(displacement))
+  address:u16 := source "latch the displaced address" {
+    base:u16 := base
+    offset:u8 := displacement
+    address := addWrap(base, signExtend16(offset))
+    write WZ:u16 := address
+    yield address
+  }
+  yield address
 }
 byte:u8 := read memory[address]
 write B:u8 := byte
@@ -885375,7 +885545,14 @@ instruction timing: 0013:u16 CPU clocks
 address:u16 := source "IX plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IX
-  yield addWrap(base, signExtend16(displacement))
+  address:u16 := source "latch the displaced address" {
+    base:u16 := base
+    offset:u8 := displacement
+    address := addWrap(base, signExtend16(offset))
+    write WZ:u16 := address
+    yield address
+  }
+  yield address
 }
 byte:u8 := read memory[address]
 write C:u8 := byte
@@ -885422,7 +885599,14 @@ instruction timing: 0013:u16 CPU clocks
 address:u16 := source "IX plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IX
-  yield addWrap(base, signExtend16(displacement))
+  address:u16 := source "latch the displaced address" {
+    base:u16 := base
+    offset:u8 := displacement
+    address := addWrap(base, signExtend16(offset))
+    write WZ:u16 := address
+    yield address
+  }
+  yield address
 }
 byte:u8 := read memory[address]
 write D:u8 := byte
@@ -885469,7 +885653,14 @@ instruction timing: 0013:u16 CPU clocks
 address:u16 := source "IX plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IX
-  yield addWrap(base, signExtend16(displacement))
+  address:u16 := source "latch the displaced address" {
+    base:u16 := base
+    offset:u8 := displacement
+    address := addWrap(base, signExtend16(offset))
+    write WZ:u16 := address
+    yield address
+  }
+  yield address
 }
 byte:u8 := read memory[address]
 write E:u8 := byte
@@ -885588,7 +885779,14 @@ instruction timing: 0013:u16 CPU clocks
 address:u16 := source "IX plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IX
-  yield addWrap(base, signExtend16(displacement))
+  address:u16 := source "latch the displaced address" {
+    base:u16 := base
+    offset:u8 := displacement
+    address := addWrap(base, signExtend16(offset))
+    write WZ:u16 := address
+    yield address
+  }
+  yield address
 }
 byte:u8 := read memory[address]
 write H:u8 := byte
@@ -885723,7 +885921,14 @@ instruction timing: 0013:u16 CPU clocks
 address:u16 := source "IX plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IX
-  yield addWrap(base, signExtend16(displacement))
+  address:u16 := source "latch the displaced address" {
+    base:u16 := base
+    offset:u8 := displacement
+    address := addWrap(base, signExtend16(offset))
+    write WZ:u16 := address
+    yield address
+  }
+  yield address
 }
 byte:u8 := read memory[address]
 write L:u8 := byte
@@ -885756,7 +885961,14 @@ instruction timing: 0013:u16 CPU clocks
 address:u16 := source "IX plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IX
-  yield addWrap(base, signExtend16(displacement))
+  address:u16 := source "latch the displaced address" {
+    base:u16 := base
+    offset:u8 := displacement
+    address := addWrap(base, signExtend16(offset))
+    write WZ:u16 := address
+    yield address
+  }
+  yield address
 }
 byte:u8 := read B
 write memory[address] := byte
@@ -885773,7 +885985,14 @@ instruction timing: 0013:u16 CPU clocks
 address:u16 := source "IX plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IX
-  yield addWrap(base, signExtend16(displacement))
+  address:u16 := source "latch the displaced address" {
+    base:u16 := base
+    offset:u8 := displacement
+    address := addWrap(base, signExtend16(offset))
+    write WZ:u16 := address
+    yield address
+  }
+  yield address
 }
 byte:u8 := read C
 write memory[address] := byte
@@ -885790,7 +886009,14 @@ instruction timing: 0013:u16 CPU clocks
 address:u16 := source "IX plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IX
-  yield addWrap(base, signExtend16(displacement))
+  address:u16 := source "latch the displaced address" {
+    base:u16 := base
+    offset:u8 := displacement
+    address := addWrap(base, signExtend16(offset))
+    write WZ:u16 := address
+    yield address
+  }
+  yield address
 }
 byte:u8 := read D
 write memory[address] := byte
@@ -885807,7 +886033,14 @@ instruction timing: 0013:u16 CPU clocks
 address:u16 := source "IX plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IX
-  yield addWrap(base, signExtend16(displacement))
+  address:u16 := source "latch the displaced address" {
+    base:u16 := base
+    offset:u8 := displacement
+    address := addWrap(base, signExtend16(offset))
+    write WZ:u16 := address
+    yield address
+  }
+  yield address
 }
 byte:u8 := read E
 write memory[address] := byte
@@ -885824,7 +886057,14 @@ instruction timing: 0013:u16 CPU clocks
 address:u16 := source "IX plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IX
-  yield addWrap(base, signExtend16(displacement))
+  address:u16 := source "latch the displaced address" {
+    base:u16 := base
+    offset:u8 := displacement
+    address := addWrap(base, signExtend16(offset))
+    write WZ:u16 := address
+    yield address
+  }
+  yield address
 }
 byte:u8 := read H
 write memory[address] := byte
@@ -885841,7 +886081,14 @@ instruction timing: 0013:u16 CPU clocks
 address:u16 := source "IX plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IX
-  yield addWrap(base, signExtend16(displacement))
+  address:u16 := source "latch the displaced address" {
+    base:u16 := base
+    offset:u8 := displacement
+    address := addWrap(base, signExtend16(offset))
+    write WZ:u16 := address
+    yield address
+  }
+  yield address
 }
 byte:u8 := read L
 write memory[address] := byte
@@ -885858,7 +886105,14 @@ instruction timing: 0013:u16 CPU clocks
 address:u16 := source "IX plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IX
-  yield addWrap(base, signExtend16(displacement))
+  address:u16 := source "latch the displaced address" {
+    base:u16 := base
+    offset:u8 := displacement
+    address := addWrap(base, signExtend16(offset))
+    write WZ:u16 := address
+    yield address
+  }
+  yield address
 }
 byte:u8 := read A
 write memory[address] := byte
@@ -885905,7 +886159,14 @@ instruction timing: 0013:u16 CPU clocks
 address:u16 := source "IX plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IX
-  yield addWrap(base, signExtend16(displacement))
+  address:u16 := source "latch the displaced address" {
+    base:u16 := base
+    offset:u8 := displacement
+    address := addWrap(base, signExtend16(offset))
+    write WZ:u16 := address
+    yield address
+  }
+  yield address
 }
 byte:u8 := read memory[address]
 write A:u8 := byte
@@ -885984,7 +886245,14 @@ right:u8 := source "byte at IX plus displacement" {
   address:u16 := source "IX plus fetched signed displacement" {
     displacement:u8 := fetch byte
     base:u16 := read IX
-    yield addWrap(base, signExtend16(displacement))
+    address:u16 := source "latch the displaced address" {
+      base:u16 := base
+      offset:u8 := displacement
+      address := addWrap(base, signExtend16(offset))
+      write WZ:u16 := address
+      yield address
+    }
+    yield address
   }
   byte:u8 := read memory[address]
   yield byte
@@ -886082,7 +886350,14 @@ right:u8 := source "byte at IX plus displacement" {
   address:u16 := source "IX plus fetched signed displacement" {
     displacement:u8 := fetch byte
     base:u16 := read IX
-    yield addWrap(base, signExtend16(displacement))
+    address:u16 := source "latch the displaced address" {
+      base:u16 := base
+      offset:u8 := displacement
+      address := addWrap(base, signExtend16(offset))
+      write WZ:u16 := address
+      yield address
+    }
+    yield address
   }
   byte:u8 := read memory[address]
   yield byte
@@ -886179,7 +886454,14 @@ right:u8 := source "byte at IX plus displacement" {
   address:u16 := source "IX plus fetched signed displacement" {
     displacement:u8 := fetch byte
     base:u16 := read IX
-    yield addWrap(base, signExtend16(displacement))
+    address:u16 := source "latch the displaced address" {
+      base:u16 := base
+      offset:u8 := displacement
+      address := addWrap(base, signExtend16(offset))
+      write WZ:u16 := address
+      yield address
+    }
+    yield address
   }
   byte:u8 := read memory[address]
   yield byte
@@ -886277,7 +886559,14 @@ right:u8 := source "byte at IX plus displacement" {
   address:u16 := source "IX plus fetched signed displacement" {
     displacement:u8 := fetch byte
     base:u16 := read IX
-    yield addWrap(base, signExtend16(displacement))
+    address:u16 := source "latch the displaced address" {
+      base:u16 := base
+      offset:u8 := displacement
+      address := addWrap(base, signExtend16(offset))
+      write WZ:u16 := address
+      yield address
+    }
+    yield address
   }
   byte:u8 := read memory[address]
   yield byte
@@ -886374,7 +886663,14 @@ right:u8 := source "byte at IX plus displacement" {
   address:u16 := source "IX plus fetched signed displacement" {
     displacement:u8 := fetch byte
     base:u16 := read IX
-    yield addWrap(base, signExtend16(displacement))
+    address:u16 := source "latch the displaced address" {
+      base:u16 := base
+      offset:u8 := displacement
+      address := addWrap(base, signExtend16(offset))
+      write WZ:u16 := address
+      yield address
+    }
+    yield address
   }
   byte:u8 := read memory[address]
   yield byte
@@ -886470,7 +886766,14 @@ right:u8 := source "byte at IX plus displacement" {
   address:u16 := source "IX plus fetched signed displacement" {
     displacement:u8 := fetch byte
     base:u16 := read IX
-    yield addWrap(base, signExtend16(displacement))
+    address:u16 := source "latch the displaced address" {
+      base:u16 := base
+      offset:u8 := displacement
+      address := addWrap(base, signExtend16(offset))
+      write WZ:u16 := address
+      yield address
+    }
+    yield address
   }
   byte:u8 := read memory[address]
   yield byte
@@ -886566,7 +886869,14 @@ right:u8 := source "byte at IX plus displacement" {
   address:u16 := source "IX plus fetched signed displacement" {
     displacement:u8 := fetch byte
     base:u16 := read IX
-    yield addWrap(base, signExtend16(displacement))
+    address:u16 := source "latch the displaced address" {
+      base:u16 := base
+      offset:u8 := displacement
+      address := addWrap(base, signExtend16(offset))
+      write WZ:u16 := address
+      yield address
+    }
+    yield address
   }
   byte:u8 := read memory[address]
   yield byte
@@ -886660,7 +886970,14 @@ right:u8 := source "byte at IX plus displacement" {
   address:u16 := source "IX plus fetched signed displacement" {
     displacement:u8 := fetch byte
     base:u16 := read IX
-    yield addWrap(base, signExtend16(displacement))
+    address:u16 := source "latch the displaced address" {
+      base:u16 := base
+      offset:u8 := displacement
+      address := addWrap(base, signExtend16(offset))
+      write WZ:u16 := address
+      yield address
+    }
+    yield address
   }
   byte:u8 := read memory[address]
   yield byte
@@ -886725,6 +887042,7 @@ high:u8 := read memory[addWrap(address, 0001:u16)]
 write memory[addWrap(address, 0001:u16)] := highByte(original)
 write memory[address] := lowByte(original)
 write IX:u16 := concatHighLow(high, low)
+write WZ:u16 := concatHighLow(high, low)
 ```
 
 Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
@@ -886805,6 +887123,7 @@ replace flags "Z80 byte input/result flags, preserving captured C" simultaneousl
   X := bit(result, 3)
 } // Replace the complete flag object.
 write B:u8 := result
+write WZ:u16 := addWrap(port, 0001:u16)
 ```
 
 Flags preserved throughout: none.
@@ -886822,6 +887141,7 @@ port:u16 := source "B:C register pair" {
 }
 result:u8 := read B
 write port[port] := result
+write WZ:u16 := addWrap(port, 0001:u16)
 ```
 
 Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
@@ -886859,6 +887179,7 @@ flags "Z80 SBC word flags (H at bit 11)" simultaneously {
   Y := bit(result, 13)
   X := bit(result, 11)
 } // Preserve unlisted flags.
+write WZ:u16 := addWrap(left, 0001:u16)
 ```
 
 Flags preserved throughout: none.
@@ -886882,6 +887203,7 @@ result:u16 := source "B:C register pair" {
 }
 write memory[address] := lowByte(result)
 write memory[addWrap(address, 0001:u16)] := highByte(result)
+write WZ:u16 := addWrap(address, 0001:u16)
 ```
 
 Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
@@ -886932,7 +887254,11 @@ target:u16 := source "pop little-endian word" {
   }
   yield concatHighLow(high, low)
 }
-write PC:u16 := target
+perform "write the branch destination to WZ and PC" {
+  target:u16 := target
+  write WZ:u16 := target
+  write PC:u16 := target
+}
 enabled:flag := read control latch iff1
 saved:flag := read control latch iff2
 when xor(enabled, saved) {
@@ -886991,6 +887317,7 @@ replace flags "Z80 byte input/result flags, preserving captured C" simultaneousl
   X := bit(result, 3)
 } // Replace the complete flag object.
 write C:u8 := result
+write WZ:u16 := addWrap(port, 0001:u16)
 ```
 
 Flags preserved throughout: none.
@@ -887008,6 +887335,7 @@ port:u16 := source "B:C register pair" {
 }
 result:u8 := read C
 write port[port] := result
+write WZ:u16 := addWrap(port, 0001:u16)
 ```
 
 Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
@@ -887045,6 +887373,7 @@ flags "Z80 ADC word flags (H at bit 11)" simultaneously {
   Y := bit(result, 13)
   X := bit(result, 11)
 } // Preserve unlisted flags.
+write WZ:u16 := addWrap(left, 0001:u16)
 ```
 
 Flags preserved throughout: none.
@@ -887068,6 +887397,7 @@ perform "write B:C" {
   write B:u8 := highByte(word)
   write C:u8 := lowByte(word)
 }
+write WZ:u16 := addWrap(address, 0001:u16)
 ```
 
 Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
@@ -887095,7 +887425,11 @@ target:u16 := source "pop little-endian word" {
   }
   yield concatHighLow(high, low)
 }
-write PC:u16 := target
+perform "write the branch destination to WZ and PC" {
+  target:u16 := target
+  write WZ:u16 := target
+  write PC:u16 := target
+}
 enabled:flag := read control latch iff1
 saved:flag := read control latch iff2
 when xor(enabled, saved) {
@@ -887144,6 +887478,7 @@ replace flags "Z80 byte input/result flags, preserving captured C" simultaneousl
   X := bit(result, 3)
 } // Replace the complete flag object.
 write D:u8 := result
+write WZ:u16 := addWrap(port, 0001:u16)
 ```
 
 Flags preserved throughout: none.
@@ -887161,6 +887496,7 @@ port:u16 := source "B:C register pair" {
 }
 result:u8 := read D
 write port[port] := result
+write WZ:u16 := addWrap(port, 0001:u16)
 ```
 
 Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
@@ -887198,6 +887534,7 @@ flags "Z80 SBC word flags (H at bit 11)" simultaneously {
   Y := bit(result, 13)
   X := bit(result, 11)
 } // Preserve unlisted flags.
+write WZ:u16 := addWrap(left, 0001:u16)
 ```
 
 Flags preserved throughout: none.
@@ -887221,6 +887558,7 @@ result:u16 := source "D:E register pair" {
 }
 write memory[address] := lowByte(result)
 write memory[addWrap(address, 0001:u16)] := highByte(result)
+write WZ:u16 := addWrap(address, 0001:u16)
 ```
 
 Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
@@ -887284,6 +887622,7 @@ replace flags "Z80 byte input/result flags, preserving captured C" simultaneousl
   X := bit(result, 3)
 } // Replace the complete flag object.
 write E:u8 := result
+write WZ:u16 := addWrap(port, 0001:u16)
 ```
 
 Flags preserved throughout: none.
@@ -887301,6 +887640,7 @@ port:u16 := source "B:C register pair" {
 }
 result:u8 := read E
 write port[port] := result
+write WZ:u16 := addWrap(port, 0001:u16)
 ```
 
 Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
@@ -887338,6 +887678,7 @@ flags "Z80 ADC word flags (H at bit 11)" simultaneously {
   Y := bit(result, 13)
   X := bit(result, 11)
 } // Preserve unlisted flags.
+write WZ:u16 := addWrap(left, 0001:u16)
 ```
 
 Flags preserved throughout: none.
@@ -887361,6 +887702,7 @@ perform "write D:E" {
   write D:u8 := highByte(word)
   write E:u8 := lowByte(word)
 }
+write WZ:u16 := addWrap(address, 0001:u16)
 ```
 
 Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
@@ -887424,6 +887766,7 @@ replace flags "Z80 byte input/result flags, preserving captured C" simultaneousl
   X := bit(result, 3)
 } // Replace the complete flag object.
 write H:u8 := result
+write WZ:u16 := addWrap(port, 0001:u16)
 ```
 
 Flags preserved throughout: none.
@@ -887441,6 +887784,7 @@ port:u16 := source "B:C register pair" {
 }
 result:u8 := read H
 write port[port] := result
+write WZ:u16 := addWrap(port, 0001:u16)
 ```
 
 Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
@@ -887478,6 +887822,7 @@ flags "Z80 SBC word flags (H at bit 11)" simultaneously {
   Y := bit(result, 13)
   X := bit(result, 11)
 } // Preserve unlisted flags.
+write WZ:u16 := addWrap(left, 0001:u16)
 ```
 
 Flags preserved throughout: none.
@@ -887501,6 +887846,7 @@ result:u16 := source "H:L register pair" {
 }
 write memory[address] := lowByte(result)
 write memory[addWrap(address, 0001:u16)] := highByte(result)
+write WZ:u16 := addWrap(address, 0001:u16)
 ```
 
 Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
@@ -887532,6 +887878,7 @@ replace flags "Z80 byte input/result flags, preserving captured C" simultaneousl
   X := bit(result, 3)
 } // Replace the complete flag object.
 write A:u8 := result
+write WZ:u16 := addWrap(address, 0001:u16)
 ```
 
 Flags preserved throughout: none.
@@ -887560,6 +887907,7 @@ replace flags "Z80 byte input/result flags, preserving captured C" simultaneousl
   X := bit(result, 3)
 } // Replace the complete flag object.
 write L:u8 := result
+write WZ:u16 := addWrap(port, 0001:u16)
 ```
 
 Flags preserved throughout: none.
@@ -887577,6 +887925,7 @@ port:u16 := source "B:C register pair" {
 }
 result:u8 := read L
 write port[port] := result
+write WZ:u16 := addWrap(port, 0001:u16)
 ```
 
 Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
@@ -887614,6 +887963,7 @@ flags "Z80 ADC word flags (H at bit 11)" simultaneously {
   Y := bit(result, 13)
   X := bit(result, 11)
 } // Preserve unlisted flags.
+write WZ:u16 := addWrap(left, 0001:u16)
 ```
 
 Flags preserved throughout: none.
@@ -887637,6 +887987,7 @@ perform "write H:L" {
   write H:u8 := highByte(word)
   write L:u8 := lowByte(word)
 }
+write WZ:u16 := addWrap(address, 0001:u16)
 ```
 
 Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
@@ -887668,6 +888019,7 @@ replace flags "Z80 byte input/result flags, preserving captured C" simultaneousl
   X := bit(result, 3)
 } // Replace the complete flag object.
 write A:u8 := result
+write WZ:u16 := addWrap(address, 0001:u16)
 ```
 
 Flags preserved throughout: none.
@@ -887701,6 +888053,7 @@ flags "Z80 SBC word flags (H at bit 11)" simultaneously {
   Y := bit(result, 13)
   X := bit(result, 11)
 } // Preserve unlisted flags.
+write WZ:u16 := addWrap(left, 0001:u16)
 ```
 
 Flags preserved throughout: none.
@@ -887720,6 +888073,7 @@ address:u16 := source "immediate word, low byte first" {
 result:u16 := read SP
 write memory[address] := lowByte(result)
 write memory[addWrap(address, 0001:u16)] := highByte(result)
+write WZ:u16 := addWrap(address, 0001:u16)
 ```
 
 Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
@@ -887748,6 +888102,7 @@ replace flags "Z80 byte input/result flags, preserving captured C" simultaneousl
   X := bit(result, 3)
 } // Replace the complete flag object.
 write A:u8 := result
+write WZ:u16 := addWrap(port, 0001:u16)
 ```
 
 Flags preserved throughout: none.
@@ -887765,6 +888120,7 @@ port:u16 := source "B:C register pair" {
 }
 result:u8 := read A
 write port[port] := result
+write WZ:u16 := addWrap(port, 0001:u16)
 ```
 
 Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
@@ -887798,6 +888154,7 @@ flags "Z80 ADC word flags (H at bit 11)" simultaneously {
   Y := bit(result, 13)
   X := bit(result, 11)
 } // Preserve unlisted flags.
+write WZ:u16 := addWrap(left, 0001:u16)
 ```
 
 Flags preserved throughout: none.
@@ -887817,6 +888174,7 @@ address:u16 := source "immediate word, low byte first" {
 low:u8 := read memory[address]
 high:u8 := read memory[addWrap(address, 0001:u16)]
 write SP:u16 := concatHighLow(high, low)
+write WZ:u16 := addWrap(address, 0001:u16)
 ```
 
 Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
@@ -887891,6 +888249,7 @@ when not(isZero(repeat)) {
       pc:u16 := read PC
       target := subtract(pc, 0002:u16)
       write PC:u16 := target
+      write WZ:u16 := addWrap(target, 0001:u16)
       flags "take Y and X from the prefix address" simultaneously {
         Y := bit(target, 13)
         X := bit(target, 11)
@@ -887955,6 +888314,8 @@ perform "write B:C" {
   write B:u8 := highByte(word)
   write C:u8 := lowByte(word)
 }
+latched:u16 := read WZ
+write WZ:u16 := addWrap(latched, delta)
 when not(isZero(repeat)) {
   when not(isZero(count)) {
     matched:flag := read Z
@@ -887964,6 +888325,7 @@ when not(isZero(repeat)) {
         pc:u16 := read PC
         target := subtract(pc, 0002:u16)
         write PC:u16 := target
+        write WZ:u16 := addWrap(target, 0001:u16)
         flags "take Y and X from the prefix address" simultaneously {
           Y := bit(target, 13)
           X := bit(target, 11)
@@ -888002,6 +888364,7 @@ byte:u8 := read port[inputPort]
 counter:u8 := read B
 write B:u8 := subtract(counter, 01:u8)
 write memory[address] := byte
+write WZ:u16 := addWrap(inputPort, delta)
 perform "write H:L" {
   word:u16 := addWrap(address, delta)
   write H:u8 := highByte(word)
@@ -888030,6 +888393,7 @@ when not(isZero(repeat)) {
         pc:u16 := read PC
         target := subtract(pc, 0002:u16)
         write PC:u16 := target
+        write WZ:u16 := addWrap(target, 0001:u16)
         flags "take Y and X from the prefix address" simultaneously {
           Y := bit(target, 13)
           X := bit(target, 11)
@@ -888094,6 +888458,7 @@ outputPort:u16 := source "B:C register pair" {
   yield concatHighLow(high, low)
 }
 write port[outputPort] := byte
+write WZ:u16 := addWrap(outputPort, delta)
 perform "write H:L" {
   word:u16 := addWrap(address, delta)
   write H:u8 := highByte(word)
@@ -888121,6 +888486,7 @@ when not(isZero(repeat)) {
         pc:u16 := read PC
         target := subtract(pc, 0002:u16)
         write PC:u16 := target
+        write WZ:u16 := addWrap(target, 0001:u16)
         flags "take Y and X from the prefix address" simultaneously {
           Y := bit(target, 13)
           X := bit(target, 11)
@@ -888229,6 +888595,7 @@ when not(isZero(repeat)) {
       pc:u16 := read PC
       target := subtract(pc, 0002:u16)
       write PC:u16 := target
+      write WZ:u16 := addWrap(target, 0001:u16)
       flags "take Y and X from the prefix address" simultaneously {
         Y := bit(target, 13)
         X := bit(target, 11)
@@ -888293,6 +888660,8 @@ perform "write B:C" {
   write B:u8 := highByte(word)
   write C:u8 := lowByte(word)
 }
+latched:u16 := read WZ
+write WZ:u16 := addWrap(latched, delta)
 when not(isZero(repeat)) {
   when not(isZero(count)) {
     matched:flag := read Z
@@ -888302,6 +888671,7 @@ when not(isZero(repeat)) {
         pc:u16 := read PC
         target := subtract(pc, 0002:u16)
         write PC:u16 := target
+        write WZ:u16 := addWrap(target, 0001:u16)
         flags "take Y and X from the prefix address" simultaneously {
           Y := bit(target, 13)
           X := bit(target, 11)
@@ -888340,6 +888710,7 @@ byte:u8 := read port[inputPort]
 counter:u8 := read B
 write B:u8 := subtract(counter, 01:u8)
 write memory[address] := byte
+write WZ:u16 := addWrap(inputPort, delta)
 perform "write H:L" {
   word:u16 := addWrap(address, delta)
   write H:u8 := highByte(word)
@@ -888368,6 +888739,7 @@ when not(isZero(repeat)) {
         pc:u16 := read PC
         target := subtract(pc, 0002:u16)
         write PC:u16 := target
+        write WZ:u16 := addWrap(target, 0001:u16)
         flags "take Y and X from the prefix address" simultaneously {
           Y := bit(target, 13)
           X := bit(target, 11)
@@ -888432,6 +888804,7 @@ outputPort:u16 := source "B:C register pair" {
   yield concatHighLow(high, low)
 }
 write port[outputPort] := byte
+write WZ:u16 := addWrap(outputPort, delta)
 perform "write H:L" {
   word:u16 := addWrap(address, delta)
   write H:u8 := highByte(word)
@@ -888459,6 +888832,7 @@ when not(isZero(repeat)) {
         pc:u16 := read PC
         target := subtract(pc, 0002:u16)
         write PC:u16 := target
+        write WZ:u16 := addWrap(target, 0001:u16)
         flags "take Y and X from the prefix address" simultaneously {
           Y := bit(target, 13)
           X := bit(target, 11)
@@ -888567,6 +888941,7 @@ when not(isZero(repeat)) {
       pc:u16 := read PC
       target := subtract(pc, 0002:u16)
       write PC:u16 := target
+      write WZ:u16 := addWrap(target, 0001:u16)
       flags "take Y and X from the prefix address" simultaneously {
         Y := bit(target, 13)
         X := bit(target, 11)
@@ -888631,6 +889006,8 @@ perform "write B:C" {
   write B:u8 := highByte(word)
   write C:u8 := lowByte(word)
 }
+latched:u16 := read WZ
+write WZ:u16 := addWrap(latched, delta)
 when not(isZero(repeat)) {
   when not(isZero(count)) {
     matched:flag := read Z
@@ -888640,6 +889017,7 @@ when not(isZero(repeat)) {
         pc:u16 := read PC
         target := subtract(pc, 0002:u16)
         write PC:u16 := target
+        write WZ:u16 := addWrap(target, 0001:u16)
         flags "take Y and X from the prefix address" simultaneously {
           Y := bit(target, 13)
           X := bit(target, 11)
@@ -888678,6 +889056,7 @@ byte:u8 := read port[inputPort]
 counter:u8 := read B
 write B:u8 := subtract(counter, 01:u8)
 write memory[address] := byte
+write WZ:u16 := addWrap(inputPort, delta)
 perform "write H:L" {
   word:u16 := addWrap(address, delta)
   write H:u8 := highByte(word)
@@ -888706,6 +889085,7 @@ when not(isZero(repeat)) {
         pc:u16 := read PC
         target := subtract(pc, 0002:u16)
         write PC:u16 := target
+        write WZ:u16 := addWrap(target, 0001:u16)
         flags "take Y and X from the prefix address" simultaneously {
           Y := bit(target, 13)
           X := bit(target, 11)
@@ -888770,6 +889150,7 @@ outputPort:u16 := source "B:C register pair" {
   yield concatHighLow(high, low)
 }
 write port[outputPort] := byte
+write WZ:u16 := addWrap(outputPort, delta)
 perform "write H:L" {
   word:u16 := addWrap(address, delta)
   write H:u8 := highByte(word)
@@ -888797,6 +889178,7 @@ when not(isZero(repeat)) {
         pc:u16 := read PC
         target := subtract(pc, 0002:u16)
         write PC:u16 := target
+        write WZ:u16 := addWrap(target, 0001:u16)
         flags "take Y and X from the prefix address" simultaneously {
           Y := bit(target, 13)
           X := bit(target, 11)
@@ -888905,6 +889287,7 @@ when not(isZero(repeat)) {
       pc:u16 := read PC
       target := subtract(pc, 0002:u16)
       write PC:u16 := target
+      write WZ:u16 := addWrap(target, 0001:u16)
       flags "take Y and X from the prefix address" simultaneously {
         Y := bit(target, 13)
         X := bit(target, 11)
@@ -888969,6 +889352,8 @@ perform "write B:C" {
   write B:u8 := highByte(word)
   write C:u8 := lowByte(word)
 }
+latched:u16 := read WZ
+write WZ:u16 := addWrap(latched, delta)
 when not(isZero(repeat)) {
   when not(isZero(count)) {
     matched:flag := read Z
@@ -888978,6 +889363,7 @@ when not(isZero(repeat)) {
         pc:u16 := read PC
         target := subtract(pc, 0002:u16)
         write PC:u16 := target
+        write WZ:u16 := addWrap(target, 0001:u16)
         flags "take Y and X from the prefix address" simultaneously {
           Y := bit(target, 13)
           X := bit(target, 11)
@@ -889016,6 +889402,7 @@ byte:u8 := read port[inputPort]
 counter:u8 := read B
 write B:u8 := subtract(counter, 01:u8)
 write memory[address] := byte
+write WZ:u16 := addWrap(inputPort, delta)
 perform "write H:L" {
   word:u16 := addWrap(address, delta)
   write H:u8 := highByte(word)
@@ -889044,6 +889431,7 @@ when not(isZero(repeat)) {
         pc:u16 := read PC
         target := subtract(pc, 0002:u16)
         write PC:u16 := target
+        write WZ:u16 := addWrap(target, 0001:u16)
         flags "take Y and X from the prefix address" simultaneously {
           Y := bit(target, 13)
           X := bit(target, 11)
@@ -889108,6 +889496,7 @@ outputPort:u16 := source "B:C register pair" {
   yield concatHighLow(high, low)
 }
 write port[outputPort] := byte
+write WZ:u16 := addWrap(outputPort, delta)
 perform "write H:L" {
   word:u16 := addWrap(address, delta)
   write H:u8 := highByte(word)
@@ -889135,6 +889524,7 @@ when not(isZero(repeat)) {
         pc:u16 := read PC
         target := subtract(pc, 0002:u16)
         write PC:u16 := target
+        write WZ:u16 := addWrap(target, 0001:u16)
         flags "take Y and X from the prefix address" simultaneously {
           Y := bit(target, 13)
           X := bit(target, 11)
@@ -889194,6 +889584,7 @@ flags "Z80 ADD word flags (H at bit 11)" simultaneously {
   Y := bit(result, 13)
   X := bit(result, 11)
 } // Preserve unlisted flags.
+write WZ:u16 := addWrap(left, 0001:u16)
 ```
 
 Flags preserved throughout: S, Z, PV.
@@ -889219,6 +889610,7 @@ flags "Z80 ADD word flags (H at bit 11)" simultaneously {
   Y := bit(result, 13)
   X := bit(result, 11)
 } // Preserve unlisted flags.
+write WZ:u16 := addWrap(left, 0001:u16)
 ```
 
 Flags preserved throughout: S, Z, PV.
@@ -889255,6 +889647,7 @@ address:u16 := source "immediate word, low byte first" {
 word:u16 := read IY
 write memory[address] := lowByte(word)
 write memory[addWrap(address, 0001:u16)] := highByte(word)
+write WZ:u16 := addWrap(address, 0001:u16)
 ```
 
 Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
@@ -889366,6 +889759,7 @@ flags "Z80 ADD word flags (H at bit 11)" simultaneously {
   Y := bit(result, 13)
   X := bit(result, 11)
 } // Preserve unlisted flags.
+write WZ:u16 := addWrap(left, 0001:u16)
 ```
 
 Flags preserved throughout: S, Z, PV.
@@ -889385,6 +889779,7 @@ address:u16 := source "immediate word, low byte first" {
 low:u8 := read memory[address]
 high:u8 := read memory[addWrap(address, 0001:u16)]
 write IY:u16 := concatHighLow(high, low)
+write WZ:u16 := addWrap(address, 0001:u16)
 ```
 
 Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
@@ -889488,7 +889883,14 @@ instruction timing: 0017:u16 CPU clocks
 address:u16 := source "IY plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IY
-  yield addWrap(base, signExtend16(displacement))
+  address:u16 := source "latch the displaced address" {
+    base:u16 := base
+    offset:u8 := displacement
+    address := addWrap(base, signExtend16(offset))
+    write WZ:u16 := address
+    yield address
+  }
+  yield address
 }
 perform "INC at a resolved address" {
   address:u16 := address
@@ -889518,7 +889920,14 @@ instruction timing: 0017:u16 CPU clocks
 address:u16 := source "IY plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IY
-  yield addWrap(base, signExtend16(displacement))
+  address:u16 := source "latch the displaced address" {
+    base:u16 := base
+    offset:u8 := displacement
+    address := addWrap(base, signExtend16(offset))
+    write WZ:u16 := address
+    yield address
+  }
+  yield address
 }
 perform "DEC at a resolved address" {
   address:u16 := address
@@ -889548,7 +889957,14 @@ instruction timing: 0013:u16 CPU clocks
 address:u16 := source "IY plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IY
-  yield addWrap(base, signExtend16(displacement))
+  address:u16 := source "latch the displaced address" {
+    base:u16 := base
+    offset:u8 := displacement
+    address := addWrap(base, signExtend16(offset))
+    write WZ:u16 := address
+    yield address
+  }
+  yield address
 }
 byte:u8 := fetch byte
 write memory[address] := byte
@@ -889573,6 +889989,7 @@ flags "Z80 ADD word flags (H at bit 11)" simultaneously {
   Y := bit(result, 13)
   X := bit(result, 11)
 } // Preserve unlisted flags.
+write WZ:u16 := addWrap(left, 0001:u16)
 ```
 
 Flags preserved throughout: S, Z, PV.
@@ -889616,7 +890033,14 @@ instruction timing: 0013:u16 CPU clocks
 address:u16 := source "IY plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IY
-  yield addWrap(base, signExtend16(displacement))
+  address:u16 := source "latch the displaced address" {
+    base:u16 := base
+    offset:u8 := displacement
+    address := addWrap(base, signExtend16(offset))
+    write WZ:u16 := address
+    yield address
+  }
+  yield address
 }
 byte:u8 := read memory[address]
 write B:u8 := byte
@@ -889663,7 +890087,14 @@ instruction timing: 0013:u16 CPU clocks
 address:u16 := source "IY plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IY
-  yield addWrap(base, signExtend16(displacement))
+  address:u16 := source "latch the displaced address" {
+    base:u16 := base
+    offset:u8 := displacement
+    address := addWrap(base, signExtend16(offset))
+    write WZ:u16 := address
+    yield address
+  }
+  yield address
 }
 byte:u8 := read memory[address]
 write C:u8 := byte
@@ -889710,7 +890141,14 @@ instruction timing: 0013:u16 CPU clocks
 address:u16 := source "IY plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IY
-  yield addWrap(base, signExtend16(displacement))
+  address:u16 := source "latch the displaced address" {
+    base:u16 := base
+    offset:u8 := displacement
+    address := addWrap(base, signExtend16(offset))
+    write WZ:u16 := address
+    yield address
+  }
+  yield address
 }
 byte:u8 := read memory[address]
 write D:u8 := byte
@@ -889757,7 +890195,14 @@ instruction timing: 0013:u16 CPU clocks
 address:u16 := source "IY plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IY
-  yield addWrap(base, signExtend16(displacement))
+  address:u16 := source "latch the displaced address" {
+    base:u16 := base
+    offset:u8 := displacement
+    address := addWrap(base, signExtend16(offset))
+    write WZ:u16 := address
+    yield address
+  }
+  yield address
 }
 byte:u8 := read memory[address]
 write E:u8 := byte
@@ -889876,7 +890321,14 @@ instruction timing: 0013:u16 CPU clocks
 address:u16 := source "IY plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IY
-  yield addWrap(base, signExtend16(displacement))
+  address:u16 := source "latch the displaced address" {
+    base:u16 := base
+    offset:u8 := displacement
+    address := addWrap(base, signExtend16(offset))
+    write WZ:u16 := address
+    yield address
+  }
+  yield address
 }
 byte:u8 := read memory[address]
 write H:u8 := byte
@@ -890011,7 +890463,14 @@ instruction timing: 0013:u16 CPU clocks
 address:u16 := source "IY plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IY
-  yield addWrap(base, signExtend16(displacement))
+  address:u16 := source "latch the displaced address" {
+    base:u16 := base
+    offset:u8 := displacement
+    address := addWrap(base, signExtend16(offset))
+    write WZ:u16 := address
+    yield address
+  }
+  yield address
 }
 byte:u8 := read memory[address]
 write L:u8 := byte
@@ -890044,7 +890503,14 @@ instruction timing: 0013:u16 CPU clocks
 address:u16 := source "IY plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IY
-  yield addWrap(base, signExtend16(displacement))
+  address:u16 := source "latch the displaced address" {
+    base:u16 := base
+    offset:u8 := displacement
+    address := addWrap(base, signExtend16(offset))
+    write WZ:u16 := address
+    yield address
+  }
+  yield address
 }
 byte:u8 := read B
 write memory[address] := byte
@@ -890061,7 +890527,14 @@ instruction timing: 0013:u16 CPU clocks
 address:u16 := source "IY plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IY
-  yield addWrap(base, signExtend16(displacement))
+  address:u16 := source "latch the displaced address" {
+    base:u16 := base
+    offset:u8 := displacement
+    address := addWrap(base, signExtend16(offset))
+    write WZ:u16 := address
+    yield address
+  }
+  yield address
 }
 byte:u8 := read C
 write memory[address] := byte
@@ -890078,7 +890551,14 @@ instruction timing: 0013:u16 CPU clocks
 address:u16 := source "IY plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IY
-  yield addWrap(base, signExtend16(displacement))
+  address:u16 := source "latch the displaced address" {
+    base:u16 := base
+    offset:u8 := displacement
+    address := addWrap(base, signExtend16(offset))
+    write WZ:u16 := address
+    yield address
+  }
+  yield address
 }
 byte:u8 := read D
 write memory[address] := byte
@@ -890095,7 +890575,14 @@ instruction timing: 0013:u16 CPU clocks
 address:u16 := source "IY plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IY
-  yield addWrap(base, signExtend16(displacement))
+  address:u16 := source "latch the displaced address" {
+    base:u16 := base
+    offset:u8 := displacement
+    address := addWrap(base, signExtend16(offset))
+    write WZ:u16 := address
+    yield address
+  }
+  yield address
 }
 byte:u8 := read E
 write memory[address] := byte
@@ -890112,7 +890599,14 @@ instruction timing: 0013:u16 CPU clocks
 address:u16 := source "IY plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IY
-  yield addWrap(base, signExtend16(displacement))
+  address:u16 := source "latch the displaced address" {
+    base:u16 := base
+    offset:u8 := displacement
+    address := addWrap(base, signExtend16(offset))
+    write WZ:u16 := address
+    yield address
+  }
+  yield address
 }
 byte:u8 := read H
 write memory[address] := byte
@@ -890129,7 +890623,14 @@ instruction timing: 0013:u16 CPU clocks
 address:u16 := source "IY plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IY
-  yield addWrap(base, signExtend16(displacement))
+  address:u16 := source "latch the displaced address" {
+    base:u16 := base
+    offset:u8 := displacement
+    address := addWrap(base, signExtend16(offset))
+    write WZ:u16 := address
+    yield address
+  }
+  yield address
 }
 byte:u8 := read L
 write memory[address] := byte
@@ -890146,7 +890647,14 @@ instruction timing: 0013:u16 CPU clocks
 address:u16 := source "IY plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IY
-  yield addWrap(base, signExtend16(displacement))
+  address:u16 := source "latch the displaced address" {
+    base:u16 := base
+    offset:u8 := displacement
+    address := addWrap(base, signExtend16(offset))
+    write WZ:u16 := address
+    yield address
+  }
+  yield address
 }
 byte:u8 := read A
 write memory[address] := byte
@@ -890193,7 +890701,14 @@ instruction timing: 0013:u16 CPU clocks
 address:u16 := source "IY plus fetched signed displacement" {
   displacement:u8 := fetch byte
   base:u16 := read IY
-  yield addWrap(base, signExtend16(displacement))
+  address:u16 := source "latch the displaced address" {
+    base:u16 := base
+    offset:u8 := displacement
+    address := addWrap(base, signExtend16(offset))
+    write WZ:u16 := address
+    yield address
+  }
+  yield address
 }
 byte:u8 := read memory[address]
 write A:u8 := byte
@@ -890272,7 +890787,14 @@ right:u8 := source "byte at IY plus displacement" {
   address:u16 := source "IY plus fetched signed displacement" {
     displacement:u8 := fetch byte
     base:u16 := read IY
-    yield addWrap(base, signExtend16(displacement))
+    address:u16 := source "latch the displaced address" {
+      base:u16 := base
+      offset:u8 := displacement
+      address := addWrap(base, signExtend16(offset))
+      write WZ:u16 := address
+      yield address
+    }
+    yield address
   }
   byte:u8 := read memory[address]
   yield byte
@@ -890370,7 +890892,14 @@ right:u8 := source "byte at IY plus displacement" {
   address:u16 := source "IY plus fetched signed displacement" {
     displacement:u8 := fetch byte
     base:u16 := read IY
-    yield addWrap(base, signExtend16(displacement))
+    address:u16 := source "latch the displaced address" {
+      base:u16 := base
+      offset:u8 := displacement
+      address := addWrap(base, signExtend16(offset))
+      write WZ:u16 := address
+      yield address
+    }
+    yield address
   }
   byte:u8 := read memory[address]
   yield byte
@@ -890467,7 +890996,14 @@ right:u8 := source "byte at IY plus displacement" {
   address:u16 := source "IY plus fetched signed displacement" {
     displacement:u8 := fetch byte
     base:u16 := read IY
-    yield addWrap(base, signExtend16(displacement))
+    address:u16 := source "latch the displaced address" {
+      base:u16 := base
+      offset:u8 := displacement
+      address := addWrap(base, signExtend16(offset))
+      write WZ:u16 := address
+      yield address
+    }
+    yield address
   }
   byte:u8 := read memory[address]
   yield byte
@@ -890565,7 +891101,14 @@ right:u8 := source "byte at IY plus displacement" {
   address:u16 := source "IY plus fetched signed displacement" {
     displacement:u8 := fetch byte
     base:u16 := read IY
-    yield addWrap(base, signExtend16(displacement))
+    address:u16 := source "latch the displaced address" {
+      base:u16 := base
+      offset:u8 := displacement
+      address := addWrap(base, signExtend16(offset))
+      write WZ:u16 := address
+      yield address
+    }
+    yield address
   }
   byte:u8 := read memory[address]
   yield byte
@@ -890662,7 +891205,14 @@ right:u8 := source "byte at IY plus displacement" {
   address:u16 := source "IY plus fetched signed displacement" {
     displacement:u8 := fetch byte
     base:u16 := read IY
-    yield addWrap(base, signExtend16(displacement))
+    address:u16 := source "latch the displaced address" {
+      base:u16 := base
+      offset:u8 := displacement
+      address := addWrap(base, signExtend16(offset))
+      write WZ:u16 := address
+      yield address
+    }
+    yield address
   }
   byte:u8 := read memory[address]
   yield byte
@@ -890758,7 +891308,14 @@ right:u8 := source "byte at IY plus displacement" {
   address:u16 := source "IY plus fetched signed displacement" {
     displacement:u8 := fetch byte
     base:u16 := read IY
-    yield addWrap(base, signExtend16(displacement))
+    address:u16 := source "latch the displaced address" {
+      base:u16 := base
+      offset:u8 := displacement
+      address := addWrap(base, signExtend16(offset))
+      write WZ:u16 := address
+      yield address
+    }
+    yield address
   }
   byte:u8 := read memory[address]
   yield byte
@@ -890854,7 +891411,14 @@ right:u8 := source "byte at IY plus displacement" {
   address:u16 := source "IY plus fetched signed displacement" {
     displacement:u8 := fetch byte
     base:u16 := read IY
-    yield addWrap(base, signExtend16(displacement))
+    address:u16 := source "latch the displaced address" {
+      base:u16 := base
+      offset:u8 := displacement
+      address := addWrap(base, signExtend16(offset))
+      write WZ:u16 := address
+      yield address
+    }
+    yield address
   }
   byte:u8 := read memory[address]
   yield byte
@@ -890948,7 +891512,14 @@ right:u8 := source "byte at IY plus displacement" {
   address:u16 := source "IY plus fetched signed displacement" {
     displacement:u8 := fetch byte
     base:u16 := read IY
-    yield addWrap(base, signExtend16(displacement))
+    address:u16 := source "latch the displaced address" {
+      base:u16 := base
+      offset:u8 := displacement
+      address := addWrap(base, signExtend16(offset))
+      write WZ:u16 := address
+      yield address
+    }
+    yield address
   }
   byte:u8 := read memory[address]
   yield byte
@@ -891013,6 +891584,7 @@ high:u8 := read memory[addWrap(address, 0001:u16)]
 write memory[addWrap(address, 0001:u16)] := highByte(original)
 write memory[address] := lowByte(original)
 write IY:u16 := concatHighLow(high, low)
+write WZ:u16 := concatHighLow(high, low)
 ```
 
 Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
@@ -891071,13 +891643,19 @@ Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RLC (IX+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. All forms latch the effective address and reuse the CB memory actions, including BIT's flag sources, unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
 instruction timing: 0017:u16 CPU clocks
 base:u16 := read IX
-address := addWrap(base, signExtend16(displacement))
+address:u16 := source "latch the displaced address" {
+  base:u16 := base
+  offset:u8 := displacement
+  address := addWrap(base, signExtend16(offset))
+  write WZ:u16 := address
+  yield address
+}
 perform "RLC memory" {
   address:u16 := address
   original:u8 := read memory[address]
@@ -891100,13 +891678,19 @@ Flags preserved throughout: none.
 
 ### z80 RRC (IX+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. All forms latch the effective address and reuse the CB memory actions, including BIT's flag sources, unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
 instruction timing: 0017:u16 CPU clocks
 base:u16 := read IX
-address := addWrap(base, signExtend16(displacement))
+address:u16 := source "latch the displaced address" {
+  base:u16 := base
+  offset:u8 := displacement
+  address := addWrap(base, signExtend16(offset))
+  write WZ:u16 := address
+  yield address
+}
 perform "RRC memory" {
   address:u16 := address
   original:u8 := read memory[address]
@@ -891129,13 +891713,19 @@ Flags preserved throughout: none.
 
 ### z80 RL (IX+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. All forms latch the effective address and reuse the CB memory actions, including BIT's flag sources, unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
 instruction timing: 0017:u16 CPU clocks
 base:u16 := read IX
-address := addWrap(base, signExtend16(displacement))
+address:u16 := source "latch the displaced address" {
+  base:u16 := base
+  offset:u8 := displacement
+  address := addWrap(base, signExtend16(offset))
+  write WZ:u16 := address
+  yield address
+}
 perform "RL memory" {
   address:u16 := address
   original:u8 := read memory[address]
@@ -891159,13 +891749,19 @@ Flags preserved throughout: none.
 
 ### z80 RR (IX+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. All forms latch the effective address and reuse the CB memory actions, including BIT's flag sources, unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
 instruction timing: 0017:u16 CPU clocks
 base:u16 := read IX
-address := addWrap(base, signExtend16(displacement))
+address:u16 := source "latch the displaced address" {
+  base:u16 := base
+  offset:u8 := displacement
+  address := addWrap(base, signExtend16(offset))
+  write WZ:u16 := address
+  yield address
+}
 perform "RR memory" {
   address:u16 := address
   original:u8 := read memory[address]
@@ -891189,13 +891785,19 @@ Flags preserved throughout: none.
 
 ### z80 SLA (IX+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. All forms latch the effective address and reuse the CB memory actions, including BIT's flag sources, unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
 instruction timing: 0017:u16 CPU clocks
 base:u16 := read IX
-address := addWrap(base, signExtend16(displacement))
+address:u16 := source "latch the displaced address" {
+  base:u16 := base
+  offset:u8 := displacement
+  address := addWrap(base, signExtend16(offset))
+  write WZ:u16 := address
+  yield address
+}
 perform "SLA memory" {
   address:u16 := address
   original:u8 := read memory[address]
@@ -891218,13 +891820,19 @@ Flags preserved throughout: none.
 
 ### z80 SRA (IX+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. All forms latch the effective address and reuse the CB memory actions, including BIT's flag sources, unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
 instruction timing: 0017:u16 CPU clocks
 base:u16 := read IX
-address := addWrap(base, signExtend16(displacement))
+address:u16 := source "latch the displaced address" {
+  base:u16 := base
+  offset:u8 := displacement
+  address := addWrap(base, signExtend16(offset))
+  write WZ:u16 := address
+  yield address
+}
 perform "SRA memory" {
   address:u16 := address
   original:u8 := read memory[address]
@@ -891247,13 +891855,19 @@ Flags preserved throughout: none.
 
 ### z80 SRL (IX+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. All forms latch the effective address and reuse the CB memory actions, including BIT's flag sources, unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
 instruction timing: 0017:u16 CPU clocks
 base:u16 := read IX
-address := addWrap(base, signExtend16(displacement))
+address:u16 := source "latch the displaced address" {
+  base:u16 := base
+  offset:u8 := displacement
+  address := addWrap(base, signExtend16(offset))
+  write WZ:u16 := address
+  yield address
+}
 perform "SRL memory" {
   address:u16 := address
   original:u8 := read memory[address]
@@ -891276,229 +891890,323 @@ Flags preserved throughout: none.
 
 ### z80 BIT 0,(IX+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. All forms latch the effective address and reuse the CB memory actions, including BIT's flag sources, unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
 instruction timing: 0014:u16 CPU clocks
 base:u16 := read IX
-address := addWrap(base, signExtend16(displacement))
+address:u16 := source "latch the displaced address" {
+  base:u16 := base
+  offset:u8 := displacement
+  address := addWrap(base, signExtend16(offset))
+  write WZ:u16 := address
+  yield address
+}
 mask:u8 := source "0" {
   yield 01:u8
 }
-original:u8 := read memory[address]
-result := bitAnd(original, mask)
-flags "Z80 BIT, preserving C" simultaneously {
-  S := topBit(result)
-  Z := isZero(result)
-  H := 1:flag
-  PV := isZero(result)
-  N := 0:flag
-  Y := bit(highByte(address), 5)
-  X := bit(highByte(address), 3)
-} // Preserve unlisted flags.
+perform "BIT at a resolved address" {
+  address:u16 := address
+  mask:u8 := mask
+  original:u8 := read memory[address]
+  result := bitAnd(original, mask)
+  latched:u16 := read WZ
+  flags "Z80 BIT, preserving C" simultaneously {
+    S := topBit(result)
+    Z := isZero(result)
+    H := 1:flag
+    PV := isZero(result)
+    N := 0:flag
+    Y := bit(highByte(latched), 5)
+    X := bit(highByte(latched), 3)
+  } // Preserve unlisted flags.
+}
 ```
 
 Flags preserved throughout: C.
 
 ### z80 BIT 1,(IX+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. All forms latch the effective address and reuse the CB memory actions, including BIT's flag sources, unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
 instruction timing: 0014:u16 CPU clocks
 base:u16 := read IX
-address := addWrap(base, signExtend16(displacement))
+address:u16 := source "latch the displaced address" {
+  base:u16 := base
+  offset:u8 := displacement
+  address := addWrap(base, signExtend16(offset))
+  write WZ:u16 := address
+  yield address
+}
 mask:u8 := source "1" {
   yield 02:u8
 }
-original:u8 := read memory[address]
-result := bitAnd(original, mask)
-flags "Z80 BIT, preserving C" simultaneously {
-  S := topBit(result)
-  Z := isZero(result)
-  H := 1:flag
-  PV := isZero(result)
-  N := 0:flag
-  Y := bit(highByte(address), 5)
-  X := bit(highByte(address), 3)
-} // Preserve unlisted flags.
+perform "BIT at a resolved address" {
+  address:u16 := address
+  mask:u8 := mask
+  original:u8 := read memory[address]
+  result := bitAnd(original, mask)
+  latched:u16 := read WZ
+  flags "Z80 BIT, preserving C" simultaneously {
+    S := topBit(result)
+    Z := isZero(result)
+    H := 1:flag
+    PV := isZero(result)
+    N := 0:flag
+    Y := bit(highByte(latched), 5)
+    X := bit(highByte(latched), 3)
+  } // Preserve unlisted flags.
+}
 ```
 
 Flags preserved throughout: C.
 
 ### z80 BIT 2,(IX+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. All forms latch the effective address and reuse the CB memory actions, including BIT's flag sources, unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
 instruction timing: 0014:u16 CPU clocks
 base:u16 := read IX
-address := addWrap(base, signExtend16(displacement))
+address:u16 := source "latch the displaced address" {
+  base:u16 := base
+  offset:u8 := displacement
+  address := addWrap(base, signExtend16(offset))
+  write WZ:u16 := address
+  yield address
+}
 mask:u8 := source "2" {
   yield 04:u8
 }
-original:u8 := read memory[address]
-result := bitAnd(original, mask)
-flags "Z80 BIT, preserving C" simultaneously {
-  S := topBit(result)
-  Z := isZero(result)
-  H := 1:flag
-  PV := isZero(result)
-  N := 0:flag
-  Y := bit(highByte(address), 5)
-  X := bit(highByte(address), 3)
-} // Preserve unlisted flags.
+perform "BIT at a resolved address" {
+  address:u16 := address
+  mask:u8 := mask
+  original:u8 := read memory[address]
+  result := bitAnd(original, mask)
+  latched:u16 := read WZ
+  flags "Z80 BIT, preserving C" simultaneously {
+    S := topBit(result)
+    Z := isZero(result)
+    H := 1:flag
+    PV := isZero(result)
+    N := 0:flag
+    Y := bit(highByte(latched), 5)
+    X := bit(highByte(latched), 3)
+  } // Preserve unlisted flags.
+}
 ```
 
 Flags preserved throughout: C.
 
 ### z80 BIT 3,(IX+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. All forms latch the effective address and reuse the CB memory actions, including BIT's flag sources, unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
 instruction timing: 0014:u16 CPU clocks
 base:u16 := read IX
-address := addWrap(base, signExtend16(displacement))
+address:u16 := source "latch the displaced address" {
+  base:u16 := base
+  offset:u8 := displacement
+  address := addWrap(base, signExtend16(offset))
+  write WZ:u16 := address
+  yield address
+}
 mask:u8 := source "3" {
   yield 08:u8
 }
-original:u8 := read memory[address]
-result := bitAnd(original, mask)
-flags "Z80 BIT, preserving C" simultaneously {
-  S := topBit(result)
-  Z := isZero(result)
-  H := 1:flag
-  PV := isZero(result)
-  N := 0:flag
-  Y := bit(highByte(address), 5)
-  X := bit(highByte(address), 3)
-} // Preserve unlisted flags.
+perform "BIT at a resolved address" {
+  address:u16 := address
+  mask:u8 := mask
+  original:u8 := read memory[address]
+  result := bitAnd(original, mask)
+  latched:u16 := read WZ
+  flags "Z80 BIT, preserving C" simultaneously {
+    S := topBit(result)
+    Z := isZero(result)
+    H := 1:flag
+    PV := isZero(result)
+    N := 0:flag
+    Y := bit(highByte(latched), 5)
+    X := bit(highByte(latched), 3)
+  } // Preserve unlisted flags.
+}
 ```
 
 Flags preserved throughout: C.
 
 ### z80 BIT 4,(IX+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. All forms latch the effective address and reuse the CB memory actions, including BIT's flag sources, unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
 instruction timing: 0014:u16 CPU clocks
 base:u16 := read IX
-address := addWrap(base, signExtend16(displacement))
+address:u16 := source "latch the displaced address" {
+  base:u16 := base
+  offset:u8 := displacement
+  address := addWrap(base, signExtend16(offset))
+  write WZ:u16 := address
+  yield address
+}
 mask:u8 := source "4" {
   yield 10:u8
 }
-original:u8 := read memory[address]
-result := bitAnd(original, mask)
-flags "Z80 BIT, preserving C" simultaneously {
-  S := topBit(result)
-  Z := isZero(result)
-  H := 1:flag
-  PV := isZero(result)
-  N := 0:flag
-  Y := bit(highByte(address), 5)
-  X := bit(highByte(address), 3)
-} // Preserve unlisted flags.
+perform "BIT at a resolved address" {
+  address:u16 := address
+  mask:u8 := mask
+  original:u8 := read memory[address]
+  result := bitAnd(original, mask)
+  latched:u16 := read WZ
+  flags "Z80 BIT, preserving C" simultaneously {
+    S := topBit(result)
+    Z := isZero(result)
+    H := 1:flag
+    PV := isZero(result)
+    N := 0:flag
+    Y := bit(highByte(latched), 5)
+    X := bit(highByte(latched), 3)
+  } // Preserve unlisted flags.
+}
 ```
 
 Flags preserved throughout: C.
 
 ### z80 BIT 5,(IX+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. All forms latch the effective address and reuse the CB memory actions, including BIT's flag sources, unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
 instruction timing: 0014:u16 CPU clocks
 base:u16 := read IX
-address := addWrap(base, signExtend16(displacement))
+address:u16 := source "latch the displaced address" {
+  base:u16 := base
+  offset:u8 := displacement
+  address := addWrap(base, signExtend16(offset))
+  write WZ:u16 := address
+  yield address
+}
 mask:u8 := source "5" {
   yield 20:u8
 }
-original:u8 := read memory[address]
-result := bitAnd(original, mask)
-flags "Z80 BIT, preserving C" simultaneously {
-  S := topBit(result)
-  Z := isZero(result)
-  H := 1:flag
-  PV := isZero(result)
-  N := 0:flag
-  Y := bit(highByte(address), 5)
-  X := bit(highByte(address), 3)
-} // Preserve unlisted flags.
+perform "BIT at a resolved address" {
+  address:u16 := address
+  mask:u8 := mask
+  original:u8 := read memory[address]
+  result := bitAnd(original, mask)
+  latched:u16 := read WZ
+  flags "Z80 BIT, preserving C" simultaneously {
+    S := topBit(result)
+    Z := isZero(result)
+    H := 1:flag
+    PV := isZero(result)
+    N := 0:flag
+    Y := bit(highByte(latched), 5)
+    X := bit(highByte(latched), 3)
+  } // Preserve unlisted flags.
+}
 ```
 
 Flags preserved throughout: C.
 
 ### z80 BIT 6,(IX+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. All forms latch the effective address and reuse the CB memory actions, including BIT's flag sources, unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
 instruction timing: 0014:u16 CPU clocks
 base:u16 := read IX
-address := addWrap(base, signExtend16(displacement))
+address:u16 := source "latch the displaced address" {
+  base:u16 := base
+  offset:u8 := displacement
+  address := addWrap(base, signExtend16(offset))
+  write WZ:u16 := address
+  yield address
+}
 mask:u8 := source "6" {
   yield 40:u8
 }
-original:u8 := read memory[address]
-result := bitAnd(original, mask)
-flags "Z80 BIT, preserving C" simultaneously {
-  S := topBit(result)
-  Z := isZero(result)
-  H := 1:flag
-  PV := isZero(result)
-  N := 0:flag
-  Y := bit(highByte(address), 5)
-  X := bit(highByte(address), 3)
-} // Preserve unlisted flags.
+perform "BIT at a resolved address" {
+  address:u16 := address
+  mask:u8 := mask
+  original:u8 := read memory[address]
+  result := bitAnd(original, mask)
+  latched:u16 := read WZ
+  flags "Z80 BIT, preserving C" simultaneously {
+    S := topBit(result)
+    Z := isZero(result)
+    H := 1:flag
+    PV := isZero(result)
+    N := 0:flag
+    Y := bit(highByte(latched), 5)
+    X := bit(highByte(latched), 3)
+  } // Preserve unlisted flags.
+}
 ```
 
 Flags preserved throughout: C.
 
 ### z80 BIT 7,(IX+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. All forms latch the effective address and reuse the CB memory actions, including BIT's flag sources, unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
 instruction timing: 0014:u16 CPU clocks
 base:u16 := read IX
-address := addWrap(base, signExtend16(displacement))
+address:u16 := source "latch the displaced address" {
+  base:u16 := base
+  offset:u8 := displacement
+  address := addWrap(base, signExtend16(offset))
+  write WZ:u16 := address
+  yield address
+}
 mask:u8 := source "7" {
   yield 80:u8
 }
-original:u8 := read memory[address]
-result := bitAnd(original, mask)
-flags "Z80 BIT, preserving C" simultaneously {
-  S := topBit(result)
-  Z := isZero(result)
-  H := 1:flag
-  PV := isZero(result)
-  N := 0:flag
-  Y := bit(highByte(address), 5)
-  X := bit(highByte(address), 3)
-} // Preserve unlisted flags.
+perform "BIT at a resolved address" {
+  address:u16 := address
+  mask:u8 := mask
+  original:u8 := read memory[address]
+  result := bitAnd(original, mask)
+  latched:u16 := read WZ
+  flags "Z80 BIT, preserving C" simultaneously {
+    S := topBit(result)
+    Z := isZero(result)
+    H := 1:flag
+    PV := isZero(result)
+    N := 0:flag
+    Y := bit(highByte(latched), 5)
+    X := bit(highByte(latched), 3)
+  } // Preserve unlisted flags.
+}
 ```
 
 Flags preserved throughout: C.
 
 ### z80 RES 0,(IX+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. All forms latch the effective address and reuse the CB memory actions, including BIT's flag sources, unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
 instruction timing: 0017:u16 CPU clocks
 base:u16 := read IX
-address := addWrap(base, signExtend16(displacement))
+address:u16 := source "latch the displaced address" {
+  base:u16 := base
+  offset:u8 := displacement
+  address := addWrap(base, signExtend16(offset))
+  write WZ:u16 := address
+  yield address
+}
 mask:u8 := source "0" {
   yield 01:u8
 }
@@ -891515,13 +892223,19 @@ Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 1,(IX+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. All forms latch the effective address and reuse the CB memory actions, including BIT's flag sources, unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
 instruction timing: 0017:u16 CPU clocks
 base:u16 := read IX
-address := addWrap(base, signExtend16(displacement))
+address:u16 := source "latch the displaced address" {
+  base:u16 := base
+  offset:u8 := displacement
+  address := addWrap(base, signExtend16(offset))
+  write WZ:u16 := address
+  yield address
+}
 mask:u8 := source "1" {
   yield 02:u8
 }
@@ -891538,13 +892252,19 @@ Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 2,(IX+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. All forms latch the effective address and reuse the CB memory actions, including BIT's flag sources, unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
 instruction timing: 0017:u16 CPU clocks
 base:u16 := read IX
-address := addWrap(base, signExtend16(displacement))
+address:u16 := source "latch the displaced address" {
+  base:u16 := base
+  offset:u8 := displacement
+  address := addWrap(base, signExtend16(offset))
+  write WZ:u16 := address
+  yield address
+}
 mask:u8 := source "2" {
   yield 04:u8
 }
@@ -891561,13 +892281,19 @@ Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 3,(IX+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. All forms latch the effective address and reuse the CB memory actions, including BIT's flag sources, unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
 instruction timing: 0017:u16 CPU clocks
 base:u16 := read IX
-address := addWrap(base, signExtend16(displacement))
+address:u16 := source "latch the displaced address" {
+  base:u16 := base
+  offset:u8 := displacement
+  address := addWrap(base, signExtend16(offset))
+  write WZ:u16 := address
+  yield address
+}
 mask:u8 := source "3" {
   yield 08:u8
 }
@@ -891584,13 +892310,19 @@ Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 4,(IX+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. All forms latch the effective address and reuse the CB memory actions, including BIT's flag sources, unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
 instruction timing: 0017:u16 CPU clocks
 base:u16 := read IX
-address := addWrap(base, signExtend16(displacement))
+address:u16 := source "latch the displaced address" {
+  base:u16 := base
+  offset:u8 := displacement
+  address := addWrap(base, signExtend16(offset))
+  write WZ:u16 := address
+  yield address
+}
 mask:u8 := source "4" {
   yield 10:u8
 }
@@ -891607,13 +892339,19 @@ Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 5,(IX+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. All forms latch the effective address and reuse the CB memory actions, including BIT's flag sources, unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
 instruction timing: 0017:u16 CPU clocks
 base:u16 := read IX
-address := addWrap(base, signExtend16(displacement))
+address:u16 := source "latch the displaced address" {
+  base:u16 := base
+  offset:u8 := displacement
+  address := addWrap(base, signExtend16(offset))
+  write WZ:u16 := address
+  yield address
+}
 mask:u8 := source "5" {
   yield 20:u8
 }
@@ -891630,13 +892368,19 @@ Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 6,(IX+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. All forms latch the effective address and reuse the CB memory actions, including BIT's flag sources, unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
 instruction timing: 0017:u16 CPU clocks
 base:u16 := read IX
-address := addWrap(base, signExtend16(displacement))
+address:u16 := source "latch the displaced address" {
+  base:u16 := base
+  offset:u8 := displacement
+  address := addWrap(base, signExtend16(offset))
+  write WZ:u16 := address
+  yield address
+}
 mask:u8 := source "6" {
   yield 40:u8
 }
@@ -891653,13 +892397,19 @@ Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 7,(IX+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. All forms latch the effective address and reuse the CB memory actions, including BIT's flag sources, unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
 instruction timing: 0017:u16 CPU clocks
 base:u16 := read IX
-address := addWrap(base, signExtend16(displacement))
+address:u16 := source "latch the displaced address" {
+  base:u16 := base
+  offset:u8 := displacement
+  address := addWrap(base, signExtend16(offset))
+  write WZ:u16 := address
+  yield address
+}
 mask:u8 := source "7" {
   yield 80:u8
 }
@@ -891676,13 +892426,19 @@ Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 0,(IX+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. All forms latch the effective address and reuse the CB memory actions, including BIT's flag sources, unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
 instruction timing: 0017:u16 CPU clocks
 base:u16 := read IX
-address := addWrap(base, signExtend16(displacement))
+address:u16 := source "latch the displaced address" {
+  base:u16 := base
+  offset:u8 := displacement
+  address := addWrap(base, signExtend16(offset))
+  write WZ:u16 := address
+  yield address
+}
 mask:u8 := source "0" {
   yield 01:u8
 }
@@ -891699,13 +892455,19 @@ Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 1,(IX+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. All forms latch the effective address and reuse the CB memory actions, including BIT's flag sources, unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
 instruction timing: 0017:u16 CPU clocks
 base:u16 := read IX
-address := addWrap(base, signExtend16(displacement))
+address:u16 := source "latch the displaced address" {
+  base:u16 := base
+  offset:u8 := displacement
+  address := addWrap(base, signExtend16(offset))
+  write WZ:u16 := address
+  yield address
+}
 mask:u8 := source "1" {
   yield 02:u8
 }
@@ -891722,13 +892484,19 @@ Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 2,(IX+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. All forms latch the effective address and reuse the CB memory actions, including BIT's flag sources, unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
 instruction timing: 0017:u16 CPU clocks
 base:u16 := read IX
-address := addWrap(base, signExtend16(displacement))
+address:u16 := source "latch the displaced address" {
+  base:u16 := base
+  offset:u8 := displacement
+  address := addWrap(base, signExtend16(offset))
+  write WZ:u16 := address
+  yield address
+}
 mask:u8 := source "2" {
   yield 04:u8
 }
@@ -891745,13 +892513,19 @@ Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 3,(IX+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. All forms latch the effective address and reuse the CB memory actions, including BIT's flag sources, unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
 instruction timing: 0017:u16 CPU clocks
 base:u16 := read IX
-address := addWrap(base, signExtend16(displacement))
+address:u16 := source "latch the displaced address" {
+  base:u16 := base
+  offset:u8 := displacement
+  address := addWrap(base, signExtend16(offset))
+  write WZ:u16 := address
+  yield address
+}
 mask:u8 := source "3" {
   yield 08:u8
 }
@@ -891768,13 +892542,19 @@ Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 4,(IX+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. All forms latch the effective address and reuse the CB memory actions, including BIT's flag sources, unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
 instruction timing: 0017:u16 CPU clocks
 base:u16 := read IX
-address := addWrap(base, signExtend16(displacement))
+address:u16 := source "latch the displaced address" {
+  base:u16 := base
+  offset:u8 := displacement
+  address := addWrap(base, signExtend16(offset))
+  write WZ:u16 := address
+  yield address
+}
 mask:u8 := source "4" {
   yield 10:u8
 }
@@ -891791,13 +892571,19 @@ Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 5,(IX+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. All forms latch the effective address and reuse the CB memory actions, including BIT's flag sources, unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
 instruction timing: 0017:u16 CPU clocks
 base:u16 := read IX
-address := addWrap(base, signExtend16(displacement))
+address:u16 := source "latch the displaced address" {
+  base:u16 := base
+  offset:u8 := displacement
+  address := addWrap(base, signExtend16(offset))
+  write WZ:u16 := address
+  yield address
+}
 mask:u8 := source "5" {
   yield 20:u8
 }
@@ -891814,13 +892600,19 @@ Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 6,(IX+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. All forms latch the effective address and reuse the CB memory actions, including BIT's flag sources, unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
 instruction timing: 0017:u16 CPU clocks
 base:u16 := read IX
-address := addWrap(base, signExtend16(displacement))
+address:u16 := source "latch the displaced address" {
+  base:u16 := base
+  offset:u8 := displacement
+  address := addWrap(base, signExtend16(offset))
+  write WZ:u16 := address
+  yield address
+}
 mask:u8 := source "6" {
   yield 40:u8
 }
@@ -891837,13 +892629,19 @@ Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 7,(IX+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. All forms latch the effective address and reuse the CB memory actions, including BIT's flag sources, unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
 instruction timing: 0017:u16 CPU clocks
 base:u16 := read IX
-address := addWrap(base, signExtend16(displacement))
+address:u16 := source "latch the displaced address" {
+  base:u16 := base
+  offset:u8 := displacement
+  address := addWrap(base, signExtend16(offset))
+  write WZ:u16 := address
+  yield address
+}
 mask:u8 := source "7" {
   yield 80:u8
 }
@@ -891860,13 +892658,19 @@ Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RLC (IY+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. All forms latch the effective address and reuse the CB memory actions, including BIT's flag sources, unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
 instruction timing: 0017:u16 CPU clocks
 base:u16 := read IY
-address := addWrap(base, signExtend16(displacement))
+address:u16 := source "latch the displaced address" {
+  base:u16 := base
+  offset:u8 := displacement
+  address := addWrap(base, signExtend16(offset))
+  write WZ:u16 := address
+  yield address
+}
 perform "RLC memory" {
   address:u16 := address
   original:u8 := read memory[address]
@@ -891889,13 +892693,19 @@ Flags preserved throughout: none.
 
 ### z80 RRC (IY+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. All forms latch the effective address and reuse the CB memory actions, including BIT's flag sources, unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
 instruction timing: 0017:u16 CPU clocks
 base:u16 := read IY
-address := addWrap(base, signExtend16(displacement))
+address:u16 := source "latch the displaced address" {
+  base:u16 := base
+  offset:u8 := displacement
+  address := addWrap(base, signExtend16(offset))
+  write WZ:u16 := address
+  yield address
+}
 perform "RRC memory" {
   address:u16 := address
   original:u8 := read memory[address]
@@ -891918,13 +892728,19 @@ Flags preserved throughout: none.
 
 ### z80 RL (IY+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. All forms latch the effective address and reuse the CB memory actions, including BIT's flag sources, unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
 instruction timing: 0017:u16 CPU clocks
 base:u16 := read IY
-address := addWrap(base, signExtend16(displacement))
+address:u16 := source "latch the displaced address" {
+  base:u16 := base
+  offset:u8 := displacement
+  address := addWrap(base, signExtend16(offset))
+  write WZ:u16 := address
+  yield address
+}
 perform "RL memory" {
   address:u16 := address
   original:u8 := read memory[address]
@@ -891948,13 +892764,19 @@ Flags preserved throughout: none.
 
 ### z80 RR (IY+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. All forms latch the effective address and reuse the CB memory actions, including BIT's flag sources, unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
 instruction timing: 0017:u16 CPU clocks
 base:u16 := read IY
-address := addWrap(base, signExtend16(displacement))
+address:u16 := source "latch the displaced address" {
+  base:u16 := base
+  offset:u8 := displacement
+  address := addWrap(base, signExtend16(offset))
+  write WZ:u16 := address
+  yield address
+}
 perform "RR memory" {
   address:u16 := address
   original:u8 := read memory[address]
@@ -891978,13 +892800,19 @@ Flags preserved throughout: none.
 
 ### z80 SLA (IY+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. All forms latch the effective address and reuse the CB memory actions, including BIT's flag sources, unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
 instruction timing: 0017:u16 CPU clocks
 base:u16 := read IY
-address := addWrap(base, signExtend16(displacement))
+address:u16 := source "latch the displaced address" {
+  base:u16 := base
+  offset:u8 := displacement
+  address := addWrap(base, signExtend16(offset))
+  write WZ:u16 := address
+  yield address
+}
 perform "SLA memory" {
   address:u16 := address
   original:u8 := read memory[address]
@@ -892007,13 +892835,19 @@ Flags preserved throughout: none.
 
 ### z80 SRA (IY+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. All forms latch the effective address and reuse the CB memory actions, including BIT's flag sources, unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
 instruction timing: 0017:u16 CPU clocks
 base:u16 := read IY
-address := addWrap(base, signExtend16(displacement))
+address:u16 := source "latch the displaced address" {
+  base:u16 := base
+  offset:u8 := displacement
+  address := addWrap(base, signExtend16(offset))
+  write WZ:u16 := address
+  yield address
+}
 perform "SRA memory" {
   address:u16 := address
   original:u8 := read memory[address]
@@ -892036,13 +892870,19 @@ Flags preserved throughout: none.
 
 ### z80 SRL (IY+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. All forms latch the effective address and reuse the CB memory actions, including BIT's flag sources, unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
 instruction timing: 0017:u16 CPU clocks
 base:u16 := read IY
-address := addWrap(base, signExtend16(displacement))
+address:u16 := source "latch the displaced address" {
+  base:u16 := base
+  offset:u8 := displacement
+  address := addWrap(base, signExtend16(offset))
+  write WZ:u16 := address
+  yield address
+}
 perform "SRL memory" {
   address:u16 := address
   original:u8 := read memory[address]
@@ -892065,229 +892905,323 @@ Flags preserved throughout: none.
 
 ### z80 BIT 0,(IY+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. All forms latch the effective address and reuse the CB memory actions, including BIT's flag sources, unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
 instruction timing: 0014:u16 CPU clocks
 base:u16 := read IY
-address := addWrap(base, signExtend16(displacement))
+address:u16 := source "latch the displaced address" {
+  base:u16 := base
+  offset:u8 := displacement
+  address := addWrap(base, signExtend16(offset))
+  write WZ:u16 := address
+  yield address
+}
 mask:u8 := source "0" {
   yield 01:u8
 }
-original:u8 := read memory[address]
-result := bitAnd(original, mask)
-flags "Z80 BIT, preserving C" simultaneously {
-  S := topBit(result)
-  Z := isZero(result)
-  H := 1:flag
-  PV := isZero(result)
-  N := 0:flag
-  Y := bit(highByte(address), 5)
-  X := bit(highByte(address), 3)
-} // Preserve unlisted flags.
+perform "BIT at a resolved address" {
+  address:u16 := address
+  mask:u8 := mask
+  original:u8 := read memory[address]
+  result := bitAnd(original, mask)
+  latched:u16 := read WZ
+  flags "Z80 BIT, preserving C" simultaneously {
+    S := topBit(result)
+    Z := isZero(result)
+    H := 1:flag
+    PV := isZero(result)
+    N := 0:flag
+    Y := bit(highByte(latched), 5)
+    X := bit(highByte(latched), 3)
+  } // Preserve unlisted flags.
+}
 ```
 
 Flags preserved throughout: C.
 
 ### z80 BIT 1,(IY+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. All forms latch the effective address and reuse the CB memory actions, including BIT's flag sources, unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
 instruction timing: 0014:u16 CPU clocks
 base:u16 := read IY
-address := addWrap(base, signExtend16(displacement))
+address:u16 := source "latch the displaced address" {
+  base:u16 := base
+  offset:u8 := displacement
+  address := addWrap(base, signExtend16(offset))
+  write WZ:u16 := address
+  yield address
+}
 mask:u8 := source "1" {
   yield 02:u8
 }
-original:u8 := read memory[address]
-result := bitAnd(original, mask)
-flags "Z80 BIT, preserving C" simultaneously {
-  S := topBit(result)
-  Z := isZero(result)
-  H := 1:flag
-  PV := isZero(result)
-  N := 0:flag
-  Y := bit(highByte(address), 5)
-  X := bit(highByte(address), 3)
-} // Preserve unlisted flags.
+perform "BIT at a resolved address" {
+  address:u16 := address
+  mask:u8 := mask
+  original:u8 := read memory[address]
+  result := bitAnd(original, mask)
+  latched:u16 := read WZ
+  flags "Z80 BIT, preserving C" simultaneously {
+    S := topBit(result)
+    Z := isZero(result)
+    H := 1:flag
+    PV := isZero(result)
+    N := 0:flag
+    Y := bit(highByte(latched), 5)
+    X := bit(highByte(latched), 3)
+  } // Preserve unlisted flags.
+}
 ```
 
 Flags preserved throughout: C.
 
 ### z80 BIT 2,(IY+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. All forms latch the effective address and reuse the CB memory actions, including BIT's flag sources, unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
 instruction timing: 0014:u16 CPU clocks
 base:u16 := read IY
-address := addWrap(base, signExtend16(displacement))
+address:u16 := source "latch the displaced address" {
+  base:u16 := base
+  offset:u8 := displacement
+  address := addWrap(base, signExtend16(offset))
+  write WZ:u16 := address
+  yield address
+}
 mask:u8 := source "2" {
   yield 04:u8
 }
-original:u8 := read memory[address]
-result := bitAnd(original, mask)
-flags "Z80 BIT, preserving C" simultaneously {
-  S := topBit(result)
-  Z := isZero(result)
-  H := 1:flag
-  PV := isZero(result)
-  N := 0:flag
-  Y := bit(highByte(address), 5)
-  X := bit(highByte(address), 3)
-} // Preserve unlisted flags.
+perform "BIT at a resolved address" {
+  address:u16 := address
+  mask:u8 := mask
+  original:u8 := read memory[address]
+  result := bitAnd(original, mask)
+  latched:u16 := read WZ
+  flags "Z80 BIT, preserving C" simultaneously {
+    S := topBit(result)
+    Z := isZero(result)
+    H := 1:flag
+    PV := isZero(result)
+    N := 0:flag
+    Y := bit(highByte(latched), 5)
+    X := bit(highByte(latched), 3)
+  } // Preserve unlisted flags.
+}
 ```
 
 Flags preserved throughout: C.
 
 ### z80 BIT 3,(IY+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. All forms latch the effective address and reuse the CB memory actions, including BIT's flag sources, unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
 instruction timing: 0014:u16 CPU clocks
 base:u16 := read IY
-address := addWrap(base, signExtend16(displacement))
+address:u16 := source "latch the displaced address" {
+  base:u16 := base
+  offset:u8 := displacement
+  address := addWrap(base, signExtend16(offset))
+  write WZ:u16 := address
+  yield address
+}
 mask:u8 := source "3" {
   yield 08:u8
 }
-original:u8 := read memory[address]
-result := bitAnd(original, mask)
-flags "Z80 BIT, preserving C" simultaneously {
-  S := topBit(result)
-  Z := isZero(result)
-  H := 1:flag
-  PV := isZero(result)
-  N := 0:flag
-  Y := bit(highByte(address), 5)
-  X := bit(highByte(address), 3)
-} // Preserve unlisted flags.
+perform "BIT at a resolved address" {
+  address:u16 := address
+  mask:u8 := mask
+  original:u8 := read memory[address]
+  result := bitAnd(original, mask)
+  latched:u16 := read WZ
+  flags "Z80 BIT, preserving C" simultaneously {
+    S := topBit(result)
+    Z := isZero(result)
+    H := 1:flag
+    PV := isZero(result)
+    N := 0:flag
+    Y := bit(highByte(latched), 5)
+    X := bit(highByte(latched), 3)
+  } // Preserve unlisted flags.
+}
 ```
 
 Flags preserved throughout: C.
 
 ### z80 BIT 4,(IY+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. All forms latch the effective address and reuse the CB memory actions, including BIT's flag sources, unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
 instruction timing: 0014:u16 CPU clocks
 base:u16 := read IY
-address := addWrap(base, signExtend16(displacement))
+address:u16 := source "latch the displaced address" {
+  base:u16 := base
+  offset:u8 := displacement
+  address := addWrap(base, signExtend16(offset))
+  write WZ:u16 := address
+  yield address
+}
 mask:u8 := source "4" {
   yield 10:u8
 }
-original:u8 := read memory[address]
-result := bitAnd(original, mask)
-flags "Z80 BIT, preserving C" simultaneously {
-  S := topBit(result)
-  Z := isZero(result)
-  H := 1:flag
-  PV := isZero(result)
-  N := 0:flag
-  Y := bit(highByte(address), 5)
-  X := bit(highByte(address), 3)
-} // Preserve unlisted flags.
+perform "BIT at a resolved address" {
+  address:u16 := address
+  mask:u8 := mask
+  original:u8 := read memory[address]
+  result := bitAnd(original, mask)
+  latched:u16 := read WZ
+  flags "Z80 BIT, preserving C" simultaneously {
+    S := topBit(result)
+    Z := isZero(result)
+    H := 1:flag
+    PV := isZero(result)
+    N := 0:flag
+    Y := bit(highByte(latched), 5)
+    X := bit(highByte(latched), 3)
+  } // Preserve unlisted flags.
+}
 ```
 
 Flags preserved throughout: C.
 
 ### z80 BIT 5,(IY+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. All forms latch the effective address and reuse the CB memory actions, including BIT's flag sources, unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
 instruction timing: 0014:u16 CPU clocks
 base:u16 := read IY
-address := addWrap(base, signExtend16(displacement))
+address:u16 := source "latch the displaced address" {
+  base:u16 := base
+  offset:u8 := displacement
+  address := addWrap(base, signExtend16(offset))
+  write WZ:u16 := address
+  yield address
+}
 mask:u8 := source "5" {
   yield 20:u8
 }
-original:u8 := read memory[address]
-result := bitAnd(original, mask)
-flags "Z80 BIT, preserving C" simultaneously {
-  S := topBit(result)
-  Z := isZero(result)
-  H := 1:flag
-  PV := isZero(result)
-  N := 0:flag
-  Y := bit(highByte(address), 5)
-  X := bit(highByte(address), 3)
-} // Preserve unlisted flags.
+perform "BIT at a resolved address" {
+  address:u16 := address
+  mask:u8 := mask
+  original:u8 := read memory[address]
+  result := bitAnd(original, mask)
+  latched:u16 := read WZ
+  flags "Z80 BIT, preserving C" simultaneously {
+    S := topBit(result)
+    Z := isZero(result)
+    H := 1:flag
+    PV := isZero(result)
+    N := 0:flag
+    Y := bit(highByte(latched), 5)
+    X := bit(highByte(latched), 3)
+  } // Preserve unlisted flags.
+}
 ```
 
 Flags preserved throughout: C.
 
 ### z80 BIT 6,(IY+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. All forms latch the effective address and reuse the CB memory actions, including BIT's flag sources, unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
 instruction timing: 0014:u16 CPU clocks
 base:u16 := read IY
-address := addWrap(base, signExtend16(displacement))
+address:u16 := source "latch the displaced address" {
+  base:u16 := base
+  offset:u8 := displacement
+  address := addWrap(base, signExtend16(offset))
+  write WZ:u16 := address
+  yield address
+}
 mask:u8 := source "6" {
   yield 40:u8
 }
-original:u8 := read memory[address]
-result := bitAnd(original, mask)
-flags "Z80 BIT, preserving C" simultaneously {
-  S := topBit(result)
-  Z := isZero(result)
-  H := 1:flag
-  PV := isZero(result)
-  N := 0:flag
-  Y := bit(highByte(address), 5)
-  X := bit(highByte(address), 3)
-} // Preserve unlisted flags.
+perform "BIT at a resolved address" {
+  address:u16 := address
+  mask:u8 := mask
+  original:u8 := read memory[address]
+  result := bitAnd(original, mask)
+  latched:u16 := read WZ
+  flags "Z80 BIT, preserving C" simultaneously {
+    S := topBit(result)
+    Z := isZero(result)
+    H := 1:flag
+    PV := isZero(result)
+    N := 0:flag
+    Y := bit(highByte(latched), 5)
+    X := bit(highByte(latched), 3)
+  } // Preserve unlisted flags.
+}
 ```
 
 Flags preserved throughout: C.
 
 ### z80 BIT 7,(IY+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. All forms latch the effective address and reuse the CB memory actions, including BIT's flag sources, unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
 instruction timing: 0014:u16 CPU clocks
 base:u16 := read IY
-address := addWrap(base, signExtend16(displacement))
+address:u16 := source "latch the displaced address" {
+  base:u16 := base
+  offset:u8 := displacement
+  address := addWrap(base, signExtend16(offset))
+  write WZ:u16 := address
+  yield address
+}
 mask:u8 := source "7" {
   yield 80:u8
 }
-original:u8 := read memory[address]
-result := bitAnd(original, mask)
-flags "Z80 BIT, preserving C" simultaneously {
-  S := topBit(result)
-  Z := isZero(result)
-  H := 1:flag
-  PV := isZero(result)
-  N := 0:flag
-  Y := bit(highByte(address), 5)
-  X := bit(highByte(address), 3)
-} // Preserve unlisted flags.
+perform "BIT at a resolved address" {
+  address:u16 := address
+  mask:u8 := mask
+  original:u8 := read memory[address]
+  result := bitAnd(original, mask)
+  latched:u16 := read WZ
+  flags "Z80 BIT, preserving C" simultaneously {
+    S := topBit(result)
+    Z := isZero(result)
+    H := 1:flag
+    PV := isZero(result)
+    N := 0:flag
+    Y := bit(highByte(latched), 5)
+    X := bit(highByte(latched), 3)
+  } // Preserve unlisted flags.
+}
 ```
 
 Flags preserved throughout: C.
 
 ### z80 RES 0,(IY+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. All forms latch the effective address and reuse the CB memory actions, including BIT's flag sources, unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
 instruction timing: 0017:u16 CPU clocks
 base:u16 := read IY
-address := addWrap(base, signExtend16(displacement))
+address:u16 := source "latch the displaced address" {
+  base:u16 := base
+  offset:u8 := displacement
+  address := addWrap(base, signExtend16(offset))
+  write WZ:u16 := address
+  yield address
+}
 mask:u8 := source "0" {
   yield 01:u8
 }
@@ -892304,13 +893238,19 @@ Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 1,(IY+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. All forms latch the effective address and reuse the CB memory actions, including BIT's flag sources, unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
 instruction timing: 0017:u16 CPU clocks
 base:u16 := read IY
-address := addWrap(base, signExtend16(displacement))
+address:u16 := source "latch the displaced address" {
+  base:u16 := base
+  offset:u8 := displacement
+  address := addWrap(base, signExtend16(offset))
+  write WZ:u16 := address
+  yield address
+}
 mask:u8 := source "1" {
   yield 02:u8
 }
@@ -892327,13 +893267,19 @@ Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 2,(IY+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. All forms latch the effective address and reuse the CB memory actions, including BIT's flag sources, unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
 instruction timing: 0017:u16 CPU clocks
 base:u16 := read IY
-address := addWrap(base, signExtend16(displacement))
+address:u16 := source "latch the displaced address" {
+  base:u16 := base
+  offset:u8 := displacement
+  address := addWrap(base, signExtend16(offset))
+  write WZ:u16 := address
+  yield address
+}
 mask:u8 := source "2" {
   yield 04:u8
 }
@@ -892350,13 +893296,19 @@ Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 3,(IY+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. All forms latch the effective address and reuse the CB memory actions, including BIT's flag sources, unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
 instruction timing: 0017:u16 CPU clocks
 base:u16 := read IY
-address := addWrap(base, signExtend16(displacement))
+address:u16 := source "latch the displaced address" {
+  base:u16 := base
+  offset:u8 := displacement
+  address := addWrap(base, signExtend16(offset))
+  write WZ:u16 := address
+  yield address
+}
 mask:u8 := source "3" {
   yield 08:u8
 }
@@ -892373,13 +893325,19 @@ Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 4,(IY+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. All forms latch the effective address and reuse the CB memory actions, including BIT's flag sources, unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
 instruction timing: 0017:u16 CPU clocks
 base:u16 := read IY
-address := addWrap(base, signExtend16(displacement))
+address:u16 := source "latch the displaced address" {
+  base:u16 := base
+  offset:u8 := displacement
+  address := addWrap(base, signExtend16(offset))
+  write WZ:u16 := address
+  yield address
+}
 mask:u8 := source "4" {
   yield 10:u8
 }
@@ -892396,13 +893354,19 @@ Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 5,(IY+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. All forms latch the effective address and reuse the CB memory actions, including BIT's flag sources, unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
 instruction timing: 0017:u16 CPU clocks
 base:u16 := read IY
-address := addWrap(base, signExtend16(displacement))
+address:u16 := source "latch the displaced address" {
+  base:u16 := base
+  offset:u8 := displacement
+  address := addWrap(base, signExtend16(offset))
+  write WZ:u16 := address
+  yield address
+}
 mask:u8 := source "5" {
   yield 20:u8
 }
@@ -892419,13 +893383,19 @@ Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 6,(IY+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. All forms latch the effective address and reuse the CB memory actions, including BIT's flag sources, unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
 instruction timing: 0017:u16 CPU clocks
 base:u16 := read IY
-address := addWrap(base, signExtend16(displacement))
+address:u16 := source "latch the displaced address" {
+  base:u16 := base
+  offset:u8 := displacement
+  address := addWrap(base, signExtend16(offset))
+  write WZ:u16 := address
+  yield address
+}
 mask:u8 := source "6" {
   yield 40:u8
 }
@@ -892442,13 +893412,19 @@ Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 7,(IY+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. All forms latch the effective address and reuse the CB memory actions, including BIT's flag sources, unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
 instruction timing: 0017:u16 CPU clocks
 base:u16 := read IY
-address := addWrap(base, signExtend16(displacement))
+address:u16 := source "latch the displaced address" {
+  base:u16 := base
+  offset:u8 := displacement
+  address := addWrap(base, signExtend16(offset))
+  write WZ:u16 := address
+  yield address
+}
 mask:u8 := source "7" {
   yield 80:u8
 }
@@ -892465,13 +893441,19 @@ Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 0,(IY+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. All forms latch the effective address and reuse the CB memory actions, including BIT's flag sources, unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
 instruction timing: 0017:u16 CPU clocks
 base:u16 := read IY
-address := addWrap(base, signExtend16(displacement))
+address:u16 := source "latch the displaced address" {
+  base:u16 := base
+  offset:u8 := displacement
+  address := addWrap(base, signExtend16(offset))
+  write WZ:u16 := address
+  yield address
+}
 mask:u8 := source "0" {
   yield 01:u8
 }
@@ -892488,13 +893470,19 @@ Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 1,(IY+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. All forms latch the effective address and reuse the CB memory actions, including BIT's flag sources, unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
 instruction timing: 0017:u16 CPU clocks
 base:u16 := read IY
-address := addWrap(base, signExtend16(displacement))
+address:u16 := source "latch the displaced address" {
+  base:u16 := base
+  offset:u8 := displacement
+  address := addWrap(base, signExtend16(offset))
+  write WZ:u16 := address
+  yield address
+}
 mask:u8 := source "1" {
   yield 02:u8
 }
@@ -892511,13 +893499,19 @@ Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 2,(IY+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. All forms latch the effective address and reuse the CB memory actions, including BIT's flag sources, unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
 instruction timing: 0017:u16 CPU clocks
 base:u16 := read IY
-address := addWrap(base, signExtend16(displacement))
+address:u16 := source "latch the displaced address" {
+  base:u16 := base
+  offset:u8 := displacement
+  address := addWrap(base, signExtend16(offset))
+  write WZ:u16 := address
+  yield address
+}
 mask:u8 := source "2" {
   yield 04:u8
 }
@@ -892534,13 +893528,19 @@ Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 3,(IY+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. All forms latch the effective address and reuse the CB memory actions, including BIT's flag sources, unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
 instruction timing: 0017:u16 CPU clocks
 base:u16 := read IY
-address := addWrap(base, signExtend16(displacement))
+address:u16 := source "latch the displaced address" {
+  base:u16 := base
+  offset:u8 := displacement
+  address := addWrap(base, signExtend16(offset))
+  write WZ:u16 := address
+  yield address
+}
 mask:u8 := source "3" {
   yield 08:u8
 }
@@ -892557,13 +893557,19 @@ Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 4,(IY+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. All forms latch the effective address and reuse the CB memory actions, including BIT's flag sources, unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
 instruction timing: 0017:u16 CPU clocks
 base:u16 := read IY
-address := addWrap(base, signExtend16(displacement))
+address:u16 := source "latch the displaced address" {
+  base:u16 := base
+  offset:u8 := displacement
+  address := addWrap(base, signExtend16(offset))
+  write WZ:u16 := address
+  yield address
+}
 mask:u8 := source "4" {
   yield 10:u8
 }
@@ -892580,13 +893586,19 @@ Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 5,(IY+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. All forms latch the effective address and reuse the CB memory actions, including BIT's flag sources, unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
 instruction timing: 0017:u16 CPU clocks
 base:u16 := read IY
-address := addWrap(base, signExtend16(displacement))
+address:u16 := source "latch the displaced address" {
+  base:u16 := base
+  offset:u8 := displacement
+  address := addWrap(base, signExtend16(offset))
+  write WZ:u16 := address
+  yield address
+}
 mask:u8 := source "5" {
   yield 20:u8
 }
@@ -892603,13 +893615,19 @@ Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 6,(IY+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. All forms latch the effective address and reuse the CB memory actions, including BIT's flag sources, unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
 instruction timing: 0017:u16 CPU clocks
 base:u16 := read IY
-address := addWrap(base, signExtend16(displacement))
+address:u16 := source "latch the displaced address" {
+  base:u16 := base
+  offset:u8 := displacement
+  address := addWrap(base, signExtend16(offset))
+  write WZ:u16 := address
+  yield address
+}
 mask:u8 := source "6" {
   yield 40:u8
 }
@@ -892626,13 +893644,19 @@ Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 7,(IY+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. All forms latch the effective address and reuse the CB memory actions, including BIT's flag sources, unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
 instruction timing: 0017:u16 CPU clocks
 base:u16 := read IY
-address := addWrap(base, signExtend16(displacement))
+address:u16 := source "latch the displaced address" {
+  base:u16 := base
+  offset:u8 := displacement
+  address := addWrap(base, signExtend16(offset))
+  write WZ:u16 := address
+  yield address
+}
 mask:u8 := source "7" {
   yield 80:u8
 }
@@ -892649,7 +893673,7 @@ Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 write the next instruction address
 
-Reset sets PC, I, R, and IM to zero, disables both interrupt flip-flops, clears both deferral latches, and releases HALT. It preserves both register banks, IX, IY, SP, and RAM. Reset records detached before/after snapshots and an empty access list: it neither reads a vector nor fabricates a power-on state. `CpuZ80ResetRecord` has no instruction or step outcome. Repeated reset has the same defined effects and produces fresh records. Preserving registers whose reset values the manual leaves unspecified is a deterministic model policy, not a claim about physical power-on values. An example's fresh factory instead restores its initial CPU, program, and RAM.
+Reset sets PC, WZ, I, R, and IM to zero, disables both interrupt flip-flops, clears both deferral latches, and releases HALT. It preserves both register banks, IX, IY, SP, and RAM. Reset records detached before/after snapshots and an empty access list: it neither reads a vector nor fabricates a power-on state. `CpuZ80ResetRecord` has no instruction or step outcome. Repeated reset has the same defined effects and produces fresh records. The model chooses zero for WZ and preserves the data registers whose reset values the manual leaves unspecified. These choices give a repeatable starting point. An example's fresh factory restores its initial CPU, program, and RAM.
 
 ```text
 word:u16 := input
@@ -892660,10 +893684,11 @@ Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 apply the reset boundary
 
-Reset sets PC, I, R, and IM to zero, disables both interrupt flip-flops, clears both deferral latches, and releases HALT. It preserves both register banks, IX, IY, SP, and RAM. Reset records detached before/after snapshots and an empty access list: it neither reads a vector nor fabricates a power-on state. `CpuZ80ResetRecord` has no instruction or step outcome. Repeated reset has the same defined effects and produces fresh records. Preserving registers whose reset values the manual leaves unspecified is a deterministic model policy, not a claim about physical power-on values. An example's fresh factory instead restores its initial CPU, program, and RAM.
+Reset sets PC, WZ, I, R, and IM to zero, disables both interrupt flip-flops, clears both deferral latches, and releases HALT. It preserves both register banks, IX, IY, SP, and RAM. Reset records detached before/after snapshots and an empty access list: it neither reads a vector nor fabricates a power-on state. `CpuZ80ResetRecord` has no instruction or step outcome. Repeated reset has the same defined effects and produces fresh records. The model chooses zero for WZ and preserves the data registers whose reset values the manual leaves unspecified. These choices give a repeatable starting point. An example's fresh factory restores its initial CPU, program, and RAM.
 
 ```text
 write PC:u16 := 0000:u16
+write WZ:u16 := 0000:u16
 write I:u8 := 00:u8
 write R:u8 := 00:u8
 write iff1:boolean := false
@@ -893045,6 +894070,18 @@ perform "replace packed F" {
 
 Flags preserved throughout: none.
 
+### z80 write the branch destination to WZ and PC
+
+For absolute jumps, calls, and returns, `ccc` means Z/C/PV/S selected by its high two bits, with its low bit selecting clear or set. PO/PE test P/V, which may represent parity or signed overflow depending on the preceding instruction. JP cc,nn fetches both target bytes into WZ before testing the condition. Only a taken jump replaces PC. Neither path reads target memory.
+
+```text
+target:u16 := input
+write WZ:u16 := target
+write PC:u16 := target
+```
+
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
+
 ### z80 add a signed displacement to live PC
 
 JR has only the four NZ/Z/NC/C conditions, encoded `00 1cc 000`. Its signed byte displacement is fetched before the condition. On a taken path, read the post-fetch PC, add the sign-extended displacement, wrap to a word, and write PC. JR without a condition uses `00 011 000`. Preserve all flags.
@@ -893052,14 +894089,18 @@ JR has only the four NZ/Z/NC/C conditions, encoded `00 1cc 000`. Its signed byte
 ```text
 offset:u8 := input
 pc:u16 := read PC
-write PC:u16 := addWrap(pc, signExtend16(offset))
+perform "write the branch destination to WZ and PC" {
+  target:u16 := addWrap(pc, signExtend16(offset))
+  write WZ:u16 := target
+  write PC:u16 := target
+}
 ```
 
 Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 push return PC then jump
 
-CALL captures its complete target before the condition. On a taken path it captures the return PC, pushes both bytes, then changes PC. RST uses `11 ttt 111` to call one of eight fixed addresses in the first 64 bytes. The shared action ensures both retain completed stack effects on failure, with PC replaced only after both writes succeed.
+CALL captures its complete target before the condition. On a taken path it captures the return PC, pushes both bytes, then changes PC. RST uses `11 ttt 111` to call one of eight fixed addresses in the first 64 bytes. The shared action ensures both retain completed stack effects on failure, with PC replaced only after both writes succeed. WZ retains the target even when a conditional CALL falls through without using the stack.
 
 ```text
 target:u16 := input
@@ -893126,8 +894167,9 @@ Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 The entry actions below make acceptance and stack effects explicit.
 
 ```text
+target := 0066:u16
 perform "push return PC then jump" {
-  target:u16 := 0066:u16
+  target:u16 := target
   returnPC:u16 := read PC
   perform "push a captured word" {
     word:u16 := returnPC
@@ -893148,6 +894190,7 @@ perform "push return PC then jump" {
   }
   write PC:u16 := target
 }
+write WZ:u16 := target
 ```
 
 Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
@@ -893178,14 +894221,22 @@ perform "push a captured word" {
 }
 modeOne:flag := test control im equals 1
 when modeOne {
-  write PC:u16 := 0038:u16
+  perform "write the branch destination to WZ and PC" {
+    target:u16 := 0038:u16
+    write WZ:u16 := target
+    write PC:u16 := target
+  }
 }
 when not(modeOne) {
   high:u8 := read I
   address := concatHighLow(high, byte)
   low:u8 := read memory[address]
   highTarget:u8 := read memory[addWrap(address, 0001:u16)]
-  write PC:u16 := concatHighLow(highTarget, low)
+  perform "write the branch destination to WZ and PC" {
+    target:u16 := concatHighLow(highTarget, low)
+    write WZ:u16 := target
+    write PC:u16 := target
+  }
 }
 ```
 
@@ -893356,21 +894407,22 @@ Flags preserved throughout: none.
 
 ### z80 BIT at a resolved address
 
-BIT isolates the selected bit and applies the test flags without writeback.
+BIT isolates the selected bit and applies the test flags without writeback. Both memory forms take Y and X from WZ. The (HL) form leaves the latch untouched. Indexed addressing has already replaced it with the effective address by the time the memory read begins.
 
 ```text
 address:u16 := input
 mask:u8 := input
 original:u8 := read memory[address]
 result := bitAnd(original, mask)
+latched:u16 := read WZ
 flags "Z80 BIT, preserving C" simultaneously {
   S := topBit(result)
   Z := isZero(result)
   H := 1:flag
   PV := isZero(result)
   N := 0:flag
-  Y := bit(original, 5)
-  X := bit(original, 3)
+  Y := bit(highByte(latched), 5)
+  X := bit(highByte(latched), 3)
 } // Preserve unlisted flags.
 ```
 
@@ -893412,6 +894464,7 @@ Each step performs one iteration. Repeating forms rewind current PC by two while
 pc:u16 := read PC
 target := subtract(pc, 0002:u16)
 write PC:u16 := target
+write WZ:u16 := addWrap(target, 0001:u16)
 flags "take Y and X from the prefix address" simultaneously {
   Y := bit(target, 13)
   X := bit(target, 11)
@@ -893443,6 +894496,7 @@ perform "rewind current PC for another block iteration" {
   pc:u16 := read PC
   target := subtract(pc, 0002:u16)
   write PC:u16 := target
+  write WZ:u16 := addWrap(target, 0001:u16)
   flags "take Y and X from the prefix address" simultaneously {
     Y := bit(target, 13)
     X := bit(target, 11)

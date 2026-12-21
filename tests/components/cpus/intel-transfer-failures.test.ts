@@ -78,6 +78,7 @@ for (const z80 of [false, true]) {
         const refresh = external ? (encoding === 2 && failAt !== 0 ? 2 : 1) : decoded ? encoding : 0;
         const after = { ...before, pc: external || !decoded ? state.pc : (state.pc + fetched) % 65536,
           halted: false, interruptDeferred: !external && !success,
+          ...(z80 && encoding === 2 && fetched >= 3 ? { wz: address } : {}),
           ...(z80 ? { r: 0x80 + (127 + refresh) % 128, iff1: !external, iff2: !external, nmiDeferred: !success }
             : { interruptEnabled: !external }),
           ...(success && !memory(destination) ? { [destination]: value } : {}),

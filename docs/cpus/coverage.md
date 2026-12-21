@@ -21,7 +21,7 @@ emulators do not count toward implementation here.
 | [Intel 8080](#8080) | 1974 | [6,000][intel-transistors] | [0](../../src/components/cpus/specifications/8080.md) | [1,616](../../src/components/cpus/specifications/8080.md) | 510 | 244 / 244 | 100% |
 | [Motorola 6800](#6800) | 1974 | [4,100][6800-transistors] | [0](../../src/components/cpus/specifications/6800.md) | [1,784](../../src/components/cpus/specifications/6800.md) | 745 | 197 / 197 | 100% |
 | [MOS 6502](#6502) | 1975 | [3,510][6502-transistors] | [0](../../src/components/cpus/specifications/6502.md) | [1,951](../../src/components/cpus/specifications/6502.md) | 696 | 151 / 151 | 100% |
-| [Zilog Z80](#z80) | 1976 | [8,500][z80-transistors] | [0](../../src/components/cpus/specifications/z80.md) | [3,359](../../src/components/cpus/specifications/z80.md) | 1,825 | 698 / 698 | 100% |
+| [Zilog Z80](#z80) | 1976 | [8,500][z80-transistors] | [0](../../src/components/cpus/specifications/z80.md) | [3,449](../../src/components/cpus/specifications/z80.md) | 1,871 | 698 / 698 | 100% |
 | [Motorola 6809](#6809) | 1978 | [9,000][6809-transistors] | [0](../../src/components/cpus/specifications/6809.md) | [2,806](../../src/components/cpus/specifications/6809.md) | 1,453 | 268 / 268 | 100% |
 | [Intel 8088](#8088) | 1979 | [29,000][intel-transistors] | [0](../../src/components/cpus/specifications/8088.md) | [4,581](../../src/components/cpus/specifications/8088.md) | 2,944 | 291 / 291 | 100% |
 | [Motorola 68000](#68000) | 1979 | [68,000][68000-transistors] | [0](../../src/components/cpus/specifications/68000.md) | [7,822](../../src/components/cpus/specifications/68000.md) | 4,370 | 36,029 / 36,029 | 100% |
@@ -936,6 +936,8 @@ families, DI/EI, three IM forms, RETI, and RETN, with explicit IRQ/NMI delivery.
 [Nominal T-states](../../src/components/cpus/specifications/z80.md#instruction-clocks)
 cover all 698 documented forms plus 92 index-byte operations, conditional paths,
 repeating blocks, interrupt entry and HALT refresh.
+The [WZ address latch](../../src/components/cpus/specifications/z80.md#the-wz-address-latch)
+supplies the undocumented Y and X flags for memory BIT instructions.
 The [timing tests](../../tests/components/cpus/z80/timing.test.ts)
 also compare bus accesses with untimed execution.
 

@@ -43,7 +43,7 @@ test("Z80 accumulator rotates and all CB operations retain exact completed effec
       const cpu = new CpuZ80(ram, state);
       const overlap = external ? -1 : bytes.findIndex((_, index) => (state.pc + index) % 65536 === address);
       const operand = memory ? (overlap < 0 ? original : bytes[overlap]!) : state[target];
-      const result = expectedCb(name, bit, operand, state.flags, target === "ix" || target === "iy" ? address >>> 8 : operand);
+      const result = expectedCb(name, bit, operand, state.flags, target === "(hl)" ? state.wz >>> 8 : memory ? address >>> 8 : operand);
       const flags = accumulator ? { ...state.flags, ...xy(result.value), c: result.flags.c, h: false, n: false } : result.flags;
       const accesses: CpuZ80InterruptAccess[] = [
         ...bytes.map((value, index) => external ? { kind: "acknowledge" as const, value } : readAccess((state.pc + index) % 65536, value)),
@@ -65,6 +65,7 @@ test("Z80 accumulator rotates and all CB operations retain exact completed effec
       const decoded = failAt < 0 || failAt >= bytes.length, success = failAt < 0;
       const refresh = external ? (accumulator || failAt === 0 ? 1 : 2) : decoded ? (accumulator ? 1 : 2) : 0;
       assert.deepEqual(cpu.snapshot(), snapshot({ ...state,
+        wz: decoded && (target === "ix" || target === "iy") ? address : state.wz,
         pc: external || !decoded ? state.pc : (state.pc + bytes.length) % 65536,
         r: 0x80 + (127 + refresh) % 128, halted: false, iff1: !external, iff2: !external,
         interruptDeferred: !external && !success, nmiDeferred: !success,

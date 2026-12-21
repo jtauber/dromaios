@@ -551,9 +551,10 @@ Hold A for the front pulse laser. Save just after the speaker write at
 T-states. Both drew the same beams and produced identical checkpoints
 and 3,196 identical Web Audio samples, including 29 rising edges.
 
-Run [SkoolKit's nominal simulator][skoolkit] from the same **Midshot**
-checkpoint at `$963A` with all keys up. Compare PC, elapsed T-states,
-both flag bytes and the SHA-256 of `$4000–$FFFF` after each instruction
+For nominal timing, start [SkoolKit 10.0][skoolkit]'s `CMIOSimulator`
+from the same **Midshot** checkpoint at `$963A` with all keys up. Set
+`sim.t1 = 0` to disable contention while keeping WZ behavior. Compare PC,
+elapsed T-states, WZ, both flag bytes and the SHA-256 of `$4000–$FFFF` after each instruction
 and interrupt entry. All 18,079 instructions and one accepted interrupt
 matched. At `$9610` compare the full RAM images byte for byte. All 49,152
 bytes matched, as did the 58 speaker transitions by instruction address,
@@ -590,12 +591,17 @@ All 1,254 waits matched, including 19 port waits totalling 67 T-states.
 All 58 speaker transitions and every RAM byte agreed. Two uninterrupted
 browser replays reproduced the same image, checkpoint and 3,197 samples.
 
-One CPU difference survives for four instruction boundaries. At `$FCA9`,
-`BIT 6,(HL)` reads zero at `$FC08`. Dromaios takes X and Y from the byte
-as described in the [Z80 chapter](../../src/components/cpus/specifications/z80.md#the-two-other-bits-in-f),
-giving F = `$54`. SkoolKit's contended simulator takes them from the high
-byte of WZ (`$FCA1`), giving F = `$7C`. Both take the return at `$FCAB`.
-The flags agree again after `CP` at `$FE04`.
+With the unmodified `CMIOSimulator`, WZ and both flag bytes agreed at
+all 17,705 boundaries. In the **Z80** panel, follow the taken `JR Z`
+at `$FC95`. It leaves `$FCA1` in [WZ](../../src/components/cpus/specifications/z80.md#the-wz-address-latch).
+At `$FCA9`, `BIT 6,(HL)` reads zero at `$FC08`, takes X and Y from
+`$FC` and leaves F = `$7C`. The return at `$FCAB` is taken.
+
+The flight test replays **Midshot** with **RAM + I/O** as well. Its
+reference digest covers four bytes per boundary in order, F, F′, the
+low byte of WZ and the high byte of WZ. The browser checkpoint predates
+X and Y, so F′ at the BIT is `$11` there and `$19` in the fresh flight.
+Compare each run with SkoolKit starting from its own saved state.
 
 [elite]: https://worldofspectrum.net/item/0001601/
 [jsw]: https://worldofspectrum.net/item/0002589/

@@ -6,6 +6,26 @@ import { Ram } from "../../../../src/components/memory/ram.js";
 import { ObservedRam } from "../../../helpers/observed-ram.js";
 import { xy, initialState, snapshot, flagPattern, transferColumns, cbRows, expectedCb, unpackFlags, readAccess, writeAccess, checkPrefixedStep } from "./helpers.js";
 
+test("BIT (HL) takes X and Y from the last branch target even across a snapshot and a change of HL", () => {
+  const ram = new Ram(0x10000);
+  // Only WZ has both bits set. The test address, the byte read and the current PC all have them clear.
+  ram.write(0x3ff0, 0x18); ram.write(0x3ff1, 0x0c); // JR to $3FFE
+  [0x21, 0, 0x50, 0xcb, 0x76].forEach((value, i) => ram.write(0x3ffe + i, value)); // LD HL,$5000 / BIT 6,(HL)
+  const cpu = new CpuZ80(ram, initialState({ pc: 0x3ff0 }));
+  const target = cpu.step().after;
+  assert.equal(target.wz, 0x3ffe);
+  const saved = cpu.step().after;
+  assert.equal(saved.pc, 0x4001);
+  assert.equal(saved.hl, 0x5000);
+  const restored = new CpuZ80(ram, saved);
+  const result = restored.step();
+  assert.deepEqual(result, cpu.step());
+  assert.equal(result.after.wz, target.wz);
+  assert.deepEqual(result.after.flags, unpackFlags(0x7c));
+  assert.deepEqual(result.after.alternate.flags, saved.alternate.flags);
+  assert.equal(restored.reset().after.wz, 0);
+});
+
 for (const { name, bit, base } of cbRows) {
   test(`Z80 CB ${name} ${bit} covers every operand, byte, and carry input`, () => {
     const ram = new ObservedRam();
@@ -14,13 +34,13 @@ for (const { name, bit, base } of cbRows) {
       for (let value = 0; value < 256; value++) {
         for (const carry of [false, true]) {
           const flags = { ...flagPattern(value % 32), c: carry };
-          const before = initialState({ flags, r: value });
+          const before = initialState({ flags, wz: (255 - value) * 256, r: value });
           if (operand !== "(hl)") before[operand] = value;
           ram.write(0x6677, value);
           ram.write(0x2000, 0xcb);
           ram.write(0x2001, opcode);
           ram.accesses.length = 0;
-          const expected = expectedCb(name, bit, value, flags);
+          const expected = expectedCb(name, bit, value, flags, operand === "(hl)" ? before.wz >>> 8 : value);
           const after = { ...before, flags: expected.flags, pc: 0x2002, r: Math.floor(value / 128) * 128 + (value + 2) % 128 };
           if (operand !== "(hl)") after[operand] = expected.value;
           const accesses: CpuZ80MemoryAccess[] = [{ kind: "read", address: 0x2000, value: 0xcb },
@@ -77,7 +97,7 @@ test("Z80 CB memory operations wrap instruction fetches and retain overlapping r
         ram.write((pc + 1) % 65536, opcode);
         const value = ram.read(address);
         const before = initialState({ pc, r: 0xff, h: Math.floor(address / 256), l: address % 256 });
-        const expected = expectedCb(name, bit, value, before.flags);
+        const expected = expectedCb(name, bit, value, before.flags, before.wz >>> 8);
         const accesses: CpuZ80MemoryAccess[] = [
           { kind: "read", address: pc, value: 0xcb }, { kind: "read", address: (pc + 1) % 65536, value: opcode },
           { kind: "read", address, value },
@@ -168,7 +188,7 @@ for (const [opcode, left] of [[0x67, false], [0x6f, true]] as const) {
       const nextA = Math.floor(a / 16) * 16 + Number.parseInt(rotated[0]!, 16);
       const nextMemory = Number.parseInt(rotated.slice(1), 16);
       ram.write(address, value);
-      checkPrefixedStep(ram, before, [0xed, opcode], { a: nextA, flags: {
+      checkPrefixedStep(ram, before, [0xed, opcode], { wz: (address + 1) % 65536, a: nextA, flags: {
         ...xy(nextA), s: nextA >= 128, z: nextA === 0, h: false,
         pv: nextA.toString(2).replaceAll("0", "").length % 2 === 0, n: false, c: flags.c,
       } }, [readAccess(address, value), writeAccess(address, nextMemory)]);

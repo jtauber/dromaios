@@ -19,6 +19,7 @@ interface Probe {
   readonly bytes: readonly number[];
   readonly flags: readonly (keyof State["flags"])[];
   readonly taken: (set: boolean) => boolean;
+  readonly z80?: boolean;
   readonly relative?: boolean;
 }
 const names = ["bra", "brn", "bhi", "bls", "bcc", "bcs", "bne", "beq", "bvc", "bvs", "bpl", "bmi", "bge", "blt", "bgt", "ble"] as const;
@@ -35,9 +36,9 @@ const probes: Probe[] = [
   ]),
   ...([0xc2, 0xca, 0xd2, 0xda, 0xe2, 0xea, 0xf2, 0xfa] as const).flatMap((opcode, i): Probe[] => [
     { name: `8080 ${opcode}`, execute: intel[opcode], bytes: [0x34, 0x12], flags: [(["z", "cy", "p", "s"] as const)[Math.floor(i / 2)]!], taken: set => set === Boolean(i % 2) },
-    { name: `Z80 ${opcode}`, execute: zilog[opcode], bytes: [0x34, 0x12], flags: [(["z", "c", "pv", "s"] as const)[Math.floor(i / 2)]!], taken: set => set === Boolean(i % 2) },
+    { name: `Z80 ${opcode}`, z80: true, execute: zilog[opcode], bytes: [0x34, 0x12], flags: [(["z", "c", "pv", "s"] as const)[Math.floor(i / 2)]!], taken: set => set === Boolean(i % 2) },
   ]),
-  ...(["jrNZ", "jrZ", "jrNC", "jrC"] as const).map((name, i): Probe => ({ name, execute: zilog[name], bytes: [0xfe],
+  ...(["jrNZ", "jrZ", "jrNC", "jrC"] as const).map((name, i): Probe => ({ name, z80: true, execute: zilog[name], bytes: [0xfe],
     flags: [i < 2 ? "z" : "c"], taken: set => set === Boolean(i % 2), relative: true })),
 ];
 
@@ -50,7 +51,7 @@ test("generated branches fetch before live condition reads and touch PC only on 
         assert.ok(key === "pc" || key === "flags", `unexpected state access ${String(key)}`);
         if (key === "pc") events.push("read PC"); return Reflect.get(target, key, receiver);
       },
-      set(target, key, byte) { assert.equal(key, "pc"); events.push("write PC"); return Reflect.set(target, key, byte); },
+      set(target, key, byte) { assert.ok(key === "pc" || key === "wz"); events.push(key === "pc" ? "write PC" : "write WZ"); return Reflect.set(target, key, byte); },
     });
     let fetched = 0;
     const run = () => probe.execute(observed, {
@@ -71,8 +72,9 @@ test("generated branches fetch before live condition reads and touch PC only on 
     assert.equal(state.pc, taken ? probe.relative ? 0xffff : 0x1234 : fetched ? 1 : 0xffff, probe.name);
     assert.deepEqual(events, [
       ...probe.bytes.slice(0, failAt < 0 ? probe.bytes.length : failAt + 1).map((_, i) => `fetch ${i}`),
+      ...(probe.z80 && !probe.relative && failAt < 0 ? ["write WZ"] : []),
       ...(failAt < 0 ? probe.flags.map(flag => `flag ${flag}`) : []),
-      ...(taken ? [...(probe.relative ? ["read PC"] : []), "write PC"] : []),
+      ...(taken ? [...(probe.relative ? ["read PC"] : []), ...(probe.z80 && probe.relative ? ["write WZ"] : []), "write PC"] : []),
     ], probe.name);
   }
 });
@@ -82,11 +84,11 @@ test("DJNZ fetches before decrementing, reads the resulting B, and never accesse
     const state = { ...initialState(false), b }, before = structuredClone(state), events: string[] = [], failure = new Error("fetch failed");
     const observed = new Proxy(state, {
       get(target, key, receiver) { assert.ok(key === "b" || key === "pc"); events.push(`read ${String(key)}`); return Reflect.get(target, key, receiver); },
-      set(target, key, byte) { assert.ok(key === "b" || key === "pc"); events.push(`write ${String(key)}`); return Reflect.set(target, key, byte); },
+      set(target, key, byte) { assert.ok(key === "b" || key === "pc" || key === "wz"); events.push(`write ${String(key)}`); return Reflect.set(target, key, byte); },
     });
     const run = () => zilog.djnz(observed, { fetchByte() { events.push("fetch"); if (fail) throw failure; return 0x80; } });
     if (fail) assert.throws(run, error => error === failure); else run();
-    assert.deepEqual(events, fail ? ["fetch"] : ["fetch", "read b", "write b", "read b", ...(b !== 1 ? ["read pc", "write pc"] : [])]);
-    assert.deepEqual(state, fail ? before : { ...before, b: (b + 255) % 256, pc: b === 1 ? before.pc : 0xff7f });
+    assert.deepEqual(events, fail ? ["fetch"] : ["fetch", "read b", "write b", "read b", ...(b !== 1 ? ["read pc", "write wz", "write pc"] : [])]);
+    assert.deepEqual(state, fail ? before : { ...before, b: (b + 255) % 256, wz: b === 1 ? before.wz : 0xff7f, pc: b === 1 ? before.pc : 0xff7f });
   }
 });

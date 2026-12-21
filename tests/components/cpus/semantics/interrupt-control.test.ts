@@ -107,7 +107,10 @@ const z80Cases: Case<CpuZ80State>[] = [
   ...([0, 1, 2] as const).map(mode => ({ name: "IM " + mode, actual: z80[`im${mode}`], reference(s: CpuZ80State) { s.im = mode; } })),
   ...([false, true] as const).map(notify => ({ name: notify ? "RETI" : "RETN", actual: notify ? z80.reti : z80.retn,
     reference(s: CpuZ80State, c: Context) {
-      const low = c.readByte(s.sp); s.sp = word(s.sp + 1); const high = c.readByte(s.sp); s.sp = word(s.sp + 1); s.pc = low + high * 256;
+      const low = c.readByte(s.sp); s.sp = word(s.sp + 1);
+      const high = c.readByte(s.sp); s.sp = word(s.sp + 1);
+      const target = low + high * 256;
+      s.wz = target; s.pc = target;
       if (s.iff1 !== s.iff2) c.deferInterrupt("irq"); s.iff1 = s.iff2; if (notify) c.notifyReti();
     },
   })),

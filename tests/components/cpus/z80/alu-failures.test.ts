@@ -58,6 +58,7 @@ test("Z80 ALU forms retain exact completed effects on every failed read or IM 0 
           // Ordinary decoding commits PC/R together. IM 0 increments R before each opcode acknowledgement, even a failed one.
           const refresh = external ? (encoding === 2 && failAt !== 0 ? 2 : 1) : decoded ? encoding : 0;
           assert.deepEqual(cpu.snapshot(), snapshot({ ...state,
+            wz: (source === "ix" || source === "iy") && fetched === bytes.length ? address : state.wz,
             pc: external || !decoded ? state.pc : (state.pc + fetched) % 65536,
             r: 0x80 + (127 + refresh) % 128, halted: false,
             iff1: !external, iff2: !external, interruptDeferred: !external && failAt >= 0, nmiDeferred: failAt >= 0,
@@ -83,7 +84,7 @@ test("Z80 indexed ALU bodies cover every signed displacement at wrapping boundar
       const state = initialState({ [index]: pointer, flags: { ...flagPattern(displacement % 32), c: carry } });
       ram.write(target, value);
       for (const { name, opcodes } of aluForms) {
-        checkPrefixedStep(ram, state, [prefix, opcodes[6]!, displacement], expectedAlu(name, state.a, value, carry), [readAccess(target, value)]);
+        checkPrefixedStep(ram, state, [prefix, opcodes[6]!, displacement], { ...expectedAlu(name, state.a, value, carry), wz: target }, [readAccess(target, value)]);
       }
     }
   }

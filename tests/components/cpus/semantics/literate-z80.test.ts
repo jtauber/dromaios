@@ -31,7 +31,7 @@ const opcodes = [...baseOpcodes, ...cbOpcodes, ...edOpcodes,
 test("the Z80 chapter owns both banks, numeric interrupt mode, 698 documented forms and 92 index-byte operations", () => {
   const bank = defineState({ a: unsigned(8), b: unsigned(8), c: unsigned(8), d: unsigned(8), e: unsigned(8), h: unsigned(8), l: unsigned(8),
     flags: group({ s: flag, z: flag, y: flag, h: flag, x: flag, pv: flag, n: flag, c: flag }) });
-  const expected = defineState({ ...bank, alternate: group(bank), ix: unsigned(16), iy: unsigned(16), pc: unsigned(16), sp: unsigned(16),
+  const expected = defineState({ ...bank, alternate: group(bank), ix: unsigned(16), iy: unsigned(16), pc: unsigned(16), sp: unsigned(16), wz: unsigned(16),
     i: unsigned(8), r: unsigned(8), iff1: boolean, iff2: boolean, im: choices(0, 1, 2), interruptDeferred: boolean, nmiDeferred: boolean, halted: boolean });
   assert.deepEqual(chapter.state, expected); assert.deepEqual(cpuZ80StateDescription, expected);
   assert.deepEqual(Object.keys(cpuZ80StateDescription), Object.keys(expected));

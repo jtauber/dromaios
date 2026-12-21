@@ -7,7 +7,7 @@ cpu z80 {
         A = 88  B = 99  C = AA  D = BB  E = CC  H = DD  L = EE
         flags { S = 0  Z = 1  Y = 0  H = 0  X = 0  PV = 1  N = 0  C = 1 }
     }
-    IX = 1234  IY = 5678  PC = 0200  SP = ABCD
+    IX = 1234  IY = 5678  PC = 0200  SP = ABCD  WZ = 0000
     I = 42  R = FE  IM = 2
     interruptDeferred = false  nmiDeferred = false
     iff1 = true  iff2 = false  halted = false

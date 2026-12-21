@@ -13,7 +13,7 @@ function initialState(): CpuZ80Snapshot {
     flags: { s: true, z: true, y: false, h: true, x: false, pv: true, n: true, c: true },
     alternate: { a: 0x88, b: 0x99, c: 0xaa, d: 0xbb, e: 0xcc, h: 0xdd, l: 0xee,
       bc: 0x99aa, de: 0xbbcc, hl: 0xddee, flags: { s: false, z: true, y: false, h: false, x: false, pv: true, n: false, c: true } },
-    ix: 0x1234, iy: 0x5678, pc: 0x200, sp: 0xabcd, i: 0x42, r: 0xfe,
+    ix: 0x1234, iy: 0x5678, pc: 0x200, sp: 0xabcd, wz: 0, i: 0x42, r: 0xfe,
     interruptDeferred: false, nmiDeferred: false, iff1: true, iff2: false, im: 2, halted: false,
   };
 }
@@ -55,7 +55,7 @@ function expectedRecords(): readonly CpuZ80StepRecord[] {
     ]);
   };
   append([0x31, 0, 0x90], { sp: 0x9000 });
-  push([0xcd, 0x20, 2], 6, 2, { pc: 0x220 });
+  push([0xcd, 0x20, 2], 6, 2, { pc: 0x220, wz: 0x220 });
   push([0xf5], 0xd7, 0x11);
   push([0xc5], 0x33, 0x22);
   push([0xd5], 0x55, 0x44);
@@ -71,7 +71,7 @@ function expectedRecords(): readonly CpuZ80StepRecord[] {
   ];
   for (const [index, row] of rows.entries()) {
     append([0x7e], { a: row.input }, [{ kind: "read", address: 0x80 + index, value: row.input }]);
-    push([0xcd, 0x40, 2], 0x2f, 2, { pc: 0x240 });
+    push([0xcd, 0x40, 2], 0x2f, 2, { pc: 0x240, wz: 0x240 });
     push([0xc5], 0x33, 3 - index);
     append([0x06, 8], { b: 8, bc: 0x0833 });
     append([0x1e, 0], { e: 0, de: state.d * 256 });
@@ -81,28 +81,28 @@ function expectedRecords(): readonly CpuZ80StepRecord[] {
       const parity = result.toString(2).split("1").length % 2 === 1;
       append([0xcb, 0x3f], { a: result, flags: { ...clear, x: !!(result & 8), y: !!(result & 32), z: result === 0, pv: parity, c: carry } });
       if (carry) {
-        push([0xdc, 0x50, 2], 0x4a, 2, { pc: 0x250 });
+        push([0xdc, 0x50, 2], 0x4a, 2, { pc: 0x250, wz: 0x250 });
         count++;
         append([0x1c], { e: count, de: state.d * 256 + count, flags: { ...clear, x: count === 8, c: true } });
-        pop(0xc9, 0x4a, 2, { pc: 0x24a });
-      } else append([0xdc, 0x50, 2]);
-      append([0x10, 0xf9], { b: 7 - bit, bc: (7 - bit) * 256 + 0x33, pc: bit === 7 ? 0x24c : 0x245 });
+        pop(0xc9, 0x4a, 2, { pc: 0x24a, wz: 0x24a });
+      } else append([0xdc, 0x50, 2], { wz: 0x250 });
+      append([0x10, 0xf9], { b: 7 - bit, bc: (7 - bit) * 256 + 0x33, wz: bit === 7 ? state.wz : 0x245, pc: bit === 7 ? 0x24c : 0x245 });
     }
     pop(0xc1, 0x33, 3 - index, { b: 3 - index, bc: (3 - index) * 256 + 0x33 });
-    pop(0xc9, 0x2f, 2, { pc: 0x22f });
+    pop(0xc9, 0x2f, 2, { pc: 0x22f, wz: 0x22f });
     append([0x7a], { a: state.d });
     append([0x83], { a: row.total, flags: { ...clear, x: !!(row.total & 8) } });
     append([0x57], { d: row.total, de: row.total * 256 + count });
     append([0x2c], { l: 0x81 + index, hl: 0x81 + index, flags: { ...clear, s: true } });
-    append([0x10, 0xf6], { b: 2 - index, bc: (2 - index) * 256 + 0x33, pc: index === 2 ? 0x235 : 0x22b });
+    append([0x10, 0xf6], { b: 2 - index, bc: (2 - index) * 256 + 0x33, wz: index === 2 ? state.wz : 0x22b, pc: index === 2 ? 0x235 : 0x22b });
   }
   append([0x7a], { a: 13 });
-  append([0x32, 0x84, 0], {}, [{ kind: "write", address: 0x84, value: 13 }]);
+  append([0x32, 0x84, 0], { wz: 0x0d85 }, [{ kind: "write", address: 0x84, value: 13 }]);
   pop(0xe1, 0x77, 0x66, { h: 0x66, l: 0x77, hl: 0x6677 });
   pop(0xd1, 0x55, 0x44, { d: 0x44, e: 0x55, de: 0x4455 });
   pop(0xc1, 0x33, 0x22, { b: 0x22, c: 0x33, bc: 0x2233 });
   pop(0xf1, 0xd7, 0x11, { a: 0x11, flags: initialState().flags });
-  pop(0xc9, 6, 2, { pc: 0x206 });
+  pop(0xc9, 6, 2, { pc: 0x206, wz: 0x206 });
   append([0x76], { halted: true });
   return records;
 }
@@ -126,7 +126,7 @@ test("Z80 bit-count example preserves registers across three call levels and che
   assert.equal(records.length, 151);
   assert.deepEqual(runCpu(cpu, { maxSteps: 151 }), { records, stopReason: "halted" });
   assert.deepEqual(accesses, records.flatMap(record => record.accesses));
-  assert.deepEqual(cpu.snapshot(), { ...initialState(), pc: 0x207, sp: 0x9000, r: 0xad, halted: true });
+  assert.deepEqual(cpu.snapshot(), { ...initialState(), pc: 0x207, wz: 0x206, sp: 0x9000, r: 0xad, halted: true });
   assert.equal(Math.min(...records.map(record => record.after.sp)), 0x8ff0);
   const final = cpu.snapshot();
   assert.deepEqual(cpu.step(), { before: final, after: final, instruction: null, accesses: [], outcome: "halted" });
@@ -147,7 +147,7 @@ test("Z80 bit-count example resumes from every instruction boundary and retains 
     assert.deepEqual([...first.records, ...rest.records], records);
     assert.equal(rest.stopReason, "halted");
     const final = resumed.snapshot();
-    assert.deepEqual(resumed.reset(), { before: final, after: { ...final, pc: 0, i: 0, r: 0,
+    assert.deepEqual(resumed.reset(), { before: final, after: { ...final, pc: 0, wz: 0, i: 0, r: 0,
       interruptDeferred: false, nmiDeferred: false, iff1: false, iff2: false, im: 0, halted: false }, accesses: [] });
     assert.equal(ram.read(0x84), 13);
     ram.write(0x8ffe, 0);

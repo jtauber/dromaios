@@ -99,26 +99,32 @@ test("Z80 resolved indexed transfers preserve the supplied address, real H/L, an
     const before = structuredClone(state), events: string[] = [], failure = new Error("indexed transfer failure");
     const observed = new Proxy(state, {
       get(target, key, receiver) { assert.equal(operation, "store"); assert.equal(key, register); events.push(`read ${register}`); return Reflect.get(target, key, receiver); },
-      set(target, key, value) { assert.equal(operation, "load"); assert.equal(key, register); events.push(`write ${register}`); return Reflect.set(target, key, value); },
+      set(target, key, value) { assert.ok(key === "wz" || (operation === "load" && key === register)); events.push(`write ${String(key)}`); return Reflect.set(target, key, value); },
     });
     const run = () => execute(observed, address, {
       readByte(actual) { assert.equal(actual, address); events.push("read memory"); if (fail) throw failure; state.ix = state.iy = 0x5555; return 0x42; },
       writeByte(actual, value) { assert.equal(actual, address); assert.equal(value, 0x81); events.push("write memory"); if (fail) throw failure; },
     });
     if (fail) assert.throws(run, error => error === failure); else run();
-    assert.deepEqual(state, operation === "load" && !fail ? { ...before, ix: 0x5555, iy: 0x5555, [register]: 0x42 } : before);
-    assert.deepEqual(events, operation === "store" ? [`read ${register}`, "write memory"] : ["read memory", ...(fail ? [] : [`write ${register}`])]);
+    const latched = { ...before, wz: address };
+    assert.deepEqual(state, operation === "load" && !fail ? { ...latched, ix: 0x5555, iy: 0x5555, [register]: 0x42 } : latched);
+    assert.deepEqual(events, operation === "store" ? ["write wz", `read ${register}`, "write memory"]
+      : ["write wz", "read memory", ...(fail ? [] : [`write ${register}`])]);
   }
   for (const address of [0, 0xffff]) for (const failAt of [-1, 0, 1]) {
     const state = stateWithFlags(false), before = structuredClone(state), failure = new Error("indexed immediate failure");
     let attempts = 0;
-    const observed = new Proxy(state, { get() { assert.fail("Indexed immediate stores do not access state"); }, set() { assert.fail("No state writes"); } });
+    const observed = new Proxy(state, {
+      get() { assert.fail("The immediate store needs no register reads after address resolution"); },
+      set(target, key, value) { assert.equal(key, "wz"); return Reflect.set(target, key, value); },
+    });
     const run = () => zilog.storeImmediateMemory(observed, address, {
       fetchByte() { if (attempts++ === failAt) throw failure; state.ix = state.iy = 0x5555; return 0x42; },
       writeByte(actual, value) { assert.equal(actual, address); assert.equal(value, 0x42); if (attempts++ === failAt) throw failure; },
     });
     if (failAt < 0) run(); else assert.throws(run, error => error === failure);
     assert.equal(attempts, failAt < 0 ? 2 : failAt + 1);
-    assert.deepEqual(state, failAt === 0 ? before : { ...before, ix: 0x5555, iy: 0x5555 });
+    const latched = { ...before, wz: address };
+    assert.deepEqual(state, failAt === 0 ? latched : { ...latched, ix: 0x5555, iy: 0x5555 });
   }
 });

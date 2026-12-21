@@ -36,6 +36,7 @@ for (const name of ["8080", "z80"] as const) {
             const refresh = external ? bytes.length === 2 && failAt !== 0 ? 2 : 1 : decoded ? bytes.length : 0;
             const after = { ...before, pc: external || !decoded ? pc : (pc + bytes.length) % 65536,
               halted: false, interruptDeferred: !external && !success,
+              ...(z80 && success && stack ? { wz: high * 256 + low } : {}),
               ...(z80 ? { r: 0x80 + (127 + refresh) % 128, iff1: !external, iff2: !external, nmiDeferred: !success }
                 : { interruptEnabled: !external }),
               ...(success ? stack ? wordChanges(fields, high * 256 + low)

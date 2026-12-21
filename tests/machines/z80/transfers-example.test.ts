@@ -19,7 +19,7 @@ function expectedInitialState(): CpuZ80Snapshot {
       bc: 0x99aa, de: 0xbbcc, hl: 0xddee,
       flags: { s: false, z: true, y: false, h: false, x: false, pv: true, n: false, c: true },
     },
-    ix: 0x1234, iy: 0x5678, pc: 0x0200, sp: 0xabcd, i: 0x42, r: 0xfe,
+    ix: 0x1234, iy: 0x5678, pc: 0x0200, sp: 0xabcd, wz: 0, i: 0x42, r: 0xfe,
     interruptDeferred: false, nmiDeferred: false, iff1: true, iff2: false, im: 2, halted: false,
   };
 }
@@ -50,7 +50,7 @@ function expectedRecords(): readonly CpuZ80StepRecord[] {
     { bytes: [0x14], changes: { pc: 0x020e, d: 0x80, de: 0x8055, r: 0x84,
       flags: { ...incrementFlags, h: true, pv: true } } },
     { bytes: [0x2c], changes: { pc: 0x020f, l: 0x81, hl: 0x0081, r: 0x85, flags: incrementFlags } },
-    { bytes: [0x10, 0xfb], changes: { pc: 0x020c, b: 2, bc: 0x0200, r: 0x86 } },
+    { bytes: [0x10, 0xfb], changes: { wz: 0x020c, pc: 0x020c, b: 2, bc: 0x0200, r: 0x86 } },
     { bytes: [0x72], changes: { pc: 0x020d, r: 0x87 }, data: [{ kind: "write", address: 0x81, value: 0x80 }] },
     { bytes: [0x14], changes: { pc: 0x020e, d: 0x81, de: 0x8155, r: 0x88 } },
     { bytes: [0x2c], changes: { pc: 0x020f, l: 0x82, hl: 0x0082, r: 0x89 } },
@@ -126,7 +126,7 @@ test("the Z80 transfer loop resumes from a snapshot and keeps its trace detached
   const before = resumed.snapshot();
   const reset = resumed.reset();
   assert.deepEqual(reset, {
-    before, after: { ...before, pc: 0, i: 0, r: 0, interruptDeferred: false, nmiDeferred: false, iff1: false, iff2: false, im: 0, halted: false }, accesses: [],
+    before, after: { ...before, pc: 0, wz: 0, i: 0, r: 0, interruptDeferred: false, nmiDeferred: false, iff1: false, iff2: false, im: 0, halted: false }, accesses: [],
   });
   checkMemory(ram, [0x7f, 0x80, 0x81, 0]);
   Reflect.set(rest.records[0]!.before.alternate.flags, "z", false);

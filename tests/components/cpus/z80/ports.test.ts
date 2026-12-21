@@ -40,6 +40,7 @@ for (const output of [false, true]) {
       const accesses = [readAccess(0xffff, opcode), readAccess(0, low),
         { kind: output ? "output" : "input", port: a * 256 + low, value: output ? a : ram.input }];
       assert.deepEqual(record, { before: snapshot(state), after: snapshot({ ...state, pc: 1,
+        wz: output ? a * 256 + (low + 1) % 256 : (a * 256 + low + 1) % 65536,
         r: Math.floor(state.r / 128) * 128 + (state.r + 1) % 128, a: output ? a : ram.input }),
         instruction: { address: 0xffff, bytes: [opcode, low] }, accesses, outcome: "executed" });
       assert.deepEqual(ram.accesses, accesses);
@@ -59,6 +60,7 @@ for (const { register, input, output } of ioRegisters) {
         ram.accesses.length = 0;
         const record = cpu.step();
         assert.deepEqual(record.after, snapshot({ ...state, pc: 1, r: 0x80, [register]: value,
+          wz: (state.b * 256 + state.c + 1) % 65536,
           flags: isOutput ? state.flags : { ...xy(value), s: value >= 128, z: value === 0, h: false, pv: parityByDigits(value), n: false, c: state.flags.c } }));
         assert.deepEqual(record.before, snapshot(state));
         assert.equal(record.outcome, "executed");
@@ -104,6 +106,7 @@ for (const { name, opcode, delta, repeat, output } of blockIoForms) {
       ram.accesses.length = 0;
       const record = cpu.step();
       assert.deepEqual(record.after, snapshot({ ...state, b, h: Math.floor(hl / 256), l: hl % 256,
+        wz: repeats ? 0x2001 : ((output ? b : originalB) * 256 + c + delta + 65536) % 65536,
         pc: repeats ? 0x2000 : 0x2002, r: refreshTwice(value), flags }));
       const transfers: CpuZ80Access[] = output
         ? [readAccess(address, value), { kind: "output", port: b * 256 + c, value }]

@@ -38,6 +38,7 @@ const probes: readonly Probe[] = [
 test("generated stacks read live pointers at each stage, capture pushed words, and defer pop destinations until complete", () => {
   for (const probe of probes) for (const operation of probe.push ? ["push", "pop"] as const : ["pop"] as const) {
     const mosCpu = probe.cpu === "6502", free = mosCpu || probe.cpu === "6800", little = mosCpu || probe.cpu === "8080" || probe.cpu === "z80";
+    const z80Return = probe.cpu === "z80" && probe.fields[0] === "pc";
     const pointer = probe.cpu === "6809" ? "s" : "sp", size = mosCpu ? 256 : 65536, count = probe.word ? 2 : 1;
     for (let failAt = -1; failAt < count; failAt++) {
       const state = stackState(probe.cpu, 0, 0x1234, 0), expected = structuredClone(state), events: string[] = [], expectedEvents: string[] = [];
@@ -62,6 +63,7 @@ test("generated stacks read live pointers at each stage, capture pushed words, a
         const loaded = ((probe.word ? little ? 0x4280 : 0x8042 : 0x80) + (probe.increment ?? 0)) % 65536;
         if (probe.fields.length === 1) expected[probe.fields[0]!] = loaded;
         else { expected[probe.fields[0]!] = Math.floor(loaded / 256); expected[probe.fields[1]!] = loaded % 256; }
+        if (z80Return) { expected.wz = loaded; expectedEvents.push("write wz"); }
         expectedEvents.push(...probe.fields.map(field => `write ${field}`));
         if (mosCpu && !probe.word) { expected.flags.n = true; expected.flags.z = false; expectedEvents.push("flag n", "flag z"); }
       }
@@ -71,7 +73,7 @@ test("generated stacks read live pointers at each stage, capture pushed words, a
           if (key !== "flags") events.push(`read ${String(key)}`); return Reflect.get(target, key, receiver);
         },
         set(target, key, value) {
-          assert.ok(key === pointer || (operation === "pop" && probe.fields.some(field => field === key)));
+          assert.ok((z80Return && key === "wz") || key === pointer || (operation === "pop" && probe.fields.some(field => field === key)));
           events.push(`write ${String(key)}`); return Reflect.set(target, key, value);
         },
       });
@@ -113,7 +115,7 @@ test("conditional Intel calls fetch complete targets before flags and untaken ca
       state.flags = flags(set ? bit : 0);
       const observed = new Proxy(state, {
         get(target, key, receiver) { if (key !== "flags") { assert.ok(take); events.push(`read ${String(key)}`); } return Reflect.get(target, key, receiver); },
-        set(target, key, value) { assert.ok(take); events.push(`write ${String(key)}`); return Reflect.set(target, key, value); },
+        set(target, key, value) { assert.ok(take || (cpu === "z80" && key === "wz")); events.push(`write ${String(key)}`); return Reflect.set(target, key, value); },
       });
       execute(observed, {
         fetchByte() { assert.equal(operation, "call"); events.push("fetch"); state.pc = 0x5678;
@@ -124,7 +126,7 @@ test("conditional Intel calls fetch complete targets before flags and untaken ca
       const selected = (cpu === "8080" ? ["z", "cy", "p", "s"] : ["z", "c", "pv", "s"])[Math.floor(code / 2)]!;
       const prefix = [...(operation === "call" ? ["fetch", "fetch"] : []), `flag ${selected}`];
       assert.deepEqual(events.slice(0, prefix.length), prefix);
-      if (!take) assert.deepEqual(events, prefix);
+      if (!take) assert.deepEqual(events, cpu === "z80" && operation === "call" ? [...prefix, "write wz"] : prefix);
       assert.equal(state.pc, take ? operation === "call" ? 0x1234 : 0x4242 : operation === "call" ? 0x5678 : 0xffff);
     }
   }

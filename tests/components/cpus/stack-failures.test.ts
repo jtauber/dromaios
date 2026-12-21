@@ -67,7 +67,10 @@ for (const name of Object.keys(stackForms) as StackCpu[]) {
             }
             const operands: number[] = [];
             while (fetched.length < form.bytes.length) operands.push(fetch());
-            if (!taken) return;
+            if (!taken) {
+              if (z80 && form.operation === "call") changes.wz = operands[0]! + operands[1]! * 256;
+              return;
+            }
             if (form.operation === "push" || form.operation === "call") {
               let target = form.target;
               if (form.operation === "call" && target === undefined) {
@@ -96,6 +99,7 @@ for (const name of Object.keys(stackForms) as StackCpu[]) {
             }
           };
           if (failAt < 0) oracle(); else assert.throws(oracle, error => error === failure);
+          if (z80 && failAt < 0 && taken && (form.operation === "call" || form.operation === "return")) changes.wz = expectedPC;
           const success = failAt < 0, after = { ...before, ...changes, pc: expectedPC, [pointer]: expectedSP,
             ...(intel ? { halted: false, interruptDeferred: !external && !success } : {}),
             ...(z80 ? { r: expectedR, iff1: !external, iff2: !external, nmiDeferred: !success }

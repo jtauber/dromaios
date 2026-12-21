@@ -101,6 +101,7 @@ for (const name of Object.keys(forms) as CpuName[]) {
             const refresh = external ? form.opcode.length === 2 && failAt !== 0 ? 2 : 1 : decoded ? form.opcode.length : 0;
             const after = { ...before, pc: success && taken ? target : sequential,
               ...(isIntel ? { halted: false, interruptDeferred: !external && !success } : {}),
+              ...(z80 && success && (form.operands || form.displacement && taken) ? { wz: target } : {}),
               ...(z80 ? { r: 0x80 + (127 + refresh) % 128, iff1: !external, iff2: !external, nmiDeferred: !success }
                 : name === "8080" ? { interruptEnabled: !external } : {}),
               ...(form.djnz && success ? { b: (b + 255) % 256, bc: (b + 255) % 256 * 256 + initial.c } : {}),

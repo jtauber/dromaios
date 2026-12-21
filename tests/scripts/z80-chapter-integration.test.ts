@@ -27,7 +27,7 @@ test("Z80 public banks, recognition gates, acceptance effects, and mode delivery
     .replace("snapshot alternate.bc = BC_ALT", "snapshot alternate.bc = DE_ALT")
     .replace('when latch IFF1 otherwise "disabled"', 'when latch IFF2 otherwise "disabled"')
     .replace("case 1 action enterVector", "case 1 supplied")
-    .replace("perform call(u16($0066))", "perform call(u16($0090))")
+    .replace("target = u16($0066)", "target = u16($0090)")
     .replace('action acceptNmi "accept NMI and preserve IFF2" () {\n  STOPPED <- 0',
       'action acceptNmi "accept NMI and preserve IFF2" () {\n  STOPPED <- 1')
     .replace("address = concat(high, byte)", "address = concat(byte, high)"));
@@ -36,7 +36,7 @@ test("Z80 public banks, recognition gates, acceptance effects, and mode delivery
     import { CpuZ80 } from ${url("src/components/cpus/generated/z80-cpu.ts")};
     const bank = { a: 0, b: 1, c: 2, d: 3, e: 4, h: 5, l: 6,
       flags: { s: false, z: false, y: false, h: false, x: false, pv: false, n: false, c: false } };
-    const initial = { ...bank, alternate: structuredClone(bank), ix: 0, iy: 0, pc: 0x200, sp: 0x600,
+    const initial = { ...bank, alternate: structuredClone(bank), ix: 0, iy: 0, pc: 0x200, sp: 0x600, wz: 0,
       i: 0x80, r: 0xfe, iff1: false, iff2: true, im: 1, interruptDeferred: false, nmiDeferred: false, halted: false };
     const bytes = new Uint8Array(65536); bytes[0x1280] = 0x56; bytes[0x1281] = 0x34;
     const ram = { size: bytes.length, read: address => bytes[address], write: (address, value) => { bytes[address] = value; } };
@@ -46,6 +46,7 @@ test("Z80 public banks, recognition gates, acceptance effects, and mode delivery
     assert.equal(supplied.outcome, "executed"); assert.equal(cpu.snapshot().pc, 0x200);
     const nmi = cpu.interrupt("nmi");
     assert.equal(nmi.outcome, "accepted"); assert.equal(cpu.snapshot().pc, 0x90);
+    assert.equal(cpu.snapshot().wz, 0x90);
     assert.equal(cpu.snapshot().halted, true); assert.equal(cpu.snapshot().sp, 0x5fe);
     const vector = new CpuZ80(ram, { ...initial, im: 2 });
     assert.equal(vector.interrupt("irq", () => 0x12).outcome, "accepted");
@@ -62,7 +63,7 @@ test("Z80 chapter edits reach construction, both snapshots, byte/word dispatch, 
     .replace("pack<8>(sign, zero, y, half, x, parity, subtract, carry)", "pack<8>(sign, zero, carry, half, x, parity, subtract, y)")
     .replace("C = bit(status, 0)", "C = not(bit(status, 0))")
     .replace("B <- highByte(word)\n  C <- lowByte(word)", "B <- lowByte(word)\n  C <- highByte(word)")
-    .replace("PC <- add(pc, signExtend(offset, 16))", "PC <- add(add(pc, u16(1)), signExtend(offset, 16))")
+    .replace("perform takeBranch(add(pc, signExtend(offset, 16)))", "perform takeBranch(add(add(pc, u16(1)), signExtend(offset, 16)))")
     .replace("SP <- subtract(pointer, u16(1))", "SP <- subtract(pointer, u16(2))")
     .replace("C = decimalCarry", "C = 0"));
   const result = spawnSync(process.execPath, ["--input-type=module", "-e", `
@@ -78,7 +79,7 @@ test("Z80 chapter edits reach construction, both snapshots, byte/word dispatch, 
     for (const code of [[0x80], [0xc6, 1], [0xdd, 0x86, 0], [0xfd, 0x86, 0], [0xf5], [0xf1], [0x7e], [0x01, 1, 2], [0xed, 0x4b, 4, 0], [0x03], [0x18, 1], [0xcd, 1, 2], [0x27]]) {
       const bytes = new Uint8Array(65536); bytes.set(code, 0x200); bytes[0x400] = 1; bytes[0xbc9a] = 0x7f;
       const ram = { size: bytes.length, read: address => bytes[address], write: (address, value) => { bytes[address] = value; } };
-      const initial = { ...bank, alternate: { ...bank, b: 0x56, c: 0x78 }, ix: 0x400, iy: 0x400, pc: 0x200, sp: 0x600,
+      const initial = { ...bank, alternate: { ...bank, b: 0x56, c: 0x78 }, ix: 0x400, iy: 0x400, pc: 0x200, sp: 0x600, wz: 0,
         i: 0, r: 0, iff1: false, iff2: false, im: 0, interruptDeferred: false, nmiDeferred: false, halted: false, scratch: 0xa5 };
       const missing = { ...initial }; delete missing.scratch;
       assert.throws(() => new CpuZ80(ram, missing), /scratch/);
@@ -121,7 +122,7 @@ test("Z80 CB prefix, policies, and masks reach ordinary, indexed, and interrupt-
         for (const supplied of [false, true]) {
           const code = [...prefix, opcode], bytes = new Uint8Array(65536); bytes.set(code, 0x200);
           bytes[0x400] = opcode < 0x40 ? 0x40 : 2;
-          const state = { ...bank, alternate: structuredClone(bank), ix: 0x400, iy: 0x400, pc: 0x200, sp: 0x600,
+          const state = { ...bank, alternate: structuredClone(bank), ix: 0x400, iy: 0x400, pc: 0x200, sp: 0x600, wz: 0,
             i: 0, r: 0xfe, iff1: true, iff2: true, im: 0, interruptDeferred: false, nmiDeferred: false, halted: false };
           const cpu = new CpuZ80({ size: bytes.length, read: address => bytes[address], write: (address, value) => { bytes[address] = value; } }, state);
           let acknowledgements = 0;
@@ -138,7 +139,7 @@ test("Z80 CB prefix, policies, and masks reach ordinary, indexed, and interrupt-
         }
       }
     }
-    const state = { ...bank, alternate: structuredClone(bank), ix: 0, iy: 0, pc: 0, sp: 0,
+    const state = { ...bank, alternate: structuredClone(bank), ix: 0, iy: 0, pc: 0, sp: 0, wz: 0,
       i: 0, r: 5, iff1: false, iff2: false, im: 0, interruptDeferred: false, nmiDeferred: false, halted: false };
     let reads = 0;
     const cpu = new CpuZ80({ size: 65536, read() { reads++; return 0xcb; }, write() { assert.fail(); } }, state);
@@ -165,7 +166,7 @@ test("Z80 ED prefix, word flags, block steps, ports, modes, and RETI notificatio
     import { CpuZ80 } from ${url("src/components/cpus/generated/z80-cpu.ts")};
     const bank = { a: 0xab, b: 0, c: 2, d: 5, e: 0, h: 4, l: 0,
       flags: { s: false, z: false, y: false, h: false, x: false, pv: false, n: false, c: true } };
-    const initial = { ...bank, alternate: structuredClone(bank), ix: 0, iy: 0, pc: 0x200, sp: 0x600,
+    const initial = { ...bank, alternate: structuredClone(bank), ix: 0, iy: 0, pc: 0x200, sp: 0x600, wz: 0,
       i: 0x80, r: 0xfe, iff1: true, iff2: true, im: 0, interruptDeferred: false, nmiDeferred: false, halted: false };
     for (const opcode of [0x4a, 0x57, 0x6f, 0xb0, 0xb1, 0xb2, 0xb3, 0x40, 0x5e, 0x4d]) for (const supplied of [false, true]) {
       const code = [0x10, opcode], bytes = new Uint8Array(65536); bytes.set(code, 0x200);
@@ -204,13 +205,13 @@ test("Z80 indexed chapter edits control both prefix pages, addressing, and suppl
     .replace("page DDCB = $CB", "page DDCB = $ED")
     .replace("page FDCB = $CB", "page FDCB = $ED")
     .replaceAll("opcode = read", "opcode = fetch")
-    .replaceAll("add(base, signExtend(displacement, 16))", "subtract(base, signExtend(displacement, 16))"));
+    .replace("add(base, signExtend(offset, 16))", "subtract(base, signExtend(offset, 16))"));
   const result = spawnSync(process.execPath, ["--input-type=module", "-e", `
     import assert from "node:assert/strict";
     import { CpuZ80 } from ${url("src/components/cpus/generated/z80-cpu.ts")};
     const flags = { s: false, z: false, y: false, h: false, x: false, pv: false, n: false, c: false };
     const bank = { a: 0, b: 0, c: 0, d: 0, e: 0, h: 0, l: 0, flags };
-    const initial = { ...bank, alternate: bank, ix: 0xffff, iy: 0xffff, pc: 0x200, sp: 0x600,
+    const initial = { ...bank, alternate: bank, ix: 0xffff, iy: 0xffff, pc: 0x200, sp: 0x600, wz: 0,
       i: 0, r: 0x80, iff1: true, iff2: true, im: 0, interruptDeferred: false, nmiDeferred: false, halted: false };
     for (const prefix of [0x10, 0xfd]) for (const bits of [false, true]) for (const supplied of [false, true]) {
       const code = bits ? [prefix, 0xed, 0xff, 0x06] : [prefix, 0x36, 0xff, 0x42];
@@ -245,7 +246,7 @@ test("Z80 reset, refresh, retirement destinations, and RETI callback timing come
     import { CpuZ80 } from ${url("src/components/cpus/generated/z80-cpu.ts")};
     const bank = { a: 1, b: 2, c: 3, d: 4, e: 5, h: 6, l: 7,
       flags: { s: false, z: false, y: false, h: false, x: false, pv: false, n: false, c: false } };
-    const initial = { ...bank, alternate: structuredClone(bank), ix: 0x800, iy: 0x900, pc: 0x200, sp: 0x600,
+    const initial = { ...bank, alternate: structuredClone(bank), ix: 0x800, iy: 0x900, pc: 0x200, sp: 0x600, wz: 0,
       i: 0x80, r: 0xfe, iff1: true, iff2: true, im: 0, interruptDeferred: false, nmiDeferred: false, halted: false };
     for (const code of [[0], [0xcb, 0], [0xed, 0x4d], [0xdd, 0xcb, 0, 6], [0xfb]]) for (const supplied of [false, true]) {
       const bytes = new Uint8Array(65536); bytes.set(code, 0x200); bytes[0x600] = 0x34; bytes[0x601] = 0x12;

@@ -21,7 +21,7 @@ for (const form of wordPairForms) {
       const before = withPair(initialState({ h: Math.floor(left / 256), l: left % 256, flags, pc: 0xffff }), form, right);
       const hl = before.h * 256 + before.l;
       const total = hl + right, result = total % 65536;
-      checkBaseStep(ram, before, [form.add], { h: Math.floor(result / 256), l: result % 256,
+      checkBaseStep(ram, before, [form.add], { wz: (hl + 1) % 65536, h: Math.floor(result / 256), l: result % 256,
         flags: { ...flags, ...xy(result >>> 8), h: hl % 4096 + right % 4096 >= 4096, n: false, c: total >= 65536 } });
     };
     const boundaries = [0, 1, 0x0fff, 0x1000, 0x7fff, 0x8000, 0xffff];
@@ -53,7 +53,7 @@ for (const form of edWords) {
       const lowTotal = subtract ? hl % 4096 - right % 4096 - carry : hl % 4096 + right % 4096 + carry;
       const result = (total + 65536) % 65536;
       checkPrefixedStep(ram, before, [0xed, subtract ? form.sbc : form.adc], {
-        h: Math.floor(result / 256), l: result % 256,
+        wz: (hl + 1) % 65536, h: Math.floor(result / 256), l: result % 256,
         flags: { ...xy(result >>> 8), s: result >= 32768, z: result === 0, h: lowTotal < 0 || lowTotal >= 4096,
           pv: signedTotal < -32768 || signedTotal > 32767, n: subtract, c: total < 0 || total >= 65536 },
       });
@@ -71,9 +71,9 @@ for (const form of edWords) {
       ram.write(target, 0x34); ram.write((target + 1) % 65536, 0x12);
       const low = initialByte(target), high = initialByte((target + 1) % 65536);
       const loaded = withPair(before, form, high * 256 + low);
-      checkPrefixedStep(ram, before, bytes, { ...loaded, pc: 0x2004, r: refreshTwice(before.r) },
+      checkPrefixedStep(ram, before, bytes, { ...loaded, wz: (target + 1) % 65536, pc: 0x2004, r: refreshTwice(before.r) },
         [readAccess(target, low), readAccess((target + 1) % 65536, high)]);
-      checkPrefixedStep(ram, before, [0xed, form.store, ...addressBytes], {},
+      checkPrefixedStep(ram, before, [0xed, form.store, ...addressBytes], { wz: (target + 1) % 65536 },
         [writeAccess(target, 0x7e), writeAccess((target + 1) % 65536, 0x9a)]);
     }
   });

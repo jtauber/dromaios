@@ -31,7 +31,7 @@ for (const cpu of ["8080", "z80"] as const) {
               events.push(`read ${String(key)}`); return Reflect.get(target, key, receiver);
             },
             set(target, key, value) {
-              assert.ok(operation === "copy" ? key === "sp" : operation !== "store" && fields.some(field => field === key));
+              assert.ok(key === "wz" || (operation === "copy" ? key === "sp" : operation !== "store" && fields.some(field => field === key)));
               events.push(`write ${String(key)}`); return Reflect.set(target, key, value);
             },
           });
@@ -61,6 +61,10 @@ for (const cpu of ["8080", "z80"] as const) {
           const fullEvents = operation === "copy" ? [...registerReads, ...registerWrites]
             : operation === "store" ? ["fetch", "fetch", ...registerReads, "write memory", "write memory"]
             : ["fetch", "fetch", ...(operation === "load" ? ["read memory", "read memory"] : []), ...registerWrites];
+          if (cpu === "z80" && (operation === "load" || operation === "store")) {
+            fullEvents.push("write wz");
+            if (failAt < 0) expected.wz = (address + 1) % 65536;
+          }
           let eventEnd = fullEvents.length, access = 0;
           if (failAt >= 0) eventEnd = fullEvents.findIndex(event => ["fetch", "read memory", "write memory"].includes(event) && access++ === failAt) + 1;
           assert.deepEqual(events, fullEvents.slice(0, eventEnd));

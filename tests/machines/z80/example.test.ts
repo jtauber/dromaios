@@ -10,7 +10,7 @@ function expectedInitialState() {
     a: 0, b: 0, c: 0, d: 0, e: 0, h: 0, l: 0, bc: 0, de: 0, hl: 0,
     flags: { s: false, z: false, y: false, h: false, x: false, pv: false, n: false, c: false },
   });
-  return { ...bank(), alternate: bank(), ix: 0, iy: 0, pc: 0, sp: 0, i: 0, r: 0,
+  return { ...bank(), alternate: bank(), ix: 0, iy: 0, pc: 0, sp: 0, wz: 0, i: 0, r: 0,
     im: 0 as const, interruptDeferred: false, nmiDeferred: false, iff1: false, iff2: false, halted: false };
 }
 
@@ -40,7 +40,7 @@ test("Z80 arithmetic executes the specified records, stores five, and halts with
   const before = expectedInitialState();
   const load = { ...before, a: 2, pc: 2, r: 1 };
   const add = { ...before, a: 5, pc: 4, r: 2 };
-  const store = { ...add, pc: 7, r: 3 };
+  const store = { ...add, wz: 0x0581, pc: 7, r: 3 };
   const halt = { ...store, pc: 8, r: 4, halted: true };
   const expected: readonly CpuZ80StepRecord[] = [
     { before, after: load, instruction: { address: 0, bytes: [0x3e, 2] }, outcome: "executed",

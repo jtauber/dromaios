@@ -23,7 +23,7 @@ function initialState(): CpuZ80Snapshot {
     flags: { s: true, z: false, y: false, h: true, x: false, pv: false, n: true, c: false },
     alternate: { a: 0x88, b: 0x99, c: 0xaa, d: 0xbb, e: 0xcc, h: 0xdd, l: 0xee,
       flags: { s: false, z: true, y: false, h: false, x: false, pv: true, n: false, c: true } },
-    ix: 0x1234, iy: 0x5678, pc: 0x200, sp: 0x9000, i: 0x42, r: 0xfe, im: 2, interruptDeferred: false, nmiDeferred: false, iff1: true, iff2: false, halted: false });
+    ix: 0x1234, iy: 0x5678, pc: 0x200, sp: 0x9000, wz: 0, i: 0x42, r: 0xfe, im: 2, interruptDeferred: false, nmiDeferred: false, iff1: true, iff2: false, halted: false });
 }
 function checkMemory(ram: Ram, finished = false, input: readonly number[] = amounts): void {
   const expected = new Uint8Array(65536);
@@ -53,7 +53,7 @@ function expectedRecords(): CpuZ80StepRecord[] {
     records.push({ before, after: state, outcome: state.halted ? "halted" : "executed", instruction: { address: before.pc, bytes },
       accesses: [...bytes.map((value, i) => read(before.pc + i, value)), ...data] });
   };
-  append([0xcd, 0x20, 2], { pc: 0x220, sp: 0x8ffe }, [write(0x8fff, 2), write(0x8ffe, 3)]);
+  append([0xcd, 0x20, 2], { pc: 0x220, wz: 0x220, sp: 0x8ffe }, [write(0x8fff, 2), write(0x8ffe, 3)]);
   const caller = initialState();
   append([0x08], { a: caller.alternate.a, flags: caller.alternate.flags,
     alternate: { ...caller.alternate, a: caller.a, flags: caller.flags } });
@@ -71,25 +71,25 @@ function expectedRecords(): CpuZ80StepRecord[] {
     { input: 0x72, binary: 0x73, adjusted: 0x73, hundreds: 2, binaryFlags: flags({ y: true }), decimalFlags: flags({ y: true }) },
   ];
   for (const [i, row] of rows.entries()) {
-    append([0xef], { pc: 0x28, sp: 0x8ffc }, [write(0x8ffd, 2), write(0x8ffc, 0x2e)]);
+    append([0xef], { pc: 0x28, wz: 0x28, sp: 0x8ffc }, [write(0x8ffd, 2), write(0x8ffc, 0x2e)]);
     append([0x86], { a: row.binary, flags: row.binaryFlags }, [read(0x100 + i * 2, row.input)]);
     append([0x27], { a: row.adjusted, flags: row.decimalFlags });
     if (row.decimalFlags.c) {
       append([0xd0]);
       append([0x1c], { e: row.hundreds, flags: flags({ c: true }) });
-      append([0xc9], { pc: 0x22e, sp: 0x8ffe }, [read(0x8ffc, 0x2e), read(0x8ffd, 2)]);
-    } else append([0xd0], { pc: 0x22e, sp: 0x8ffe }, [read(0x8ffc, 0x2e), read(0x8ffd, 2)]);
+      append([0xc9], { pc: 0x22e, wz: 0x22e, sp: 0x8ffe }, [read(0x8ffc, 0x2e), read(0x8ffd, 2)]);
+    } else append([0xd0], { pc: 0x22e, wz: 0x22e, sp: 0x8ffe }, [read(0x8ffc, 0x2e), read(0x8ffd, 2)]);
     append([0x15], { d: 3 - i, flags: flags({ n: true, z: i === 3, c: row.decimalFlags.c }) });
-    append([0x09], { l: (i + 1) * 2, flags: flags({ z: i === 3 }) });
-    append([0xc2, 0x2d, 2], { pc: i === 3 ? 0x233 : 0x22d });
+    append([0x09], { wz: 0x101 + i * 2, l: (i + 1) * 2, flags: flags({ z: i === 3 }) });
+    append([0xc2, 0x2d, 2], { wz: 0x22d, pc: i === 3 ? 0x233 : 0x22d });
   }
-  append([0x32, 0, 4], {}, [write(0x400, 0x73)]);
+  append([0x32, 0, 4], { wz: 0x7301 }, [write(0x400, 0x73)]);
   append([0x7b], { a: 2 });
-  append([0x32, 1, 4], {}, [write(0x401, 2)]);
+  append([0x32, 1, 4], { wz: 0x0202 }, [write(0x401, 2)]);
   append([0xd9], { b: caller.b, c: caller.c, d: caller.d, e: caller.e, h: caller.h, l: caller.l,
     alternate: { ...state.alternate, b: 0, c: 2, d: 0, e: 2, h: 1, l: 8 } });
   append([0x08], { a: caller.a, flags: caller.flags, alternate: { ...state.alternate, a: 2, flags: flags({ z: true }) } });
-  append([0xc9], { pc: 0x203, sp: 0x9000 }, [read(0x8ffe, 3), read(0x8fff, 2)]);
+  append([0xc9], { pc: 0x203, wz: 0x203, sp: 0x9000 }, [read(0x8ffe, 3), read(0x8fff, 2)]);
   append([0x76], { halted: true });
   return records;
 }
@@ -150,7 +150,7 @@ test("Z80 decimal total observes edited inputs, bounds loops, resets without cle
   assert.equal(runCpu(changed.cpu, { maxSteps: 50 }).stopReason, "halted");
   checkMemory(changed.ram, true, [0, 0x67, 0x89, 0x72]);
   const before = changed.cpu.snapshot();
-  const after = views({ ...before, pc: 0, i: 0, r: 0, interruptDeferred: false, nmiDeferred: false, iff1: false, iff2: false, im: 0, halted: false });
+  const after = views({ ...before, pc: 0, wz: 0, i: 0, r: 0, interruptDeferred: false, nmiDeferred: false, iff1: false, iff2: false, im: 0, halted: false });
   assert.deepEqual(changed.cpu.reset(), { before, after, accesses: [] });
   checkMemory(changed.ram, true, [0, 0x67, 0x89, 0x72]);
   const fresh = createZ80DecimalTotalExample();

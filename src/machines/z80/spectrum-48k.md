@@ -52,7 +52,7 @@ cpu z80 {
         A = 00  B = 00  C = 00  D = 00  E = 00  H = 00  L = 00
         flags { S = 0  Z = 0  Y = 0  H = 0  X = 0  PV = 0  N = 0  C = 0 }
     }
-    IX = 0000  IY = 0000  PC = 0000  SP = 0000
+    IX = 0000  IY = 0000  PC = 0000  SP = 0000  WZ = 0000
     I = 00  R = 00  IM = 0
     interruptDeferred = false  nmiDeferred = false
     iff1 = false  iff2 = false  halted = false
@@ -526,8 +526,9 @@ Only timed taps travel with a checkpoint.
 Pause at the copyright line and save a named checkpoint. Run the example,
 then pause and restore. The clock, RAM, CPU, ULA and any unfinished taps
 return together. A checkpoint records the ROM identity, so keep the same
-image loaded. Older checkpoints that lack X and Y restore both flags
-as zero in both banks. **Reset CPU** retains memory and elapsed time. **Fresh
+image loaded. The Z80 panel shows the shared [WZ address latch](../../components/cpus/specifications/z80.md#the-wz-address-latch)
+in either bank. Older checkpoints supply zero for a missing WZ and for
+missing X and Y flags in both banks. **Reset CPU** retains memory and elapsed time. **Fresh
 power-on** starts again with zeroed RAM and the installed ROM.
 
 **Step** advances one instruction, interrupt entry or halted refresh period.

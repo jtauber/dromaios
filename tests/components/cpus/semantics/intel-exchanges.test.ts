@@ -21,7 +21,7 @@ for (const cpu of ["8080", "z80"] as const) {
               events.push(`read ${String(key)}`); return Reflect.get(target, key, receiver);
             },
             set(target, key, value) {
-              assert.ok(fields.some(field => field === key), "Only the exchanged register may be written");
+              assert.ok(key === "wz" || fields.some(field => field === key));
               events.push(`write ${String(key)}`); return Reflect.set(target, key, value);
             },
           });
@@ -45,7 +45,8 @@ for (const cpu of ["8080", "z80"] as const) {
           const count = failAt < 0 ? 4 : failAt + 1;
           assert.deepEqual(events, [...fields.map(field => `read ${field}`), "read sp",
             ...accesses.slice(0, count).map(({ kind }) => `${kind} memory`),
-            ...(failAt < 0 ? fields.map(field => `write ${field}`) : [])]);
+            ...(failAt < 0 ? fields.map(field => `write ${field}`) : []), ...(cpu === "z80" && failAt < 0 ? ["write wz"] : [])]);
+          if (cpu === "z80" && failAt < 0) expected.wz = loaded;
           if (failAt < 0) Object.assign(expected, wordChanges(fields, loaded));
           assert.deepEqual(state, expected);
           assert.equal(memory.get(sp), failAt < 0 ? original % 256 : loaded % 256);

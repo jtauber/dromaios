@@ -17,7 +17,7 @@ export function createZ80Registers(panel: HTMLElement) {
   for (const name of ["pc", "sp"] as const) registers.field(name.toUpperCase(), cpu => cpu[name], 4);
   registers.field("A", cpu => selected(cpu).a, 2);
   for (const name of ["bc", "de", "hl"] as const) registers.field(name.toUpperCase(), cpu => selected(cpu)[name], 4);
-  for (const name of ["ix", "iy"] as const) registers.field(name.toUpperCase(), cpu => cpu[name], 4);
+  for (const name of ["ix", "iy", "wz"] as const) registers.field(name.toUpperCase(), cpu => cpu[name], 4);
   registers.field("IM", cpu => cpu.im, 1);
   for (const name of ["i", "r"] as const) registers.field(name.toUpperCase(), cpu => cpu[name], 2);
   for (const name of ["s", "z", "y", "h", "x", "pv", "n", "c"] as const) {

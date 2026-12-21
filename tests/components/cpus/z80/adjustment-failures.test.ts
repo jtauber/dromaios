@@ -72,6 +72,7 @@ test("Z80 byte adjustments retain exact completed effects at every ordinary and 
       const fetched = success ? bytes.length : Math.min(failAt, bytes.length);
       const refresh = external ? (encoding === 2 && failAt !== 0 ? 2 : 1) : decoded ? encoding : 0;
       assert.deepEqual(cpu.snapshot(), snapshot({ ...state,
+        wz: (target === "ix" || target === "iy") && fetched === bytes.length ? address : state.wz,
         pc: external || !decoded ? state.pc : (state.pc + fetched) % 65536,
         r: 0x80 + (127 + refresh) % 128, halted: false, iff1: !external, iff2: !external,
         interruptDeferred: !external && !success, nmiDeferred: !success,
@@ -96,7 +97,7 @@ test("Z80 generated indexed adjustments cover every signed displacement at wrapp
       const original = (displacement * 37 + 11) % 256, result = expected(original, delta, carry);
       const state = initialState({ [index]: pointer, flags: { ...flagPattern(displacement % 32), c: carry } });
       ram.write(address, original);
-      checkPrefixedStep(ram, state, [prefix, opcodes[6], displacement], { flags: result.flags }, [readAccess(address, original), writeAccess(address, result.value)]);
+      checkPrefixedStep(ram, state, [prefix, opcodes[6], displacement], { wz: address, flags: result.flags }, [readAccess(address, original), writeAccess(address, result.value)]);
     }
   }
 });

@@ -13,7 +13,7 @@ export function initialState(overrides: Partial<CpuZ80State> = {}): CpuZ80State 
       a: 0x88, b: 0x99, c: 0xaa, d: 0xbb, e: 0xcc, h: 0xdd, l: 0xee,
       flags: { s: false, z: true, y: false, h: false, x: false, pv: true, n: false, c: true },
     },
-    ix: 0x1234, iy: 0x5678, pc: 0x2000, sp: 0xabcd, i: 0x42, r: 0xfe,
+    ix: 0x1234, iy: 0x5678, pc: 0x2000, sp: 0xabcd, wz: 0, i: 0x42, r: 0xfe,
     interruptDeferred: false, nmiDeferred: false, iff1: true, iff2: false, im: 2, halted: false,
     ...overrides,
   };

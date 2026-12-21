@@ -449,7 +449,7 @@ for (const im of [0, 1, 2] as const) {
       0x67, 0x69, 0x6b, 0x6c, handler + 1, handler + 3, handler + 5, handler + 6, handler + 7, 0x2002, 0x2004, 0x2005]);
     assert.deepEqual(full.device, { acknowledged: interruptBytes.length, returns: 1,
       outputs: [{ port: 0x5510, value: 0x55 }, { port: 0x9910, value: 0x99 }] });
-    assert.deepEqual(full.cpu.snapshot(), { ...initial, a: 0x2a, pc: 0x2005, r: 0x91, halted: true, iff1: true, iff2: true });
+    assert.deepEqual(full.cpu.snapshot(), { ...initial, a: 0x2a, pc: 0x2005, wz: 0x2002, r: 0x91, halted: true, iff1: true, iff2: true });
     const image = Array.from({ length: 65536 }, (_, address) => full.ram.read(address));
     for (let boundary = 0; boundary <= records.length; boundary++) {
       const prefix = machine();

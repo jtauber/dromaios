@@ -33,7 +33,7 @@ for (const [name, instructions] of [["8080", intel], ["Z80", zilog]] as const) {
               return contents;
             },
             set(target, key, contents) {
-              assert.equal(operation, "load"); assert.equal(key, "a"); events.push("write a");
+              assert.ok(key === "wz" || (operation === "load" && key === "a")); events.push(`write ${String(key)}`);
               return Reflect.set(target, key, contents);
             },
           });
@@ -54,11 +54,14 @@ for (const [name, instructions] of [["8080", intel], ["Z80", zilog]] as const) {
           });
           if (failAt < 0) run(); else assert.throws(run, error => error === failure);
           const fullEvents = [...(pair === null ? ["fetch", "fetch"] : pair.map(field => `read ${field}`)),
-            ...(operation === "store" ? ["read a", "write memory"] : ["read memory", "write a"])];
+            ...(operation === "store" ? ["read a", "write memory"] : ["read memory", "write a"]),
+            ...(name === "Z80" ? ["write wz"] : [])];
           let access = 0;
           const end = failAt < 0 ? fullEvents.length : fullEvents.findIndex(event => ["fetch", "read memory", "write memory"].includes(event) && access++ === failAt) + 1;
           assert.deepEqual(events, fullEvents.slice(0, end));
           if (failAt < 0 && operation === "load") expected.a = byte;
+          if (name === "Z80" && failAt < 0) expected.wz = operation === "store"
+            ? (byte ^ 0xff) * 256 + (address + 1) % 256 : (address + 1) % 65536;
           assert.deepEqual(state, expected);
           assert.deepEqual(written, failAt < 0 && operation === "store" ? [{ address, value: byte ^ 0xff }] : []);
           assert.equal(attempts, failAt < 0 ? accesses : failAt + 1);

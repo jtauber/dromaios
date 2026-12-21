@@ -35,6 +35,7 @@ for (const name of ["8080", "z80"] as const) {
       assert.deepEqual(events, [
         ...(form.source ?? []).map(field => `read ${field}`), ...form.destination.map(field => `read ${field}`),
         ...(withCarry ? ["read flag c"] : []), ...form.destination.map(field => `write ${field}`), ...updated.map(flag => `write flag ${flag}`),
+        ...(name === "z80" && form.source ? ["write wz"] : []),
       ]);
       assert.deepEqual(state, expected, `${name} ${form.bytes.join(",")}, left=${left}, right=${right}, flags=${bits}`);
     }

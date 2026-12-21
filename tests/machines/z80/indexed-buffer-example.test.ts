@@ -25,7 +25,7 @@ function initialState(): CpuZ80Snapshot {
     flags: { s: true, z: false, y: false, h: true, x: false, pv: false, n: true, c: false },
     alternate: { a: 0x88, b: 0x99, c: 0xaa, d: 0xbb, e: 0xcc, h: 0xdd, l: 0xee,
       flags: { s: false, z: true, y: false, h: false, x: false, pv: true, n: false, c: true } },
-    ix: 0x1234, iy: 0x5678, pc: 0x200, sp: 0x9000, i: 0x42, r: 0xfe, im: 2, interruptDeferred: false, nmiDeferred: false, iff1: true, iff2: false, halted: false });
+    ix: 0x1234, iy: 0x5678, pc: 0x200, sp: 0x9000, wz: 0, i: 0x42, r: 0xfe, im: 2, interruptDeferred: false, nmiDeferred: false, iff1: true, iff2: false, halted: false });
 }
 function memoryImage(finished = false, target = 0x13): Uint8Array {
   const bytes = new Uint8Array(65536);
@@ -60,22 +60,22 @@ function expectedRecords(): CpuZ80StepRecord[] {
   append([0x11, 0, 4], { d: 4, e: 0 });
   append([0x01, 4, 0], { b: 0, c: 4 });
   input.forEach((value, i) => append([0xed, 0xb0], { h: Math.floor((0xff + i) / 256), l: (0xff + i) % 256,
-    e: i + 1, c: 3 - i, pc: i === 3 ? 0x20b : 0x209, flags: flags({ s: true, pv: i !== 3, x: i === 3 }) }, [read(0xfe + i, value), write(0x400 + i, value)]));
+    e: i + 1, c: 3 - i, wz: 0x20a, pc: i === 3 ? 0x20b : 0x209, flags: flags({ s: true, pv: i !== 3, x: i === 3 }) }, [read(0xfe + i, value), write(0x400 + i, value)]));
   append([0xdd, 0x21, 1, 4], { ix: 0x401 });
   append([0xfd, 0x21, 4, 4], { iy: 0x404 });
-  append([0xdd, 0x7e, 0xff], { a: 0x12 }, [read(0x400, 0x12)]);
-  append([0xfd, 0x77, 0xff], {}, [write(0x403, 0x12)]);
-  append([0xdd, 0xcb, 0xff, 0x0e], { flags: flags({ pv: true, x: true }) }, [read(0x400, 0x12), write(0x400, 9)]);
-  append([0xfd, 0xcb, 0xff, 0xc6], {}, [read(0x403, 0x12), write(0x403, 0x13)]);
+  append([0xdd, 0x7e, 0xff], { wz: 0x400, a: 0x12 }, [read(0x400, 0x12)]);
+  append([0xfd, 0x77, 0xff], { wz: 0x403 }, [write(0x403, 0x12)]);
+  append([0xdd, 0xcb, 0xff, 0x0e], { wz: 0x400, flags: flags({ pv: true, x: true }) }, [read(0x400, 0x12), write(0x400, 9)]);
+  append([0xfd, 0xcb, 0xff, 0xc6], { wz: 0x403 }, [read(0x403, 0x12), write(0x403, 0x13)]);
   append([0x3e, 0x13], { a: 0x13 });
   append([0x21, 0, 4], { h: 4, l: 0 });
   append([0x01, 4, 0], { b: 0, c: 4 });
   const comparisons = [flags({ h: true, pv: true, n: true }), flags({ s: true, h: true, pv: true, n: true }),
     flags({ s: true, h: true, pv: true, n: true }), flags({ z: true, n: true })];
-  output.forEach((value, i) => append([0xed, 0xb1], { l: i + 1, c: 3 - i, flags: comparisons[i]!, pc: i === 3 ? 0x22b : 0x229 }, [read(0x400 + i, value)]));
-  append([0xc2, 0x40, 2]);
-  append([0xed, 0x63, 0, 5], {}, [write(0x500, 4), write(0x501, 4)]);
-  append([0xfd, 0xcb, 0, 0xc6], {}, [read(0x404, 0x80), write(0x404, 0x81)]);
+  output.forEach((value, i) => append([0xed, 0xb1], { l: i + 1, c: 3 - i, flags: comparisons[i]!, wz: i === 3 ? 0x22b : 0x22a, pc: i === 3 ? 0x22b : 0x229 }, [read(0x400 + i, value)]));
+  append([0xc2, 0x40, 2], { wz: 0x240 });
+  append([0xed, 0x63, 0, 5], { wz: 0x501 }, [write(0x500, 4), write(0x501, 4)]);
+  append([0xfd, 0xcb, 0, 0xc6], { wz: 0x404 }, [read(0x404, 0x80), write(0x404, 0x81)]);
   append([0x76], { halted: true });
   return records;
 }
@@ -134,7 +134,7 @@ test("Z80 indexed buffer reset preserves changed RAM and data; fresh factories r
   const { cpu, ram } = createZ80IndexedBufferExample();
   runCpu(cpu, { maxSteps: 24 });
   const before = cpu.snapshot();
-  assert.deepEqual(cpu.reset(), { before, after: { ...before, pc: 0, i: 0, r: 0, interruptDeferred: false, nmiDeferred: false, iff1: false, iff2: false, im: 0, halted: false }, accesses: [] });
+  assert.deepEqual(cpu.reset(), { before, after: { ...before, pc: 0, wz: 0, i: 0, r: 0, interruptDeferred: false, nmiDeferred: false, iff1: false, iff2: false, im: 0, halted: false }, accesses: [] });
   checkMemory(ram, true);
   const fresh = createZ80IndexedBufferExample();
   assert.notEqual(fresh.cpu, cpu); assert.notEqual(fresh.ram, ram);

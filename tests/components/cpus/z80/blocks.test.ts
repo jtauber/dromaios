@@ -38,6 +38,7 @@ for (const { name, opcode, delta, compare, repeat } of blockForms) {
         ram.write(hl, value);
         checkPrefixedStep(ram, before, [0xed, opcode], { b: Math.floor(remaining / 256), c: remaining % 256,
           h: Math.floor(next / 256), l: next % 256, ...(compare ? {} : { d: Math.floor(next / 256), e: next % 256 }), flags,
+          wz: again ? before.pc + 1 : compare ? (before.wz + delta + 65536) % 65536 : before.wz,
           pc: again ? before.pc : before.pc + 2 },
         [readAccess(hl, value), ...(compare ? [] : [writeAccess(hl, value)])]);
       }
@@ -51,7 +52,7 @@ test("Z80 block comparisons set S/Z/H from every byte pair, PV from BC, and pres
     const before = initialState({ a, b: 0, c: 2, flags: flagPattern(value % 64) });
     ram.write(0x6677, value);
     const result = (a - value + 256) % 256;
-    checkPrefixedStep(ram, before, [0xed, 0xa1], { c: 1, l: 0x78,
+    checkPrefixedStep(ram, before, [0xed, 0xa1], { wz: 1, c: 1, l: 0x78,
       flags: { ...blockBits(result - Number(a % 16 < value % 16)), s: result >= 128, z: result === 0, h: a % 16 < value % 16, pv: true, n: true, c: before.flags.c } }, [readAccess(0x6677, value)]);
   }
 });

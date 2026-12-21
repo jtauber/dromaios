@@ -64,6 +64,10 @@ export function createSpectrumSession(firmware: RomImage | null, saved?: Spectru
       } };
     }
   }
+  if (state && !Object.hasOwn(state.cpu, "wz")) {
+    // Older checkpoints cannot reconstruct the last internal address.
+    state = { ...state, cpu: { ...state.cpu, wz: 0 } };
+  }
   if (state && saved?.cassette === undefined) {
     // Older checkpoints predate the external EAR input.
     state = { ...state, ula: Object.assign({ playing: false, signal: false }, state.ula) };

@@ -31,7 +31,7 @@ test("Z80 generated ALU bodies capture source, optional C, then A and apply flag
         }
         return Reflect.get(target, key, receiver);
       },
-      set(target, key, value) { assert.equal(key, "a"); events.push("write a"); return Reflect.set(target, key, value); },
+      set(target, key, value) { assert.ok(key === "a" || key === "wz"); events.push(`write ${String(key)}`); return Reflect.set(target, key, value); },
     });
     const context = {
       fetchByte() { assert.equal(source, "Immediate"); events.push("fetch"); return 0xff; },
@@ -42,9 +42,9 @@ test("Z80 generated ALU bodies capture source, optional C, then A and apply flag
     };
     if (source === "Memory") instructions[`${operation}Memory`](observed, 0xffff, context);
     else instructions[`${operation}${source}`](observed, context);
-    assert.deepEqual({ ...state, flags }, { ...before, ...expectedAlu(aluForms[index]!.name, 0x10, 0xff, incoming) });
+    assert.deepEqual({ ...state, flags }, { ...before, wz: source === "Memory" ? 0xffff : before.wz, ...expectedAlu(aluForms[index]!.name, 0x10, 0xff, incoming) });
     assert.deepEqual(events, [
-      ...(source === "M" ? ["read h", "read l", "memory"] : source === "Memory" ? ["memory"]
+      ...(source === "M" ? ["read h", "read l", "memory"] : source === "Memory" ? ["write wz", "memory"]
         : source === "Immediate" ? ["fetch"] : [`read ${source.toLowerCase()}`]),
       ...(carries ? ["read carry"] : []), "read a", "flag s", "flag z", "flag h", "flag pv", "flag n", "flag c", "flag y", "flag x",
       ...(operation === "cp" ? [] : ["write a"]),
@@ -74,8 +74,9 @@ test("Z80 generated ALU bodies use state changed by successful reads and stop be
       : instructions[`${operation}${source}`](observed, context);
     if (fail) assert.throws(run, error => error === failure);
     else run();
-    if (fail) assert.deepEqual(events, ["operand"]);
-    assert.deepEqual(state, fail ? before : { ...before, ...expectedAlu(aluForms[index]!.name, 0x80, 0x81, true) });
+    const latched = source === "Memory" ? { ...before, wz: 0xffff } : before;
+    if (fail) assert.deepEqual(events, source === "Memory" ? ["write wz", "operand"] : ["operand"]);
+    assert.deepEqual(state, fail ? latched : { ...latched, ...expectedAlu(aluForms[index]!.name, 0x80, 0x81, true) });
     assert.deepEqual(oldFlags, before.flags);
   }
 });

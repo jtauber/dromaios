@@ -17,7 +17,7 @@ cpu z80 {
     A=11 B=22 C=33 D=44 E=55 H=66 L=77
     flags { S=1 Z=0 Y=1 H=1 X=0 PV=0 N=1 C=0 }
   }
-  IX=1234 IY=5678 PC=0000 SP=9ABC I=DE R=FF IM=2
+  IX=1234 IY=5678 PC=0000 SP=9ABC WZ=FC00 I=DE R=FF IM=2
   iff1=true iff2=false interruptDeferred=false nmiDeferred=false halted=false
 }`,
   "8080": `ram 10000
@@ -97,7 +97,7 @@ test("Z80 parsing preserves both banks, index registers, refresh state, and sepa
     flags: { s: false, z: false, y: false, h: false, x: true, pv: false, n: false, c: false },
     alternate: { a: 0x11, b: 0x22, c: 0x33, d: 0x44, e: 0x55, h: 0x66, l: 0x77,
       flags: { s: true, z: false, y: true, h: true, x: false, pv: false, n: true, c: false } },
-    ix: 0x1234, iy: 0x5678, pc: 0, sp: 0x9abc, i: 0xde, r: 0xff, im: 2,
+    ix: 0x1234, iy: 0x5678, pc: 0, sp: 0x9abc, wz: 0xfc00, i: 0xde, r: 0xff, im: 2,
     interruptDeferred: false, nmiDeferred: false, iff1: true, iff2: false, halted: false,
   });
   machine.initialState.alternate.a = 0;
