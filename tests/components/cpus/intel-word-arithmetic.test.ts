@@ -28,7 +28,8 @@ for (const name of ["8080", "z80"] as const) {
           if (!external) form.bytes.forEach((value, index) => ram.write((state.pc + index) % 65536, value));
           const cpu = z80 ? new CpuZ80(ram, state) : new Cpu8080(ram, state), before = cpu.snapshot();
           const changes = arithmeticChanges(name, form, state);
-          const flags = z80 ? { s: changes.flags.s, z: changes.flags.z, h: changes.flags.h, pv: changes.flags.pv, n: changes.flags.n, c: changes.flags.c }
+          const flags = z80 ? { s: changes.flags.s, z: changes.flags.z, y: changes.flags.y,
+              h: changes.flags.h, x: changes.flags.x, pv: changes.flags.pv, n: changes.flags.n, c: changes.flags.c }
             : { s: changes.flags.s, z: changes.flags.z, ac: changes.flags.ac, p: changes.flags.p, cy: changes.flags.cy };
           const success = failAt < 0, refresh = external ? (form.bytes.length === 2 && failAt !== 0 ? 2 : 1) : success ? form.bytes.length : 0;
           const after = { ...before, ...(success ? { ...changes, flags } : {}),

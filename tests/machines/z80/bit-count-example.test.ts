@@ -10,9 +10,9 @@ function initialState(): CpuZ80Snapshot {
   return {
     a: 0x11, b: 0x22, c: 0x33, d: 0x44, e: 0x55, h: 0x66, l: 0x77,
     bc: 0x2233, de: 0x4455, hl: 0x6677,
-    flags: { s: true, z: true, h: true, pv: true, n: true, c: true },
+    flags: { s: true, z: true, y: false, h: true, x: false, pv: true, n: true, c: true },
     alternate: { a: 0x88, b: 0x99, c: 0xaa, d: 0xbb, e: 0xcc, h: 0xdd, l: 0xee,
-      bc: 0x99aa, de: 0xbbcc, hl: 0xddee, flags: { s: false, z: true, h: false, pv: true, n: false, c: true } },
+      bc: 0x99aa, de: 0xbbcc, hl: 0xddee, flags: { s: false, z: true, y: false, h: false, x: false, pv: true, n: false, c: true } },
     ix: 0x1234, iy: 0x5678, pc: 0x200, sp: 0xabcd, i: 0x42, r: 0xfe,
     interruptDeferred: false, nmiDeferred: false, iff1: true, iff2: false, im: 2, halted: false,
   };
@@ -35,7 +35,7 @@ function checkMemory(ram: Ram, finished: boolean): void {
 function expectedRecords(): readonly CpuZ80StepRecord[] {
   const records: CpuZ80StepRecord[] = [];
   let state = initialState();
-  const clear: CpuZ80Flags = { s: false, z: false, h: false, pv: false, n: false, c: false };
+  const clear: CpuZ80Flags = { s: false, z: false, y: false, h: false, x: false, pv: false, n: false, c: false };
   const append = (bytes: readonly number[], changes: Partial<CpuZ80Snapshot> = {}, data: readonly CpuZ80MemoryAccess[] = []) => {
     const before = state;
     state = { ...state, pc: state.pc + bytes.length, r: 0x80 + (state.r + (bytes[0] === 0xcb ? 2 : 1)) % 128, ...changes };
@@ -79,11 +79,11 @@ function expectedRecords(): readonly CpuZ80StepRecord[] {
     for (const [bit, result] of row.results.entries()) {
       const carry = row.carries[bit] === "1";
       const parity = result.toString(2).split("1").length % 2 === 1;
-      append([0xcb, 0x3f], { a: result, flags: { ...clear, z: result === 0, pv: parity, c: carry } });
+      append([0xcb, 0x3f], { a: result, flags: { ...clear, x: !!(result & 8), y: !!(result & 32), z: result === 0, pv: parity, c: carry } });
       if (carry) {
         push([0xdc, 0x50, 2], 0x4a, 2, { pc: 0x250 });
         count++;
-        append([0x1c], { e: count, de: state.d * 256 + count, flags: { ...clear, c: true } });
+        append([0x1c], { e: count, de: state.d * 256 + count, flags: { ...clear, x: count === 8, c: true } });
         pop(0xc9, 0x4a, 2, { pc: 0x24a });
       } else append([0xdc, 0x50, 2]);
       append([0x10, 0xf9], { b: 7 - bit, bc: (7 - bit) * 256 + 0x33, pc: bit === 7 ? 0x24c : 0x245 });
@@ -91,7 +91,7 @@ function expectedRecords(): readonly CpuZ80StepRecord[] {
     pop(0xc1, 0x33, 3 - index, { b: 3 - index, bc: (3 - index) * 256 + 0x33 });
     pop(0xc9, 0x2f, 2, { pc: 0x22f });
     append([0x7a], { a: state.d });
-    append([0x83], { a: row.total, flags: clear });
+    append([0x83], { a: row.total, flags: { ...clear, x: !!(row.total & 8) } });
     append([0x57], { d: row.total, de: row.total * 256 + count });
     append([0x2c], { l: 0x81 + index, hl: 0x81 + index, flags: { ...clear, s: true } });
     append([0x10, 0xf6], { b: 2 - index, bc: (2 - index) * 256 + 0x33, pc: index === 2 ? 0x235 : 0x22b });

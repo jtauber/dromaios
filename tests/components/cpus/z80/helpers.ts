@@ -8,10 +8,10 @@ import { ObservedRam } from "../../../helpers/observed-ram.js";
 export function initialState(overrides: Partial<CpuZ80State> = {}): CpuZ80State {
   return {
     a: 0x11, b: 0x22, c: 0x33, d: 0x44, e: 0x55, h: 0x66, l: 0x77,
-    flags: { s: true, z: false, h: true, pv: false, n: true, c: false },
+    flags: { s: true, z: false, y: false, h: true, x: false, pv: false, n: true, c: false },
     alternate: {
       a: 0x88, b: 0x99, c: 0xaa, d: 0xbb, e: 0xcc, h: 0xdd, l: 0xee,
-      flags: { s: false, z: true, h: false, pv: true, n: false, c: true },
+      flags: { s: false, z: true, y: false, h: false, x: false, pv: true, n: false, c: true },
     },
     ix: 0x1234, iy: 0x5678, pc: 0x2000, sp: 0xabcd, i: 0x42, r: 0xfe,
     interruptDeferred: false, nmiDeferred: false, iff1: true, iff2: false, im: 2, halted: false,
@@ -28,8 +28,12 @@ export function snapshot(state: CpuZ80State) {
   return { ...state, ...bankSnapshot(state), alternate: bankSnapshot(state.alternate) };
 }
 
+export function xy(byte: number) {
+  return { y: Boolean(byte & 0x20), x: Boolean(byte & 0x08) };
+}
+
 export function flagPattern(bits: number): CpuZ80Flags {
-  return { s: Boolean(bits & 1), z: Boolean(bits & 2), h: Boolean(bits & 4),
+  return { s: Boolean(bits & 1), z: Boolean(bits & 2), h: Boolean(bits & 4), y: Boolean(bits & 128), x: Boolean(bits & 64),
     pv: Boolean(bits & 8), n: Boolean(bits & 16), c: Boolean(bits & 32) };
 }
 
@@ -65,7 +69,7 @@ export function expectedAlu(name: AluName, a: number, value: number, carry: bool
   if (name === "AND" || name === "XOR" || name === "OR") {
     const result = name === "AND" ? a & value : name === "XOR" ? a ^ value : a | value;
     const setBits = result.toString(2).split("1").length - 1;
-    return { a: result, flags: { s: result >= 128, z: result === 0, h: name === "AND",
+    return { a: result, flags: { ...xy(result), s: result >= 128, z: result === 0, h: name === "AND",
       pv: setBits % 2 === 0, n: false, c: false } };
   }
   // Signed/unsigned arithmetic and decimal low-digit comparisons, independent of the shared ALU helpers.
@@ -76,7 +80,7 @@ export function expectedAlu(name: AluName, a: number, value: number, carry: bool
   const signedTotal = subtract ? signed(a) - signed(value) - input : signed(a) + signed(value) + input;
   const lowTotal = subtract ? a % 16 - value % 16 - input : a % 16 + value % 16 + input;
   const result = (total + 256) % 256;
-  return { a: name === "CP" ? a : result, flags: { s: result >= 128, z: result === 0,
+  return { a: name === "CP" ? a : result, flags: { ...xy(name === "CP" ? value : result), s: result >= 128, z: result === 0,
     h: lowTotal < 0 || lowTotal > 15, pv: signedTotal < -128 || signedTotal > 127,
     n: subtract, c: total < 0 || total > 255 } };
 }
@@ -92,12 +96,12 @@ export const cbRows = [
   ...[0xc0, 0xc8, 0xd0, 0xd8, 0xe0, 0xe8, 0xf0, 0xf8].map((base, bit) => ({ name: "SET", bit, base })),
 ];
 
-export function expectedCb(name: string, bit: number, value: number, flags: CpuZ80Flags) {
+export function expectedCb(name: string, bit: number, value: number, flags: CpuZ80Flags, bitSource = value) {
   // Use character movement to specify bit behavior independently of the core's shifts and masks.
   const digits = value.toString(2).padStart(8, "0").split("");
   if (name === "BIT") {
     const clear = digits[7 - bit] === "0";
-    return { value, flags: { s: bit === 7 && !clear, z: clear, h: true, pv: clear, n: false, c: flags.c } };
+    return { value, flags: { ...xy(bitSource), s: bit === 7 && !clear, z: clear, h: true, pv: clear, n: false, c: flags.c } };
   }
   if (name === "RES" || name === "SET") {
     digits[7 - bit] = name === "SET" ? "1" : "0";
@@ -111,13 +115,13 @@ export function expectedCb(name: string, bit: number, value: number, flags: CpuZ
   if (left) digits.push(incoming);
   else digits.unshift(incoming);
   const result = Number.parseInt(digits.join(""), 2);
-  return { value: result, flags: { s: digits[0] === "1", z: result === 0, h: false,
+  return { value: result, flags: { ...xy(result), s: digits[0] === "1", z: result === 0, h: false,
     pv: digits.filter(digit => digit === "1").length % 2 === 0, n: false, c: outgoing === "1" } };
 }
 
 export function unpackFlags(value: number): CpuZ80Flags {
   // Positions in F are independent of flagPattern's compact test-case numbering.
-  return { s: Math.floor(value / 128) % 2 === 1, z: Math.floor(value / 64) % 2 === 1,
+  return { ...xy(value), s: Math.floor(value / 128) % 2 === 1, z: Math.floor(value / 64) % 2 === 1,
     h: Math.floor(value / 16) % 2 === 1, pv: Math.floor(value / 4) % 2 === 1,
     n: Math.floor(value / 2) % 2 === 1, c: value % 2 === 1 };
 }

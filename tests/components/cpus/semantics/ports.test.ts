@@ -15,7 +15,7 @@ import { cpu8088StateDescription } from "../../../../src/components/cpus/semanti
 import type { Cpu8088State } from "../../../../src/components/cpus/semantics/generated/state/8088.js";
 import type { CpuZ80State } from "../../../../src/components/cpus/semantics/generated/state/z80.js";
 import { initialState as state8088 } from "../8088/helpers.js";
-import { initialState as stateZ80 } from "../z80/helpers.js";
+import { xy, initialState as stateZ80 } from "../z80/helpers.js";
 import { capture, cpuSymbols, flagLiteral, literal, readPort, readSource, value, when, writePort } from "../../../../src/components/cpus/semantics/model.js";
 import type { InstructionDefinition, Statement } from "../../../../src/components/cpus/semantics/model.js";
 import { defineInstruction } from "../../../../src/components/cpus/semantics/validate.js";
@@ -72,7 +72,7 @@ const z80: Case<CpuZ80State>[] = [
       if (output) c.writePort(port, s[register]);
       else {
         const contents = c.readPort(port), carry = s.flags.c;
-        s.flags = { s: contents >= 128, z: contents === 0, h: false, pv: parity(contents), n: false, c: carry };
+        s.flags = { ...xy(contents), s: contents >= 128, z: contents === 0, h: false, pv: parity(contents), n: false, c: carry };
         s[register] = contents;
       }
     },
@@ -88,10 +88,12 @@ for (const [key, delta, output, repeat, opcode] of blocks) z80.push({ key: Strin
   if (output) c.writePort(s.b * 256 + s.c, contents); else c.writeByte(address, contents);
   const next = word(address + delta); s.h = Math.floor(next / 256); s.l = next % 256;
   const sum = contents + (output ? s.l : byte(s.c + delta)), result = s.b, parityCounter = s.b;
-  s.flags = { s: result >= 128, z: result === 0, h: sum >= 256,
+  s.flags = { ...xy(result), s: result >= 128, z: result === 0, h: sum >= 256,
     pv: parity(sum % 8) === parity(parityCounter), n: contents >= 128, c: sum >= 256 };
   if (repeat && s.b !== 0) {
-    s.pc = word(s.pc - 2);
+    const pc = word(s.pc - 2);
+    s.pc = pc;
+    Object.assign(s.flags, xy(pc >>> 8));
     const count = s.b, flags = s.flags;
     let adjusted = count;
     if (flags.c) { adjusted += flags.n ? -1 : 1; flags.h = count % 16 === (flags.n ? 0 : 15); }

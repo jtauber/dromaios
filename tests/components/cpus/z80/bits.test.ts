@@ -4,7 +4,7 @@ import { CpuZ80 } from "../../../../src/components/cpus/generated/z80-cpu.js";
 import type { CpuZ80Flags, CpuZ80MemoryAccess } from "../../../../src/components/cpus/generated/z80-cpu.js";
 import { Ram } from "../../../../src/components/memory/ram.js";
 import { ObservedRam } from "../../../helpers/observed-ram.js";
-import { initialState, snapshot, flagPattern, transferColumns, cbRows, expectedCb, unpackFlags, readAccess, writeAccess, checkPrefixedStep } from "./helpers.js";
+import { xy, initialState, snapshot, flagPattern, transferColumns, cbRows, expectedCb, unpackFlags, readAccess, writeAccess, checkPrefixedStep } from "./helpers.js";
 
 for (const { name, bit, base } of cbRows) {
   test(`Z80 CB ${name} ${bit} covers every operand, byte, and carry input`, () => {
@@ -40,7 +40,7 @@ for (const { name, bit, base } of cbRows) {
   });
 }
 
-test("Z80 CB operations exhaust byte/flag combinations through POP AF, including ignored F bits", () => {
+test("Z80 CB operations exhaust byte/flag combinations through POP AF, including both undocumented F bits", () => {
   const ram = new Ram(0x10000);
   for (const { name, bit, base } of cbRows) {
     for (let f = 0; f < 256; f++) {
@@ -169,7 +169,7 @@ for (const [opcode, left] of [[0x67, false], [0x6f, true]] as const) {
       const nextMemory = Number.parseInt(rotated.slice(1), 16);
       ram.write(address, value);
       checkPrefixedStep(ram, before, [0xed, opcode], { a: nextA, flags: {
-        s: nextA >= 128, z: nextA === 0, h: false,
+        ...xy(nextA), s: nextA >= 128, z: nextA === 0, h: false,
         pv: nextA.toString(2).replaceAll("0", "").length % 2 === 0, n: false, c: flags.c,
       } }, [readAccess(address, value), writeAccess(address, nextMemory)]);
     };

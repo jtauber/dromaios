@@ -136,6 +136,17 @@ test("Sinclair BASIC prints 42 after reloading a browser checkpoint midway throu
     delete legacy.machine.ula.playing;
     delete legacy.machine.ula.signal;
     assert.deepEqual(createSpectrumSession(image, legacy).snapshot(), copyright);
+    const oldFlags = structuredClone(copyright);
+    for (const bank of [legacy.machine.cpu, legacy.machine.cpu.alternate]) {
+      delete bank.flags.x;
+      delete bank.flags.y;
+    }
+    for (const bank of [oldFlags.machine.cpu, oldFlags.machine.cpu.alternate]) {
+      Object.assign(bank.flags, { x: false, y: false });
+    }
+    assert.deepEqual(createSpectrumSession(image, legacy).snapshot(), oldFlags);
+    legacy.machine.cpu.flags.x = true;
+    assert.throws(() => createSpectrumSession(image, legacy), /flags.y/);
     await store.save("Copyright", copyright);
     session.keyboard.send(["p", "6", "*", "7", "Enter"].map(hostKey));
     while (session.machine.clock.ticks < 114 * frame) session.step();

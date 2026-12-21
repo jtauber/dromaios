@@ -1,7 +1,7 @@
 import { instructions as intel } from "../../src/components/cpus/generated/8080.js";
 import { bodiesZ80 as zilog } from "./z80-bodies.js";
 import type { ByteInstructionContext, InstructionTimingContext } from "../../src/components/cpus/instruction-context.js";
-import { initialState, flagPattern } from "../components/cpus/z80/helpers.js";
+import { xy, initialState, flagPattern } from "../components/cpus/z80/helpers.js";
 
 export function wordState(set = false) {
   return { ...initialState(), interruptEnabled: true, flags: { ...flagPattern(set ? 63 : 0), cy: set, ac: set, p: set } };
@@ -129,7 +129,7 @@ export function arithmeticChanges(cpu: "8080" | "z80", form: WordArithmeticForm,
     if (cpu === "8080") flags.cy = total >= 65536;
     else {
       const half = left % 4096 + sign * (right % 4096 + incoming), signedTotal = signed(left) + sign * (signed(right) + incoming);
-      Object.assign(flags, { h: half < 0 || half >= 4096, n: subtracting, c: total < 0 || total >= 65536 });
+      Object.assign(flags, { ...xy(result >>> 8), h: half < 0 || half >= 4096, n: subtracting, c: total < 0 || total >= 65536 });
       if (withCarry) Object.assign(flags, { s: result >= 32768, z: result === 0, pv: signedTotal < -32768 || signedTotal > 32767 });
     }
   }

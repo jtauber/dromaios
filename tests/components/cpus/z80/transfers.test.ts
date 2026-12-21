@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { CpuZ80 } from "../../../../src/components/cpus/generated/z80-cpu.js";
 import type { CpuZ80MemoryAccess } from "../../../../src/components/cpus/generated/z80-cpu.js";
 import { ObservedRam } from "../../../helpers/observed-ram.js";
-import { initialState, snapshot, flagPattern, transferColumns, transferRows, checkBaseStep, wordPairForms, withPair } from "./helpers.js";
+import { xy, initialState, snapshot, flagPattern, transferColumns, transferRows, checkBaseStep, wordPairForms, withPair } from "./helpers.js";
 
 for (const { destination, opcodes } of transferRows) {
   test(`Z80 load-matrix destination ${destination.toUpperCase()} covers every source and byte, including self-transfers and HALT`, () => {
@@ -161,7 +161,7 @@ function addition(a: number, value: number) {
     right = Math.floor(right / 2);
   }
   const signed = (a < 128 ? a : a - 256) + (value < 128 ? value : value - 256);
-  return { a: result, flags: { s: result >= 128, z: result === 0, h: half,
+  return { a: result, flags: { ...xy(result), s: result >= 128, z: result === 0, h: half,
     pv: signed < -128 || signed > 127, n: false, c: carry === 1 } };
 }
 

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import { ObservedRam } from "../../../helpers/observed-ram.js";
-import { initialState, flagPattern, aluForms, expectedAlu, cbRows, expectedCb, indexes, readAccess, writeAccess, checkPrefixedStep } from "./helpers.js";
+import { xy, initialState, flagPattern, aluForms, expectedAlu, cbRows, expectedCb, indexes, readAccess, writeAccess, checkPrefixedStep } from "./helpers.js";
 
 for (const { prefix, index } of indexes) {
   test(`Z80 ${index.toUpperCase()} half loads preserve the other byte, H/L and flags without fetching a displacement`, () => {
@@ -70,7 +70,7 @@ for (const { prefix, index } of indexes) {
         const result = (value + delta + 256) % 256;
         const signed = (value < 128 ? value : value - 256) + delta;
         const flags = {
-          s: result >= 128, z: result === 0, h: value % 16 + delta < 0 || value % 16 + delta > 15,
+          ...xy(result), s: result >= 128, z: result === 0, h: value % 16 + delta < 0 || value % 16 + delta > 15,
           pv: signed < -128 || signed > 127, n: delta < 0, c: carry,
         };
         checkPrefixedStep(ram, high, [prefix, h], { flags, [index]: result * 256 + 0x35 });
@@ -95,7 +95,7 @@ for (const { prefix, index } of indexes) {
         const right = pair === "bc" ? 0x2233 : pair === "de" ? 0x4455 : before[pair];
         const sum = value + right;
         checkPrefixedStep(ram, before, [prefix, opcode], { [index]: sum % 65536,
-          flags: { ...before.flags, h: value % 4096 + right % 4096 >= 4096, n: false, c: sum >= 65536 } });
+          flags: { ...before.flags, ...xy(sum >>> 8), h: value % 4096 + right % 4096 >= 4096, n: false, c: sum >= 65536 } });
       }
       // Data/stack wraps across FFFF; code is elsewhere for these cases.
       const state = { ...before, pc: 0x2000 };
@@ -125,7 +125,7 @@ for (const { prefix, index } of indexes) {
       const target = (displacement < 128 ? displacement : displacement - 256) + 1;
       const address = (target + 65536) % 65536;
       const before = initialState({ [index]: 1, r: value, flags: { ...flagPattern(value % 32), c: carry } });
-      const expected = expectedCb(name, bit, value, before.flags);
+      const expected = expectedCb(name, bit, value, before.flags, address >>> 8);
       ram.write(address, value);
       checkPrefixedStep(ram, before, [prefix, 0xcb, displacement, base + 6], { flags: expected.flags },
         [readAccess(address, value), ...(name === "BIT" ? [] : [writeAccess(address, expected.value)])]);
@@ -135,7 +135,7 @@ for (const { prefix, index } of indexes) {
       const address = (0xfffe + overlap) % 65536;
       const before = initialState({ pc: 0xfffe, [index]: address });
       const value = bytes[overlap]!;
-      const expected = expectedCb(name, bit, value, before.flags);
+      const expected = expectedCb(name, bit, value, before.flags, address >>> 8);
       checkPrefixedStep(ram, before, bytes, { flags: expected.flags },
         [readAccess(address, value), ...(name === "BIT" ? [] : [writeAccess(address, expected.value)])]);
     }

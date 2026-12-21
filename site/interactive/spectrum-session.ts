@@ -40,6 +40,17 @@ export function createSpectrumSession(firmware: RomImage | null, saved?: Spectru
     if (!firmware) throw new Error("Load the Spectrum ROM before restoring a checkpoint.");
   }
   let state = saved?.machine;
+  if (state) {
+    // Older checkpoints packed both undocumented bits as zero in F and F′.
+    const { cpu } = state;
+    const banks = [cpu.flags, cpu.alternate.flags];
+    if (banks.every(flags => !Object.hasOwn(flags, "x") && !Object.hasOwn(flags, "y"))) {
+      state = { ...state, cpu: { ...cpu,
+        flags: Object.assign({ x: false, y: false }, cpu.flags),
+        alternate: { ...cpu.alternate, flags: Object.assign({ x: false, y: false }, cpu.alternate.flags) },
+      } };
+    }
+  }
   if (state && saved?.cassette === undefined) {
     // Older checkpoints predate the external EAR input.
     state = { ...state, ula: Object.assign({ playing: false, signal: false }, state.ula) };

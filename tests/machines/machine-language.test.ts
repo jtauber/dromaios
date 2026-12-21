@@ -12,10 +12,10 @@ const sources = {
   "z80": `ram 10000
 cpu z80 {
   A=00 B=00 C=00 D=00 E=00 H=00 L=00
-  flags { S=0 Z=0 H=0 PV=0 N=0 C=0 }
+  flags { S=0 Z=0 Y=0 H=0 X=1 PV=0 N=0 C=0 }
   alternate {
     A=11 B=22 C=33 D=44 E=55 H=66 L=77
-    flags { S=1 Z=0 H=1 PV=0 N=1 C=0 }
+    flags { S=1 Z=0 Y=1 H=1 X=0 PV=0 N=1 C=0 }
   }
   IX=1234 IY=5678 PC=0000 SP=9ABC I=DE R=FF IM=2
   iff1=true iff2=false interruptDeferred=false nmiDeferred=false halted=false
@@ -94,9 +94,9 @@ test("Z80 parsing preserves both banks, index registers, refresh state, and sepa
   assert.equal(machine.cpu, "z80");
   assert.deepEqual(machine.initialState, {
     a: 0, b: 0, c: 0, d: 0, e: 0, h: 0, l: 0,
-    flags: { s: false, z: false, h: false, pv: false, n: false, c: false },
+    flags: { s: false, z: false, y: false, h: false, x: true, pv: false, n: false, c: false },
     alternate: { a: 0x11, b: 0x22, c: 0x33, d: 0x44, e: 0x55, h: 0x66, l: 0x77,
-      flags: { s: true, z: false, h: true, pv: false, n: true, c: false } },
+      flags: { s: true, z: false, y: true, h: true, x: false, pv: false, n: true, c: false } },
     ix: 0x1234, iy: 0x5678, pc: 0, sp: 0x9abc, i: 0xde, r: 0xff, im: 2,
     interruptDeferred: false, nmiDeferred: false, iff1: true, iff2: false, halted: false,
   });

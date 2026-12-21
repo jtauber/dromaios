@@ -12,11 +12,11 @@ function expectedInitialState(): CpuZ80Snapshot {
   return {
     a: 0x11, b: 0x22, c: 0x33, d: 0x44, e: 0x55, h: 0x66, l: 0x77,
     bc: 0x2233, de: 0x4455, hl: 0x6677,
-    flags: { s: true, z: true, h: true, pv: true, n: true, c: true },
+    flags: { s: true, z: true, y: false, h: true, x: false, pv: true, n: true, c: true },
     alternate: {
       a: 0x88, b: 0x99, c: 0xaa, d: 0xbb, e: 0xcc, h: 0xdd, l: 0xee,
       bc: 0x99aa, de: 0xbbcc, hl: 0xddee,
-      flags: { s: false, z: true, h: false, pv: true, n: false, c: true },
+      flags: { s: false, z: true, y: false, h: false, x: false, pv: true, n: false, c: true },
     },
     ix: 0x1234, iy: 0x5678, pc: 0x0200, sp: 0xabcd, i: 0x42, r: 0xfe,
     interruptDeferred: false, nmiDeferred: false, iff1: true, iff2: false, im: 2, halted: false,
@@ -39,9 +39,10 @@ function expectedRecords(): readonly CpuZ80StepRecord[] {
     { bytes: [0x06, 3], changes: { pc: 0x0202, b: 3, bc: 0x0333, r: 0xff } },
     { bytes: [0x3e, 0], changes: { pc: 0x0204, a: 0, r: 0x80 } },
     { bytes: [0xc6, 5], changes: { pc: 0x0206, a: 5, r: 0x81,
-      flags: { s: false, z: false, h: false, pv: false, n: false, c: false } } },
+      flags: { s: false, z: false, y: false, h: false, x: false, pv: false, n: false, c: false } } },
     { bytes: [0x10, 0xfc], changes: { pc: 0x0204, b: 2, bc: 0x0233, r: 0x82 } },
-    { bytes: [0xc6, 5], changes: { pc: 0x0206, a: 0x0a, r: 0x83 } },
+    { bytes: [0xc6, 5], changes: { pc: 0x0206, a: 0x0a, r: 0x83,
+      flags: { s: false, z: false, y: false, h: false, x: true, pv: false, n: false, c: false } } },
     { bytes: [0x10, 0xfc], changes: { pc: 0x0204, b: 1, bc: 0x0133, r: 0x84 } },
     { bytes: [0xc6, 5], changes: { pc: 0x0206, a: 0x0f, r: 0x85 } },
     { bytes: [0x10, 0xfc], changes: { pc: 0x0208, b: 0, bc: 0x0033, r: 0x86 } },
@@ -97,7 +98,7 @@ test("the Z80 counted loop adds five three times, preserves DJNZ flags, stores f
   assert.deepEqual(write.mock.calls.map(call => call.arguments), [[0x0080, 0x0f]]);
   const final = {
     ...expectedInitialState(), a: 0x0f, b: 0, bc: 0x0033, pc: 0x020c, r: 0x88, halted: true,
-    flags: { s: false, z: false, h: false, pv: false, n: false, c: false },
+    flags: { s: false, z: false, y: false, h: false, x: true, pv: false, n: false, c: false },
   };
   assert.deepEqual(cpu.snapshot(), final);
   const readCount = read.mock.callCount();
@@ -116,7 +117,7 @@ test("the Z80 counted loop resumes before DJNZ, resets to zero while preserving 
   assert.equal(first.stopReason, "step-limit");
   assert.deepEqual(cpu.snapshot(), {
     ...expectedInitialState(), a: 5, b: 3, bc: 0x0333, pc: 0x0206, r: 0x81,
-    flags: { s: false, z: false, h: false, pv: false, n: false, c: false },
+    flags: { s: false, z: false, y: false, h: false, x: false, pv: false, n: false, c: false },
   });
   checkMemory(ram, 0);
   const rest = runCpu(cpu, { maxSteps: 7 });
@@ -149,7 +150,7 @@ test("a zero initial Z80 loop count wraps B and runs 256 iterations under bounde
   assert.equal(first.records.length, 10);
   assert.deepEqual(cpu.snapshot(), {
     ...expectedInitialState(), a: 0x14, b: 0xfc, bc: 0xfc33, pc: 0x0204, r: 0x88,
-    flags: { s: false, z: false, h: true, pv: false, n: false, c: false },
+    flags: { s: false, z: false, y: false, h: true, x: false, pv: false, n: false, c: false },
   });
   checkMemory(ram, 0, 0);
   const write = t.mock.method(ram, "write");
@@ -158,7 +159,7 @@ test("a zero initial Z80 loop count wraps B and runs 256 iterations under bounde
   assert.equal(rest.records.length, 506);
   assert.deepEqual(cpu.snapshot(), {
     ...expectedInitialState(), a: 0, b: 0, bc: 0x0033, pc: 0x020c, r: 0x82, halted: true,
-    flags: { s: false, z: true, h: true, pv: false, n: false, c: true },
+    flags: { s: false, z: true, y: false, h: true, x: false, pv: false, n: false, c: true },
   });
   assert.deepEqual(write.mock.calls.map(call => call.arguments), [[0x80, 0]]);
   write.mock.restore();

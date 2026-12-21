@@ -18,6 +18,7 @@ The machine uses flat 64 KiB RAM. PC is `0200`, SP is `9000`, IX/IY are
 and the CPU is running. Main A/B/C/D/E/H/L are `11/22/33/44/55/66/77`;
 S/H/N are set and Z/PV/C are clear. Alternate A/B/C/D/E/H/L are
 `88/99/AA/BB/CC/DD/EE`; alternate Z/PV/C are set and S/H/N are clear.
+Y and X start clear in both banks.
 
 All numbers in the program and state tables are hexadecimal.
 
@@ -63,7 +64,7 @@ three iterations, then advances to `020B` when BC reaches zero.
 IX−1 selects the first destination byte and IY−1 the last. The program mirrors
 `12` into the last byte, rotates the first byte to `09`, and marks the last
 with bit 0, producing `09 34 56 13`. The displacement `FF` means −1.
-RRC sets even parity for `09` and clears S/Z/H/N/C; SET preserves those flags.
+RRC sets X and even parity for `09` and clears S/Z/Y/H/N/C. SET preserves those flags.
 
 CPIR searches for `13`. PC remains `0229` until the fourth comparison. The
 subtraction results used for S/Z/H are `0A`, `DF`, `BD`, and `00`; P/V reports
@@ -85,7 +86,7 @@ increments despite fetching four encoding bytes.
 | IX / IY | `0401` / `0404` |
 | PC / SP | `0237` / `9000` |
 | R | `A6` |
-| S / Z / H / PV / N / C | `0 / 1 / 0 / 0 / 1 / 0` |
+| S / Z / Y / H / X / PV / N / C | `0 / 1 / 0 / 0 / 0 / 0 / 1 / 0` |
 | Destination | `09 34 56 13` |
 | Status | `81` |
 | Result pointer bytes | `04 04` |

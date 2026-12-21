@@ -22,9 +22,9 @@ function views(state: CpuZ80State): CpuZ80Snapshot {
 }
 function initialState(): CpuZ80Snapshot {
   return views({ a: 0x11, b: 0x22, c: 0x33, d: 0x44, e: 0x55, h: 0x66, l: 0x77,
-    flags: { s: true, z: false, h: true, pv: false, n: true, c: false },
+    flags: { s: true, z: false, y: false, h: true, x: false, pv: false, n: true, c: false },
     alternate: { a: 0x88, b: 0x99, c: 0xaa, d: 0xbb, e: 0xcc, h: 0xdd, l: 0xee,
-      flags: { s: false, z: true, h: false, pv: true, n: false, c: true } },
+      flags: { s: false, z: true, y: false, h: false, x: false, pv: true, n: false, c: true } },
     ix: 0x1234, iy: 0x5678, pc: 0x200, sp: 0x9000, i: 0x42, r: 0xfe, im: 2, interruptDeferred: false, nmiDeferred: false, iff1: true, iff2: false, halted: false });
 }
 function memoryImage(finished = false, target = 0x13): Uint8Array {
@@ -48,7 +48,7 @@ function checkMemory(ram: Ram, finished = false, target = 0x13): void {
 function expectedRecords(): CpuZ80StepRecord[] {
   const records: CpuZ80StepRecord[] = [];
   let state = initialState();
-  const flags = (changes: Partial<CpuZ80Flags> = {}): CpuZ80Flags => ({ s: false, z: false, h: false, pv: false, n: false, c: false, ...changes });
+  const flags = (changes: Partial<CpuZ80Flags> = {}): CpuZ80Flags => ({ s: false, z: false, y: false, h: false, x: false, pv: false, n: false, c: false, ...changes });
   const append = (bytes: readonly number[], changes: Partial<CpuZ80State> = {}, data: readonly CpuZ80MemoryAccess[] = []) => {
     const before = state;
     const fetches = [0xed, 0xdd, 0xfd].includes(bytes[0]!) ? 2 : 1;
@@ -60,12 +60,12 @@ function expectedRecords(): CpuZ80StepRecord[] {
   append([0x11, 0, 4], { d: 4, e: 0 });
   append([0x01, 4, 0], { b: 0, c: 4 });
   input.forEach((value, i) => append([0xed, 0xb0], { h: Math.floor((0xff + i) / 256), l: (0xff + i) % 256,
-    e: i + 1, c: 3 - i, pc: i === 3 ? 0x20b : 0x209, flags: flags({ s: true, pv: i !== 3 }) }, [read(0xfe + i, value), write(0x400 + i, value)]));
+    e: i + 1, c: 3 - i, pc: i === 3 ? 0x20b : 0x209, flags: flags({ s: true, pv: i !== 3, x: i === 3 }) }, [read(0xfe + i, value), write(0x400 + i, value)]));
   append([0xdd, 0x21, 1, 4], { ix: 0x401 });
   append([0xfd, 0x21, 4, 4], { iy: 0x404 });
   append([0xdd, 0x7e, 0xff], { a: 0x12 }, [read(0x400, 0x12)]);
   append([0xfd, 0x77, 0xff], {}, [write(0x403, 0x12)]);
-  append([0xdd, 0xcb, 0xff, 0x0e], { flags: flags({ pv: true }) }, [read(0x400, 0x12), write(0x400, 9)]);
+  append([0xdd, 0xcb, 0xff, 0x0e], { flags: flags({ pv: true, x: true }) }, [read(0x400, 0x12), write(0x400, 9)]);
   append([0xfd, 0xcb, 0xff, 0xc6], {}, [read(0x403, 0x12), write(0x403, 0x13)]);
   append([0x3e, 0x13], { a: 0x13 });
   append([0x21, 0, 4], { h: 4, l: 0 });

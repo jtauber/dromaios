@@ -4,7 +4,7 @@ import { instructions as intel } from "../../../../src/components/cpus/generated
 import type { Cpu8080State } from "../../../../src/components/cpus/semantics/generated/state/8080.js";
 import type { ByteMemory } from "../../../../src/components/cpus/memory-access.js";
 import { bodiesZ80 as zilog } from "../../../helpers/z80-bodies.js";
-import { initialState, flagPattern } from "../z80/helpers.js";
+import { xy, initialState, flagPattern } from "../z80/helpers.js";
 
 const registers = [["B", "b"], ["C", "c"], ["D", "d"], ["E", "e"], ["H", "h"], ["L", "l"], ["A", "a"]] as const;
 const cpus = [
@@ -14,7 +14,7 @@ const cpus = [
     { registers: [intel[0x05], intel[0x0d], intel[0x15], intel[0x1d], intel[0x25], intel[0x2d], intel[0x3d]],
       memory: (state: Cpu8080State, _address: number, context: ByteMemory) => intel[0x35](state, context) },
   ] },
-  { name: "Z80", updates: ["s", "z", "h", "pv", "n"], forms: (["inc", "dec"] as const).map(name => ({
+  { name: "Z80", updates: ["s", "z", "h", "pv", "n", "y", "x"], forms: (["inc", "dec"] as const).map(name => ({
     registers: registers.map(([suffix]) => zilog[`${name}${suffix}`]), memory: zilog[`${name}Memory`],
   })) },
 ] as const;
@@ -30,7 +30,7 @@ function expected(cpu: string, original: number, delta: number, flags: ReturnTyp
   const low = original % 16 + delta, signed = (original < 128 ? original : original - 256) + delta;
   return { result, flags: { ...flags, s: result >= 128, z: result === 0, ...(cpu === "8080"
     ? { p: result.toString(2).replaceAll("0", "").length % 2 === 0, ac: delta === 1 ? low > 15 : low >= 0 }
-    : { h: low < 0 || low > 15, pv: signed < -128 || signed > 127, n: delta === -1 }) } };
+    : { ...xy(result), h: low < 0 || low > 15, pv: signed < -128 || signed > 127, n: delta === -1 }) } };
 }
 
 for (const { name, forms, updates } of cpus) {

@@ -873681,7 +873681,7 @@ NOP changes nothing after opcode fetching. HALT sets STOPPED and retires normall
 instruction timing: 0004:u16 CPU clocks
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD BC,nn
 
@@ -873702,7 +873702,7 @@ perform "write B:C" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD (BC),A
 
@@ -873719,7 +873719,7 @@ result:u8 := read A
 write memory[address] := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 INC BC
 
@@ -873739,11 +873739,11 @@ perform "write B:C" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 INC B
 
-INC reads the original byte, computes the wrapped result, and updates S/Z/H/PV/N before writeback. A failed read leaves flags unchanged; a failed write retains the calculated flags. Preserve the alternate bank and controls. The resolved-memory action also serves the indexed instruction bodies.
+INC reads the original byte, computes the wrapped result, and updates S/Z/H/PV/N/Y/X before writeback. A failed read leaves flags unchanged; a failed write retains the calculated flags. Preserve the alternate bank and controls. The resolved-memory action also serves the indexed instruction bodies.
 
 ```text
 instruction timing: 0004:u16 CPU clocks
@@ -873755,6 +873755,8 @@ flags "Z80 INC, preserving C" simultaneously {
   H := halfCarry4(original, 01:u8)
   PV := addOverflow(original, 01:u8)
   N := 0:flag
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write B:u8 := result
 ```
@@ -873763,7 +873765,7 @@ Flags preserved throughout: C.
 
 ### z80 DEC B
 
-DEC reads the original byte, computes the wrapped result, and updates S/Z/H/PV/N before writeback. A failed read leaves flags unchanged; a failed write retains the calculated flags. Preserve the alternate bank and controls. The resolved-memory action also serves the indexed instruction bodies.
+DEC reads the original byte, computes the wrapped result, and updates S/Z/H/PV/N/Y/X before writeback. A failed read leaves flags unchanged; a failed write retains the calculated flags. Preserve the alternate bank and controls. The resolved-memory action also serves the indexed instruction bodies.
 
 ```text
 instruction timing: 0004:u16 CPU clocks
@@ -873775,6 +873777,8 @@ flags "Z80 DEC, preserving C" simultaneously {
   H := halfBorrow4(original, 01:u8)
   PV := subtractOverflow(original, 01:u8)
   N := 1:flag
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write B:u8 := result
 ```
@@ -873795,22 +873799,25 @@ result:u8 := source "immediate byte" {
 write B:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RLCA
 
-The pattern `00 ooo 111` selects RLCA/RRCA/RLA/RRA/DAA/CPL/SCF/CCF. Accumulator rotates preserve S/Z/PV, unlike their CB-page counterparts. Capture A before incoming C for through-carry forms; circular forms insert the outgoing bit. Write A, update C, then clear N/H in that order. No memory access occurs and no unlisted flags are read.
+The pattern `00 ooo 111` selects RLCA/RRCA/RLA/RRA/DAA/CPL/SCF/CCF. Accumulator rotates preserve S/Z/PV, unlike their CB-page counterparts. Capture A before incoming C for through-carry forms; circular forms insert the outgoing bit. Write A, update C, clear N/H, then copy Y and X from the rotated byte. No memory access occurs and no unlisted flags are read.
 
 ```text
 instruction timing: 0004:u16 CPU clocks
 original:u8 := read A
-write A:u8 := shiftLeft(original, topBit(original))
+result := shiftLeft(original, topBit(original))
+write A:u8 := result
 flags "replace C only" simultaneously {
   C := topBit(original)
 } // Preserve unlisted flags.
-flags "clear N then H" simultaneously {
+flags "clear N and H and copy Y and X from A" simultaneously {
   N := 0:flag
   H := 0:flag
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 ```
 
@@ -873833,7 +873840,7 @@ Flags preserved throughout: none.
 
 ### z80 ADD HL,BC
 
-ADD HL,ss uses `00 pp 1001`, with the same pair selector. Read ss before HL, including two complete reads for ADD HL,HL. Write H then L before updating H/C/N in that order. S/Z/PV remain unchanged. The half-carry boundary is bit 11: bit 12 of `left XOR right XOR result` identifies the carry into bit 12. This policy also supplies the IX/IY word additions.
+ADD HL,ss uses `00 pp 1001`, with the same pair selector. Read ss before HL, including two complete reads for ADD HL,HL. Write H then L before updating H/C/N/Y/X in that order. S/Z/PV remain unchanged. The half-carry boundary is bit 11: bit 12 of `left XOR right XOR result` identifies the carry into bit 12. This policy also supplies the IX/IY word additions.
 
 ```text
 instruction timing: 000B:u16 CPU clocks
@@ -873857,6 +873864,8 @@ flags "Z80 ADD word flags (H at bit 11)" simultaneously {
   H := bit(bitXor(bitXor(left, right), result), 12)
   C := carry(left, right)
   N := 0:flag
+  Y := bit(result, 13)
+  X := bit(result, 11)
 } // Preserve unlisted flags.
 ```
 
@@ -873877,7 +873886,7 @@ result:u8 := read memory[address]
 write A:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 DEC BC
 
@@ -873897,11 +873906,11 @@ perform "write B:C" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 INC C
 
-INC reads the original byte, computes the wrapped result, and updates S/Z/H/PV/N before writeback. A failed read leaves flags unchanged; a failed write retains the calculated flags. Preserve the alternate bank and controls. The resolved-memory action also serves the indexed instruction bodies.
+INC reads the original byte, computes the wrapped result, and updates S/Z/H/PV/N/Y/X before writeback. A failed read leaves flags unchanged; a failed write retains the calculated flags. Preserve the alternate bank and controls. The resolved-memory action also serves the indexed instruction bodies.
 
 ```text
 instruction timing: 0004:u16 CPU clocks
@@ -873913,6 +873922,8 @@ flags "Z80 INC, preserving C" simultaneously {
   H := halfCarry4(original, 01:u8)
   PV := addOverflow(original, 01:u8)
   N := 0:flag
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write C:u8 := result
 ```
@@ -873921,7 +873932,7 @@ Flags preserved throughout: C.
 
 ### z80 DEC C
 
-DEC reads the original byte, computes the wrapped result, and updates S/Z/H/PV/N before writeback. A failed read leaves flags unchanged; a failed write retains the calculated flags. Preserve the alternate bank and controls. The resolved-memory action also serves the indexed instruction bodies.
+DEC reads the original byte, computes the wrapped result, and updates S/Z/H/PV/N/Y/X before writeback. A failed read leaves flags unchanged; a failed write retains the calculated flags. Preserve the alternate bank and controls. The resolved-memory action also serves the indexed instruction bodies.
 
 ```text
 instruction timing: 0004:u16 CPU clocks
@@ -873933,6 +873944,8 @@ flags "Z80 DEC, preserving C" simultaneously {
   H := halfBorrow4(original, 01:u8)
   PV := subtractOverflow(original, 01:u8)
   N := 1:flag
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write C:u8 := result
 ```
@@ -873953,22 +873966,25 @@ result:u8 := source "immediate byte" {
 write C:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RRCA
 
-The pattern `00 ooo 111` selects RLCA/RRCA/RLA/RRA/DAA/CPL/SCF/CCF. Accumulator rotates preserve S/Z/PV, unlike their CB-page counterparts. Capture A before incoming C for through-carry forms; circular forms insert the outgoing bit. Write A, update C, then clear N/H in that order. No memory access occurs and no unlisted flags are read.
+The pattern `00 ooo 111` selects RLCA/RRCA/RLA/RRA/DAA/CPL/SCF/CCF. Accumulator rotates preserve S/Z/PV, unlike their CB-page counterparts. Capture A before incoming C for through-carry forms; circular forms insert the outgoing bit. Write A, update C, clear N/H, then copy Y and X from the rotated byte. No memory access occurs and no unlisted flags are read.
 
 ```text
 instruction timing: 0004:u16 CPU clocks
 original:u8 := read A
-write A:u8 := shiftRight(original, lowBit(original))
+result := shiftRight(original, lowBit(original))
+write A:u8 := result
 flags "replace C only" simultaneously {
   C := lowBit(original)
 } // Preserve unlisted flags.
-flags "clear N then H" simultaneously {
+flags "clear N and H and copy Y and X from A" simultaneously {
   N := 0:flag
   H := 0:flag
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 ```
 
@@ -873994,7 +874010,7 @@ when not(isZero(remaining)) {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD DE,nn
 
@@ -874015,7 +874031,7 @@ perform "write D:E" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD (DE),A
 
@@ -874032,7 +874048,7 @@ result:u8 := read A
 write memory[address] := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 INC DE
 
@@ -874052,11 +874068,11 @@ perform "write D:E" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 INC D
 
-INC reads the original byte, computes the wrapped result, and updates S/Z/H/PV/N before writeback. A failed read leaves flags unchanged; a failed write retains the calculated flags. Preserve the alternate bank and controls. The resolved-memory action also serves the indexed instruction bodies.
+INC reads the original byte, computes the wrapped result, and updates S/Z/H/PV/N/Y/X before writeback. A failed read leaves flags unchanged; a failed write retains the calculated flags. Preserve the alternate bank and controls. The resolved-memory action also serves the indexed instruction bodies.
 
 ```text
 instruction timing: 0004:u16 CPU clocks
@@ -874068,6 +874084,8 @@ flags "Z80 INC, preserving C" simultaneously {
   H := halfCarry4(original, 01:u8)
   PV := addOverflow(original, 01:u8)
   N := 0:flag
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write D:u8 := result
 ```
@@ -874076,7 +874094,7 @@ Flags preserved throughout: C.
 
 ### z80 DEC D
 
-DEC reads the original byte, computes the wrapped result, and updates S/Z/H/PV/N before writeback. A failed read leaves flags unchanged; a failed write retains the calculated flags. Preserve the alternate bank and controls. The resolved-memory action also serves the indexed instruction bodies.
+DEC reads the original byte, computes the wrapped result, and updates S/Z/H/PV/N/Y/X before writeback. A failed read leaves flags unchanged; a failed write retains the calculated flags. Preserve the alternate bank and controls. The resolved-memory action also serves the indexed instruction bodies.
 
 ```text
 instruction timing: 0004:u16 CPU clocks
@@ -874088,6 +874106,8 @@ flags "Z80 DEC, preserving C" simultaneously {
   H := halfBorrow4(original, 01:u8)
   PV := subtractOverflow(original, 01:u8)
   N := 1:flag
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write D:u8 := result
 ```
@@ -874108,23 +874128,26 @@ result:u8 := source "immediate byte" {
 write D:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RLA
 
-The pattern `00 ooo 111` selects RLCA/RRCA/RLA/RRA/DAA/CPL/SCF/CCF. Accumulator rotates preserve S/Z/PV, unlike their CB-page counterparts. Capture A before incoming C for through-carry forms; circular forms insert the outgoing bit. Write A, update C, then clear N/H in that order. No memory access occurs and no unlisted flags are read.
+The pattern `00 ooo 111` selects RLCA/RRCA/RLA/RRA/DAA/CPL/SCF/CCF. Accumulator rotates preserve S/Z/PV, unlike their CB-page counterparts. Capture A before incoming C for through-carry forms; circular forms insert the outgoing bit. Write A, update C, clear N/H, then copy Y and X from the rotated byte. No memory access occurs and no unlisted flags are read.
 
 ```text
 instruction timing: 0004:u16 CPU clocks
 original:u8 := read A
 carry:flag := read C
-write A:u8 := shiftLeft(original, carry)
+result := shiftLeft(original, carry)
+write A:u8 := result
 flags "replace C only" simultaneously {
   C := topBit(original)
 } // Preserve unlisted flags.
-flags "clear N then H" simultaneously {
+flags "clear N and H and copy Y and X from A" simultaneously {
   N := 0:flag
   H := 0:flag
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 ```
 
@@ -874144,11 +874167,11 @@ perform "add a signed displacement to live PC" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 ADD HL,DE
 
-ADD HL,ss uses `00 pp 1001`, with the same pair selector. Read ss before HL, including two complete reads for ADD HL,HL. Write H then L before updating H/C/N in that order. S/Z/PV remain unchanged. The half-carry boundary is bit 11: bit 12 of `left XOR right XOR result` identifies the carry into bit 12. This policy also supplies the IX/IY word additions.
+ADD HL,ss uses `00 pp 1001`, with the same pair selector. Read ss before HL, including two complete reads for ADD HL,HL. Write H then L before updating H/C/N/Y/X in that order. S/Z/PV remain unchanged. The half-carry boundary is bit 11: bit 12 of `left XOR right XOR result` identifies the carry into bit 12. This policy also supplies the IX/IY word additions.
 
 ```text
 instruction timing: 000B:u16 CPU clocks
@@ -874172,6 +874195,8 @@ flags "Z80 ADD word flags (H at bit 11)" simultaneously {
   H := bit(bitXor(bitXor(left, right), result), 12)
   C := carry(left, right)
   N := 0:flag
+  Y := bit(result, 13)
+  X := bit(result, 11)
 } // Preserve unlisted flags.
 ```
 
@@ -874192,7 +874217,7 @@ result:u8 := read memory[address]
 write A:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 DEC DE
 
@@ -874212,11 +874237,11 @@ perform "write D:E" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 INC E
 
-INC reads the original byte, computes the wrapped result, and updates S/Z/H/PV/N before writeback. A failed read leaves flags unchanged; a failed write retains the calculated flags. Preserve the alternate bank and controls. The resolved-memory action also serves the indexed instruction bodies.
+INC reads the original byte, computes the wrapped result, and updates S/Z/H/PV/N/Y/X before writeback. A failed read leaves flags unchanged; a failed write retains the calculated flags. Preserve the alternate bank and controls. The resolved-memory action also serves the indexed instruction bodies.
 
 ```text
 instruction timing: 0004:u16 CPU clocks
@@ -874228,6 +874253,8 @@ flags "Z80 INC, preserving C" simultaneously {
   H := halfCarry4(original, 01:u8)
   PV := addOverflow(original, 01:u8)
   N := 0:flag
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write E:u8 := result
 ```
@@ -874236,7 +874263,7 @@ Flags preserved throughout: C.
 
 ### z80 DEC E
 
-DEC reads the original byte, computes the wrapped result, and updates S/Z/H/PV/N before writeback. A failed read leaves flags unchanged; a failed write retains the calculated flags. Preserve the alternate bank and controls. The resolved-memory action also serves the indexed instruction bodies.
+DEC reads the original byte, computes the wrapped result, and updates S/Z/H/PV/N/Y/X before writeback. A failed read leaves flags unchanged; a failed write retains the calculated flags. Preserve the alternate bank and controls. The resolved-memory action also serves the indexed instruction bodies.
 
 ```text
 instruction timing: 0004:u16 CPU clocks
@@ -874248,6 +874275,8 @@ flags "Z80 DEC, preserving C" simultaneously {
   H := halfBorrow4(original, 01:u8)
   PV := subtractOverflow(original, 01:u8)
   N := 1:flag
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write E:u8 := result
 ```
@@ -874268,23 +874297,26 @@ result:u8 := source "immediate byte" {
 write E:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RRA
 
-The pattern `00 ooo 111` selects RLCA/RRCA/RLA/RRA/DAA/CPL/SCF/CCF. Accumulator rotates preserve S/Z/PV, unlike their CB-page counterparts. Capture A before incoming C for through-carry forms; circular forms insert the outgoing bit. Write A, update C, then clear N/H in that order. No memory access occurs and no unlisted flags are read.
+The pattern `00 ooo 111` selects RLCA/RRCA/RLA/RRA/DAA/CPL/SCF/CCF. Accumulator rotates preserve S/Z/PV, unlike their CB-page counterparts. Capture A before incoming C for through-carry forms; circular forms insert the outgoing bit. Write A, update C, clear N/H, then copy Y and X from the rotated byte. No memory access occurs and no unlisted flags are read.
 
 ```text
 instruction timing: 0004:u16 CPU clocks
 original:u8 := read A
 carry:flag := read C
-write A:u8 := shiftRight(original, carry)
+result := shiftRight(original, carry)
+write A:u8 := result
 flags "replace C only" simultaneously {
   C := lowBit(original)
 } // Preserve unlisted flags.
-flags "clear N then H" simultaneously {
+flags "clear N and H and copy Y and X from A" simultaneously {
   N := 0:flag
   H := 0:flag
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 ```
 
@@ -874308,7 +874340,7 @@ when not(condition0) {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD HL,nn
 
@@ -874329,7 +874361,7 @@ perform "write H:L" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD (nn),HL
 
@@ -874352,7 +874384,7 @@ write memory[address] := lowByte(result)
 write memory[addWrap(address, 0001:u16)] := highByte(result)
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 INC HL
 
@@ -874372,11 +874404,11 @@ perform "write H:L" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 INC H
 
-INC reads the original byte, computes the wrapped result, and updates S/Z/H/PV/N before writeback. A failed read leaves flags unchanged; a failed write retains the calculated flags. Preserve the alternate bank and controls. The resolved-memory action also serves the indexed instruction bodies.
+INC reads the original byte, computes the wrapped result, and updates S/Z/H/PV/N/Y/X before writeback. A failed read leaves flags unchanged; a failed write retains the calculated flags. Preserve the alternate bank and controls. The resolved-memory action also serves the indexed instruction bodies.
 
 ```text
 instruction timing: 0004:u16 CPU clocks
@@ -874388,6 +874420,8 @@ flags "Z80 INC, preserving C" simultaneously {
   H := halfCarry4(original, 01:u8)
   PV := addOverflow(original, 01:u8)
   N := 0:flag
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write H:u8 := result
 ```
@@ -874396,7 +874430,7 @@ Flags preserved throughout: C.
 
 ### z80 DEC H
 
-DEC reads the original byte, computes the wrapped result, and updates S/Z/H/PV/N before writeback. A failed read leaves flags unchanged; a failed write retains the calculated flags. Preserve the alternate bank and controls. The resolved-memory action also serves the indexed instruction bodies.
+DEC reads the original byte, computes the wrapped result, and updates S/Z/H/PV/N/Y/X before writeback. A failed read leaves flags unchanged; a failed write retains the calculated flags. Preserve the alternate bank and controls. The resolved-memory action also serves the indexed instruction bodies.
 
 ```text
 instruction timing: 0004:u16 CPU clocks
@@ -874408,6 +874442,8 @@ flags "Z80 DEC, preserving C" simultaneously {
   H := halfBorrow4(original, 01:u8)
   PV := subtractOverflow(original, 01:u8)
   N := 1:flag
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write H:u8 := result
 ```
@@ -874428,11 +874464,11 @@ result:u8 := source "immediate byte" {
 write H:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 DAA
 
-Replace the complete flags object with S/Z/H/PV/N/C, temporarily clearing N; write A, then restore the captured N. H is bit 4 of original A XOR result. P/V reports even parity. This explicit ordering preserves the established model contract, including observers that fail during state writes.
+Replace the complete flags object with S/Z/H/PV/N/C/Y/X, temporarily clearing N; write A, then restore the captured N. H is bit 4 of original A XOR result. P/V reports even parity. This explicit ordering preserves the established model contract, including observers that fail during state writes.
 
 ```text
 instruction timing: 0004:u16 CPU clocks
@@ -874451,6 +874487,8 @@ replace flags "replace DAA result flags" simultaneously {
   PV := evenParity8(result)
   N := 0:flag
   C := adjustHigh
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Replace the complete flag object.
 write A:u8 := result
 flags "restore N" simultaneously {
@@ -874478,11 +874516,11 @@ when condition0 {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 ADD HL,HL
 
-ADD HL,ss uses `00 pp 1001`, with the same pair selector. Read ss before HL, including two complete reads for ADD HL,HL. Write H then L before updating H/C/N in that order. S/Z/PV remain unchanged. The half-carry boundary is bit 11: bit 12 of `left XOR right XOR result` identifies the carry into bit 12. This policy also supplies the IX/IY word additions.
+ADD HL,ss uses `00 pp 1001`, with the same pair selector. Read ss before HL, including two complete reads for ADD HL,HL. Write H then L before updating H/C/N/Y/X in that order. S/Z/PV remain unchanged. The half-carry boundary is bit 11: bit 12 of `left XOR right XOR result` identifies the carry into bit 12. This policy also supplies the IX/IY word additions.
 
 ```text
 instruction timing: 000B:u16 CPU clocks
@@ -874506,6 +874544,8 @@ flags "Z80 ADD word flags (H at bit 11)" simultaneously {
   H := bit(bitXor(bitXor(left, right), result), 12)
   C := carry(left, right)
   N := 0:flag
+  Y := bit(result, 13)
+  X := bit(result, 11)
 } // Preserve unlisted flags.
 ```
 
@@ -874532,7 +874572,7 @@ perform "write H:L" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 DEC HL
 
@@ -874552,11 +874592,11 @@ perform "write H:L" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 INC L
 
-INC reads the original byte, computes the wrapped result, and updates S/Z/H/PV/N before writeback. A failed read leaves flags unchanged; a failed write retains the calculated flags. Preserve the alternate bank and controls. The resolved-memory action also serves the indexed instruction bodies.
+INC reads the original byte, computes the wrapped result, and updates S/Z/H/PV/N/Y/X before writeback. A failed read leaves flags unchanged; a failed write retains the calculated flags. Preserve the alternate bank and controls. The resolved-memory action also serves the indexed instruction bodies.
 
 ```text
 instruction timing: 0004:u16 CPU clocks
@@ -874568,6 +874608,8 @@ flags "Z80 INC, preserving C" simultaneously {
   H := halfCarry4(original, 01:u8)
   PV := addOverflow(original, 01:u8)
   N := 0:flag
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write L:u8 := result
 ```
@@ -874576,7 +874618,7 @@ Flags preserved throughout: C.
 
 ### z80 DEC L
 
-DEC reads the original byte, computes the wrapped result, and updates S/Z/H/PV/N before writeback. A failed read leaves flags unchanged; a failed write retains the calculated flags. Preserve the alternate bank and controls. The resolved-memory action also serves the indexed instruction bodies.
+DEC reads the original byte, computes the wrapped result, and updates S/Z/H/PV/N/Y/X before writeback. A failed read leaves flags unchanged; a failed write retains the calculated flags. Preserve the alternate bank and controls. The resolved-memory action also serves the indexed instruction bodies.
 
 ```text
 instruction timing: 0004:u16 CPU clocks
@@ -874588,6 +874630,8 @@ flags "Z80 DEC, preserving C" simultaneously {
   H := halfBorrow4(original, 01:u8)
   PV := subtractOverflow(original, 01:u8)
   N := 1:flag
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write L:u8 := result
 ```
@@ -874608,19 +874652,22 @@ result:u8 := source "immediate byte" {
 write L:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 CPL
 
-CPL complements A before setting N then H. SCF sets C, then clears N/H. CCF captures C, copies it to H, complements C, and clears N, in that order. All three preserve S/Z/PV and the alternate bank without inspecting them.
+CPL complements A before setting N then H. SCF sets C, then clears N/H. CCF captures C, copies it to H, complements C, and clears N, in that order. All three take Y and X from the final A and preserve S/Z/PV and the alternate bank.
 
 ```text
 instruction timing: 0004:u16 CPU clocks
 original:u8 := read A
-write A:u8 := bitXor(original, FF:u8)
+result := bitXor(original, FF:u8)
+write A:u8 := result
 flags "CPL flags" simultaneously {
   N := 1:flag
   H := 1:flag
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 ```
 
@@ -874644,7 +874691,7 @@ when not(condition0) {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD SP,nn
 
@@ -874661,7 +874708,7 @@ result:u16 := source "immediate word, low byte first" {
 write SP:u16 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD (nn),A
 
@@ -874679,7 +874726,7 @@ result:u8 := read A
 write memory[address] := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 INC SP
 
@@ -874691,11 +874738,11 @@ original:u16 := read SP
 write SP:u16 := addWrap(original, 0001:u16)
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 INC (HL)
 
-INC reads the original byte, computes the wrapped result, and updates S/Z/H/PV/N before writeback. A failed read leaves flags unchanged; a failed write retains the calculated flags. Preserve the alternate bank and controls. The resolved-memory action also serves the indexed instruction bodies.
+INC reads the original byte, computes the wrapped result, and updates S/Z/H/PV/N/Y/X before writeback. A failed read leaves flags unchanged; a failed write retains the calculated flags. Preserve the alternate bank and controls. The resolved-memory action also serves the indexed instruction bodies.
 
 ```text
 instruction timing: 000B:u16 CPU clocks
@@ -874714,6 +874761,8 @@ perform "INC at a resolved address" {
     H := halfCarry4(original, 01:u8)
     PV := addOverflow(original, 01:u8)
     N := 0:flag
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write memory[address] := result
 }
@@ -874723,7 +874772,7 @@ Flags preserved throughout: C.
 
 ### z80 DEC (HL)
 
-DEC reads the original byte, computes the wrapped result, and updates S/Z/H/PV/N before writeback. A failed read leaves flags unchanged; a failed write retains the calculated flags. Preserve the alternate bank and controls. The resolved-memory action also serves the indexed instruction bodies.
+DEC reads the original byte, computes the wrapped result, and updates S/Z/H/PV/N/Y/X before writeback. A failed read leaves flags unchanged; a failed write retains the calculated flags. Preserve the alternate bank and controls. The resolved-memory action also serves the indexed instruction bodies.
 
 ```text
 instruction timing: 000B:u16 CPU clocks
@@ -874742,6 +874791,8 @@ perform "DEC at a resolved address" {
     H := halfBorrow4(original, 01:u8)
     PV := subtractOverflow(original, 01:u8)
     N := 1:flag
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write memory[address] := result
 }
@@ -874772,18 +874823,21 @@ destinationAddress0:u16 := source "address the byte through HL" {
 write memory[destinationAddress0] := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SCF
 
-CPL complements A before setting N then H. SCF sets C, then clears N/H. CCF captures C, copies it to H, complements C, and clears N, in that order. All three preserve S/Z/PV and the alternate bank without inspecting them.
+CPL complements A before setting N then H. SCF sets C, then clears N/H. CCF captures C, copies it to H, complements C, and clears N, in that order. All three take Y and X from the final A and preserve S/Z/PV and the alternate bank.
 
 ```text
 instruction timing: 0004:u16 CPU clocks
+accumulator:u8 := read A
 flags "SCF flags" simultaneously {
   C := 1:flag
   N := 0:flag
   H := 0:flag
+  Y := bit(accumulator, 5)
+  X := bit(accumulator, 3)
 } // Preserve unlisted flags.
 ```
 
@@ -874807,11 +874861,11 @@ when condition0 {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 ADD HL,SP
 
-ADD HL,ss uses `00 pp 1001`, with the same pair selector. Read ss before HL, including two complete reads for ADD HL,HL. Write H then L before updating H/C/N in that order. S/Z/PV remain unchanged. The half-carry boundary is bit 11: bit 12 of `left XOR right XOR result` identifies the carry into bit 12. This policy also supplies the IX/IY word additions.
+ADD HL,ss uses `00 pp 1001`, with the same pair selector. Read ss before HL, including two complete reads for ADD HL,HL. Write H then L before updating H/C/N/Y/X in that order. S/Z/PV remain unchanged. The half-carry boundary is bit 11: bit 12 of `left XOR right XOR result` identifies the carry into bit 12. This policy also supplies the IX/IY word additions.
 
 ```text
 instruction timing: 000B:u16 CPU clocks
@@ -874831,6 +874885,8 @@ flags "Z80 ADD word flags (H at bit 11)" simultaneously {
   H := bit(bitXor(bitXor(left, right), result), 12)
   C := carry(left, right)
   N := 0:flag
+  Y := bit(result, 13)
+  X := bit(result, 11)
 } // Preserve unlisted flags.
 ```
 
@@ -874852,7 +874908,7 @@ result:u8 := read memory[address]
 write A:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 DEC SP
 
@@ -874864,11 +874920,11 @@ original:u16 := read SP
 write SP:u16 := subtract(original, 0001:u16)
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 INC A
 
-INC reads the original byte, computes the wrapped result, and updates S/Z/H/PV/N before writeback. A failed read leaves flags unchanged; a failed write retains the calculated flags. Preserve the alternate bank and controls. The resolved-memory action also serves the indexed instruction bodies.
+INC reads the original byte, computes the wrapped result, and updates S/Z/H/PV/N/Y/X before writeback. A failed read leaves flags unchanged; a failed write retains the calculated flags. Preserve the alternate bank and controls. The resolved-memory action also serves the indexed instruction bodies.
 
 ```text
 instruction timing: 0004:u16 CPU clocks
@@ -874880,6 +874936,8 @@ flags "Z80 INC, preserving C" simultaneously {
   H := halfCarry4(original, 01:u8)
   PV := addOverflow(original, 01:u8)
   N := 0:flag
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write A:u8 := result
 ```
@@ -874888,7 +874946,7 @@ Flags preserved throughout: C.
 
 ### z80 DEC A
 
-DEC reads the original byte, computes the wrapped result, and updates S/Z/H/PV/N before writeback. A failed read leaves flags unchanged; a failed write retains the calculated flags. Preserve the alternate bank and controls. The resolved-memory action also serves the indexed instruction bodies.
+DEC reads the original byte, computes the wrapped result, and updates S/Z/H/PV/N/Y/X before writeback. A failed read leaves flags unchanged; a failed write retains the calculated flags. Preserve the alternate bank and controls. The resolved-memory action also serves the indexed instruction bodies.
 
 ```text
 instruction timing: 0004:u16 CPU clocks
@@ -874900,6 +874958,8 @@ flags "Z80 DEC, preserving C" simultaneously {
   H := halfBorrow4(original, 01:u8)
   PV := subtractOverflow(original, 01:u8)
   N := 1:flag
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write A:u8 := result
 ```
@@ -874920,19 +874980,22 @@ result:u8 := source "immediate byte" {
 write A:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 CCF
 
-CPL complements A before setting N then H. SCF sets C, then clears N/H. CCF captures C, copies it to H, complements C, and clears N, in that order. All three preserve S/Z/PV and the alternate bank without inspecting them.
+CPL complements A before setting N then H. SCF sets C, then clears N/H. CCF captures C, copies it to H, complements C, and clears N, in that order. All three take Y and X from the final A and preserve S/Z/PV and the alternate bank.
 
 ```text
 instruction timing: 0004:u16 CPU clocks
 carry:flag := read C
+accumulator:u8 := read A
 flags "CCF flags" simultaneously {
   H := carry
   C := not(carry)
   N := 0:flag
+  Y := bit(accumulator, 5)
+  X := bit(accumulator, 3)
 } // Preserve unlisted flags.
 ```
 
@@ -874948,7 +875011,7 @@ result:u8 := read B
 write B:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD B,C
 
@@ -874960,7 +875023,7 @@ result:u8 := read C
 write B:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD B,D
 
@@ -874972,7 +875035,7 @@ result:u8 := read D
 write B:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD B,E
 
@@ -874984,7 +875047,7 @@ result:u8 := read E
 write B:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD B,H
 
@@ -874996,7 +875059,7 @@ result:u8 := read H
 write B:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD B,L
 
@@ -875008,7 +875071,7 @@ result:u8 := read L
 write B:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD B,(HL)
 
@@ -875032,7 +875095,7 @@ result:u8 := source "byte at address the byte through HL" {
 write B:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD B,A
 
@@ -875044,7 +875107,7 @@ result:u8 := read A
 write B:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD C,B
 
@@ -875056,7 +875119,7 @@ result:u8 := read B
 write C:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD C,C
 
@@ -875068,7 +875131,7 @@ result:u8 := read C
 write C:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD C,D
 
@@ -875080,7 +875143,7 @@ result:u8 := read D
 write C:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD C,E
 
@@ -875092,7 +875155,7 @@ result:u8 := read E
 write C:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD C,H
 
@@ -875104,7 +875167,7 @@ result:u8 := read H
 write C:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD C,L
 
@@ -875116,7 +875179,7 @@ result:u8 := read L
 write C:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD C,(HL)
 
@@ -875140,7 +875203,7 @@ result:u8 := source "byte at address the byte through HL" {
 write C:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD C,A
 
@@ -875152,7 +875215,7 @@ result:u8 := read A
 write C:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD D,B
 
@@ -875164,7 +875227,7 @@ result:u8 := read B
 write D:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD D,C
 
@@ -875176,7 +875239,7 @@ result:u8 := read C
 write D:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD D,D
 
@@ -875188,7 +875251,7 @@ result:u8 := read D
 write D:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD D,E
 
@@ -875200,7 +875263,7 @@ result:u8 := read E
 write D:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD D,H
 
@@ -875212,7 +875275,7 @@ result:u8 := read H
 write D:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD D,L
 
@@ -875224,7 +875287,7 @@ result:u8 := read L
 write D:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD D,(HL)
 
@@ -875248,7 +875311,7 @@ result:u8 := source "byte at address the byte through HL" {
 write D:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD D,A
 
@@ -875260,7 +875323,7 @@ result:u8 := read A
 write D:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD E,B
 
@@ -875272,7 +875335,7 @@ result:u8 := read B
 write E:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD E,C
 
@@ -875284,7 +875347,7 @@ result:u8 := read C
 write E:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD E,D
 
@@ -875296,7 +875359,7 @@ result:u8 := read D
 write E:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD E,E
 
@@ -875308,7 +875371,7 @@ result:u8 := read E
 write E:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD E,H
 
@@ -875320,7 +875383,7 @@ result:u8 := read H
 write E:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD E,L
 
@@ -875332,7 +875395,7 @@ result:u8 := read L
 write E:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD E,(HL)
 
@@ -875356,7 +875419,7 @@ result:u8 := source "byte at address the byte through HL" {
 write E:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD E,A
 
@@ -875368,7 +875431,7 @@ result:u8 := read A
 write E:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD H,B
 
@@ -875380,7 +875443,7 @@ result:u8 := read B
 write H:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD H,C
 
@@ -875392,7 +875455,7 @@ result:u8 := read C
 write H:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD H,D
 
@@ -875404,7 +875467,7 @@ result:u8 := read D
 write H:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD H,E
 
@@ -875416,7 +875479,7 @@ result:u8 := read E
 write H:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD H,H
 
@@ -875428,7 +875491,7 @@ result:u8 := read H
 write H:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD H,L
 
@@ -875440,7 +875503,7 @@ result:u8 := read L
 write H:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD H,(HL)
 
@@ -875464,7 +875527,7 @@ result:u8 := source "byte at address the byte through HL" {
 write H:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD H,A
 
@@ -875476,7 +875539,7 @@ result:u8 := read A
 write H:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD L,B
 
@@ -875488,7 +875551,7 @@ result:u8 := read B
 write L:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD L,C
 
@@ -875500,7 +875563,7 @@ result:u8 := read C
 write L:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD L,D
 
@@ -875512,7 +875575,7 @@ result:u8 := read D
 write L:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD L,E
 
@@ -875524,7 +875587,7 @@ result:u8 := read E
 write L:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD L,H
 
@@ -875536,7 +875599,7 @@ result:u8 := read H
 write L:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD L,L
 
@@ -875548,7 +875611,7 @@ result:u8 := read L
 write L:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD L,(HL)
 
@@ -875572,7 +875635,7 @@ result:u8 := source "byte at address the byte through HL" {
 write L:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD L,A
 
@@ -875584,7 +875647,7 @@ result:u8 := read A
 write L:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD (HL),B
 
@@ -875605,7 +875668,7 @@ destinationAddress0:u16 := source "address the byte through HL" {
 write memory[destinationAddress0] := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD (HL),C
 
@@ -875626,7 +875689,7 @@ destinationAddress0:u16 := source "address the byte through HL" {
 write memory[destinationAddress0] := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD (HL),D
 
@@ -875647,7 +875710,7 @@ destinationAddress0:u16 := source "address the byte through HL" {
 write memory[destinationAddress0] := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD (HL),E
 
@@ -875668,7 +875731,7 @@ destinationAddress0:u16 := source "address the byte through HL" {
 write memory[destinationAddress0] := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD (HL),H
 
@@ -875689,7 +875752,7 @@ destinationAddress0:u16 := source "address the byte through HL" {
 write memory[destinationAddress0] := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD (HL),L
 
@@ -875710,7 +875773,7 @@ destinationAddress0:u16 := source "address the byte through HL" {
 write memory[destinationAddress0] := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 HALT
 
@@ -875721,7 +875784,7 @@ instruction timing: 0004:u16 CPU clocks
 write halted:boolean := true
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD (HL),A
 
@@ -875742,7 +875805,7 @@ destinationAddress0:u16 := source "address the byte through HL" {
 write memory[destinationAddress0] := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD A,B
 
@@ -875754,7 +875817,7 @@ result:u8 := read B
 write A:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD A,C
 
@@ -875766,7 +875829,7 @@ result:u8 := read C
 write A:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD A,D
 
@@ -875778,7 +875841,7 @@ result:u8 := read D
 write A:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD A,E
 
@@ -875790,7 +875853,7 @@ result:u8 := read E
 write A:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD A,H
 
@@ -875802,7 +875865,7 @@ result:u8 := read H
 write A:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD A,L
 
@@ -875814,7 +875877,7 @@ result:u8 := read L
 write A:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD A,(HL)
 
@@ -875838,7 +875901,7 @@ result:u8 := source "byte at address the byte through HL" {
 write A:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD A,A
 
@@ -875850,7 +875913,7 @@ result:u8 := read A
 write A:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 ADD A,B
 
@@ -875873,6 +875936,8 @@ perform "ADD with a captured byte" {
     PV := addOverflow(left, right)
     N := 0:flag
     C := carry(left, right)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -875901,6 +875966,8 @@ perform "ADD with a captured byte" {
     PV := addOverflow(left, right)
     N := 0:flag
     C := carry(left, right)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -875929,6 +875996,8 @@ perform "ADD with a captured byte" {
     PV := addOverflow(left, right)
     N := 0:flag
     C := carry(left, right)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -875957,6 +876026,8 @@ perform "ADD with a captured byte" {
     PV := addOverflow(left, right)
     N := 0:flag
     C := carry(left, right)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -875985,6 +876056,8 @@ perform "ADD with a captured byte" {
     PV := addOverflow(left, right)
     N := 0:flag
     C := carry(left, right)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -876013,6 +876086,8 @@ perform "ADD with a captured byte" {
     PV := addOverflow(left, right)
     N := 0:flag
     C := carry(left, right)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -876050,6 +876125,8 @@ perform "ADD with a captured byte" {
     PV := addOverflow(left, right)
     N := 0:flag
     C := carry(left, right)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -876078,6 +876155,8 @@ perform "ADD with a captured byte" {
     PV := addOverflow(left, right)
     N := 0:flag
     C := carry(left, right)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -876107,6 +876186,8 @@ perform "ADC with a captured byte" {
     PV := addOverflow(left, right, carry)
     N := 0:flag
     C := carry(left, right, carry)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -876136,6 +876217,8 @@ perform "ADC with a captured byte" {
     PV := addOverflow(left, right, carry)
     N := 0:flag
     C := carry(left, right, carry)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -876165,6 +876248,8 @@ perform "ADC with a captured byte" {
     PV := addOverflow(left, right, carry)
     N := 0:flag
     C := carry(left, right, carry)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -876194,6 +876279,8 @@ perform "ADC with a captured byte" {
     PV := addOverflow(left, right, carry)
     N := 0:flag
     C := carry(left, right, carry)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -876223,6 +876310,8 @@ perform "ADC with a captured byte" {
     PV := addOverflow(left, right, carry)
     N := 0:flag
     C := carry(left, right, carry)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -876252,6 +876341,8 @@ perform "ADC with a captured byte" {
     PV := addOverflow(left, right, carry)
     N := 0:flag
     C := carry(left, right, carry)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -876290,6 +876381,8 @@ perform "ADC with a captured byte" {
     PV := addOverflow(left, right, carry)
     N := 0:flag
     C := carry(left, right, carry)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -876319,6 +876412,8 @@ perform "ADC with a captured byte" {
     PV := addOverflow(left, right, carry)
     N := 0:flag
     C := carry(left, right, carry)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -876347,6 +876442,8 @@ perform "SUB with a captured byte" {
     PV := subtractOverflow(left, right)
     N := 1:flag
     C := borrow(left, right)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -876375,6 +876472,8 @@ perform "SUB with a captured byte" {
     PV := subtractOverflow(left, right)
     N := 1:flag
     C := borrow(left, right)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -876403,6 +876502,8 @@ perform "SUB with a captured byte" {
     PV := subtractOverflow(left, right)
     N := 1:flag
     C := borrow(left, right)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -876431,6 +876532,8 @@ perform "SUB with a captured byte" {
     PV := subtractOverflow(left, right)
     N := 1:flag
     C := borrow(left, right)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -876459,6 +876562,8 @@ perform "SUB with a captured byte" {
     PV := subtractOverflow(left, right)
     N := 1:flag
     C := borrow(left, right)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -876487,6 +876592,8 @@ perform "SUB with a captured byte" {
     PV := subtractOverflow(left, right)
     N := 1:flag
     C := borrow(left, right)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -876524,6 +876631,8 @@ perform "SUB with a captured byte" {
     PV := subtractOverflow(left, right)
     N := 1:flag
     C := borrow(left, right)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -876552,6 +876661,8 @@ perform "SUB with a captured byte" {
     PV := subtractOverflow(left, right)
     N := 1:flag
     C := borrow(left, right)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -876581,6 +876692,8 @@ perform "SBC with a captured byte" {
     PV := subtractOverflow(left, right, carry)
     N := 1:flag
     C := borrow(left, right, carry)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -876610,6 +876723,8 @@ perform "SBC with a captured byte" {
     PV := subtractOverflow(left, right, carry)
     N := 1:flag
     C := borrow(left, right, carry)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -876639,6 +876754,8 @@ perform "SBC with a captured byte" {
     PV := subtractOverflow(left, right, carry)
     N := 1:flag
     C := borrow(left, right, carry)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -876668,6 +876785,8 @@ perform "SBC with a captured byte" {
     PV := subtractOverflow(left, right, carry)
     N := 1:flag
     C := borrow(left, right, carry)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -876697,6 +876816,8 @@ perform "SBC with a captured byte" {
     PV := subtractOverflow(left, right, carry)
     N := 1:flag
     C := borrow(left, right, carry)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -876726,6 +876847,8 @@ perform "SBC with a captured byte" {
     PV := subtractOverflow(left, right, carry)
     N := 1:flag
     C := borrow(left, right, carry)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -876764,6 +876887,8 @@ perform "SBC with a captured byte" {
     PV := subtractOverflow(left, right, carry)
     N := 1:flag
     C := borrow(left, right, carry)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -876793,6 +876918,8 @@ perform "SBC with a captured byte" {
     PV := subtractOverflow(left, right, carry)
     N := 1:flag
     C := borrow(left, right, carry)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -876821,6 +876948,8 @@ perform "AND with a captured byte" {
     PV := evenParity8(result)
     N := 0:flag
     C := 0:flag
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -876849,6 +876978,8 @@ perform "AND with a captured byte" {
     PV := evenParity8(result)
     N := 0:flag
     C := 0:flag
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -876877,6 +877008,8 @@ perform "AND with a captured byte" {
     PV := evenParity8(result)
     N := 0:flag
     C := 0:flag
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -876905,6 +877038,8 @@ perform "AND with a captured byte" {
     PV := evenParity8(result)
     N := 0:flag
     C := 0:flag
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -876933,6 +877068,8 @@ perform "AND with a captured byte" {
     PV := evenParity8(result)
     N := 0:flag
     C := 0:flag
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -876961,6 +877098,8 @@ perform "AND with a captured byte" {
     PV := evenParity8(result)
     N := 0:flag
     C := 0:flag
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -876998,6 +877137,8 @@ perform "AND with a captured byte" {
     PV := evenParity8(result)
     N := 0:flag
     C := 0:flag
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -877026,6 +877167,8 @@ perform "AND with a captured byte" {
     PV := evenParity8(result)
     N := 0:flag
     C := 0:flag
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -877054,6 +877197,8 @@ perform "XOR with a captured byte" {
     PV := evenParity8(result)
     N := 0:flag
     C := 0:flag
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -877082,6 +877227,8 @@ perform "XOR with a captured byte" {
     PV := evenParity8(result)
     N := 0:flag
     C := 0:flag
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -877110,6 +877257,8 @@ perform "XOR with a captured byte" {
     PV := evenParity8(result)
     N := 0:flag
     C := 0:flag
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -877138,6 +877287,8 @@ perform "XOR with a captured byte" {
     PV := evenParity8(result)
     N := 0:flag
     C := 0:flag
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -877166,6 +877317,8 @@ perform "XOR with a captured byte" {
     PV := evenParity8(result)
     N := 0:flag
     C := 0:flag
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -877194,6 +877347,8 @@ perform "XOR with a captured byte" {
     PV := evenParity8(result)
     N := 0:flag
     C := 0:flag
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -877231,6 +877386,8 @@ perform "XOR with a captured byte" {
     PV := evenParity8(result)
     N := 0:flag
     C := 0:flag
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -877259,6 +877416,8 @@ perform "XOR with a captured byte" {
     PV := evenParity8(result)
     N := 0:flag
     C := 0:flag
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -877287,6 +877446,8 @@ perform "OR with a captured byte" {
     PV := evenParity8(result)
     N := 0:flag
     C := 0:flag
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -877315,6 +877476,8 @@ perform "OR with a captured byte" {
     PV := evenParity8(result)
     N := 0:flag
     C := 0:flag
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -877343,6 +877506,8 @@ perform "OR with a captured byte" {
     PV := evenParity8(result)
     N := 0:flag
     C := 0:flag
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -877371,6 +877536,8 @@ perform "OR with a captured byte" {
     PV := evenParity8(result)
     N := 0:flag
     C := 0:flag
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -877399,6 +877566,8 @@ perform "OR with a captured byte" {
     PV := evenParity8(result)
     N := 0:flag
     C := 0:flag
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -877427,6 +877596,8 @@ perform "OR with a captured byte" {
     PV := evenParity8(result)
     N := 0:flag
     C := 0:flag
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -877464,6 +877635,8 @@ perform "OR with a captured byte" {
     PV := evenParity8(result)
     N := 0:flag
     C := 0:flag
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -877492,6 +877665,8 @@ perform "OR with a captured byte" {
     PV := evenParity8(result)
     N := 0:flag
     C := 0:flag
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -877520,6 +877695,8 @@ perform "CP with a captured byte" {
     PV := subtractOverflow(left, right)
     N := 1:flag
     C := borrow(left, right)
+    Y := bit(right, 5)
+    X := bit(right, 3)
   } // Preserve unlisted flags.
 }
 ```
@@ -877547,6 +877724,8 @@ perform "CP with a captured byte" {
     PV := subtractOverflow(left, right)
     N := 1:flag
     C := borrow(left, right)
+    Y := bit(right, 5)
+    X := bit(right, 3)
   } // Preserve unlisted flags.
 }
 ```
@@ -877574,6 +877753,8 @@ perform "CP with a captured byte" {
     PV := subtractOverflow(left, right)
     N := 1:flag
     C := borrow(left, right)
+    Y := bit(right, 5)
+    X := bit(right, 3)
   } // Preserve unlisted flags.
 }
 ```
@@ -877601,6 +877782,8 @@ perform "CP with a captured byte" {
     PV := subtractOverflow(left, right)
     N := 1:flag
     C := borrow(left, right)
+    Y := bit(right, 5)
+    X := bit(right, 3)
   } // Preserve unlisted flags.
 }
 ```
@@ -877628,6 +877811,8 @@ perform "CP with a captured byte" {
     PV := subtractOverflow(left, right)
     N := 1:flag
     C := borrow(left, right)
+    Y := bit(right, 5)
+    X := bit(right, 3)
   } // Preserve unlisted flags.
 }
 ```
@@ -877655,6 +877840,8 @@ perform "CP with a captured byte" {
     PV := subtractOverflow(left, right)
     N := 1:flag
     C := borrow(left, right)
+    Y := bit(right, 5)
+    X := bit(right, 3)
   } // Preserve unlisted flags.
 }
 ```
@@ -877691,6 +877878,8 @@ perform "CP with a captured byte" {
     PV := subtractOverflow(left, right)
     N := 1:flag
     C := borrow(left, right)
+    Y := bit(right, 5)
+    X := bit(right, 3)
   } // Preserve unlisted flags.
 }
 ```
@@ -877718,6 +877907,8 @@ perform "CP with a captured byte" {
     PV := subtractOverflow(left, right)
     N := 1:flag
     C := borrow(left, right)
+    Y := bit(right, 5)
+    X := bit(right, 3)
   } // Preserve unlisted flags.
 }
 ```
@@ -877754,11 +877945,11 @@ when not(condition0) {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 POP BC
 
-PUSH/POP encode `11 pp q 101/001`, with q=0 and pp selecting BC/DE/HL/AF. PUSH captures the entire register before the first stack access. POP commits its destination only after both reads succeed. AF reads A before packing F; a pop writes A before replacing the whole flag object, ignoring bits 5 and 3.
+PUSH/POP encode `11 pp q 101/001`, with q=0 and pp selecting BC/DE/HL/AF. PUSH captures the entire register before the first stack access. POP commits its destination only after both reads succeed. AF reads A before packing F; a pop writes A before replacing the whole flag object.
 
 ```text
 instruction timing: 000A:u16 CPU clocks
@@ -877786,7 +877977,7 @@ perform "write B:C" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 JP NZ,nn
 
@@ -877806,7 +877997,7 @@ when not(condition0) {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 JP nn
 
@@ -877823,7 +878014,7 @@ target:u16 := source "immediate word, low byte first" {
 write PC:u16 := target
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 CALL NZ,nn
 
@@ -877865,11 +878056,11 @@ when not(condition0) {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 PUSH BC
 
-PUSH/POP encode `11 pp q 101/001`, with q=0 and pp selecting BC/DE/HL/AF. PUSH captures the entire register before the first stack access. POP commits its destination only after both reads succeed. AF reads A before packing F; a pop writes A before replacing the whole flag object, ignoring bits 5 and 3.
+PUSH/POP encode `11 pp q 101/001`, with q=0 and pp selecting BC/DE/HL/AF. PUSH captures the entire register before the first stack access. POP commits its destination only after both reads succeed. AF reads A before packing F; a pop writes A before replacing the whole flag object.
 
 ```text
 instruction timing: 000B:u16 CPU clocks
@@ -877897,7 +878088,7 @@ perform "push a captured word" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 ADD A,n
 
@@ -877921,6 +878112,8 @@ perform "ADD with a captured byte" {
     PV := addOverflow(left, right)
     N := 0:flag
     C := carry(left, right)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -877961,7 +878154,7 @@ perform "push return PC then jump" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RET Z
 
@@ -877993,7 +878186,7 @@ when condition0 {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RET
 
@@ -878021,7 +878214,7 @@ returnPC:u16 := source "pop little-endian word" {
 write PC:u16 := returnPC
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 JP Z,nn
 
@@ -878041,7 +878234,7 @@ when condition0 {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 CALL Z,nn
 
@@ -878083,7 +878276,7 @@ when condition0 {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 CALL nn
 
@@ -878121,7 +878314,7 @@ perform "push return PC then jump" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 ADC A,n
 
@@ -878146,6 +878339,8 @@ perform "ADC with a captured byte" {
     PV := addOverflow(left, right, carry)
     N := 0:flag
     C := carry(left, right, carry)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -878186,7 +878381,7 @@ perform "push return PC then jump" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RET NC
 
@@ -878218,11 +878413,11 @@ when not(condition0) {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 POP DE
 
-PUSH/POP encode `11 pp q 101/001`, with q=0 and pp selecting BC/DE/HL/AF. PUSH captures the entire register before the first stack access. POP commits its destination only after both reads succeed. AF reads A before packing F; a pop writes A before replacing the whole flag object, ignoring bits 5 and 3.
+PUSH/POP encode `11 pp q 101/001`, with q=0 and pp selecting BC/DE/HL/AF. PUSH captures the entire register before the first stack access. POP commits its destination only after both reads succeed. AF reads A before packing F; a pop writes A before replacing the whole flag object.
 
 ```text
 instruction timing: 000A:u16 CPU clocks
@@ -878250,7 +878445,7 @@ perform "write D:E" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 JP NC,nn
 
@@ -878270,7 +878465,7 @@ when not(condition0) {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 OUT (n),A
 
@@ -878287,7 +878482,7 @@ byte:u8 := read A
 write port[port] := byte
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 CALL NC,nn
 
@@ -878329,11 +878524,11 @@ when not(condition0) {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 PUSH DE
 
-PUSH/POP encode `11 pp q 101/001`, with q=0 and pp selecting BC/DE/HL/AF. PUSH captures the entire register before the first stack access. POP commits its destination only after both reads succeed. AF reads A before packing F; a pop writes A before replacing the whole flag object, ignoring bits 5 and 3.
+PUSH/POP encode `11 pp q 101/001`, with q=0 and pp selecting BC/DE/HL/AF. PUSH captures the entire register before the first stack access. POP commits its destination only after both reads succeed. AF reads A before packing F; a pop writes A before replacing the whole flag object.
 
 ```text
 instruction timing: 000B:u16 CPU clocks
@@ -878361,7 +878556,7 @@ perform "push a captured word" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SUB n
 
@@ -878385,6 +878580,8 @@ perform "SUB with a captured byte" {
     PV := subtractOverflow(left, right)
     N := 1:flag
     C := borrow(left, right)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -878425,7 +878622,7 @@ perform "push return PC then jump" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RET C
 
@@ -878457,7 +878654,7 @@ when condition0 {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 EXX
 
@@ -878491,7 +878688,7 @@ write L:u8 := otherL
 write ALTERNATE.L:u8 := mainL
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 JP C,nn
 
@@ -878511,7 +878708,7 @@ when condition0 {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 IN A,(n)
 
@@ -878528,7 +878725,7 @@ byte:u8 := read port[port]
 write A:u8 := byte
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 CALL C,nn
 
@@ -878570,7 +878767,7 @@ when condition0 {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SBC A,n
 
@@ -878595,6 +878792,8 @@ perform "SBC with a captured byte" {
     PV := subtractOverflow(left, right, carry)
     N := 1:flag
     C := borrow(left, right, carry)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -878635,7 +878834,7 @@ perform "push return PC then jump" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RET PO
 
@@ -878667,11 +878866,11 @@ when not(condition0) {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 POP HL
 
-PUSH/POP encode `11 pp q 101/001`, with q=0 and pp selecting BC/DE/HL/AF. PUSH captures the entire register before the first stack access. POP commits its destination only after both reads succeed. AF reads A before packing F; a pop writes A before replacing the whole flag object, ignoring bits 5 and 3.
+PUSH/POP encode `11 pp q 101/001`, with q=0 and pp selecting BC/DE/HL/AF. PUSH captures the entire register before the first stack access. POP commits its destination only after both reads succeed. AF reads A before packing F; a pop writes A before replacing the whole flag object.
 
 ```text
 instruction timing: 000A:u16 CPU clocks
@@ -878699,7 +878898,7 @@ perform "write H:L" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 JP PO,nn
 
@@ -878719,7 +878918,7 @@ when not(condition0) {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 EX (SP),HL
 
@@ -878744,7 +878943,7 @@ perform "write H:L" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 CALL PO,nn
 
@@ -878786,11 +878985,11 @@ when not(condition0) {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 PUSH HL
 
-PUSH/POP encode `11 pp q 101/001`, with q=0 and pp selecting BC/DE/HL/AF. PUSH captures the entire register before the first stack access. POP commits its destination only after both reads succeed. AF reads A before packing F; a pop writes A before replacing the whole flag object, ignoring bits 5 and 3.
+PUSH/POP encode `11 pp q 101/001`, with q=0 and pp selecting BC/DE/HL/AF. PUSH captures the entire register before the first stack access. POP commits its destination only after both reads succeed. AF reads A before packing F; a pop writes A before replacing the whole flag object.
 
 ```text
 instruction timing: 000B:u16 CPU clocks
@@ -878818,7 +879017,7 @@ perform "push a captured word" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 AND n
 
@@ -878842,6 +879041,8 @@ perform "AND with a captured byte" {
     PV := evenParity8(result)
     N := 0:flag
     C := 0:flag
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -878882,7 +879083,7 @@ perform "push return PC then jump" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RET PE
 
@@ -878914,7 +879115,7 @@ when condition0 {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 JP (HL)
 
@@ -878930,7 +879131,7 @@ target:u16 := source "H:L register pair" {
 write PC:u16 := target
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 JP PE,nn
 
@@ -878950,7 +879151,7 @@ when condition0 {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 EX DE,HL
 
@@ -878968,7 +879169,7 @@ write E:u8 := lowL
 write L:u8 := lowE
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 CALL PE,nn
 
@@ -879010,7 +879211,7 @@ when condition0 {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 XOR n
 
@@ -879034,6 +879235,8 @@ perform "XOR with a captured byte" {
     PV := evenParity8(result)
     N := 0:flag
     C := 0:flag
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -879074,7 +879277,7 @@ perform "push return PC then jump" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RET P
 
@@ -879106,11 +879309,11 @@ when not(condition0) {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 POP AF
 
-PUSH/POP encode `11 pp q 101/001`, with q=0 and pp selecting BC/DE/HL/AF. PUSH captures the entire register before the first stack access. POP commits its destination only after both reads succeed. AF reads A before packing F; a pop writes A before replacing the whole flag object, ignoring bits 5 and 3.
+PUSH/POP encode `11 pp q 101/001`, with q=0 and pp selecting BC/DE/HL/AF. PUSH captures the entire register before the first stack access. POP commits its destination only after both reads succeed. AF reads A before packing F; a pop writes A before replacing the whole flag object.
 
 ```text
 instruction timing: 000A:u16 CPU clocks
@@ -879136,10 +879339,12 @@ perform "write A and replace F" {
   write A:u8 := highByte(word)
   perform "replace packed F" {
     status:u8 := lowByte(word)
-    replace flags "restore all documented flags" simultaneously {
+    replace flags "restore the complete flag byte" simultaneously {
       S := bit(status, 7)
       Z := bit(status, 6)
+      Y := bit(status, 5)
       H := bit(status, 4)
+      X := bit(status, 3)
       PV := bit(status, 2)
       N := bit(status, 1)
       C := bit(status, 0)
@@ -879168,7 +879373,7 @@ when not(condition0) {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 DI
 
@@ -879180,7 +879385,7 @@ write iff2:boolean := false
 write iff1:boolean := false
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 CALL P,nn
 
@@ -879222,24 +879427,26 @@ when not(condition0) {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 PUSH AF
 
-PUSH/POP encode `11 pp q 101/001`, with q=0 and pp selecting BC/DE/HL/AF. PUSH captures the entire register before the first stack access. POP commits its destination only after both reads succeed. AF reads A before packing F; a pop writes A before replacing the whole flag object, ignoring bits 5 and 3.
+PUSH/POP encode `11 pp q 101/001`, with q=0 and pp selecting BC/DE/HL/AF. PUSH captures the entire register before the first stack access. POP commits its destination only after both reads succeed. AF reads A before packing F; a pop writes A before replacing the whole flag object.
 
 ```text
 instruction timing: 000B:u16 CPU clocks
 original:u16 := source "A:F" {
   accumulator:u8 := read A
-  status:u8 := source "packed documented flags" {
+  status:u8 := source "packed flags" {
     sign:flag := read S
     zero:flag := read Z
+    y:flag := read Y
     half:flag := read H
+    x:flag := read X
     parity:flag := read PV
     subtract:flag := read N
     carry:flag := read C
-    yield pack<8>(sign, zero, 0:flag, half, 0:flag, parity, subtract, carry)
+    yield pack<8>(sign, zero, y, half, x, parity, subtract, carry)
   }
   yield concatHighLow(accumulator, status)
 }
@@ -879262,7 +879469,7 @@ perform "push a captured word" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 OR n
 
@@ -879286,6 +879493,8 @@ perform "OR with a captured byte" {
     PV := evenParity8(result)
     N := 0:flag
     C := 0:flag
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -879326,7 +879535,7 @@ perform "push return PC then jump" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RET M
 
@@ -879358,7 +879567,7 @@ when condition0 {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD SP,HL
 
@@ -879374,7 +879583,7 @@ result:u16 := source "H:L register pair" {
 write SP:u16 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 JP M,nn
 
@@ -879394,7 +879603,7 @@ when condition0 {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 EI
 
@@ -879407,7 +879616,7 @@ write iff1:boolean := true
 request IRQ deferral at successful retirement
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 CALL M,nn
 
@@ -879449,7 +879658,7 @@ when condition0 {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 CP n
 
@@ -879473,6 +879682,8 @@ perform "CP with a captured byte" {
     PV := subtractOverflow(left, right)
     N := 1:flag
     C := borrow(left, right)
+    Y := bit(right, 5)
+    X := bit(right, 3)
   } // Preserve unlisted flags.
 }
 ```
@@ -879512,7 +879723,7 @@ perform "push return PC then jump" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RLC B
 
@@ -879529,6 +879740,8 @@ flags "Z80 CB rotation and shift flags" simultaneously {
   PV := evenParity8(result)
   N := 0:flag
   C := topBit(original)
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write B:u8 := result
 ```
@@ -879550,6 +879763,8 @@ flags "Z80 CB rotation and shift flags" simultaneously {
   PV := evenParity8(result)
   N := 0:flag
   C := topBit(original)
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write C:u8 := result
 ```
@@ -879571,6 +879786,8 @@ flags "Z80 CB rotation and shift flags" simultaneously {
   PV := evenParity8(result)
   N := 0:flag
   C := topBit(original)
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write D:u8 := result
 ```
@@ -879592,6 +879809,8 @@ flags "Z80 CB rotation and shift flags" simultaneously {
   PV := evenParity8(result)
   N := 0:flag
   C := topBit(original)
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write E:u8 := result
 ```
@@ -879613,6 +879832,8 @@ flags "Z80 CB rotation and shift flags" simultaneously {
   PV := evenParity8(result)
   N := 0:flag
   C := topBit(original)
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write H:u8 := result
 ```
@@ -879634,6 +879855,8 @@ flags "Z80 CB rotation and shift flags" simultaneously {
   PV := evenParity8(result)
   N := 0:flag
   C := topBit(original)
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write L:u8 := result
 ```
@@ -879662,6 +879885,8 @@ perform "RLC memory" {
     PV := evenParity8(result)
     N := 0:flag
     C := topBit(original)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write memory[address] := result
 }
@@ -879684,6 +879909,8 @@ flags "Z80 CB rotation and shift flags" simultaneously {
   PV := evenParity8(result)
   N := 0:flag
   C := topBit(original)
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write A:u8 := result
 ```
@@ -879705,6 +879932,8 @@ flags "Z80 CB rotation and shift flags" simultaneously {
   PV := evenParity8(result)
   N := 0:flag
   C := lowBit(original)
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write B:u8 := result
 ```
@@ -879726,6 +879955,8 @@ flags "Z80 CB rotation and shift flags" simultaneously {
   PV := evenParity8(result)
   N := 0:flag
   C := lowBit(original)
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write C:u8 := result
 ```
@@ -879747,6 +879978,8 @@ flags "Z80 CB rotation and shift flags" simultaneously {
   PV := evenParity8(result)
   N := 0:flag
   C := lowBit(original)
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write D:u8 := result
 ```
@@ -879768,6 +880001,8 @@ flags "Z80 CB rotation and shift flags" simultaneously {
   PV := evenParity8(result)
   N := 0:flag
   C := lowBit(original)
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write E:u8 := result
 ```
@@ -879789,6 +880024,8 @@ flags "Z80 CB rotation and shift flags" simultaneously {
   PV := evenParity8(result)
   N := 0:flag
   C := lowBit(original)
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write H:u8 := result
 ```
@@ -879810,6 +880047,8 @@ flags "Z80 CB rotation and shift flags" simultaneously {
   PV := evenParity8(result)
   N := 0:flag
   C := lowBit(original)
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write L:u8 := result
 ```
@@ -879838,6 +880077,8 @@ perform "RRC memory" {
     PV := evenParity8(result)
     N := 0:flag
     C := lowBit(original)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write memory[address] := result
 }
@@ -879860,6 +880101,8 @@ flags "Z80 CB rotation and shift flags" simultaneously {
   PV := evenParity8(result)
   N := 0:flag
   C := lowBit(original)
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write A:u8 := result
 ```
@@ -879882,6 +880125,8 @@ flags "Z80 CB rotation and shift flags" simultaneously {
   PV := evenParity8(result)
   N := 0:flag
   C := topBit(original)
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write B:u8 := result
 ```
@@ -879904,6 +880149,8 @@ flags "Z80 CB rotation and shift flags" simultaneously {
   PV := evenParity8(result)
   N := 0:flag
   C := topBit(original)
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write C:u8 := result
 ```
@@ -879926,6 +880173,8 @@ flags "Z80 CB rotation and shift flags" simultaneously {
   PV := evenParity8(result)
   N := 0:flag
   C := topBit(original)
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write D:u8 := result
 ```
@@ -879948,6 +880197,8 @@ flags "Z80 CB rotation and shift flags" simultaneously {
   PV := evenParity8(result)
   N := 0:flag
   C := topBit(original)
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write E:u8 := result
 ```
@@ -879970,6 +880221,8 @@ flags "Z80 CB rotation and shift flags" simultaneously {
   PV := evenParity8(result)
   N := 0:flag
   C := topBit(original)
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write H:u8 := result
 ```
@@ -879992,6 +880245,8 @@ flags "Z80 CB rotation and shift flags" simultaneously {
   PV := evenParity8(result)
   N := 0:flag
   C := topBit(original)
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write L:u8 := result
 ```
@@ -880021,6 +880276,8 @@ perform "RL memory" {
     PV := evenParity8(result)
     N := 0:flag
     C := topBit(original)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write memory[address] := result
 }
@@ -880044,6 +880301,8 @@ flags "Z80 CB rotation and shift flags" simultaneously {
   PV := evenParity8(result)
   N := 0:flag
   C := topBit(original)
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write A:u8 := result
 ```
@@ -880066,6 +880325,8 @@ flags "Z80 CB rotation and shift flags" simultaneously {
   PV := evenParity8(result)
   N := 0:flag
   C := lowBit(original)
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write B:u8 := result
 ```
@@ -880088,6 +880349,8 @@ flags "Z80 CB rotation and shift flags" simultaneously {
   PV := evenParity8(result)
   N := 0:flag
   C := lowBit(original)
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write C:u8 := result
 ```
@@ -880110,6 +880373,8 @@ flags "Z80 CB rotation and shift flags" simultaneously {
   PV := evenParity8(result)
   N := 0:flag
   C := lowBit(original)
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write D:u8 := result
 ```
@@ -880132,6 +880397,8 @@ flags "Z80 CB rotation and shift flags" simultaneously {
   PV := evenParity8(result)
   N := 0:flag
   C := lowBit(original)
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write E:u8 := result
 ```
@@ -880154,6 +880421,8 @@ flags "Z80 CB rotation and shift flags" simultaneously {
   PV := evenParity8(result)
   N := 0:flag
   C := lowBit(original)
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write H:u8 := result
 ```
@@ -880176,6 +880445,8 @@ flags "Z80 CB rotation and shift flags" simultaneously {
   PV := evenParity8(result)
   N := 0:flag
   C := lowBit(original)
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write L:u8 := result
 ```
@@ -880205,6 +880476,8 @@ perform "RR memory" {
     PV := evenParity8(result)
     N := 0:flag
     C := lowBit(original)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write memory[address] := result
 }
@@ -880228,6 +880501,8 @@ flags "Z80 CB rotation and shift flags" simultaneously {
   PV := evenParity8(result)
   N := 0:flag
   C := lowBit(original)
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write A:u8 := result
 ```
@@ -880249,6 +880524,8 @@ flags "Z80 CB rotation and shift flags" simultaneously {
   PV := evenParity8(result)
   N := 0:flag
   C := topBit(original)
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write B:u8 := result
 ```
@@ -880270,6 +880547,8 @@ flags "Z80 CB rotation and shift flags" simultaneously {
   PV := evenParity8(result)
   N := 0:flag
   C := topBit(original)
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write C:u8 := result
 ```
@@ -880291,6 +880570,8 @@ flags "Z80 CB rotation and shift flags" simultaneously {
   PV := evenParity8(result)
   N := 0:flag
   C := topBit(original)
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write D:u8 := result
 ```
@@ -880312,6 +880593,8 @@ flags "Z80 CB rotation and shift flags" simultaneously {
   PV := evenParity8(result)
   N := 0:flag
   C := topBit(original)
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write E:u8 := result
 ```
@@ -880333,6 +880616,8 @@ flags "Z80 CB rotation and shift flags" simultaneously {
   PV := evenParity8(result)
   N := 0:flag
   C := topBit(original)
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write H:u8 := result
 ```
@@ -880354,6 +880639,8 @@ flags "Z80 CB rotation and shift flags" simultaneously {
   PV := evenParity8(result)
   N := 0:flag
   C := topBit(original)
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write L:u8 := result
 ```
@@ -880382,6 +880669,8 @@ perform "SLA memory" {
     PV := evenParity8(result)
     N := 0:flag
     C := topBit(original)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write memory[address] := result
 }
@@ -880404,6 +880693,8 @@ flags "Z80 CB rotation and shift flags" simultaneously {
   PV := evenParity8(result)
   N := 0:flag
   C := topBit(original)
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write A:u8 := result
 ```
@@ -880425,6 +880716,8 @@ flags "Z80 CB rotation and shift flags" simultaneously {
   PV := evenParity8(result)
   N := 0:flag
   C := lowBit(original)
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write B:u8 := result
 ```
@@ -880446,6 +880739,8 @@ flags "Z80 CB rotation and shift flags" simultaneously {
   PV := evenParity8(result)
   N := 0:flag
   C := lowBit(original)
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write C:u8 := result
 ```
@@ -880467,6 +880762,8 @@ flags "Z80 CB rotation and shift flags" simultaneously {
   PV := evenParity8(result)
   N := 0:flag
   C := lowBit(original)
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write D:u8 := result
 ```
@@ -880488,6 +880785,8 @@ flags "Z80 CB rotation and shift flags" simultaneously {
   PV := evenParity8(result)
   N := 0:flag
   C := lowBit(original)
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write E:u8 := result
 ```
@@ -880509,6 +880808,8 @@ flags "Z80 CB rotation and shift flags" simultaneously {
   PV := evenParity8(result)
   N := 0:flag
   C := lowBit(original)
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write H:u8 := result
 ```
@@ -880530,6 +880831,8 @@ flags "Z80 CB rotation and shift flags" simultaneously {
   PV := evenParity8(result)
   N := 0:flag
   C := lowBit(original)
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write L:u8 := result
 ```
@@ -880558,6 +880861,8 @@ perform "SRA memory" {
     PV := evenParity8(result)
     N := 0:flag
     C := lowBit(original)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write memory[address] := result
 }
@@ -880580,6 +880885,8 @@ flags "Z80 CB rotation and shift flags" simultaneously {
   PV := evenParity8(result)
   N := 0:flag
   C := lowBit(original)
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write A:u8 := result
 ```
@@ -880601,6 +880908,8 @@ flags "Z80 CB rotation and shift flags" simultaneously {
   PV := evenParity8(result)
   N := 0:flag
   C := lowBit(original)
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write B:u8 := result
 ```
@@ -880622,6 +880931,8 @@ flags "Z80 CB rotation and shift flags" simultaneously {
   PV := evenParity8(result)
   N := 0:flag
   C := lowBit(original)
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write C:u8 := result
 ```
@@ -880643,6 +880954,8 @@ flags "Z80 CB rotation and shift flags" simultaneously {
   PV := evenParity8(result)
   N := 0:flag
   C := lowBit(original)
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write D:u8 := result
 ```
@@ -880664,6 +880977,8 @@ flags "Z80 CB rotation and shift flags" simultaneously {
   PV := evenParity8(result)
   N := 0:flag
   C := lowBit(original)
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write E:u8 := result
 ```
@@ -880685,6 +881000,8 @@ flags "Z80 CB rotation and shift flags" simultaneously {
   PV := evenParity8(result)
   N := 0:flag
   C := lowBit(original)
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write H:u8 := result
 ```
@@ -880706,6 +881023,8 @@ flags "Z80 CB rotation and shift flags" simultaneously {
   PV := evenParity8(result)
   N := 0:flag
   C := lowBit(original)
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write L:u8 := result
 ```
@@ -880734,6 +881053,8 @@ perform "SRL memory" {
     PV := evenParity8(result)
     N := 0:flag
     C := lowBit(original)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write memory[address] := result
 }
@@ -880756,6 +881077,8 @@ flags "Z80 CB rotation and shift flags" simultaneously {
   PV := evenParity8(result)
   N := 0:flag
   C := lowBit(original)
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write A:u8 := result
 ```
@@ -880779,6 +881102,8 @@ flags "Z80 BIT, preserving C" simultaneously {
   H := 1:flag
   PV := isZero(result)
   N := 0:flag
+  Y := bit(original, 5)
+  X := bit(original, 3)
 } // Preserve unlisted flags.
 ```
 
@@ -880801,6 +881126,8 @@ flags "Z80 BIT, preserving C" simultaneously {
   H := 1:flag
   PV := isZero(result)
   N := 0:flag
+  Y := bit(original, 5)
+  X := bit(original, 3)
 } // Preserve unlisted flags.
 ```
 
@@ -880823,6 +881150,8 @@ flags "Z80 BIT, preserving C" simultaneously {
   H := 1:flag
   PV := isZero(result)
   N := 0:flag
+  Y := bit(original, 5)
+  X := bit(original, 3)
 } // Preserve unlisted flags.
 ```
 
@@ -880845,6 +881174,8 @@ flags "Z80 BIT, preserving C" simultaneously {
   H := 1:flag
   PV := isZero(result)
   N := 0:flag
+  Y := bit(original, 5)
+  X := bit(original, 3)
 } // Preserve unlisted flags.
 ```
 
@@ -880867,6 +881198,8 @@ flags "Z80 BIT, preserving C" simultaneously {
   H := 1:flag
   PV := isZero(result)
   N := 0:flag
+  Y := bit(original, 5)
+  X := bit(original, 3)
 } // Preserve unlisted flags.
 ```
 
@@ -880889,6 +881222,8 @@ flags "Z80 BIT, preserving C" simultaneously {
   H := 1:flag
   PV := isZero(result)
   N := 0:flag
+  Y := bit(original, 5)
+  X := bit(original, 3)
 } // Preserve unlisted flags.
 ```
 
@@ -880919,6 +881254,8 @@ perform "BIT at a resolved address" {
     H := 1:flag
     PV := isZero(result)
     N := 0:flag
+    Y := bit(original, 5)
+    X := bit(original, 3)
   } // Preserve unlisted flags.
 }
 ```
@@ -880942,6 +881279,8 @@ flags "Z80 BIT, preserving C" simultaneously {
   H := 1:flag
   PV := isZero(result)
   N := 0:flag
+  Y := bit(original, 5)
+  X := bit(original, 3)
 } // Preserve unlisted flags.
 ```
 
@@ -880964,6 +881303,8 @@ flags "Z80 BIT, preserving C" simultaneously {
   H := 1:flag
   PV := isZero(result)
   N := 0:flag
+  Y := bit(original, 5)
+  X := bit(original, 3)
 } // Preserve unlisted flags.
 ```
 
@@ -880986,6 +881327,8 @@ flags "Z80 BIT, preserving C" simultaneously {
   H := 1:flag
   PV := isZero(result)
   N := 0:flag
+  Y := bit(original, 5)
+  X := bit(original, 3)
 } // Preserve unlisted flags.
 ```
 
@@ -881008,6 +881351,8 @@ flags "Z80 BIT, preserving C" simultaneously {
   H := 1:flag
   PV := isZero(result)
   N := 0:flag
+  Y := bit(original, 5)
+  X := bit(original, 3)
 } // Preserve unlisted flags.
 ```
 
@@ -881030,6 +881375,8 @@ flags "Z80 BIT, preserving C" simultaneously {
   H := 1:flag
   PV := isZero(result)
   N := 0:flag
+  Y := bit(original, 5)
+  X := bit(original, 3)
 } // Preserve unlisted flags.
 ```
 
@@ -881052,6 +881399,8 @@ flags "Z80 BIT, preserving C" simultaneously {
   H := 1:flag
   PV := isZero(result)
   N := 0:flag
+  Y := bit(original, 5)
+  X := bit(original, 3)
 } // Preserve unlisted flags.
 ```
 
@@ -881074,6 +881423,8 @@ flags "Z80 BIT, preserving C" simultaneously {
   H := 1:flag
   PV := isZero(result)
   N := 0:flag
+  Y := bit(original, 5)
+  X := bit(original, 3)
 } // Preserve unlisted flags.
 ```
 
@@ -881104,6 +881455,8 @@ perform "BIT at a resolved address" {
     H := 1:flag
     PV := isZero(result)
     N := 0:flag
+    Y := bit(original, 5)
+    X := bit(original, 3)
   } // Preserve unlisted flags.
 }
 ```
@@ -881127,6 +881480,8 @@ flags "Z80 BIT, preserving C" simultaneously {
   H := 1:flag
   PV := isZero(result)
   N := 0:flag
+  Y := bit(original, 5)
+  X := bit(original, 3)
 } // Preserve unlisted flags.
 ```
 
@@ -881149,6 +881504,8 @@ flags "Z80 BIT, preserving C" simultaneously {
   H := 1:flag
   PV := isZero(result)
   N := 0:flag
+  Y := bit(original, 5)
+  X := bit(original, 3)
 } // Preserve unlisted flags.
 ```
 
@@ -881171,6 +881528,8 @@ flags "Z80 BIT, preserving C" simultaneously {
   H := 1:flag
   PV := isZero(result)
   N := 0:flag
+  Y := bit(original, 5)
+  X := bit(original, 3)
 } // Preserve unlisted flags.
 ```
 
@@ -881193,6 +881552,8 @@ flags "Z80 BIT, preserving C" simultaneously {
   H := 1:flag
   PV := isZero(result)
   N := 0:flag
+  Y := bit(original, 5)
+  X := bit(original, 3)
 } // Preserve unlisted flags.
 ```
 
@@ -881215,6 +881576,8 @@ flags "Z80 BIT, preserving C" simultaneously {
   H := 1:flag
   PV := isZero(result)
   N := 0:flag
+  Y := bit(original, 5)
+  X := bit(original, 3)
 } // Preserve unlisted flags.
 ```
 
@@ -881237,6 +881600,8 @@ flags "Z80 BIT, preserving C" simultaneously {
   H := 1:flag
   PV := isZero(result)
   N := 0:flag
+  Y := bit(original, 5)
+  X := bit(original, 3)
 } // Preserve unlisted flags.
 ```
 
@@ -881259,6 +881624,8 @@ flags "Z80 BIT, preserving C" simultaneously {
   H := 1:flag
   PV := isZero(result)
   N := 0:flag
+  Y := bit(original, 5)
+  X := bit(original, 3)
 } // Preserve unlisted flags.
 ```
 
@@ -881289,6 +881656,8 @@ perform "BIT at a resolved address" {
     H := 1:flag
     PV := isZero(result)
     N := 0:flag
+    Y := bit(original, 5)
+    X := bit(original, 3)
   } // Preserve unlisted flags.
 }
 ```
@@ -881312,6 +881681,8 @@ flags "Z80 BIT, preserving C" simultaneously {
   H := 1:flag
   PV := isZero(result)
   N := 0:flag
+  Y := bit(original, 5)
+  X := bit(original, 3)
 } // Preserve unlisted flags.
 ```
 
@@ -881334,6 +881705,8 @@ flags "Z80 BIT, preserving C" simultaneously {
   H := 1:flag
   PV := isZero(result)
   N := 0:flag
+  Y := bit(original, 5)
+  X := bit(original, 3)
 } // Preserve unlisted flags.
 ```
 
@@ -881356,6 +881729,8 @@ flags "Z80 BIT, preserving C" simultaneously {
   H := 1:flag
   PV := isZero(result)
   N := 0:flag
+  Y := bit(original, 5)
+  X := bit(original, 3)
 } // Preserve unlisted flags.
 ```
 
@@ -881378,6 +881753,8 @@ flags "Z80 BIT, preserving C" simultaneously {
   H := 1:flag
   PV := isZero(result)
   N := 0:flag
+  Y := bit(original, 5)
+  X := bit(original, 3)
 } // Preserve unlisted flags.
 ```
 
@@ -881400,6 +881777,8 @@ flags "Z80 BIT, preserving C" simultaneously {
   H := 1:flag
   PV := isZero(result)
   N := 0:flag
+  Y := bit(original, 5)
+  X := bit(original, 3)
 } // Preserve unlisted flags.
 ```
 
@@ -881422,6 +881801,8 @@ flags "Z80 BIT, preserving C" simultaneously {
   H := 1:flag
   PV := isZero(result)
   N := 0:flag
+  Y := bit(original, 5)
+  X := bit(original, 3)
 } // Preserve unlisted flags.
 ```
 
@@ -881444,6 +881825,8 @@ flags "Z80 BIT, preserving C" simultaneously {
   H := 1:flag
   PV := isZero(result)
   N := 0:flag
+  Y := bit(original, 5)
+  X := bit(original, 3)
 } // Preserve unlisted flags.
 ```
 
@@ -881474,6 +881857,8 @@ perform "BIT at a resolved address" {
     H := 1:flag
     PV := isZero(result)
     N := 0:flag
+    Y := bit(original, 5)
+    X := bit(original, 3)
   } // Preserve unlisted flags.
 }
 ```
@@ -881497,6 +881882,8 @@ flags "Z80 BIT, preserving C" simultaneously {
   H := 1:flag
   PV := isZero(result)
   N := 0:flag
+  Y := bit(original, 5)
+  X := bit(original, 3)
 } // Preserve unlisted flags.
 ```
 
@@ -881519,6 +881906,8 @@ flags "Z80 BIT, preserving C" simultaneously {
   H := 1:flag
   PV := isZero(result)
   N := 0:flag
+  Y := bit(original, 5)
+  X := bit(original, 3)
 } // Preserve unlisted flags.
 ```
 
@@ -881541,6 +881930,8 @@ flags "Z80 BIT, preserving C" simultaneously {
   H := 1:flag
   PV := isZero(result)
   N := 0:flag
+  Y := bit(original, 5)
+  X := bit(original, 3)
 } // Preserve unlisted flags.
 ```
 
@@ -881563,6 +881954,8 @@ flags "Z80 BIT, preserving C" simultaneously {
   H := 1:flag
   PV := isZero(result)
   N := 0:flag
+  Y := bit(original, 5)
+  X := bit(original, 3)
 } // Preserve unlisted flags.
 ```
 
@@ -881585,6 +881978,8 @@ flags "Z80 BIT, preserving C" simultaneously {
   H := 1:flag
   PV := isZero(result)
   N := 0:flag
+  Y := bit(original, 5)
+  X := bit(original, 3)
 } // Preserve unlisted flags.
 ```
 
@@ -881607,6 +882002,8 @@ flags "Z80 BIT, preserving C" simultaneously {
   H := 1:flag
   PV := isZero(result)
   N := 0:flag
+  Y := bit(original, 5)
+  X := bit(original, 3)
 } // Preserve unlisted flags.
 ```
 
@@ -881629,6 +882026,8 @@ flags "Z80 BIT, preserving C" simultaneously {
   H := 1:flag
   PV := isZero(result)
   N := 0:flag
+  Y := bit(original, 5)
+  X := bit(original, 3)
 } // Preserve unlisted flags.
 ```
 
@@ -881659,6 +882058,8 @@ perform "BIT at a resolved address" {
     H := 1:flag
     PV := isZero(result)
     N := 0:flag
+    Y := bit(original, 5)
+    X := bit(original, 3)
   } // Preserve unlisted flags.
 }
 ```
@@ -881682,6 +882083,8 @@ flags "Z80 BIT, preserving C" simultaneously {
   H := 1:flag
   PV := isZero(result)
   N := 0:flag
+  Y := bit(original, 5)
+  X := bit(original, 3)
 } // Preserve unlisted flags.
 ```
 
@@ -881704,6 +882107,8 @@ flags "Z80 BIT, preserving C" simultaneously {
   H := 1:flag
   PV := isZero(result)
   N := 0:flag
+  Y := bit(original, 5)
+  X := bit(original, 3)
 } // Preserve unlisted flags.
 ```
 
@@ -881726,6 +882131,8 @@ flags "Z80 BIT, preserving C" simultaneously {
   H := 1:flag
   PV := isZero(result)
   N := 0:flag
+  Y := bit(original, 5)
+  X := bit(original, 3)
 } // Preserve unlisted flags.
 ```
 
@@ -881748,6 +882155,8 @@ flags "Z80 BIT, preserving C" simultaneously {
   H := 1:flag
   PV := isZero(result)
   N := 0:flag
+  Y := bit(original, 5)
+  X := bit(original, 3)
 } // Preserve unlisted flags.
 ```
 
@@ -881770,6 +882179,8 @@ flags "Z80 BIT, preserving C" simultaneously {
   H := 1:flag
   PV := isZero(result)
   N := 0:flag
+  Y := bit(original, 5)
+  X := bit(original, 3)
 } // Preserve unlisted flags.
 ```
 
@@ -881792,6 +882203,8 @@ flags "Z80 BIT, preserving C" simultaneously {
   H := 1:flag
   PV := isZero(result)
   N := 0:flag
+  Y := bit(original, 5)
+  X := bit(original, 3)
 } // Preserve unlisted flags.
 ```
 
@@ -881814,6 +882227,8 @@ flags "Z80 BIT, preserving C" simultaneously {
   H := 1:flag
   PV := isZero(result)
   N := 0:flag
+  Y := bit(original, 5)
+  X := bit(original, 3)
 } // Preserve unlisted flags.
 ```
 
@@ -881844,6 +882259,8 @@ perform "BIT at a resolved address" {
     H := 1:flag
     PV := isZero(result)
     N := 0:flag
+    Y := bit(original, 5)
+    X := bit(original, 3)
   } // Preserve unlisted flags.
 }
 ```
@@ -881867,6 +882284,8 @@ flags "Z80 BIT, preserving C" simultaneously {
   H := 1:flag
   PV := isZero(result)
   N := 0:flag
+  Y := bit(original, 5)
+  X := bit(original, 3)
 } // Preserve unlisted flags.
 ```
 
@@ -881889,6 +882308,8 @@ flags "Z80 BIT, preserving C" simultaneously {
   H := 1:flag
   PV := isZero(result)
   N := 0:flag
+  Y := bit(original, 5)
+  X := bit(original, 3)
 } // Preserve unlisted flags.
 ```
 
@@ -881911,6 +882332,8 @@ flags "Z80 BIT, preserving C" simultaneously {
   H := 1:flag
   PV := isZero(result)
   N := 0:flag
+  Y := bit(original, 5)
+  X := bit(original, 3)
 } // Preserve unlisted flags.
 ```
 
@@ -881933,6 +882356,8 @@ flags "Z80 BIT, preserving C" simultaneously {
   H := 1:flag
   PV := isZero(result)
   N := 0:flag
+  Y := bit(original, 5)
+  X := bit(original, 3)
 } // Preserve unlisted flags.
 ```
 
@@ -881955,6 +882380,8 @@ flags "Z80 BIT, preserving C" simultaneously {
   H := 1:flag
   PV := isZero(result)
   N := 0:flag
+  Y := bit(original, 5)
+  X := bit(original, 3)
 } // Preserve unlisted flags.
 ```
 
@@ -881977,6 +882404,8 @@ flags "Z80 BIT, preserving C" simultaneously {
   H := 1:flag
   PV := isZero(result)
   N := 0:flag
+  Y := bit(original, 5)
+  X := bit(original, 3)
 } // Preserve unlisted flags.
 ```
 
@@ -881999,6 +882428,8 @@ flags "Z80 BIT, preserving C" simultaneously {
   H := 1:flag
   PV := isZero(result)
   N := 0:flag
+  Y := bit(original, 5)
+  X := bit(original, 3)
 } // Preserve unlisted flags.
 ```
 
@@ -882029,6 +882460,8 @@ perform "BIT at a resolved address" {
     H := 1:flag
     PV := isZero(result)
     N := 0:flag
+    Y := bit(original, 5)
+    X := bit(original, 3)
   } // Preserve unlisted flags.
 }
 ```
@@ -882052,6 +882485,8 @@ flags "Z80 BIT, preserving C" simultaneously {
   H := 1:flag
   PV := isZero(result)
   N := 0:flag
+  Y := bit(original, 5)
+  X := bit(original, 3)
 } // Preserve unlisted flags.
 ```
 
@@ -882074,6 +882509,8 @@ flags "Z80 BIT, preserving C" simultaneously {
   H := 1:flag
   PV := isZero(result)
   N := 0:flag
+  Y := bit(original, 5)
+  X := bit(original, 3)
 } // Preserve unlisted flags.
 ```
 
@@ -882096,6 +882533,8 @@ flags "Z80 BIT, preserving C" simultaneously {
   H := 1:flag
   PV := isZero(result)
   N := 0:flag
+  Y := bit(original, 5)
+  X := bit(original, 3)
 } // Preserve unlisted flags.
 ```
 
@@ -882118,6 +882557,8 @@ flags "Z80 BIT, preserving C" simultaneously {
   H := 1:flag
   PV := isZero(result)
   N := 0:flag
+  Y := bit(original, 5)
+  X := bit(original, 3)
 } // Preserve unlisted flags.
 ```
 
@@ -882140,6 +882581,8 @@ flags "Z80 BIT, preserving C" simultaneously {
   H := 1:flag
   PV := isZero(result)
   N := 0:flag
+  Y := bit(original, 5)
+  X := bit(original, 3)
 } // Preserve unlisted flags.
 ```
 
@@ -882162,6 +882605,8 @@ flags "Z80 BIT, preserving C" simultaneously {
   H := 1:flag
   PV := isZero(result)
   N := 0:flag
+  Y := bit(original, 5)
+  X := bit(original, 3)
 } // Preserve unlisted flags.
 ```
 
@@ -882184,6 +882629,8 @@ flags "Z80 BIT, preserving C" simultaneously {
   H := 1:flag
   PV := isZero(result)
   N := 0:flag
+  Y := bit(original, 5)
+  X := bit(original, 3)
 } // Preserve unlisted flags.
 ```
 
@@ -882214,6 +882661,8 @@ perform "BIT at a resolved address" {
     H := 1:flag
     PV := isZero(result)
     N := 0:flag
+    Y := bit(original, 5)
+    X := bit(original, 3)
   } // Preserve unlisted flags.
 }
 ```
@@ -882237,6 +882686,8 @@ flags "Z80 BIT, preserving C" simultaneously {
   H := 1:flag
   PV := isZero(result)
   N := 0:flag
+  Y := bit(original, 5)
+  X := bit(original, 3)
 } // Preserve unlisted flags.
 ```
 
@@ -882256,7 +882707,7 @@ result := bitAnd(original, bitXor(mask, FF:u8))
 write B:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 0,C
 
@@ -882272,7 +882723,7 @@ result := bitAnd(original, bitXor(mask, FF:u8))
 write C:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 0,D
 
@@ -882288,7 +882739,7 @@ result := bitAnd(original, bitXor(mask, FF:u8))
 write D:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 0,E
 
@@ -882304,7 +882755,7 @@ result := bitAnd(original, bitXor(mask, FF:u8))
 write E:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 0,H
 
@@ -882320,7 +882771,7 @@ result := bitAnd(original, bitXor(mask, FF:u8))
 write H:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 0,L
 
@@ -882336,7 +882787,7 @@ result := bitAnd(original, bitXor(mask, FF:u8))
 write L:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 0,(HL)
 
@@ -882361,7 +882812,7 @@ perform "RES at a resolved address" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 0,A
 
@@ -882377,7 +882828,7 @@ result := bitAnd(original, bitXor(mask, FF:u8))
 write A:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 1,B
 
@@ -882393,7 +882844,7 @@ result := bitAnd(original, bitXor(mask, FF:u8))
 write B:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 1,C
 
@@ -882409,7 +882860,7 @@ result := bitAnd(original, bitXor(mask, FF:u8))
 write C:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 1,D
 
@@ -882425,7 +882876,7 @@ result := bitAnd(original, bitXor(mask, FF:u8))
 write D:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 1,E
 
@@ -882441,7 +882892,7 @@ result := bitAnd(original, bitXor(mask, FF:u8))
 write E:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 1,H
 
@@ -882457,7 +882908,7 @@ result := bitAnd(original, bitXor(mask, FF:u8))
 write H:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 1,L
 
@@ -882473,7 +882924,7 @@ result := bitAnd(original, bitXor(mask, FF:u8))
 write L:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 1,(HL)
 
@@ -882498,7 +882949,7 @@ perform "RES at a resolved address" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 1,A
 
@@ -882514,7 +882965,7 @@ result := bitAnd(original, bitXor(mask, FF:u8))
 write A:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 2,B
 
@@ -882530,7 +882981,7 @@ result := bitAnd(original, bitXor(mask, FF:u8))
 write B:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 2,C
 
@@ -882546,7 +882997,7 @@ result := bitAnd(original, bitXor(mask, FF:u8))
 write C:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 2,D
 
@@ -882562,7 +883013,7 @@ result := bitAnd(original, bitXor(mask, FF:u8))
 write D:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 2,E
 
@@ -882578,7 +883029,7 @@ result := bitAnd(original, bitXor(mask, FF:u8))
 write E:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 2,H
 
@@ -882594,7 +883045,7 @@ result := bitAnd(original, bitXor(mask, FF:u8))
 write H:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 2,L
 
@@ -882610,7 +883061,7 @@ result := bitAnd(original, bitXor(mask, FF:u8))
 write L:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 2,(HL)
 
@@ -882635,7 +883086,7 @@ perform "RES at a resolved address" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 2,A
 
@@ -882651,7 +883102,7 @@ result := bitAnd(original, bitXor(mask, FF:u8))
 write A:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 3,B
 
@@ -882667,7 +883118,7 @@ result := bitAnd(original, bitXor(mask, FF:u8))
 write B:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 3,C
 
@@ -882683,7 +883134,7 @@ result := bitAnd(original, bitXor(mask, FF:u8))
 write C:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 3,D
 
@@ -882699,7 +883150,7 @@ result := bitAnd(original, bitXor(mask, FF:u8))
 write D:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 3,E
 
@@ -882715,7 +883166,7 @@ result := bitAnd(original, bitXor(mask, FF:u8))
 write E:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 3,H
 
@@ -882731,7 +883182,7 @@ result := bitAnd(original, bitXor(mask, FF:u8))
 write H:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 3,L
 
@@ -882747,7 +883198,7 @@ result := bitAnd(original, bitXor(mask, FF:u8))
 write L:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 3,(HL)
 
@@ -882772,7 +883223,7 @@ perform "RES at a resolved address" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 3,A
 
@@ -882788,7 +883239,7 @@ result := bitAnd(original, bitXor(mask, FF:u8))
 write A:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 4,B
 
@@ -882804,7 +883255,7 @@ result := bitAnd(original, bitXor(mask, FF:u8))
 write B:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 4,C
 
@@ -882820,7 +883271,7 @@ result := bitAnd(original, bitXor(mask, FF:u8))
 write C:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 4,D
 
@@ -882836,7 +883287,7 @@ result := bitAnd(original, bitXor(mask, FF:u8))
 write D:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 4,E
 
@@ -882852,7 +883303,7 @@ result := bitAnd(original, bitXor(mask, FF:u8))
 write E:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 4,H
 
@@ -882868,7 +883319,7 @@ result := bitAnd(original, bitXor(mask, FF:u8))
 write H:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 4,L
 
@@ -882884,7 +883335,7 @@ result := bitAnd(original, bitXor(mask, FF:u8))
 write L:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 4,(HL)
 
@@ -882909,7 +883360,7 @@ perform "RES at a resolved address" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 4,A
 
@@ -882925,7 +883376,7 @@ result := bitAnd(original, bitXor(mask, FF:u8))
 write A:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 5,B
 
@@ -882941,7 +883392,7 @@ result := bitAnd(original, bitXor(mask, FF:u8))
 write B:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 5,C
 
@@ -882957,7 +883408,7 @@ result := bitAnd(original, bitXor(mask, FF:u8))
 write C:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 5,D
 
@@ -882973,7 +883424,7 @@ result := bitAnd(original, bitXor(mask, FF:u8))
 write D:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 5,E
 
@@ -882989,7 +883440,7 @@ result := bitAnd(original, bitXor(mask, FF:u8))
 write E:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 5,H
 
@@ -883005,7 +883456,7 @@ result := bitAnd(original, bitXor(mask, FF:u8))
 write H:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 5,L
 
@@ -883021,7 +883472,7 @@ result := bitAnd(original, bitXor(mask, FF:u8))
 write L:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 5,(HL)
 
@@ -883046,7 +883497,7 @@ perform "RES at a resolved address" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 5,A
 
@@ -883062,7 +883513,7 @@ result := bitAnd(original, bitXor(mask, FF:u8))
 write A:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 6,B
 
@@ -883078,7 +883529,7 @@ result := bitAnd(original, bitXor(mask, FF:u8))
 write B:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 6,C
 
@@ -883094,7 +883545,7 @@ result := bitAnd(original, bitXor(mask, FF:u8))
 write C:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 6,D
 
@@ -883110,7 +883561,7 @@ result := bitAnd(original, bitXor(mask, FF:u8))
 write D:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 6,E
 
@@ -883126,7 +883577,7 @@ result := bitAnd(original, bitXor(mask, FF:u8))
 write E:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 6,H
 
@@ -883142,7 +883593,7 @@ result := bitAnd(original, bitXor(mask, FF:u8))
 write H:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 6,L
 
@@ -883158,7 +883609,7 @@ result := bitAnd(original, bitXor(mask, FF:u8))
 write L:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 6,(HL)
 
@@ -883183,7 +883634,7 @@ perform "RES at a resolved address" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 6,A
 
@@ -883199,7 +883650,7 @@ result := bitAnd(original, bitXor(mask, FF:u8))
 write A:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 7,B
 
@@ -883215,7 +883666,7 @@ result := bitAnd(original, bitXor(mask, FF:u8))
 write B:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 7,C
 
@@ -883231,7 +883682,7 @@ result := bitAnd(original, bitXor(mask, FF:u8))
 write C:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 7,D
 
@@ -883247,7 +883698,7 @@ result := bitAnd(original, bitXor(mask, FF:u8))
 write D:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 7,E
 
@@ -883263,7 +883714,7 @@ result := bitAnd(original, bitXor(mask, FF:u8))
 write E:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 7,H
 
@@ -883279,7 +883730,7 @@ result := bitAnd(original, bitXor(mask, FF:u8))
 write H:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 7,L
 
@@ -883295,7 +883746,7 @@ result := bitAnd(original, bitXor(mask, FF:u8))
 write L:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 7,(HL)
 
@@ -883320,7 +883771,7 @@ perform "RES at a resolved address" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 7,A
 
@@ -883336,7 +883787,7 @@ result := bitAnd(original, bitXor(mask, FF:u8))
 write A:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 0,B
 
@@ -883352,7 +883803,7 @@ result := bitOr(original, mask)
 write B:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 0,C
 
@@ -883368,7 +883819,7 @@ result := bitOr(original, mask)
 write C:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 0,D
 
@@ -883384,7 +883835,7 @@ result := bitOr(original, mask)
 write D:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 0,E
 
@@ -883400,7 +883851,7 @@ result := bitOr(original, mask)
 write E:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 0,H
 
@@ -883416,7 +883867,7 @@ result := bitOr(original, mask)
 write H:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 0,L
 
@@ -883432,7 +883883,7 @@ result := bitOr(original, mask)
 write L:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 0,(HL)
 
@@ -883457,7 +883908,7 @@ perform "SET at a resolved address" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 0,A
 
@@ -883473,7 +883924,7 @@ result := bitOr(original, mask)
 write A:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 1,B
 
@@ -883489,7 +883940,7 @@ result := bitOr(original, mask)
 write B:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 1,C
 
@@ -883505,7 +883956,7 @@ result := bitOr(original, mask)
 write C:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 1,D
 
@@ -883521,7 +883972,7 @@ result := bitOr(original, mask)
 write D:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 1,E
 
@@ -883537,7 +883988,7 @@ result := bitOr(original, mask)
 write E:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 1,H
 
@@ -883553,7 +884004,7 @@ result := bitOr(original, mask)
 write H:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 1,L
 
@@ -883569,7 +884020,7 @@ result := bitOr(original, mask)
 write L:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 1,(HL)
 
@@ -883594,7 +884045,7 @@ perform "SET at a resolved address" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 1,A
 
@@ -883610,7 +884061,7 @@ result := bitOr(original, mask)
 write A:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 2,B
 
@@ -883626,7 +884077,7 @@ result := bitOr(original, mask)
 write B:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 2,C
 
@@ -883642,7 +884093,7 @@ result := bitOr(original, mask)
 write C:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 2,D
 
@@ -883658,7 +884109,7 @@ result := bitOr(original, mask)
 write D:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 2,E
 
@@ -883674,7 +884125,7 @@ result := bitOr(original, mask)
 write E:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 2,H
 
@@ -883690,7 +884141,7 @@ result := bitOr(original, mask)
 write H:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 2,L
 
@@ -883706,7 +884157,7 @@ result := bitOr(original, mask)
 write L:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 2,(HL)
 
@@ -883731,7 +884182,7 @@ perform "SET at a resolved address" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 2,A
 
@@ -883747,7 +884198,7 @@ result := bitOr(original, mask)
 write A:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 3,B
 
@@ -883763,7 +884214,7 @@ result := bitOr(original, mask)
 write B:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 3,C
 
@@ -883779,7 +884230,7 @@ result := bitOr(original, mask)
 write C:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 3,D
 
@@ -883795,7 +884246,7 @@ result := bitOr(original, mask)
 write D:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 3,E
 
@@ -883811,7 +884262,7 @@ result := bitOr(original, mask)
 write E:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 3,H
 
@@ -883827,7 +884278,7 @@ result := bitOr(original, mask)
 write H:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 3,L
 
@@ -883843,7 +884294,7 @@ result := bitOr(original, mask)
 write L:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 3,(HL)
 
@@ -883868,7 +884319,7 @@ perform "SET at a resolved address" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 3,A
 
@@ -883884,7 +884335,7 @@ result := bitOr(original, mask)
 write A:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 4,B
 
@@ -883900,7 +884351,7 @@ result := bitOr(original, mask)
 write B:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 4,C
 
@@ -883916,7 +884367,7 @@ result := bitOr(original, mask)
 write C:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 4,D
 
@@ -883932,7 +884383,7 @@ result := bitOr(original, mask)
 write D:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 4,E
 
@@ -883948,7 +884399,7 @@ result := bitOr(original, mask)
 write E:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 4,H
 
@@ -883964,7 +884415,7 @@ result := bitOr(original, mask)
 write H:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 4,L
 
@@ -883980,7 +884431,7 @@ result := bitOr(original, mask)
 write L:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 4,(HL)
 
@@ -884005,7 +884456,7 @@ perform "SET at a resolved address" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 4,A
 
@@ -884021,7 +884472,7 @@ result := bitOr(original, mask)
 write A:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 5,B
 
@@ -884037,7 +884488,7 @@ result := bitOr(original, mask)
 write B:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 5,C
 
@@ -884053,7 +884504,7 @@ result := bitOr(original, mask)
 write C:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 5,D
 
@@ -884069,7 +884520,7 @@ result := bitOr(original, mask)
 write D:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 5,E
 
@@ -884085,7 +884536,7 @@ result := bitOr(original, mask)
 write E:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 5,H
 
@@ -884101,7 +884552,7 @@ result := bitOr(original, mask)
 write H:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 5,L
 
@@ -884117,7 +884568,7 @@ result := bitOr(original, mask)
 write L:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 5,(HL)
 
@@ -884142,7 +884593,7 @@ perform "SET at a resolved address" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 5,A
 
@@ -884158,7 +884609,7 @@ result := bitOr(original, mask)
 write A:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 6,B
 
@@ -884174,7 +884625,7 @@ result := bitOr(original, mask)
 write B:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 6,C
 
@@ -884190,7 +884641,7 @@ result := bitOr(original, mask)
 write C:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 6,D
 
@@ -884206,7 +884657,7 @@ result := bitOr(original, mask)
 write D:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 6,E
 
@@ -884222,7 +884673,7 @@ result := bitOr(original, mask)
 write E:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 6,H
 
@@ -884238,7 +884689,7 @@ result := bitOr(original, mask)
 write H:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 6,L
 
@@ -884254,7 +884705,7 @@ result := bitOr(original, mask)
 write L:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 6,(HL)
 
@@ -884279,7 +884730,7 @@ perform "SET at a resolved address" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 6,A
 
@@ -884295,7 +884746,7 @@ result := bitOr(original, mask)
 write A:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 7,B
 
@@ -884311,7 +884762,7 @@ result := bitOr(original, mask)
 write B:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 7,C
 
@@ -884327,7 +884778,7 @@ result := bitOr(original, mask)
 write C:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 7,D
 
@@ -884343,7 +884794,7 @@ result := bitOr(original, mask)
 write D:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 7,E
 
@@ -884359,7 +884810,7 @@ result := bitOr(original, mask)
 write E:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 7,H
 
@@ -884375,7 +884826,7 @@ result := bitOr(original, mask)
 write H:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 7,L
 
@@ -884391,7 +884842,7 @@ result := bitOr(original, mask)
 write L:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 7,(HL)
 
@@ -884416,7 +884867,7 @@ perform "SET at a resolved address" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 7,A
 
@@ -884432,7 +884883,7 @@ result := bitOr(original, mask)
 write A:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 ADD IX,BC
 
@@ -884452,6 +884903,8 @@ flags "Z80 ADD word flags (H at bit 11)" simultaneously {
   H := bit(bitXor(bitXor(left, right), result), 12)
   C := carry(left, right)
   N := 0:flag
+  Y := bit(result, 13)
+  X := bit(result, 11)
 } // Preserve unlisted flags.
 ```
 
@@ -884475,6 +884928,8 @@ flags "Z80 ADD word flags (H at bit 11)" simultaneously {
   H := bit(bitXor(bitXor(left, right), result), 12)
   C := carry(left, right)
   N := 0:flag
+  Y := bit(result, 13)
+  X := bit(result, 11)
 } // Preserve unlisted flags.
 ```
 
@@ -884495,7 +884950,7 @@ word:u16 := source "immediate word, low byte first" {
 write IX:u16 := word
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD (nn),IX
 
@@ -884514,7 +884969,7 @@ write memory[address] := lowByte(word)
 write memory[addWrap(address, 0001:u16)] := highByte(word)
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 INC IX
 
@@ -884526,7 +884981,7 @@ original:u16 := read IX
 write IX:u16 := addWrap(original, 0001:u16)
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 INC IXH
 
@@ -884545,6 +885000,8 @@ flags "Z80 INC, preserving C" simultaneously {
   H := halfCarry4(original, 01:u8)
   PV := addOverflow(original, 01:u8)
   N := 0:flag
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 perform "replace the high byte of IX" {
   byte:u8 := result
@@ -884572,6 +885029,8 @@ flags "Z80 DEC, preserving C" simultaneously {
   H := halfBorrow4(original, 01:u8)
   PV := subtractOverflow(original, 01:u8)
   N := 1:flag
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 perform "replace the high byte of IX" {
   byte:u8 := result
@@ -884600,7 +885059,7 @@ perform "replace the high byte of IX" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 ADD IX,IX
 
@@ -884616,6 +885075,8 @@ flags "Z80 ADD word flags (H at bit 11)" simultaneously {
   H := bit(bitXor(bitXor(left, right), result), 12)
   C := carry(left, right)
   N := 0:flag
+  Y := bit(result, 13)
+  X := bit(result, 11)
 } // Preserve unlisted flags.
 ```
 
@@ -884638,7 +885099,7 @@ high:u8 := read memory[addWrap(address, 0001:u16)]
 write IX:u16 := concatHighLow(high, low)
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 DEC IX
 
@@ -884650,7 +885111,7 @@ original:u16 := read IX
 write IX:u16 := subtract(original, 0001:u16)
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 INC IXL
 
@@ -884669,6 +885130,8 @@ flags "Z80 INC, preserving C" simultaneously {
   H := halfCarry4(original, 01:u8)
   PV := addOverflow(original, 01:u8)
   N := 0:flag
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 perform "replace the low byte of IX" {
   byte:u8 := result
@@ -884696,6 +885159,8 @@ flags "Z80 DEC, preserving C" simultaneously {
   H := halfBorrow4(original, 01:u8)
   PV := subtractOverflow(original, 01:u8)
   N := 1:flag
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 perform "replace the low byte of IX" {
   byte:u8 := result
@@ -884724,7 +885189,7 @@ perform "replace the low byte of IX" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 INC (IX+d)
 
@@ -884747,6 +885212,8 @@ perform "INC at a resolved address" {
     H := halfCarry4(original, 01:u8)
     PV := addOverflow(original, 01:u8)
     N := 0:flag
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write memory[address] := result
 }
@@ -884775,6 +885242,8 @@ perform "DEC at a resolved address" {
     H := halfBorrow4(original, 01:u8)
     PV := subtractOverflow(original, 01:u8)
     N := 1:flag
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write memory[address] := result
 }
@@ -884797,7 +885266,7 @@ byte:u8 := fetch byte
 write memory[address] := byte
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 ADD IX,SP
 
@@ -884813,6 +885282,8 @@ flags "Z80 ADD word flags (H at bit 11)" simultaneously {
   H := bit(bitXor(bitXor(left, right), result), 12)
   C := carry(left, right)
   N := 0:flag
+  Y := bit(result, 13)
+  X := bit(result, 11)
 } // Preserve unlisted flags.
 ```
 
@@ -884831,7 +885302,7 @@ result:u8 := source "high byte of IX" {
 write B:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD B,IXL
 
@@ -884846,7 +885317,7 @@ result:u8 := source "low byte of IX" {
 write B:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD B,(IX+d)
 
@@ -884863,7 +885334,7 @@ byte:u8 := read memory[address]
 write B:u8 := byte
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD C,IXH
 
@@ -884878,7 +885349,7 @@ result:u8 := source "high byte of IX" {
 write C:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD C,IXL
 
@@ -884893,7 +885364,7 @@ result:u8 := source "low byte of IX" {
 write C:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD C,(IX+d)
 
@@ -884910,7 +885381,7 @@ byte:u8 := read memory[address]
 write C:u8 := byte
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD D,IXH
 
@@ -884925,7 +885396,7 @@ result:u8 := source "high byte of IX" {
 write D:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD D,IXL
 
@@ -884940,7 +885411,7 @@ result:u8 := source "low byte of IX" {
 write D:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD D,(IX+d)
 
@@ -884957,7 +885428,7 @@ byte:u8 := read memory[address]
 write D:u8 := byte
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD E,IXH
 
@@ -884972,7 +885443,7 @@ result:u8 := source "high byte of IX" {
 write E:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD E,IXL
 
@@ -884987,7 +885458,7 @@ result:u8 := source "low byte of IX" {
 write E:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD E,(IX+d)
 
@@ -885004,7 +885475,7 @@ byte:u8 := read memory[address]
 write E:u8 := byte
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD IXH,B
 
@@ -885020,7 +885491,7 @@ perform "replace the high byte of IX" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD IXH,C
 
@@ -885036,7 +885507,7 @@ perform "replace the high byte of IX" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD IXH,D
 
@@ -885052,7 +885523,7 @@ perform "replace the high byte of IX" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD IXH,E
 
@@ -885068,7 +885539,7 @@ perform "replace the high byte of IX" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD IXH,IXH
 
@@ -885087,7 +885558,7 @@ perform "replace the high byte of IX" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD IXH,IXL
 
@@ -885106,7 +885577,7 @@ perform "replace the high byte of IX" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD H,(IX+d)
 
@@ -885123,7 +885594,7 @@ byte:u8 := read memory[address]
 write H:u8 := byte
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD IXH,A
 
@@ -885139,7 +885610,7 @@ perform "replace the high byte of IX" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD IXL,B
 
@@ -885155,7 +885626,7 @@ perform "replace the low byte of IX" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD IXL,C
 
@@ -885171,7 +885642,7 @@ perform "replace the low byte of IX" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD IXL,D
 
@@ -885187,7 +885658,7 @@ perform "replace the low byte of IX" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD IXL,E
 
@@ -885203,7 +885674,7 @@ perform "replace the low byte of IX" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD IXL,IXH
 
@@ -885222,7 +885693,7 @@ perform "replace the low byte of IX" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD IXL,IXL
 
@@ -885241,7 +885712,7 @@ perform "replace the low byte of IX" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD L,(IX+d)
 
@@ -885258,7 +885729,7 @@ byte:u8 := read memory[address]
 write L:u8 := byte
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD IXL,A
 
@@ -885274,7 +885745,7 @@ perform "replace the low byte of IX" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD (IX+d),B
 
@@ -885291,7 +885762,7 @@ byte:u8 := read B
 write memory[address] := byte
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD (IX+d),C
 
@@ -885308,7 +885779,7 @@ byte:u8 := read C
 write memory[address] := byte
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD (IX+d),D
 
@@ -885325,7 +885796,7 @@ byte:u8 := read D
 write memory[address] := byte
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD (IX+d),E
 
@@ -885342,7 +885813,7 @@ byte:u8 := read E
 write memory[address] := byte
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD (IX+d),H
 
@@ -885359,7 +885830,7 @@ byte:u8 := read H
 write memory[address] := byte
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD (IX+d),L
 
@@ -885376,7 +885847,7 @@ byte:u8 := read L
 write memory[address] := byte
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD (IX+d),A
 
@@ -885393,7 +885864,7 @@ byte:u8 := read A
 write memory[address] := byte
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD A,IXH
 
@@ -885408,7 +885879,7 @@ result:u8 := source "high byte of IX" {
 write A:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD A,IXL
 
@@ -885423,7 +885894,7 @@ result:u8 := source "low byte of IX" {
 write A:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD A,(IX+d)
 
@@ -885440,7 +885911,7 @@ byte:u8 := read memory[address]
 write A:u8 := byte
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 ADD A,IXH
 
@@ -885463,6 +885934,8 @@ perform "ADD with a captured byte" {
     PV := addOverflow(left, right)
     N := 0:flag
     C := carry(left, right)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -885491,6 +885964,8 @@ perform "ADD with a captured byte" {
     PV := addOverflow(left, right)
     N := 0:flag
     C := carry(left, right)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -885525,6 +886000,8 @@ perform "ADD with a captured byte" {
     PV := addOverflow(left, right)
     N := 0:flag
     C := carry(left, right)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -885554,6 +886031,8 @@ perform "ADC with a captured byte" {
     PV := addOverflow(left, right, carry)
     N := 0:flag
     C := carry(left, right, carry)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -885583,6 +886062,8 @@ perform "ADC with a captured byte" {
     PV := addOverflow(left, right, carry)
     N := 0:flag
     C := carry(left, right, carry)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -885618,6 +886099,8 @@ perform "ADC with a captured byte" {
     PV := addOverflow(left, right, carry)
     N := 0:flag
     C := carry(left, right, carry)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -885646,6 +886129,8 @@ perform "SUB with a captured byte" {
     PV := subtractOverflow(left, right)
     N := 1:flag
     C := borrow(left, right)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -885674,6 +886159,8 @@ perform "SUB with a captured byte" {
     PV := subtractOverflow(left, right)
     N := 1:flag
     C := borrow(left, right)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -885708,6 +886195,8 @@ perform "SUB with a captured byte" {
     PV := subtractOverflow(left, right)
     N := 1:flag
     C := borrow(left, right)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -885737,6 +886226,8 @@ perform "SBC with a captured byte" {
     PV := subtractOverflow(left, right, carry)
     N := 1:flag
     C := borrow(left, right, carry)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -885766,6 +886257,8 @@ perform "SBC with a captured byte" {
     PV := subtractOverflow(left, right, carry)
     N := 1:flag
     C := borrow(left, right, carry)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -885801,6 +886294,8 @@ perform "SBC with a captured byte" {
     PV := subtractOverflow(left, right, carry)
     N := 1:flag
     C := borrow(left, right, carry)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -885829,6 +886324,8 @@ perform "AND with a captured byte" {
     PV := evenParity8(result)
     N := 0:flag
     C := 0:flag
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -885857,6 +886354,8 @@ perform "AND with a captured byte" {
     PV := evenParity8(result)
     N := 0:flag
     C := 0:flag
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -885891,6 +886390,8 @@ perform "AND with a captured byte" {
     PV := evenParity8(result)
     N := 0:flag
     C := 0:flag
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -885919,6 +886420,8 @@ perform "XOR with a captured byte" {
     PV := evenParity8(result)
     N := 0:flag
     C := 0:flag
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -885947,6 +886450,8 @@ perform "XOR with a captured byte" {
     PV := evenParity8(result)
     N := 0:flag
     C := 0:flag
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -885981,6 +886486,8 @@ perform "XOR with a captured byte" {
     PV := evenParity8(result)
     N := 0:flag
     C := 0:flag
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -886009,6 +886516,8 @@ perform "OR with a captured byte" {
     PV := evenParity8(result)
     N := 0:flag
     C := 0:flag
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -886037,6 +886546,8 @@ perform "OR with a captured byte" {
     PV := evenParity8(result)
     N := 0:flag
     C := 0:flag
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -886071,6 +886582,8 @@ perform "OR with a captured byte" {
     PV := evenParity8(result)
     N := 0:flag
     C := 0:flag
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -886099,6 +886612,8 @@ perform "CP with a captured byte" {
     PV := subtractOverflow(left, right)
     N := 1:flag
     C := borrow(left, right)
+    Y := bit(right, 5)
+    X := bit(right, 3)
   } // Preserve unlisted flags.
 }
 ```
@@ -886126,6 +886641,8 @@ perform "CP with a captured byte" {
     PV := subtractOverflow(left, right)
     N := 1:flag
     C := borrow(left, right)
+    Y := bit(right, 5)
+    X := bit(right, 3)
   } // Preserve unlisted flags.
 }
 ```
@@ -886159,6 +886676,8 @@ perform "CP with a captured byte" {
     PV := subtractOverflow(left, right)
     N := 1:flag
     C := borrow(left, right)
+    Y := bit(right, 5)
+    X := bit(right, 3)
   } // Preserve unlisted flags.
 }
 ```
@@ -886191,7 +886710,7 @@ word:u16 := source "pop little-endian word" {
 write IX:u16 := word
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 EX (SP),IX
 
@@ -886208,7 +886727,7 @@ write memory[address] := lowByte(original)
 write IX:u16 := concatHighLow(high, low)
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 PUSH IX
 
@@ -886236,7 +886755,7 @@ perform "push a captured word" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 JP (IX)
 
@@ -886248,7 +886767,7 @@ target:u16 := read IX
 write PC:u16 := target
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD SP,IX
 
@@ -886260,7 +886779,7 @@ word:u16 := read IX
 write SP:u16 := word
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 IN B,(C)
 
@@ -886282,6 +886801,8 @@ replace flags "Z80 byte input/result flags, preserving captured C" simultaneousl
   PV := evenParity8(result)
   N := 0:flag
   C := carry
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Replace the complete flag object.
 write B:u8 := result
 ```
@@ -886303,11 +886824,11 @@ result:u8 := read B
 write port[port] := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SBC HL,BC
 
-`01 pp q 010` selects BC/DE/HL/SP with pp and SBC/ADC with q. Read the source before HL, then capture C. Write H and L before updating flags in S/Z/H/PV/N/C order. Unlike ADD HL,ss, these operations update S/Z/PV. H uses the carry or borrow across bit 11, including incoming C; P/V reports signed overflow. The alternate bank remains untouched.
+`01 pp q 010` selects BC/DE/HL/SP with pp and SBC/ADC with q. Read the source before HL, then capture C. Write H and L before updating flags in S/Z/H/PV/N/C/Y/X order. Unlike ADD HL,ss, these operations update S/Z/PV. H uses the carry or borrow across bit 11, including incoming C; P/V reports signed overflow. The alternate bank remains untouched.
 
 ```text
 instruction timing: 000F:u16 CPU clocks
@@ -886335,6 +886856,8 @@ flags "Z80 SBC word flags (H at bit 11)" simultaneously {
   PV := subtractOverflow(left, right, carry)
   N := 1:flag
   C := borrow(left, right, carry)
+  Y := bit(result, 13)
+  X := bit(result, 11)
 } // Preserve unlisted flags.
 ```
 
@@ -886361,7 +886884,7 @@ write memory[address] := lowByte(result)
 write memory[addWrap(address, 0001:u16)] := highByte(result)
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 NEG
 
@@ -886378,6 +886901,8 @@ replace flags "Z80 NEG" simultaneously {
   PV := subtractOverflow(00:u8, original)
   N := 1:flag
   C := borrow(00:u8, original)
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Replace the complete flag object.
 write A:u8 := result
 ```
@@ -886417,7 +886942,7 @@ restored:flag := read control latch iff2
 write iff1:boolean := restored
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 IM 0
 
@@ -886428,11 +886953,11 @@ instruction timing: 0008:u16 CPU clocks
 write control im := 0
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD I,A
 
-The special-register pattern is `01 0 d s 111`: d=0 writes I/R from A and d=1 reads I/R into A. All opcode refresh increments have already occurred. Writing R replaces all eight bits, including bit 7. Reading into A captures the special register, then IFF2, then C; it replaces flags before A. P/V comes from IFF2, not parity. Writing I/R does not access flags or latches.
+The special-register pattern is `01 0 d s 111`: d=0 writes I/R from A and d=1 reads I/R into A. All opcode refresh increments have already occurred. Writing R replaces all eight bits, including bit 7. Reading into A captures the special register, then IFF2, then C. It replaces flags before A and copies IFF2 into P/V. The model samples interrupts separately, so it does not clear P/V when an interrupt coincides with the end of this load. Writing I/R leaves flags and latches alone.
 
 ```text
 instruction timing: 0009:u16 CPU clocks
@@ -886440,7 +886965,7 @@ byte:u8 := read A
 write I:u8 := byte
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 IN C,(C)
 
@@ -886462,6 +886987,8 @@ replace flags "Z80 byte input/result flags, preserving captured C" simultaneousl
   PV := evenParity8(result)
   N := 0:flag
   C := carry
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Replace the complete flag object.
 write C:u8 := result
 ```
@@ -886483,11 +887010,11 @@ result:u8 := read C
 write port[port] := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 ADC HL,BC
 
-`01 pp q 010` selects BC/DE/HL/SP with pp and SBC/ADC with q. Read the source before HL, then capture C. Write H and L before updating flags in S/Z/H/PV/N/C order. Unlike ADD HL,ss, these operations update S/Z/PV. H uses the carry or borrow across bit 11, including incoming C; P/V reports signed overflow. The alternate bank remains untouched.
+`01 pp q 010` selects BC/DE/HL/SP with pp and SBC/ADC with q. Read the source before HL, then capture C. Write H and L before updating flags in S/Z/H/PV/N/C/Y/X order. Unlike ADD HL,ss, these operations update S/Z/PV. H uses the carry or borrow across bit 11, including incoming C; P/V reports signed overflow. The alternate bank remains untouched.
 
 ```text
 instruction timing: 000F:u16 CPU clocks
@@ -886515,6 +887042,8 @@ flags "Z80 ADC word flags (H at bit 11)" simultaneously {
   PV := addOverflow(left, right, carry)
   N := 0:flag
   C := carry(left, right, carry)
+  Y := bit(result, 13)
+  X := bit(result, 11)
 } // Preserve unlisted flags.
 ```
 
@@ -886541,7 +887070,7 @@ perform "write B:C" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RETI
 
@@ -886577,11 +887106,11 @@ write iff1:boolean := restored
 request RETI device notification after successful architectural retirement
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD R,A
 
-The special-register pattern is `01 0 d s 111`: d=0 writes I/R from A and d=1 reads I/R into A. All opcode refresh increments have already occurred. Writing R replaces all eight bits, including bit 7. Reading into A captures the special register, then IFF2, then C; it replaces flags before A. P/V comes from IFF2, not parity. Writing I/R does not access flags or latches.
+The special-register pattern is `01 0 d s 111`: d=0 writes I/R from A and d=1 reads I/R into A. All opcode refresh increments have already occurred. Writing R replaces all eight bits, including bit 7. Reading into A captures the special register, then IFF2, then C. It replaces flags before A and copies IFF2 into P/V. The model samples interrupts separately, so it does not clear P/V when an interrupt coincides with the end of this load. Writing I/R leaves flags and latches alone.
 
 ```text
 instruction timing: 0009:u16 CPU clocks
@@ -886589,7 +887118,7 @@ byte:u8 := read A
 write R:u8 := byte
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 IN D,(C)
 
@@ -886611,6 +887140,8 @@ replace flags "Z80 byte input/result flags, preserving captured C" simultaneousl
   PV := evenParity8(result)
   N := 0:flag
   C := carry
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Replace the complete flag object.
 write D:u8 := result
 ```
@@ -886632,11 +887163,11 @@ result:u8 := read D
 write port[port] := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SBC HL,DE
 
-`01 pp q 010` selects BC/DE/HL/SP with pp and SBC/ADC with q. Read the source before HL, then capture C. Write H and L before updating flags in S/Z/H/PV/N/C order. Unlike ADD HL,ss, these operations update S/Z/PV. H uses the carry or borrow across bit 11, including incoming C; P/V reports signed overflow. The alternate bank remains untouched.
+`01 pp q 010` selects BC/DE/HL/SP with pp and SBC/ADC with q. Read the source before HL, then capture C. Write H and L before updating flags in S/Z/H/PV/N/C/Y/X order. Unlike ADD HL,ss, these operations update S/Z/PV. H uses the carry or borrow across bit 11, including incoming C; P/V reports signed overflow. The alternate bank remains untouched.
 
 ```text
 instruction timing: 000F:u16 CPU clocks
@@ -886664,6 +887195,8 @@ flags "Z80 SBC word flags (H at bit 11)" simultaneously {
   PV := subtractOverflow(left, right, carry)
   N := 1:flag
   C := borrow(left, right, carry)
+  Y := bit(result, 13)
+  X := bit(result, 11)
 } // Preserve unlisted flags.
 ```
 
@@ -886690,7 +887223,7 @@ write memory[address] := lowByte(result)
 write memory[addWrap(address, 0001:u16)] := highByte(result)
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 IM 1
 
@@ -886701,11 +887234,11 @@ instruction timing: 0008:u16 CPU clocks
 write control im := 1
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD A,I
 
-The special-register pattern is `01 0 d s 111`: d=0 writes I/R from A and d=1 reads I/R into A. All opcode refresh increments have already occurred. Writing R replaces all eight bits, including bit 7. Reading into A captures the special register, then IFF2, then C; it replaces flags before A. P/V comes from IFF2, not parity. Writing I/R does not access flags or latches.
+The special-register pattern is `01 0 d s 111`: d=0 writes I/R from A and d=1 reads I/R into A. All opcode refresh increments have already occurred. Writing R replaces all eight bits, including bit 7. Reading into A captures the special register, then IFF2, then C. It replaces flags before A and copies IFF2 into P/V. The model samples interrupts separately, so it does not clear P/V when an interrupt coincides with the end of this load. Writing I/R leaves flags and latches alone.
 
 ```text
 instruction timing: 0009:u16 CPU clocks
@@ -886719,6 +887252,8 @@ replace flags "Z80 LD A,I/R" simultaneously {
   PV := enabled
   N := 0:flag
   C := carry
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Replace the complete flag object.
 write A:u8 := result
 ```
@@ -886745,6 +887280,8 @@ replace flags "Z80 byte input/result flags, preserving captured C" simultaneousl
   PV := evenParity8(result)
   N := 0:flag
   C := carry
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Replace the complete flag object.
 write E:u8 := result
 ```
@@ -886766,11 +887303,11 @@ result:u8 := read E
 write port[port] := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 ADC HL,DE
 
-`01 pp q 010` selects BC/DE/HL/SP with pp and SBC/ADC with q. Read the source before HL, then capture C. Write H and L before updating flags in S/Z/H/PV/N/C order. Unlike ADD HL,ss, these operations update S/Z/PV. H uses the carry or borrow across bit 11, including incoming C; P/V reports signed overflow. The alternate bank remains untouched.
+`01 pp q 010` selects BC/DE/HL/SP with pp and SBC/ADC with q. Read the source before HL, then capture C. Write H and L before updating flags in S/Z/H/PV/N/C/Y/X order. Unlike ADD HL,ss, these operations update S/Z/PV. H uses the carry or borrow across bit 11, including incoming C; P/V reports signed overflow. The alternate bank remains untouched.
 
 ```text
 instruction timing: 000F:u16 CPU clocks
@@ -886798,6 +887335,8 @@ flags "Z80 ADC word flags (H at bit 11)" simultaneously {
   PV := addOverflow(left, right, carry)
   N := 0:flag
   C := carry(left, right, carry)
+  Y := bit(result, 13)
+  X := bit(result, 11)
 } // Preserve unlisted flags.
 ```
 
@@ -886824,7 +887363,7 @@ perform "write D:E" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 IM 2
 
@@ -886835,11 +887374,11 @@ instruction timing: 0008:u16 CPU clocks
 write control im := 2
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD A,R
 
-The special-register pattern is `01 0 d s 111`: d=0 writes I/R from A and d=1 reads I/R into A. All opcode refresh increments have already occurred. Writing R replaces all eight bits, including bit 7. Reading into A captures the special register, then IFF2, then C; it replaces flags before A. P/V comes from IFF2, not parity. Writing I/R does not access flags or latches.
+The special-register pattern is `01 0 d s 111`: d=0 writes I/R from A and d=1 reads I/R into A. All opcode refresh increments have already occurred. Writing R replaces all eight bits, including bit 7. Reading into A captures the special register, then IFF2, then C. It replaces flags before A and copies IFF2 into P/V. The model samples interrupts separately, so it does not clear P/V when an interrupt coincides with the end of this load. Writing I/R leaves flags and latches alone.
 
 ```text
 instruction timing: 0009:u16 CPU clocks
@@ -886853,6 +887392,8 @@ replace flags "Z80 LD A,I/R" simultaneously {
   PV := enabled
   N := 0:flag
   C := carry
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Replace the complete flag object.
 write A:u8 := result
 ```
@@ -886879,6 +887420,8 @@ replace flags "Z80 byte input/result flags, preserving captured C" simultaneousl
   PV := evenParity8(result)
   N := 0:flag
   C := carry
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Replace the complete flag object.
 write H:u8 := result
 ```
@@ -886900,11 +887443,11 @@ result:u8 := read H
 write port[port] := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SBC HL,HL
 
-`01 pp q 010` selects BC/DE/HL/SP with pp and SBC/ADC with q. Read the source before HL, then capture C. Write H and L before updating flags in S/Z/H/PV/N/C order. Unlike ADD HL,ss, these operations update S/Z/PV. H uses the carry or borrow across bit 11, including incoming C; P/V reports signed overflow. The alternate bank remains untouched.
+`01 pp q 010` selects BC/DE/HL/SP with pp and SBC/ADC with q. Read the source before HL, then capture C. Write H and L before updating flags in S/Z/H/PV/N/C/Y/X order. Unlike ADD HL,ss, these operations update S/Z/PV. H uses the carry or borrow across bit 11, including incoming C; P/V reports signed overflow. The alternate bank remains untouched.
 
 ```text
 instruction timing: 000F:u16 CPU clocks
@@ -886932,6 +887475,8 @@ flags "Z80 SBC word flags (H at bit 11)" simultaneously {
   PV := subtractOverflow(left, right, carry)
   N := 1:flag
   C := borrow(left, right, carry)
+  Y := bit(result, 13)
+  X := bit(result, 11)
 } // Preserve unlisted flags.
 ```
 
@@ -886958,7 +887503,7 @@ write memory[address] := lowByte(result)
 write memory[addWrap(address, 0001:u16)] := highByte(result)
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RRD
 
@@ -886983,6 +887528,8 @@ replace flags "Z80 byte input/result flags, preserving captured C" simultaneousl
   PV := evenParity8(result)
   N := 0:flag
   C := carry
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Replace the complete flag object.
 write A:u8 := result
 ```
@@ -887009,6 +887556,8 @@ replace flags "Z80 byte input/result flags, preserving captured C" simultaneousl
   PV := evenParity8(result)
   N := 0:flag
   C := carry
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Replace the complete flag object.
 write L:u8 := result
 ```
@@ -887030,11 +887579,11 @@ result:u8 := read L
 write port[port] := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 ADC HL,HL
 
-`01 pp q 010` selects BC/DE/HL/SP with pp and SBC/ADC with q. Read the source before HL, then capture C. Write H and L before updating flags in S/Z/H/PV/N/C order. Unlike ADD HL,ss, these operations update S/Z/PV. H uses the carry or borrow across bit 11, including incoming C; P/V reports signed overflow. The alternate bank remains untouched.
+`01 pp q 010` selects BC/DE/HL/SP with pp and SBC/ADC with q. Read the source before HL, then capture C. Write H and L before updating flags in S/Z/H/PV/N/C/Y/X order. Unlike ADD HL,ss, these operations update S/Z/PV. H uses the carry or borrow across bit 11, including incoming C; P/V reports signed overflow. The alternate bank remains untouched.
 
 ```text
 instruction timing: 000F:u16 CPU clocks
@@ -887062,6 +887611,8 @@ flags "Z80 ADC word flags (H at bit 11)" simultaneously {
   PV := addOverflow(left, right, carry)
   N := 0:flag
   C := carry(left, right, carry)
+  Y := bit(result, 13)
+  X := bit(result, 11)
 } // Preserve unlisted flags.
 ```
 
@@ -887088,7 +887639,7 @@ perform "write H:L" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RLD
 
@@ -887113,6 +887664,8 @@ replace flags "Z80 byte input/result flags, preserving captured C" simultaneousl
   PV := evenParity8(result)
   N := 0:flag
   C := carry
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Replace the complete flag object.
 write A:u8 := result
 ```
@@ -887121,7 +887674,7 @@ Flags preserved throughout: none.
 
 ### z80 SBC HL,SP
 
-`01 pp q 010` selects BC/DE/HL/SP with pp and SBC/ADC with q. Read the source before HL, then capture C. Write H and L before updating flags in S/Z/H/PV/N/C order. Unlike ADD HL,ss, these operations update S/Z/PV. H uses the carry or borrow across bit 11, including incoming C; P/V reports signed overflow. The alternate bank remains untouched.
+`01 pp q 010` selects BC/DE/HL/SP with pp and SBC/ADC with q. Read the source before HL, then capture C. Write H and L before updating flags in S/Z/H/PV/N/C/Y/X order. Unlike ADD HL,ss, these operations update S/Z/PV. H uses the carry or borrow across bit 11, including incoming C; P/V reports signed overflow. The alternate bank remains untouched.
 
 ```text
 instruction timing: 000F:u16 CPU clocks
@@ -887145,6 +887698,8 @@ flags "Z80 SBC word flags (H at bit 11)" simultaneously {
   PV := subtractOverflow(left, right, carry)
   N := 1:flag
   C := borrow(left, right, carry)
+  Y := bit(result, 13)
+  X := bit(result, 11)
 } // Preserve unlisted flags.
 ```
 
@@ -887167,7 +887722,7 @@ write memory[address] := lowByte(result)
 write memory[addWrap(address, 0001:u16)] := highByte(result)
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 IN A,(C)
 
@@ -887189,6 +887744,8 @@ replace flags "Z80 byte input/result flags, preserving captured C" simultaneousl
   PV := evenParity8(result)
   N := 0:flag
   C := carry
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Replace the complete flag object.
 write A:u8 := result
 ```
@@ -887210,11 +887767,11 @@ result:u8 := read A
 write port[port] := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 ADC HL,SP
 
-`01 pp q 010` selects BC/DE/HL/SP with pp and SBC/ADC with q. Read the source before HL, then capture C. Write H and L before updating flags in S/Z/H/PV/N/C order. Unlike ADD HL,ss, these operations update S/Z/PV. H uses the carry or borrow across bit 11, including incoming C; P/V reports signed overflow. The alternate bank remains untouched.
+`01 pp q 010` selects BC/DE/HL/SP with pp and SBC/ADC with q. Read the source before HL, then capture C. Write H and L before updating flags in S/Z/H/PV/N/C/Y/X order. Unlike ADD HL,ss, these operations update S/Z/PV. H uses the carry or borrow across bit 11, including incoming C; P/V reports signed overflow. The alternate bank remains untouched.
 
 ```text
 instruction timing: 000F:u16 CPU clocks
@@ -887238,6 +887795,8 @@ flags "Z80 ADC word flags (H at bit 11)" simultaneously {
   PV := addOverflow(left, right, carry)
   N := 0:flag
   C := carry(left, right, carry)
+  Y := bit(result, 13)
+  X := bit(result, 11)
 } // Preserve unlisted flags.
 ```
 
@@ -887260,7 +887819,7 @@ high:u8 := read memory[addWrap(address, 0001:u16)]
 write SP:u16 := concatHighLow(high, low)
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LDI
 
@@ -887302,10 +887861,13 @@ perform "write D:E" {
   write D:u8 := highByte(word)
   write E:u8 := lowByte(word)
 }
+accumulator:u8 := read A
 flags "Z80 block copy" simultaneously {
   N := 0:flag
   H := 0:flag
   PV := not(isZero(count))
+  Y := bit(addWrap(accumulator, byte), 1)
+  X := bit(addWrap(accumulator, byte), 3)
 } // Preserve unlisted flags.
 addressAfterTransfer:u16 := source "H:L register pair" {
   high:u8 := read H
@@ -887327,7 +887889,12 @@ when not(isZero(repeat)) {
     additional instruction timing: 0005:u16 CPU clocks
     perform "rewind current PC for another block iteration" {
       pc:u16 := read PC
-      write PC:u16 := subtract(pc, 0002:u16)
+      target := subtract(pc, 0002:u16)
+      write PC:u16 := target
+      flags "take Y and X from the prefix address" simultaneously {
+        Y := bit(target, 13)
+        X := bit(target, 11)
+      } // Preserve unlisted flags.
     }
   }
 }
@@ -887362,6 +887929,7 @@ count := subtract(counter, 0001:u16)
 accumulator:u8 := read A
 result := subtract(accumulator, byte)
 carry:flag := read C
+adjusted := select(halfBorrow4(accumulator, byte), subtract(result, 01:u8), result)
 replace flags "Z80 block search" simultaneously {
   S := topBit(result)
   Z := isZero(result)
@@ -887369,6 +887937,8 @@ replace flags "Z80 block search" simultaneously {
   PV := not(isZero(count))
   N := 1:flag
   C := carry
+  Y := bit(adjusted, 1)
+  X := bit(adjusted, 3)
 } // Replace the complete flag object.
 addressAfterTransfer:u16 := source "H:L register pair" {
   high:u8 := read H
@@ -887392,7 +887962,12 @@ when not(isZero(repeat)) {
       additional instruction timing: 0005:u16 CPU clocks
       perform "rewind current PC for another block iteration" {
         pc:u16 := read PC
-        write PC:u16 := subtract(pc, 0002:u16)
+        target := subtract(pc, 0002:u16)
+        write PC:u16 := target
+        flags "take Y and X from the prefix address" simultaneously {
+          Y := bit(target, 13)
+          X := bit(target, 11)
+        } // Preserve unlisted flags.
       }
     }
   }
@@ -887443,6 +888018,8 @@ replace flags "Z80 block I/O" simultaneously {
   C := carry(byte, right)
   N := topBit(byte)
   PV := evenParity8(bitXor(bitAnd(addWrap(byte, right), 07:u8), parityCounter))
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Replace the complete flag object.
 when not(isZero(repeat)) {
   remaining:u8 := read B
@@ -887451,7 +888028,12 @@ when not(isZero(repeat)) {
     perform "rewind and correct the intermediate block I/O flags" {
       perform "rewind current PC for another block iteration" {
         pc:u16 := read PC
-        write PC:u16 := subtract(pc, 0002:u16)
+        target := subtract(pc, 0002:u16)
+        write PC:u16 := target
+        flags "take Y and X from the prefix address" simultaneously {
+          Y := bit(target, 13)
+          X := bit(target, 11)
+        } // Preserve unlisted flags.
       }
       repeatCounter:u8 := read B
       carry:flag := read C
@@ -887527,6 +888109,8 @@ replace flags "Z80 block I/O" simultaneously {
   C := carry(byte, right)
   N := topBit(byte)
   PV := evenParity8(bitXor(bitAnd(addWrap(byte, right), 07:u8), parityCounter))
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Replace the complete flag object.
 when not(isZero(repeat)) {
   remaining:u8 := read B
@@ -887535,7 +888119,12 @@ when not(isZero(repeat)) {
     perform "rewind and correct the intermediate block I/O flags" {
       perform "rewind current PC for another block iteration" {
         pc:u16 := read PC
-        write PC:u16 := subtract(pc, 0002:u16)
+        target := subtract(pc, 0002:u16)
+        write PC:u16 := target
+        flags "take Y and X from the prefix address" simultaneously {
+          Y := bit(target, 13)
+          X := bit(target, 11)
+        } // Preserve unlisted flags.
       }
       repeatCounter:u8 := read B
       carry:flag := read C
@@ -887610,10 +888199,13 @@ perform "write D:E" {
   write D:u8 := highByte(word)
   write E:u8 := lowByte(word)
 }
+accumulator:u8 := read A
 flags "Z80 block copy" simultaneously {
   N := 0:flag
   H := 0:flag
   PV := not(isZero(count))
+  Y := bit(addWrap(accumulator, byte), 1)
+  X := bit(addWrap(accumulator, byte), 3)
 } // Preserve unlisted flags.
 addressAfterTransfer:u16 := source "H:L register pair" {
   high:u8 := read H
@@ -887635,7 +888227,12 @@ when not(isZero(repeat)) {
     additional instruction timing: 0005:u16 CPU clocks
     perform "rewind current PC for another block iteration" {
       pc:u16 := read PC
-      write PC:u16 := subtract(pc, 0002:u16)
+      target := subtract(pc, 0002:u16)
+      write PC:u16 := target
+      flags "take Y and X from the prefix address" simultaneously {
+        Y := bit(target, 13)
+        X := bit(target, 11)
+      } // Preserve unlisted flags.
     }
   }
 }
@@ -887670,6 +888267,7 @@ count := subtract(counter, 0001:u16)
 accumulator:u8 := read A
 result := subtract(accumulator, byte)
 carry:flag := read C
+adjusted := select(halfBorrow4(accumulator, byte), subtract(result, 01:u8), result)
 replace flags "Z80 block search" simultaneously {
   S := topBit(result)
   Z := isZero(result)
@@ -887677,6 +888275,8 @@ replace flags "Z80 block search" simultaneously {
   PV := not(isZero(count))
   N := 1:flag
   C := carry
+  Y := bit(adjusted, 1)
+  X := bit(adjusted, 3)
 } // Replace the complete flag object.
 addressAfterTransfer:u16 := source "H:L register pair" {
   high:u8 := read H
@@ -887700,7 +888300,12 @@ when not(isZero(repeat)) {
       additional instruction timing: 0005:u16 CPU clocks
       perform "rewind current PC for another block iteration" {
         pc:u16 := read PC
-        write PC:u16 := subtract(pc, 0002:u16)
+        target := subtract(pc, 0002:u16)
+        write PC:u16 := target
+        flags "take Y and X from the prefix address" simultaneously {
+          Y := bit(target, 13)
+          X := bit(target, 11)
+        } // Preserve unlisted flags.
       }
     }
   }
@@ -887751,6 +888356,8 @@ replace flags "Z80 block I/O" simultaneously {
   C := carry(byte, right)
   N := topBit(byte)
   PV := evenParity8(bitXor(bitAnd(addWrap(byte, right), 07:u8), parityCounter))
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Replace the complete flag object.
 when not(isZero(repeat)) {
   remaining:u8 := read B
@@ -887759,7 +888366,12 @@ when not(isZero(repeat)) {
     perform "rewind and correct the intermediate block I/O flags" {
       perform "rewind current PC for another block iteration" {
         pc:u16 := read PC
-        write PC:u16 := subtract(pc, 0002:u16)
+        target := subtract(pc, 0002:u16)
+        write PC:u16 := target
+        flags "take Y and X from the prefix address" simultaneously {
+          Y := bit(target, 13)
+          X := bit(target, 11)
+        } // Preserve unlisted flags.
       }
       repeatCounter:u8 := read B
       carry:flag := read C
@@ -887835,6 +888447,8 @@ replace flags "Z80 block I/O" simultaneously {
   C := carry(byte, right)
   N := topBit(byte)
   PV := evenParity8(bitXor(bitAnd(addWrap(byte, right), 07:u8), parityCounter))
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Replace the complete flag object.
 when not(isZero(repeat)) {
   remaining:u8 := read B
@@ -887843,7 +888457,12 @@ when not(isZero(repeat)) {
     perform "rewind and correct the intermediate block I/O flags" {
       perform "rewind current PC for another block iteration" {
         pc:u16 := read PC
-        write PC:u16 := subtract(pc, 0002:u16)
+        target := subtract(pc, 0002:u16)
+        write PC:u16 := target
+        flags "take Y and X from the prefix address" simultaneously {
+          Y := bit(target, 13)
+          X := bit(target, 11)
+        } // Preserve unlisted flags.
       }
       repeatCounter:u8 := read B
       carry:flag := read C
@@ -887918,10 +888537,13 @@ perform "write D:E" {
   write D:u8 := highByte(word)
   write E:u8 := lowByte(word)
 }
+accumulator:u8 := read A
 flags "Z80 block copy" simultaneously {
   N := 0:flag
   H := 0:flag
   PV := not(isZero(count))
+  Y := bit(addWrap(accumulator, byte), 1)
+  X := bit(addWrap(accumulator, byte), 3)
 } // Preserve unlisted flags.
 addressAfterTransfer:u16 := source "H:L register pair" {
   high:u8 := read H
@@ -887943,7 +888565,12 @@ when not(isZero(repeat)) {
     additional instruction timing: 0005:u16 CPU clocks
     perform "rewind current PC for another block iteration" {
       pc:u16 := read PC
-      write PC:u16 := subtract(pc, 0002:u16)
+      target := subtract(pc, 0002:u16)
+      write PC:u16 := target
+      flags "take Y and X from the prefix address" simultaneously {
+        Y := bit(target, 13)
+        X := bit(target, 11)
+      } // Preserve unlisted flags.
     }
   }
 }
@@ -887978,6 +888605,7 @@ count := subtract(counter, 0001:u16)
 accumulator:u8 := read A
 result := subtract(accumulator, byte)
 carry:flag := read C
+adjusted := select(halfBorrow4(accumulator, byte), subtract(result, 01:u8), result)
 replace flags "Z80 block search" simultaneously {
   S := topBit(result)
   Z := isZero(result)
@@ -887985,6 +888613,8 @@ replace flags "Z80 block search" simultaneously {
   PV := not(isZero(count))
   N := 1:flag
   C := carry
+  Y := bit(adjusted, 1)
+  X := bit(adjusted, 3)
 } // Replace the complete flag object.
 addressAfterTransfer:u16 := source "H:L register pair" {
   high:u8 := read H
@@ -888008,7 +888638,12 @@ when not(isZero(repeat)) {
       additional instruction timing: 0005:u16 CPU clocks
       perform "rewind current PC for another block iteration" {
         pc:u16 := read PC
-        write PC:u16 := subtract(pc, 0002:u16)
+        target := subtract(pc, 0002:u16)
+        write PC:u16 := target
+        flags "take Y and X from the prefix address" simultaneously {
+          Y := bit(target, 13)
+          X := bit(target, 11)
+        } // Preserve unlisted flags.
       }
     }
   }
@@ -888059,6 +888694,8 @@ replace flags "Z80 block I/O" simultaneously {
   C := carry(byte, right)
   N := topBit(byte)
   PV := evenParity8(bitXor(bitAnd(addWrap(byte, right), 07:u8), parityCounter))
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Replace the complete flag object.
 when not(isZero(repeat)) {
   remaining:u8 := read B
@@ -888067,7 +888704,12 @@ when not(isZero(repeat)) {
     perform "rewind and correct the intermediate block I/O flags" {
       perform "rewind current PC for another block iteration" {
         pc:u16 := read PC
-        write PC:u16 := subtract(pc, 0002:u16)
+        target := subtract(pc, 0002:u16)
+        write PC:u16 := target
+        flags "take Y and X from the prefix address" simultaneously {
+          Y := bit(target, 13)
+          X := bit(target, 11)
+        } // Preserve unlisted flags.
       }
       repeatCounter:u8 := read B
       carry:flag := read C
@@ -888143,6 +888785,8 @@ replace flags "Z80 block I/O" simultaneously {
   C := carry(byte, right)
   N := topBit(byte)
   PV := evenParity8(bitXor(bitAnd(addWrap(byte, right), 07:u8), parityCounter))
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Replace the complete flag object.
 when not(isZero(repeat)) {
   remaining:u8 := read B
@@ -888151,7 +888795,12 @@ when not(isZero(repeat)) {
     perform "rewind and correct the intermediate block I/O flags" {
       perform "rewind current PC for another block iteration" {
         pc:u16 := read PC
-        write PC:u16 := subtract(pc, 0002:u16)
+        target := subtract(pc, 0002:u16)
+        write PC:u16 := target
+        flags "take Y and X from the prefix address" simultaneously {
+          Y := bit(target, 13)
+          X := bit(target, 11)
+        } // Preserve unlisted flags.
       }
       repeatCounter:u8 := read B
       carry:flag := read C
@@ -888226,10 +888875,13 @@ perform "write D:E" {
   write D:u8 := highByte(word)
   write E:u8 := lowByte(word)
 }
+accumulator:u8 := read A
 flags "Z80 block copy" simultaneously {
   N := 0:flag
   H := 0:flag
   PV := not(isZero(count))
+  Y := bit(addWrap(accumulator, byte), 1)
+  X := bit(addWrap(accumulator, byte), 3)
 } // Preserve unlisted flags.
 addressAfterTransfer:u16 := source "H:L register pair" {
   high:u8 := read H
@@ -888251,7 +888903,12 @@ when not(isZero(repeat)) {
     additional instruction timing: 0005:u16 CPU clocks
     perform "rewind current PC for another block iteration" {
       pc:u16 := read PC
-      write PC:u16 := subtract(pc, 0002:u16)
+      target := subtract(pc, 0002:u16)
+      write PC:u16 := target
+      flags "take Y and X from the prefix address" simultaneously {
+        Y := bit(target, 13)
+        X := bit(target, 11)
+      } // Preserve unlisted flags.
     }
   }
 }
@@ -888286,6 +888943,7 @@ count := subtract(counter, 0001:u16)
 accumulator:u8 := read A
 result := subtract(accumulator, byte)
 carry:flag := read C
+adjusted := select(halfBorrow4(accumulator, byte), subtract(result, 01:u8), result)
 replace flags "Z80 block search" simultaneously {
   S := topBit(result)
   Z := isZero(result)
@@ -888293,6 +888951,8 @@ replace flags "Z80 block search" simultaneously {
   PV := not(isZero(count))
   N := 1:flag
   C := carry
+  Y := bit(adjusted, 1)
+  X := bit(adjusted, 3)
 } // Replace the complete flag object.
 addressAfterTransfer:u16 := source "H:L register pair" {
   high:u8 := read H
@@ -888316,7 +888976,12 @@ when not(isZero(repeat)) {
       additional instruction timing: 0005:u16 CPU clocks
       perform "rewind current PC for another block iteration" {
         pc:u16 := read PC
-        write PC:u16 := subtract(pc, 0002:u16)
+        target := subtract(pc, 0002:u16)
+        write PC:u16 := target
+        flags "take Y and X from the prefix address" simultaneously {
+          Y := bit(target, 13)
+          X := bit(target, 11)
+        } // Preserve unlisted flags.
       }
     }
   }
@@ -888367,6 +889032,8 @@ replace flags "Z80 block I/O" simultaneously {
   C := carry(byte, right)
   N := topBit(byte)
   PV := evenParity8(bitXor(bitAnd(addWrap(byte, right), 07:u8), parityCounter))
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Replace the complete flag object.
 when not(isZero(repeat)) {
   remaining:u8 := read B
@@ -888375,7 +889042,12 @@ when not(isZero(repeat)) {
     perform "rewind and correct the intermediate block I/O flags" {
       perform "rewind current PC for another block iteration" {
         pc:u16 := read PC
-        write PC:u16 := subtract(pc, 0002:u16)
+        target := subtract(pc, 0002:u16)
+        write PC:u16 := target
+        flags "take Y and X from the prefix address" simultaneously {
+          Y := bit(target, 13)
+          X := bit(target, 11)
+        } // Preserve unlisted flags.
       }
       repeatCounter:u8 := read B
       carry:flag := read C
@@ -888451,6 +889123,8 @@ replace flags "Z80 block I/O" simultaneously {
   C := carry(byte, right)
   N := topBit(byte)
   PV := evenParity8(bitXor(bitAnd(addWrap(byte, right), 07:u8), parityCounter))
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Replace the complete flag object.
 when not(isZero(repeat)) {
   remaining:u8 := read B
@@ -888459,7 +889133,12 @@ when not(isZero(repeat)) {
     perform "rewind and correct the intermediate block I/O flags" {
       perform "rewind current PC for another block iteration" {
         pc:u16 := read PC
-        write PC:u16 := subtract(pc, 0002:u16)
+        target := subtract(pc, 0002:u16)
+        write PC:u16 := target
+        flags "take Y and X from the prefix address" simultaneously {
+          Y := bit(target, 13)
+          X := bit(target, 11)
+        } // Preserve unlisted flags.
       }
       repeatCounter:u8 := read B
       carry:flag := read C
@@ -888512,6 +889191,8 @@ flags "Z80 ADD word flags (H at bit 11)" simultaneously {
   H := bit(bitXor(bitXor(left, right), result), 12)
   C := carry(left, right)
   N := 0:flag
+  Y := bit(result, 13)
+  X := bit(result, 11)
 } // Preserve unlisted flags.
 ```
 
@@ -888535,6 +889216,8 @@ flags "Z80 ADD word flags (H at bit 11)" simultaneously {
   H := bit(bitXor(bitXor(left, right), result), 12)
   C := carry(left, right)
   N := 0:flag
+  Y := bit(result, 13)
+  X := bit(result, 11)
 } // Preserve unlisted flags.
 ```
 
@@ -888555,7 +889238,7 @@ word:u16 := source "immediate word, low byte first" {
 write IY:u16 := word
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD (nn),IY
 
@@ -888574,7 +889257,7 @@ write memory[address] := lowByte(word)
 write memory[addWrap(address, 0001:u16)] := highByte(word)
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 INC IY
 
@@ -888586,7 +889269,7 @@ original:u16 := read IY
 write IY:u16 := addWrap(original, 0001:u16)
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 INC IYH
 
@@ -888605,6 +889288,8 @@ flags "Z80 INC, preserving C" simultaneously {
   H := halfCarry4(original, 01:u8)
   PV := addOverflow(original, 01:u8)
   N := 0:flag
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 perform "replace the high byte of IY" {
   byte:u8 := result
@@ -888632,6 +889317,8 @@ flags "Z80 DEC, preserving C" simultaneously {
   H := halfBorrow4(original, 01:u8)
   PV := subtractOverflow(original, 01:u8)
   N := 1:flag
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 perform "replace the high byte of IY" {
   byte:u8 := result
@@ -888660,7 +889347,7 @@ perform "replace the high byte of IY" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 ADD IY,IY
 
@@ -888676,6 +889363,8 @@ flags "Z80 ADD word flags (H at bit 11)" simultaneously {
   H := bit(bitXor(bitXor(left, right), result), 12)
   C := carry(left, right)
   N := 0:flag
+  Y := bit(result, 13)
+  X := bit(result, 11)
 } // Preserve unlisted flags.
 ```
 
@@ -888698,7 +889387,7 @@ high:u8 := read memory[addWrap(address, 0001:u16)]
 write IY:u16 := concatHighLow(high, low)
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 DEC IY
 
@@ -888710,7 +889399,7 @@ original:u16 := read IY
 write IY:u16 := subtract(original, 0001:u16)
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 INC IYL
 
@@ -888729,6 +889418,8 @@ flags "Z80 INC, preserving C" simultaneously {
   H := halfCarry4(original, 01:u8)
   PV := addOverflow(original, 01:u8)
   N := 0:flag
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 perform "replace the low byte of IY" {
   byte:u8 := result
@@ -888756,6 +889447,8 @@ flags "Z80 DEC, preserving C" simultaneously {
   H := halfBorrow4(original, 01:u8)
   PV := subtractOverflow(original, 01:u8)
   N := 1:flag
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 perform "replace the low byte of IY" {
   byte:u8 := result
@@ -888784,7 +889477,7 @@ perform "replace the low byte of IY" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 INC (IY+d)
 
@@ -888807,6 +889500,8 @@ perform "INC at a resolved address" {
     H := halfCarry4(original, 01:u8)
     PV := addOverflow(original, 01:u8)
     N := 0:flag
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write memory[address] := result
 }
@@ -888835,6 +889530,8 @@ perform "DEC at a resolved address" {
     H := halfBorrow4(original, 01:u8)
     PV := subtractOverflow(original, 01:u8)
     N := 1:flag
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write memory[address] := result
 }
@@ -888857,7 +889554,7 @@ byte:u8 := fetch byte
 write memory[address] := byte
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 ADD IY,SP
 
@@ -888873,6 +889570,8 @@ flags "Z80 ADD word flags (H at bit 11)" simultaneously {
   H := bit(bitXor(bitXor(left, right), result), 12)
   C := carry(left, right)
   N := 0:flag
+  Y := bit(result, 13)
+  X := bit(result, 11)
 } // Preserve unlisted flags.
 ```
 
@@ -888891,7 +889590,7 @@ result:u8 := source "high byte of IY" {
 write B:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD B,IYL
 
@@ -888906,7 +889605,7 @@ result:u8 := source "low byte of IY" {
 write B:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD B,(IY+d)
 
@@ -888923,7 +889622,7 @@ byte:u8 := read memory[address]
 write B:u8 := byte
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD C,IYH
 
@@ -888938,7 +889637,7 @@ result:u8 := source "high byte of IY" {
 write C:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD C,IYL
 
@@ -888953,7 +889652,7 @@ result:u8 := source "low byte of IY" {
 write C:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD C,(IY+d)
 
@@ -888970,7 +889669,7 @@ byte:u8 := read memory[address]
 write C:u8 := byte
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD D,IYH
 
@@ -888985,7 +889684,7 @@ result:u8 := source "high byte of IY" {
 write D:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD D,IYL
 
@@ -889000,7 +889699,7 @@ result:u8 := source "low byte of IY" {
 write D:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD D,(IY+d)
 
@@ -889017,7 +889716,7 @@ byte:u8 := read memory[address]
 write D:u8 := byte
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD E,IYH
 
@@ -889032,7 +889731,7 @@ result:u8 := source "high byte of IY" {
 write E:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD E,IYL
 
@@ -889047,7 +889746,7 @@ result:u8 := source "low byte of IY" {
 write E:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD E,(IY+d)
 
@@ -889064,7 +889763,7 @@ byte:u8 := read memory[address]
 write E:u8 := byte
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD IYH,B
 
@@ -889080,7 +889779,7 @@ perform "replace the high byte of IY" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD IYH,C
 
@@ -889096,7 +889795,7 @@ perform "replace the high byte of IY" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD IYH,D
 
@@ -889112,7 +889811,7 @@ perform "replace the high byte of IY" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD IYH,E
 
@@ -889128,7 +889827,7 @@ perform "replace the high byte of IY" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD IYH,IYH
 
@@ -889147,7 +889846,7 @@ perform "replace the high byte of IY" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD IYH,IYL
 
@@ -889166,7 +889865,7 @@ perform "replace the high byte of IY" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD H,(IY+d)
 
@@ -889183,7 +889882,7 @@ byte:u8 := read memory[address]
 write H:u8 := byte
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD IYH,A
 
@@ -889199,7 +889898,7 @@ perform "replace the high byte of IY" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD IYL,B
 
@@ -889215,7 +889914,7 @@ perform "replace the low byte of IY" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD IYL,C
 
@@ -889231,7 +889930,7 @@ perform "replace the low byte of IY" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD IYL,D
 
@@ -889247,7 +889946,7 @@ perform "replace the low byte of IY" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD IYL,E
 
@@ -889263,7 +889962,7 @@ perform "replace the low byte of IY" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD IYL,IYH
 
@@ -889282,7 +889981,7 @@ perform "replace the low byte of IY" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD IYL,IYL
 
@@ -889301,7 +890000,7 @@ perform "replace the low byte of IY" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD L,(IY+d)
 
@@ -889318,7 +890017,7 @@ byte:u8 := read memory[address]
 write L:u8 := byte
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD IYL,A
 
@@ -889334,7 +890033,7 @@ perform "replace the low byte of IY" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD (IY+d),B
 
@@ -889351,7 +890050,7 @@ byte:u8 := read B
 write memory[address] := byte
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD (IY+d),C
 
@@ -889368,7 +890067,7 @@ byte:u8 := read C
 write memory[address] := byte
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD (IY+d),D
 
@@ -889385,7 +890084,7 @@ byte:u8 := read D
 write memory[address] := byte
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD (IY+d),E
 
@@ -889402,7 +890101,7 @@ byte:u8 := read E
 write memory[address] := byte
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD (IY+d),H
 
@@ -889419,7 +890118,7 @@ byte:u8 := read H
 write memory[address] := byte
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD (IY+d),L
 
@@ -889436,7 +890135,7 @@ byte:u8 := read L
 write memory[address] := byte
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD (IY+d),A
 
@@ -889453,7 +890152,7 @@ byte:u8 := read A
 write memory[address] := byte
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD A,IYH
 
@@ -889468,7 +890167,7 @@ result:u8 := source "high byte of IY" {
 write A:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD A,IYL
 
@@ -889483,7 +890182,7 @@ result:u8 := source "low byte of IY" {
 write A:u8 := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD A,(IY+d)
 
@@ -889500,7 +890199,7 @@ byte:u8 := read memory[address]
 write A:u8 := byte
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 ADD A,IYH
 
@@ -889523,6 +890222,8 @@ perform "ADD with a captured byte" {
     PV := addOverflow(left, right)
     N := 0:flag
     C := carry(left, right)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -889551,6 +890252,8 @@ perform "ADD with a captured byte" {
     PV := addOverflow(left, right)
     N := 0:flag
     C := carry(left, right)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -889585,6 +890288,8 @@ perform "ADD with a captured byte" {
     PV := addOverflow(left, right)
     N := 0:flag
     C := carry(left, right)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -889614,6 +890319,8 @@ perform "ADC with a captured byte" {
     PV := addOverflow(left, right, carry)
     N := 0:flag
     C := carry(left, right, carry)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -889643,6 +890350,8 @@ perform "ADC with a captured byte" {
     PV := addOverflow(left, right, carry)
     N := 0:flag
     C := carry(left, right, carry)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -889678,6 +890387,8 @@ perform "ADC with a captured byte" {
     PV := addOverflow(left, right, carry)
     N := 0:flag
     C := carry(left, right, carry)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -889706,6 +890417,8 @@ perform "SUB with a captured byte" {
     PV := subtractOverflow(left, right)
     N := 1:flag
     C := borrow(left, right)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -889734,6 +890447,8 @@ perform "SUB with a captured byte" {
     PV := subtractOverflow(left, right)
     N := 1:flag
     C := borrow(left, right)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -889768,6 +890483,8 @@ perform "SUB with a captured byte" {
     PV := subtractOverflow(left, right)
     N := 1:flag
     C := borrow(left, right)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -889797,6 +890514,8 @@ perform "SBC with a captured byte" {
     PV := subtractOverflow(left, right, carry)
     N := 1:flag
     C := borrow(left, right, carry)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -889826,6 +890545,8 @@ perform "SBC with a captured byte" {
     PV := subtractOverflow(left, right, carry)
     N := 1:flag
     C := borrow(left, right, carry)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -889861,6 +890582,8 @@ perform "SBC with a captured byte" {
     PV := subtractOverflow(left, right, carry)
     N := 1:flag
     C := borrow(left, right, carry)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -889889,6 +890612,8 @@ perform "AND with a captured byte" {
     PV := evenParity8(result)
     N := 0:flag
     C := 0:flag
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -889917,6 +890642,8 @@ perform "AND with a captured byte" {
     PV := evenParity8(result)
     N := 0:flag
     C := 0:flag
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -889951,6 +890678,8 @@ perform "AND with a captured byte" {
     PV := evenParity8(result)
     N := 0:flag
     C := 0:flag
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -889979,6 +890708,8 @@ perform "XOR with a captured byte" {
     PV := evenParity8(result)
     N := 0:flag
     C := 0:flag
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -890007,6 +890738,8 @@ perform "XOR with a captured byte" {
     PV := evenParity8(result)
     N := 0:flag
     C := 0:flag
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -890041,6 +890774,8 @@ perform "XOR with a captured byte" {
     PV := evenParity8(result)
     N := 0:flag
     C := 0:flag
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -890069,6 +890804,8 @@ perform "OR with a captured byte" {
     PV := evenParity8(result)
     N := 0:flag
     C := 0:flag
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -890097,6 +890834,8 @@ perform "OR with a captured byte" {
     PV := evenParity8(result)
     N := 0:flag
     C := 0:flag
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -890131,6 +890870,8 @@ perform "OR with a captured byte" {
     PV := evenParity8(result)
     N := 0:flag
     C := 0:flag
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write A:u8 := result
 }
@@ -890159,6 +890900,8 @@ perform "CP with a captured byte" {
     PV := subtractOverflow(left, right)
     N := 1:flag
     C := borrow(left, right)
+    Y := bit(right, 5)
+    X := bit(right, 3)
   } // Preserve unlisted flags.
 }
 ```
@@ -890186,6 +890929,8 @@ perform "CP with a captured byte" {
     PV := subtractOverflow(left, right)
     N := 1:flag
     C := borrow(left, right)
+    Y := bit(right, 5)
+    X := bit(right, 3)
   } // Preserve unlisted flags.
 }
 ```
@@ -890219,6 +890964,8 @@ perform "CP with a captured byte" {
     PV := subtractOverflow(left, right)
     N := 1:flag
     C := borrow(left, right)
+    Y := bit(right, 5)
+    X := bit(right, 3)
   } // Preserve unlisted flags.
 }
 ```
@@ -890251,7 +890998,7 @@ word:u16 := source "pop little-endian word" {
 write IY:u16 := word
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 EX (SP),IY
 
@@ -890268,7 +891015,7 @@ write memory[address] := lowByte(original)
 write IY:u16 := concatHighLow(high, low)
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 PUSH IY
 
@@ -890296,7 +891043,7 @@ perform "push a captured word" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 JP (IY)
 
@@ -890308,7 +891055,7 @@ target:u16 := read IY
 write PC:u16 := target
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 LD SP,IY
 
@@ -890320,11 +891067,11 @@ word:u16 := read IY
 write SP:u16 := word
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RLC (IX+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. The same memory actions and masks used on the CB page preserve flag order, unchanged writes, and partial failures here.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
@@ -890342,6 +891089,8 @@ perform "RLC memory" {
     PV := evenParity8(result)
     N := 0:flag
     C := topBit(original)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write memory[address] := result
 }
@@ -890351,7 +891100,7 @@ Flags preserved throughout: none.
 
 ### z80 RRC (IX+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. The same memory actions and masks used on the CB page preserve flag order, unchanged writes, and partial failures here.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
@@ -890369,6 +891118,8 @@ perform "RRC memory" {
     PV := evenParity8(result)
     N := 0:flag
     C := lowBit(original)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write memory[address] := result
 }
@@ -890378,7 +891129,7 @@ Flags preserved throughout: none.
 
 ### z80 RL (IX+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. The same memory actions and masks used on the CB page preserve flag order, unchanged writes, and partial failures here.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
@@ -890397,6 +891148,8 @@ perform "RL memory" {
     PV := evenParity8(result)
     N := 0:flag
     C := topBit(original)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write memory[address] := result
 }
@@ -890406,7 +891159,7 @@ Flags preserved throughout: none.
 
 ### z80 RR (IX+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. The same memory actions and masks used on the CB page preserve flag order, unchanged writes, and partial failures here.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
@@ -890425,6 +891178,8 @@ perform "RR memory" {
     PV := evenParity8(result)
     N := 0:flag
     C := lowBit(original)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write memory[address] := result
 }
@@ -890434,7 +891189,7 @@ Flags preserved throughout: none.
 
 ### z80 SLA (IX+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. The same memory actions and masks used on the CB page preserve flag order, unchanged writes, and partial failures here.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
@@ -890452,6 +891207,8 @@ perform "SLA memory" {
     PV := evenParity8(result)
     N := 0:flag
     C := topBit(original)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write memory[address] := result
 }
@@ -890461,7 +891218,7 @@ Flags preserved throughout: none.
 
 ### z80 SRA (IX+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. The same memory actions and masks used on the CB page preserve flag order, unchanged writes, and partial failures here.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
@@ -890479,6 +891236,8 @@ perform "SRA memory" {
     PV := evenParity8(result)
     N := 0:flag
     C := lowBit(original)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write memory[address] := result
 }
@@ -890488,7 +891247,7 @@ Flags preserved throughout: none.
 
 ### z80 SRL (IX+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. The same memory actions and masks used on the CB page preserve flag order, unchanged writes, and partial failures here.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
@@ -890506,6 +891265,8 @@ perform "SRL memory" {
     PV := evenParity8(result)
     N := 0:flag
     C := lowBit(original)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write memory[address] := result
 }
@@ -890515,7 +891276,7 @@ Flags preserved throughout: none.
 
 ### z80 BIT 0,(IX+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. The same memory actions and masks used on the CB page preserve flag order, unchanged writes, and partial failures here.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
@@ -890525,26 +891286,24 @@ address := addWrap(base, signExtend16(displacement))
 mask:u8 := source "0" {
   yield 01:u8
 }
-perform "BIT at a resolved address" {
-  address:u16 := address
-  mask:u8 := mask
-  original:u8 := read memory[address]
-  result := bitAnd(original, mask)
-  flags "Z80 BIT, preserving C" simultaneously {
-    S := topBit(result)
-    Z := isZero(result)
-    H := 1:flag
-    PV := isZero(result)
-    N := 0:flag
-  } // Preserve unlisted flags.
-}
+original:u8 := read memory[address]
+result := bitAnd(original, mask)
+flags "Z80 BIT, preserving C" simultaneously {
+  S := topBit(result)
+  Z := isZero(result)
+  H := 1:flag
+  PV := isZero(result)
+  N := 0:flag
+  Y := bit(highByte(address), 5)
+  X := bit(highByte(address), 3)
+} // Preserve unlisted flags.
 ```
 
 Flags preserved throughout: C.
 
 ### z80 BIT 1,(IX+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. The same memory actions and masks used on the CB page preserve flag order, unchanged writes, and partial failures here.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
@@ -890554,26 +891313,24 @@ address := addWrap(base, signExtend16(displacement))
 mask:u8 := source "1" {
   yield 02:u8
 }
-perform "BIT at a resolved address" {
-  address:u16 := address
-  mask:u8 := mask
-  original:u8 := read memory[address]
-  result := bitAnd(original, mask)
-  flags "Z80 BIT, preserving C" simultaneously {
-    S := topBit(result)
-    Z := isZero(result)
-    H := 1:flag
-    PV := isZero(result)
-    N := 0:flag
-  } // Preserve unlisted flags.
-}
+original:u8 := read memory[address]
+result := bitAnd(original, mask)
+flags "Z80 BIT, preserving C" simultaneously {
+  S := topBit(result)
+  Z := isZero(result)
+  H := 1:flag
+  PV := isZero(result)
+  N := 0:flag
+  Y := bit(highByte(address), 5)
+  X := bit(highByte(address), 3)
+} // Preserve unlisted flags.
 ```
 
 Flags preserved throughout: C.
 
 ### z80 BIT 2,(IX+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. The same memory actions and masks used on the CB page preserve flag order, unchanged writes, and partial failures here.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
@@ -890583,26 +891340,24 @@ address := addWrap(base, signExtend16(displacement))
 mask:u8 := source "2" {
   yield 04:u8
 }
-perform "BIT at a resolved address" {
-  address:u16 := address
-  mask:u8 := mask
-  original:u8 := read memory[address]
-  result := bitAnd(original, mask)
-  flags "Z80 BIT, preserving C" simultaneously {
-    S := topBit(result)
-    Z := isZero(result)
-    H := 1:flag
-    PV := isZero(result)
-    N := 0:flag
-  } // Preserve unlisted flags.
-}
+original:u8 := read memory[address]
+result := bitAnd(original, mask)
+flags "Z80 BIT, preserving C" simultaneously {
+  S := topBit(result)
+  Z := isZero(result)
+  H := 1:flag
+  PV := isZero(result)
+  N := 0:flag
+  Y := bit(highByte(address), 5)
+  X := bit(highByte(address), 3)
+} // Preserve unlisted flags.
 ```
 
 Flags preserved throughout: C.
 
 ### z80 BIT 3,(IX+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. The same memory actions and masks used on the CB page preserve flag order, unchanged writes, and partial failures here.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
@@ -890612,26 +891367,24 @@ address := addWrap(base, signExtend16(displacement))
 mask:u8 := source "3" {
   yield 08:u8
 }
-perform "BIT at a resolved address" {
-  address:u16 := address
-  mask:u8 := mask
-  original:u8 := read memory[address]
-  result := bitAnd(original, mask)
-  flags "Z80 BIT, preserving C" simultaneously {
-    S := topBit(result)
-    Z := isZero(result)
-    H := 1:flag
-    PV := isZero(result)
-    N := 0:flag
-  } // Preserve unlisted flags.
-}
+original:u8 := read memory[address]
+result := bitAnd(original, mask)
+flags "Z80 BIT, preserving C" simultaneously {
+  S := topBit(result)
+  Z := isZero(result)
+  H := 1:flag
+  PV := isZero(result)
+  N := 0:flag
+  Y := bit(highByte(address), 5)
+  X := bit(highByte(address), 3)
+} // Preserve unlisted flags.
 ```
 
 Flags preserved throughout: C.
 
 ### z80 BIT 4,(IX+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. The same memory actions and masks used on the CB page preserve flag order, unchanged writes, and partial failures here.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
@@ -890641,26 +891394,24 @@ address := addWrap(base, signExtend16(displacement))
 mask:u8 := source "4" {
   yield 10:u8
 }
-perform "BIT at a resolved address" {
-  address:u16 := address
-  mask:u8 := mask
-  original:u8 := read memory[address]
-  result := bitAnd(original, mask)
-  flags "Z80 BIT, preserving C" simultaneously {
-    S := topBit(result)
-    Z := isZero(result)
-    H := 1:flag
-    PV := isZero(result)
-    N := 0:flag
-  } // Preserve unlisted flags.
-}
+original:u8 := read memory[address]
+result := bitAnd(original, mask)
+flags "Z80 BIT, preserving C" simultaneously {
+  S := topBit(result)
+  Z := isZero(result)
+  H := 1:flag
+  PV := isZero(result)
+  N := 0:flag
+  Y := bit(highByte(address), 5)
+  X := bit(highByte(address), 3)
+} // Preserve unlisted flags.
 ```
 
 Flags preserved throughout: C.
 
 ### z80 BIT 5,(IX+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. The same memory actions and masks used on the CB page preserve flag order, unchanged writes, and partial failures here.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
@@ -890670,26 +891421,24 @@ address := addWrap(base, signExtend16(displacement))
 mask:u8 := source "5" {
   yield 20:u8
 }
-perform "BIT at a resolved address" {
-  address:u16 := address
-  mask:u8 := mask
-  original:u8 := read memory[address]
-  result := bitAnd(original, mask)
-  flags "Z80 BIT, preserving C" simultaneously {
-    S := topBit(result)
-    Z := isZero(result)
-    H := 1:flag
-    PV := isZero(result)
-    N := 0:flag
-  } // Preserve unlisted flags.
-}
+original:u8 := read memory[address]
+result := bitAnd(original, mask)
+flags "Z80 BIT, preserving C" simultaneously {
+  S := topBit(result)
+  Z := isZero(result)
+  H := 1:flag
+  PV := isZero(result)
+  N := 0:flag
+  Y := bit(highByte(address), 5)
+  X := bit(highByte(address), 3)
+} // Preserve unlisted flags.
 ```
 
 Flags preserved throughout: C.
 
 ### z80 BIT 6,(IX+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. The same memory actions and masks used on the CB page preserve flag order, unchanged writes, and partial failures here.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
@@ -890699,26 +891448,24 @@ address := addWrap(base, signExtend16(displacement))
 mask:u8 := source "6" {
   yield 40:u8
 }
-perform "BIT at a resolved address" {
-  address:u16 := address
-  mask:u8 := mask
-  original:u8 := read memory[address]
-  result := bitAnd(original, mask)
-  flags "Z80 BIT, preserving C" simultaneously {
-    S := topBit(result)
-    Z := isZero(result)
-    H := 1:flag
-    PV := isZero(result)
-    N := 0:flag
-  } // Preserve unlisted flags.
-}
+original:u8 := read memory[address]
+result := bitAnd(original, mask)
+flags "Z80 BIT, preserving C" simultaneously {
+  S := topBit(result)
+  Z := isZero(result)
+  H := 1:flag
+  PV := isZero(result)
+  N := 0:flag
+  Y := bit(highByte(address), 5)
+  X := bit(highByte(address), 3)
+} // Preserve unlisted flags.
 ```
 
 Flags preserved throughout: C.
 
 ### z80 BIT 7,(IX+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. The same memory actions and masks used on the CB page preserve flag order, unchanged writes, and partial failures here.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
@@ -890728,26 +891475,24 @@ address := addWrap(base, signExtend16(displacement))
 mask:u8 := source "7" {
   yield 80:u8
 }
-perform "BIT at a resolved address" {
-  address:u16 := address
-  mask:u8 := mask
-  original:u8 := read memory[address]
-  result := bitAnd(original, mask)
-  flags "Z80 BIT, preserving C" simultaneously {
-    S := topBit(result)
-    Z := isZero(result)
-    H := 1:flag
-    PV := isZero(result)
-    N := 0:flag
-  } // Preserve unlisted flags.
-}
+original:u8 := read memory[address]
+result := bitAnd(original, mask)
+flags "Z80 BIT, preserving C" simultaneously {
+  S := topBit(result)
+  Z := isZero(result)
+  H := 1:flag
+  PV := isZero(result)
+  N := 0:flag
+  Y := bit(highByte(address), 5)
+  X := bit(highByte(address), 3)
+} // Preserve unlisted flags.
 ```
 
 Flags preserved throughout: C.
 
 ### z80 RES 0,(IX+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. The same memory actions and masks used on the CB page preserve flag order, unchanged writes, and partial failures here.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
@@ -890766,11 +891511,11 @@ perform "RES at a resolved address" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 1,(IX+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. The same memory actions and masks used on the CB page preserve flag order, unchanged writes, and partial failures here.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
@@ -890789,11 +891534,11 @@ perform "RES at a resolved address" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 2,(IX+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. The same memory actions and masks used on the CB page preserve flag order, unchanged writes, and partial failures here.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
@@ -890812,11 +891557,11 @@ perform "RES at a resolved address" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 3,(IX+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. The same memory actions and masks used on the CB page preserve flag order, unchanged writes, and partial failures here.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
@@ -890835,11 +891580,11 @@ perform "RES at a resolved address" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 4,(IX+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. The same memory actions and masks used on the CB page preserve flag order, unchanged writes, and partial failures here.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
@@ -890858,11 +891603,11 @@ perform "RES at a resolved address" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 5,(IX+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. The same memory actions and masks used on the CB page preserve flag order, unchanged writes, and partial failures here.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
@@ -890881,11 +891626,11 @@ perform "RES at a resolved address" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 6,(IX+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. The same memory actions and masks used on the CB page preserve flag order, unchanged writes, and partial failures here.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
@@ -890904,11 +891649,11 @@ perform "RES at a resolved address" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 7,(IX+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. The same memory actions and masks used on the CB page preserve flag order, unchanged writes, and partial failures here.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
@@ -890927,11 +891672,11 @@ perform "RES at a resolved address" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 0,(IX+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. The same memory actions and masks used on the CB page preserve flag order, unchanged writes, and partial failures here.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
@@ -890950,11 +891695,11 @@ perform "SET at a resolved address" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 1,(IX+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. The same memory actions and masks used on the CB page preserve flag order, unchanged writes, and partial failures here.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
@@ -890973,11 +891718,11 @@ perform "SET at a resolved address" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 2,(IX+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. The same memory actions and masks used on the CB page preserve flag order, unchanged writes, and partial failures here.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
@@ -890996,11 +891741,11 @@ perform "SET at a resolved address" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 3,(IX+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. The same memory actions and masks used on the CB page preserve flag order, unchanged writes, and partial failures here.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
@@ -891019,11 +891764,11 @@ perform "SET at a resolved address" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 4,(IX+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. The same memory actions and masks used on the CB page preserve flag order, unchanged writes, and partial failures here.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
@@ -891042,11 +891787,11 @@ perform "SET at a resolved address" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 5,(IX+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. The same memory actions and masks used on the CB page preserve flag order, unchanged writes, and partial failures here.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
@@ -891065,11 +891810,11 @@ perform "SET at a resolved address" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 6,(IX+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. The same memory actions and masks used on the CB page preserve flag order, unchanged writes, and partial failures here.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
@@ -891088,11 +891833,11 @@ perform "SET at a resolved address" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 7,(IX+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. The same memory actions and masks used on the CB page preserve flag order, unchanged writes, and partial failures here.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
@@ -891111,11 +891856,11 @@ perform "SET at a resolved address" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RLC (IY+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. The same memory actions and masks used on the CB page preserve flag order, unchanged writes, and partial failures here.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
@@ -891133,6 +891878,8 @@ perform "RLC memory" {
     PV := evenParity8(result)
     N := 0:flag
     C := topBit(original)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write memory[address] := result
 }
@@ -891142,7 +891889,7 @@ Flags preserved throughout: none.
 
 ### z80 RRC (IY+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. The same memory actions and masks used on the CB page preserve flag order, unchanged writes, and partial failures here.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
@@ -891160,6 +891907,8 @@ perform "RRC memory" {
     PV := evenParity8(result)
     N := 0:flag
     C := lowBit(original)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write memory[address] := result
 }
@@ -891169,7 +891918,7 @@ Flags preserved throughout: none.
 
 ### z80 RL (IY+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. The same memory actions and masks used on the CB page preserve flag order, unchanged writes, and partial failures here.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
@@ -891188,6 +891937,8 @@ perform "RL memory" {
     PV := evenParity8(result)
     N := 0:flag
     C := topBit(original)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write memory[address] := result
 }
@@ -891197,7 +891948,7 @@ Flags preserved throughout: none.
 
 ### z80 RR (IY+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. The same memory actions and masks used on the CB page preserve flag order, unchanged writes, and partial failures here.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
@@ -891216,6 +891967,8 @@ perform "RR memory" {
     PV := evenParity8(result)
     N := 0:flag
     C := lowBit(original)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write memory[address] := result
 }
@@ -891225,7 +891978,7 @@ Flags preserved throughout: none.
 
 ### z80 SLA (IY+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. The same memory actions and masks used on the CB page preserve flag order, unchanged writes, and partial failures here.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
@@ -891243,6 +891996,8 @@ perform "SLA memory" {
     PV := evenParity8(result)
     N := 0:flag
     C := topBit(original)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write memory[address] := result
 }
@@ -891252,7 +892007,7 @@ Flags preserved throughout: none.
 
 ### z80 SRA (IY+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. The same memory actions and masks used on the CB page preserve flag order, unchanged writes, and partial failures here.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
@@ -891270,6 +892025,8 @@ perform "SRA memory" {
     PV := evenParity8(result)
     N := 0:flag
     C := lowBit(original)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write memory[address] := result
 }
@@ -891279,7 +892036,7 @@ Flags preserved throughout: none.
 
 ### z80 SRL (IY+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. The same memory actions and masks used on the CB page preserve flag order, unchanged writes, and partial failures here.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
@@ -891297,6 +892054,8 @@ perform "SRL memory" {
     PV := evenParity8(result)
     N := 0:flag
     C := lowBit(original)
+    Y := bit(result, 5)
+    X := bit(result, 3)
   } // Preserve unlisted flags.
   write memory[address] := result
 }
@@ -891306,7 +892065,7 @@ Flags preserved throughout: none.
 
 ### z80 BIT 0,(IY+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. The same memory actions and masks used on the CB page preserve flag order, unchanged writes, and partial failures here.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
@@ -891316,26 +892075,24 @@ address := addWrap(base, signExtend16(displacement))
 mask:u8 := source "0" {
   yield 01:u8
 }
-perform "BIT at a resolved address" {
-  address:u16 := address
-  mask:u8 := mask
-  original:u8 := read memory[address]
-  result := bitAnd(original, mask)
-  flags "Z80 BIT, preserving C" simultaneously {
-    S := topBit(result)
-    Z := isZero(result)
-    H := 1:flag
-    PV := isZero(result)
-    N := 0:flag
-  } // Preserve unlisted flags.
-}
+original:u8 := read memory[address]
+result := bitAnd(original, mask)
+flags "Z80 BIT, preserving C" simultaneously {
+  S := topBit(result)
+  Z := isZero(result)
+  H := 1:flag
+  PV := isZero(result)
+  N := 0:flag
+  Y := bit(highByte(address), 5)
+  X := bit(highByte(address), 3)
+} // Preserve unlisted flags.
 ```
 
 Flags preserved throughout: C.
 
 ### z80 BIT 1,(IY+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. The same memory actions and masks used on the CB page preserve flag order, unchanged writes, and partial failures here.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
@@ -891345,26 +892102,24 @@ address := addWrap(base, signExtend16(displacement))
 mask:u8 := source "1" {
   yield 02:u8
 }
-perform "BIT at a resolved address" {
-  address:u16 := address
-  mask:u8 := mask
-  original:u8 := read memory[address]
-  result := bitAnd(original, mask)
-  flags "Z80 BIT, preserving C" simultaneously {
-    S := topBit(result)
-    Z := isZero(result)
-    H := 1:flag
-    PV := isZero(result)
-    N := 0:flag
-  } // Preserve unlisted flags.
-}
+original:u8 := read memory[address]
+result := bitAnd(original, mask)
+flags "Z80 BIT, preserving C" simultaneously {
+  S := topBit(result)
+  Z := isZero(result)
+  H := 1:flag
+  PV := isZero(result)
+  N := 0:flag
+  Y := bit(highByte(address), 5)
+  X := bit(highByte(address), 3)
+} // Preserve unlisted flags.
 ```
 
 Flags preserved throughout: C.
 
 ### z80 BIT 2,(IY+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. The same memory actions and masks used on the CB page preserve flag order, unchanged writes, and partial failures here.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
@@ -891374,26 +892129,24 @@ address := addWrap(base, signExtend16(displacement))
 mask:u8 := source "2" {
   yield 04:u8
 }
-perform "BIT at a resolved address" {
-  address:u16 := address
-  mask:u8 := mask
-  original:u8 := read memory[address]
-  result := bitAnd(original, mask)
-  flags "Z80 BIT, preserving C" simultaneously {
-    S := topBit(result)
-    Z := isZero(result)
-    H := 1:flag
-    PV := isZero(result)
-    N := 0:flag
-  } // Preserve unlisted flags.
-}
+original:u8 := read memory[address]
+result := bitAnd(original, mask)
+flags "Z80 BIT, preserving C" simultaneously {
+  S := topBit(result)
+  Z := isZero(result)
+  H := 1:flag
+  PV := isZero(result)
+  N := 0:flag
+  Y := bit(highByte(address), 5)
+  X := bit(highByte(address), 3)
+} // Preserve unlisted flags.
 ```
 
 Flags preserved throughout: C.
 
 ### z80 BIT 3,(IY+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. The same memory actions and masks used on the CB page preserve flag order, unchanged writes, and partial failures here.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
@@ -891403,26 +892156,24 @@ address := addWrap(base, signExtend16(displacement))
 mask:u8 := source "3" {
   yield 08:u8
 }
-perform "BIT at a resolved address" {
-  address:u16 := address
-  mask:u8 := mask
-  original:u8 := read memory[address]
-  result := bitAnd(original, mask)
-  flags "Z80 BIT, preserving C" simultaneously {
-    S := topBit(result)
-    Z := isZero(result)
-    H := 1:flag
-    PV := isZero(result)
-    N := 0:flag
-  } // Preserve unlisted flags.
-}
+original:u8 := read memory[address]
+result := bitAnd(original, mask)
+flags "Z80 BIT, preserving C" simultaneously {
+  S := topBit(result)
+  Z := isZero(result)
+  H := 1:flag
+  PV := isZero(result)
+  N := 0:flag
+  Y := bit(highByte(address), 5)
+  X := bit(highByte(address), 3)
+} // Preserve unlisted flags.
 ```
 
 Flags preserved throughout: C.
 
 ### z80 BIT 4,(IY+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. The same memory actions and masks used on the CB page preserve flag order, unchanged writes, and partial failures here.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
@@ -891432,26 +892183,24 @@ address := addWrap(base, signExtend16(displacement))
 mask:u8 := source "4" {
   yield 10:u8
 }
-perform "BIT at a resolved address" {
-  address:u16 := address
-  mask:u8 := mask
-  original:u8 := read memory[address]
-  result := bitAnd(original, mask)
-  flags "Z80 BIT, preserving C" simultaneously {
-    S := topBit(result)
-    Z := isZero(result)
-    H := 1:flag
-    PV := isZero(result)
-    N := 0:flag
-  } // Preserve unlisted flags.
-}
+original:u8 := read memory[address]
+result := bitAnd(original, mask)
+flags "Z80 BIT, preserving C" simultaneously {
+  S := topBit(result)
+  Z := isZero(result)
+  H := 1:flag
+  PV := isZero(result)
+  N := 0:flag
+  Y := bit(highByte(address), 5)
+  X := bit(highByte(address), 3)
+} // Preserve unlisted flags.
 ```
 
 Flags preserved throughout: C.
 
 ### z80 BIT 5,(IY+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. The same memory actions and masks used on the CB page preserve flag order, unchanged writes, and partial failures here.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
@@ -891461,26 +892210,24 @@ address := addWrap(base, signExtend16(displacement))
 mask:u8 := source "5" {
   yield 20:u8
 }
-perform "BIT at a resolved address" {
-  address:u16 := address
-  mask:u8 := mask
-  original:u8 := read memory[address]
-  result := bitAnd(original, mask)
-  flags "Z80 BIT, preserving C" simultaneously {
-    S := topBit(result)
-    Z := isZero(result)
-    H := 1:flag
-    PV := isZero(result)
-    N := 0:flag
-  } // Preserve unlisted flags.
-}
+original:u8 := read memory[address]
+result := bitAnd(original, mask)
+flags "Z80 BIT, preserving C" simultaneously {
+  S := topBit(result)
+  Z := isZero(result)
+  H := 1:flag
+  PV := isZero(result)
+  N := 0:flag
+  Y := bit(highByte(address), 5)
+  X := bit(highByte(address), 3)
+} // Preserve unlisted flags.
 ```
 
 Flags preserved throughout: C.
 
 ### z80 BIT 6,(IY+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. The same memory actions and masks used on the CB page preserve flag order, unchanged writes, and partial failures here.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
@@ -891490,26 +892237,24 @@ address := addWrap(base, signExtend16(displacement))
 mask:u8 := source "6" {
   yield 40:u8
 }
-perform "BIT at a resolved address" {
-  address:u16 := address
-  mask:u8 := mask
-  original:u8 := read memory[address]
-  result := bitAnd(original, mask)
-  flags "Z80 BIT, preserving C" simultaneously {
-    S := topBit(result)
-    Z := isZero(result)
-    H := 1:flag
-    PV := isZero(result)
-    N := 0:flag
-  } // Preserve unlisted flags.
-}
+original:u8 := read memory[address]
+result := bitAnd(original, mask)
+flags "Z80 BIT, preserving C" simultaneously {
+  S := topBit(result)
+  Z := isZero(result)
+  H := 1:flag
+  PV := isZero(result)
+  N := 0:flag
+  Y := bit(highByte(address), 5)
+  X := bit(highByte(address), 3)
+} // Preserve unlisted flags.
 ```
 
 Flags preserved throughout: C.
 
 ### z80 BIT 7,(IY+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. The same memory actions and masks used on the CB page preserve flag order, unchanged writes, and partial failures here.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
@@ -891519,26 +892264,24 @@ address := addWrap(base, signExtend16(displacement))
 mask:u8 := source "7" {
   yield 80:u8
 }
-perform "BIT at a resolved address" {
-  address:u16 := address
-  mask:u8 := mask
-  original:u8 := read memory[address]
-  result := bitAnd(original, mask)
-  flags "Z80 BIT, preserving C" simultaneously {
-    S := topBit(result)
-    Z := isZero(result)
-    H := 1:flag
-    PV := isZero(result)
-    N := 0:flag
-  } // Preserve unlisted flags.
-}
+original:u8 := read memory[address]
+result := bitAnd(original, mask)
+flags "Z80 BIT, preserving C" simultaneously {
+  S := topBit(result)
+  Z := isZero(result)
+  H := 1:flag
+  PV := isZero(result)
+  N := 0:flag
+  Y := bit(highByte(address), 5)
+  X := bit(highByte(address), 3)
+} // Preserve unlisted flags.
 ```
 
 Flags preserved throughout: C.
 
 ### z80 RES 0,(IY+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. The same memory actions and masks used on the CB page preserve flag order, unchanged writes, and partial failures here.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
@@ -891557,11 +892300,11 @@ perform "RES at a resolved address" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 1,(IY+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. The same memory actions and masks used on the CB page preserve flag order, unchanged writes, and partial failures here.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
@@ -891580,11 +892323,11 @@ perform "RES at a resolved address" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 2,(IY+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. The same memory actions and masks used on the CB page preserve flag order, unchanged writes, and partial failures here.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
@@ -891603,11 +892346,11 @@ perform "RES at a resolved address" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 3,(IY+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. The same memory actions and masks used on the CB page preserve flag order, unchanged writes, and partial failures here.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
@@ -891626,11 +892369,11 @@ perform "RES at a resolved address" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 4,(IY+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. The same memory actions and masks used on the CB page preserve flag order, unchanged writes, and partial failures here.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
@@ -891649,11 +892392,11 @@ perform "RES at a resolved address" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 5,(IY+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. The same memory actions and masks used on the CB page preserve flag order, unchanged writes, and partial failures here.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
@@ -891672,11 +892415,11 @@ perform "RES at a resolved address" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 6,(IY+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. The same memory actions and masks used on the CB page preserve flag order, unchanged writes, and partial failures here.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
@@ -891695,11 +892438,11 @@ perform "RES at a resolved address" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RES 7,(IY+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. The same memory actions and masks used on the CB page preserve flag order, unchanged writes, and partial failures here.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
@@ -891718,11 +892461,11 @@ perform "RES at a resolved address" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 0,(IY+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. The same memory actions and masks used on the CB page preserve flag order, unchanged writes, and partial failures here.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
@@ -891741,11 +892484,11 @@ perform "SET at a resolved address" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 1,(IY+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. The same memory actions and masks used on the CB page preserve flag order, unchanged writes, and partial failures here.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
@@ -891764,11 +892507,11 @@ perform "SET at a resolved address" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 2,(IY+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. The same memory actions and masks used on the CB page preserve flag order, unchanged writes, and partial failures here.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
@@ -891787,11 +892530,11 @@ perform "SET at a resolved address" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 3,(IY+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. The same memory actions and masks used on the CB page preserve flag order, unchanged writes, and partial failures here.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
@@ -891810,11 +892553,11 @@ perform "SET at a resolved address" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 4,(IY+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. The same memory actions and masks used on the CB page preserve flag order, unchanged writes, and partial failures here.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
@@ -891833,11 +892576,11 @@ perform "SET at a resolved address" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 5,(IY+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. The same memory actions and masks used on the CB page preserve flag order, unchanged writes, and partial failures here.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
@@ -891856,11 +892599,11 @@ perform "SET at a resolved address" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 6,(IY+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. The same memory actions and masks used on the CB page preserve flag order, unchanged writes, and partial failures here.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
@@ -891879,11 +892622,11 @@ perform "SET at a resolved address" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET 7,(IY+d)
 
-Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. The same memory actions and masks used on the CB page preserve flag order, unchanged writes, and partial failures here.
+Only rrr=110 is documented: indexed bit operations act on memory without an extra register copy. `00 ooo 110` selects the seven documented shifts/rotates; ooo=110 (SLL) is excluded. `01/10/11 bbb 110` selects BIT/RES/SET. Indexed BIT takes Y and X from the high byte of the effective address. The other forms reuse the CB memory actions, including unchanged writes and partial failures.
 
 ```text
 displacement:u8 := input
@@ -891902,7 +892645,7 @@ perform "SET at a resolved address" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 write the next instruction address
 
@@ -891913,7 +892656,7 @@ word:u16 := input
 write PC:u16 := word
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 apply the reset boundary
 
@@ -891931,7 +892674,7 @@ write interruptDeferred:boolean := false
 write halted:boolean := false
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 advance the low seven refresh bits
 
@@ -891943,7 +892686,7 @@ original:u8 := read R
 write R:u8 := bitOr(bitAnd(original, 80:u8), bitAnd(addWrap(original, count), 7F:u8))
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 consume NMI inhibition
 
@@ -891953,18 +892696,20 @@ Operands are then read through the live PC, advancing it after each successful r
 write nmiDeferred:boolean := false
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 replace packed F
 
-F packs `S Z 0 H 0 PV N C`, reading the six flags in that order. PUSH AF captures A before this view; POP AF writes A before replacing the flags object. The status action below supplies that replacement to the existing stack body. All six new flag values are computed before the old object is replaced.
+F packs `S Z Y H X PV N C` in that order. PUSH AF captures A before this view; POP AF writes A before replacing the flags object. The status action below supplies that replacement to the existing stack body. All eight new flag values are computed before the old object is replaced.
 
 ```text
 status:u8 := input
-replace flags "restore all documented flags" simultaneously {
+replace flags "restore the complete flag byte" simultaneously {
   S := bit(status, 7)
   Z := bit(status, 6)
+  Y := bit(status, 5)
   H := bit(status, 4)
+  X := bit(status, 3)
   PV := bit(status, 2)
   N := bit(status, 1)
   C := bit(status, 0)
@@ -891983,7 +892728,7 @@ write B:u8 := highByte(word)
 write C:u8 := lowByte(word)
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 write D:E
 
@@ -891995,7 +892740,7 @@ write D:u8 := highByte(word)
 write E:u8 := lowByte(word)
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 write H:L
 
@@ -892007,7 +892752,7 @@ write H:u8 := highByte(word)
 write L:u8 := lowByte(word)
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 ADD with a captured byte
 
@@ -892024,6 +892769,8 @@ flags "Z80 byte result flags" simultaneously {
   PV := addOverflow(left, right)
   N := 0:flag
   C := carry(left, right)
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write A:u8 := result
 ```
@@ -892046,6 +892793,8 @@ flags "Z80 byte result flags" simultaneously {
   PV := addOverflow(left, right, carry)
   N := 0:flag
   C := carry(left, right, carry)
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write A:u8 := result
 ```
@@ -892067,6 +892816,8 @@ flags "Z80 byte result flags" simultaneously {
   PV := subtractOverflow(left, right)
   N := 1:flag
   C := borrow(left, right)
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write A:u8 := result
 ```
@@ -892089,6 +892840,8 @@ flags "Z80 byte result flags" simultaneously {
   PV := subtractOverflow(left, right, carry)
   N := 1:flag
   C := borrow(left, right, carry)
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write A:u8 := result
 ```
@@ -892110,6 +892863,8 @@ flags "Z80 byte result flags" simultaneously {
   PV := evenParity8(result)
   N := 0:flag
   C := 0:flag
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write A:u8 := result
 ```
@@ -892131,6 +892886,8 @@ flags "Z80 byte result flags" simultaneously {
   PV := evenParity8(result)
   N := 0:flag
   C := 0:flag
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write A:u8 := result
 ```
@@ -892152,6 +892909,8 @@ flags "Z80 byte result flags" simultaneously {
   PV := evenParity8(result)
   N := 0:flag
   C := 0:flag
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write A:u8 := result
 ```
@@ -892173,6 +892932,8 @@ flags "Z80 byte result flags" simultaneously {
   PV := subtractOverflow(left, right)
   N := 1:flag
   C := borrow(left, right)
+  Y := bit(right, 5)
+  X := bit(right, 3)
 } // Preserve unlisted flags.
 ```
 
@@ -892180,7 +892941,7 @@ Flags preserved throughout: none.
 
 ### z80 INC at a resolved address
 
-INC reads the original byte, computes the wrapped result, and updates S/Z/H/PV/N before writeback. A failed read leaves flags unchanged; a failed write retains the calculated flags. Preserve the alternate bank and controls. The resolved-memory action also serves the indexed instruction bodies.
+INC reads the original byte, computes the wrapped result, and updates S/Z/H/PV/N/Y/X before writeback. A failed read leaves flags unchanged; a failed write retains the calculated flags. Preserve the alternate bank and controls. The resolved-memory action also serves the indexed instruction bodies.
 
 ```text
 address:u16 := input
@@ -892192,6 +892953,8 @@ flags "Z80 INC, preserving C" simultaneously {
   H := halfCarry4(original, 01:u8)
   PV := addOverflow(original, 01:u8)
   N := 0:flag
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write memory[address] := result
 ```
@@ -892200,7 +892963,7 @@ Flags preserved throughout: C.
 
 ### z80 DEC at a resolved address
 
-DEC reads the original byte, computes the wrapped result, and updates S/Z/H/PV/N before writeback. A failed read leaves flags unchanged; a failed write retains the calculated flags. Preserve the alternate bank and controls. The resolved-memory action also serves the indexed instruction bodies.
+DEC reads the original byte, computes the wrapped result, and updates S/Z/H/PV/N/Y/X before writeback. A failed read leaves flags unchanged; a failed write retains the calculated flags. Preserve the alternate bank and controls. The resolved-memory action also serves the indexed instruction bodies.
 
 ```text
 address:u16 := input
@@ -892212,6 +892975,8 @@ flags "Z80 DEC, preserving C" simultaneously {
   H := halfBorrow4(original, 01:u8)
   PV := subtractOverflow(original, 01:u8)
   N := 1:flag
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write memory[address] := result
 ```
@@ -892230,7 +892995,7 @@ address:u16 := read SP
 write memory[address] := byte
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 push a captured word
 
@@ -892254,7 +893019,7 @@ perform "push a captured byte" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 write A and replace F
 
@@ -892265,10 +893030,12 @@ word:u16 := input
 write A:u8 := highByte(word)
 perform "replace packed F" {
   status:u8 := lowByte(word)
-  replace flags "restore all documented flags" simultaneously {
+  replace flags "restore the complete flag byte" simultaneously {
     S := bit(status, 7)
     Z := bit(status, 6)
+    Y := bit(status, 5)
     H := bit(status, 4)
+    X := bit(status, 3)
     PV := bit(status, 2)
     N := bit(status, 1)
     C := bit(status, 0)
@@ -892288,7 +893055,7 @@ pc:u16 := read PC
 write PC:u16 := addWrap(pc, signExtend16(offset))
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 push return PC then jump
 
@@ -892317,7 +893084,7 @@ perform "push a captured word" {
 write PC:u16 := target
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 accept NMI and preserve IFF2
 
@@ -892334,7 +893101,7 @@ perform "advance the low seven refresh bits" {
 write nmiDeferred:boolean := true
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 accept IRQ before acknowledgement
 
@@ -892352,7 +893119,7 @@ write iff2:boolean := false
 write interruptDeferred:boolean := false
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 push PC and enter NMI
 
@@ -892383,7 +893150,7 @@ perform "push return PC then jump" {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 push PC before selecting and reading the IRQ vector
 
@@ -892422,7 +893189,7 @@ when not(modeOne) {
 }
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 RLC memory
 
@@ -892439,6 +893206,8 @@ flags "Z80 CB rotation and shift flags" simultaneously {
   PV := evenParity8(result)
   N := 0:flag
   C := topBit(original)
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write memory[address] := result
 ```
@@ -892460,6 +893229,8 @@ flags "Z80 CB rotation and shift flags" simultaneously {
   PV := evenParity8(result)
   N := 0:flag
   C := lowBit(original)
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write memory[address] := result
 ```
@@ -892482,6 +893253,8 @@ flags "Z80 CB rotation and shift flags" simultaneously {
   PV := evenParity8(result)
   N := 0:flag
   C := topBit(original)
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write memory[address] := result
 ```
@@ -892504,6 +893277,8 @@ flags "Z80 CB rotation and shift flags" simultaneously {
   PV := evenParity8(result)
   N := 0:flag
   C := lowBit(original)
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write memory[address] := result
 ```
@@ -892525,6 +893300,8 @@ flags "Z80 CB rotation and shift flags" simultaneously {
   PV := evenParity8(result)
   N := 0:flag
   C := topBit(original)
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write memory[address] := result
 ```
@@ -892546,6 +893323,8 @@ flags "Z80 CB rotation and shift flags" simultaneously {
   PV := evenParity8(result)
   N := 0:flag
   C := lowBit(original)
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write memory[address] := result
 ```
@@ -892567,6 +893346,8 @@ flags "Z80 CB rotation and shift flags" simultaneously {
   PV := evenParity8(result)
   N := 0:flag
   C := lowBit(original)
+  Y := bit(result, 5)
+  X := bit(result, 3)
 } // Preserve unlisted flags.
 write memory[address] := result
 ```
@@ -892588,6 +893369,8 @@ flags "Z80 BIT, preserving C" simultaneously {
   H := 1:flag
   PV := isZero(result)
   N := 0:flag
+  Y := bit(original, 5)
+  X := bit(original, 3)
 } // Preserve unlisted flags.
 ```
 
@@ -892605,7 +893388,7 @@ result := bitAnd(original, bitXor(mask, FF:u8))
 write memory[address] := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 SET at a resolved address
 
@@ -892619,7 +893402,7 @@ result := bitOr(original, mask)
 write memory[address] := result
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 rewind current PC for another block iteration
 
@@ -892627,14 +893410,19 @@ Each step performs one iteration. Repeating forms rewind current PC by two while
 
 ```text
 pc:u16 := read PC
-write PC:u16 := subtract(pc, 0002:u16)
+target := subtract(pc, 0002:u16)
+write PC:u16 := target
+flags "take Y and X from the prefix address" simultaneously {
+  Y := bit(target, 13)
+  X := bit(target, 11)
+} // Preserve unlisted flags.
 ```
 
 Flags preserved throughout: S, Z, H, PV, N, C.
 
 ### z80 correct parity between block I/O iterations
 
-The flag addend is adjusted C for input and updated L for output. H/C report carry from the transferred byte plus that addend. S/Z use live B, N uses the transferred sign, and P/V uses parity of the sum's low three bits XOR a second capture of live B. Replace flags in S/Z/H/C/N/PV order.
+The flag addend is adjusted C for input and updated L for output. H/C report carry from the transferred byte plus that addend. S/Z use live B, N uses the transferred sign, and P/V uses parity of the sum's low three bits XOR a second capture of live B. Replace flags in S/Z/H/C/N/PV/Y/X order.
 
 ```text
 operand:u8 := input
@@ -892644,16 +893432,21 @@ flags "repeat parity correction" simultaneously {
 } // Preserve unlisted flags.
 ```
 
-Flags preserved throughout: S, Z, H, N, C.
+Flags preserved throughout: S, Z, Y, H, X, N, C.
 
 ### z80 rewind and correct the intermediate block I/O flags
 
-The flag addend is adjusted C for input and updated L for output. H/C report carry from the transferred byte plus that addend. S/Z use live B, N uses the transferred sign, and P/V uses parity of the sum's low three bits XOR a second capture of live B. Replace flags in S/Z/H/C/N/PV order.
+The flag addend is adjusted C for input and updated L for output. H/C report carry from the transferred byte plus that addend. S/Z use live B, N uses the transferred sign, and P/V uses parity of the sum's low three bits XOR a second capture of live B. Replace flags in S/Z/H/C/N/PV/Y/X order.
 
 ```text
 perform "rewind current PC for another block iteration" {
   pc:u16 := read PC
-  write PC:u16 := subtract(pc, 0002:u16)
+  target := subtract(pc, 0002:u16)
+  write PC:u16 := target
+  flags "take Y and X from the prefix address" simultaneously {
+    Y := bit(target, 13)
+    X := bit(target, 11)
+  } // Preserve unlisted flags.
 }
 repeatCounter:u8 := read B
 carry:flag := read C
@@ -892695,7 +893488,7 @@ word:u16 := read IX
 write IX:u16 := concatHighLow(byte, lowByte(word))
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 replace the low byte of IX
 
@@ -892707,7 +893500,7 @@ word:u16 := read IX
 write IX:u16 := concatHighLow(highByte(word), byte)
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 replace the high byte of IY
 
@@ -892719,7 +893512,7 @@ word:u16 := read IY
 write IY:u16 := concatHighLow(byte, lowByte(word))
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### z80 replace the low byte of IY
 
@@ -892731,7 +893524,7 @@ word:u16 := read IY
 write IY:u16 := concatHighLow(highByte(word), byte)
 ```
 
-Flags preserved throughout: S, Z, H, PV, N, C.
+Flags preserved throughout: S, Z, Y, H, X, PV, N, C.
 
 ### 8088 write AL, preserving its other half
 

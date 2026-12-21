@@ -10,11 +10,11 @@ function expectedInitialState(): CpuZ80Snapshot {
   return {
     a: 0x11, b: 0x22, c: 0x33, d: 0x44, e: 0x55, h: 0x66, l: 0x77,
     bc: 0x2233, de: 0x4455, hl: 0x6677,
-    flags: { s: true, z: true, h: true, pv: true, n: true, c: true },
+    flags: { s: true, z: true, y: false, h: true, x: false, pv: true, n: true, c: true },
     alternate: {
       a: 0x88, b: 0x99, c: 0xaa, d: 0xbb, e: 0xcc, h: 0xdd, l: 0xee,
       bc: 0x99aa, de: 0xbbcc, hl: 0xddee,
-      flags: { s: false, z: true, h: false, pv: true, n: false, c: true },
+      flags: { s: false, z: true, y: false, h: false, x: false, pv: true, n: false, c: true },
     },
     ix: 0x1234, iy: 0x5678, pc: 0x0200, sp: 0xabcd, i: 0x42, r: 0xfe,
     interruptDeferred: false, nmiDeferred: false, iff1: true, iff2: false, im: 2, halted: false,
@@ -34,7 +34,7 @@ function checkMemory(ram: Ram, finished: boolean): void {
 function expectedRecords(): readonly CpuZ80StepRecord[] {
   const records: CpuZ80StepRecord[] = [];
   let state = expectedInitialState();
-  const clearFlags = { s: false, z: false, h: false, pv: false, n: false, c: false };
+  const clearFlags = { s: false, z: false, y: false, h: false, x: false, pv: false, n: false, c: false };
   const append = (bytes: readonly number[], changes: Partial<CpuZ80Snapshot> = {}, data: readonly CpuZ80MemoryAccess[] = []) => {
     const before = state;
     state = { ...before, pc: before.pc + bytes.length, r: 0x80 + (before.r - 0x80 + 1) % 128, ...changes };
@@ -52,7 +52,7 @@ function expectedRecords(): readonly CpuZ80StepRecord[] {
     [0x81, 2, 1, 1, true, true, 1],
     [0x82, 0xff, 0, 2, true, true, 0],
   ] as const) {
-    append([0x86], { a: low, flags: { ...clearFlags, s: low >= 128, z: low === 0, h: half, c: carry } },
+    append([0x86], { a: low, flags: { ...clearFlags, x: low === 255, y: low === 255, s: low >= 128, z: low === 0, h: half, c: carry } },
       [{ kind: "read", address, value: input }]);
     append([0x5f], { e: low, de: state.d * 256 + low });
     append([0x7a], { a: state.d });

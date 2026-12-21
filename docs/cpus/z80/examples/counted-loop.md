@@ -33,10 +33,10 @@ The destination `0080` and reset address `0000` start at zero.
 | --- | --- |
 | A, B, C, D, E, H, L | `11`, `22`, `33`, `44`, `55`, `66`, `77` |
 | BC, DE, HL (derived) | `2233`, `4455`, `6677` |
-| Main flags S, Z, H, PV, N, C | `1`, `1`, `1`, `1`, `1`, `1` |
+| Main flags S/Z/Y/H/X/PV/N/C | `1/1/0/1/0/1/1/1` |
 | A′, B′, C′, D′, E′, H′, L′ | `88`, `99`, `AA`, `BB`, `CC`, `DD`, `EE` |
 | Alternate BC, DE, HL (derived) | `99AA`, `BBCC`, `DDEE` |
-| Alternate flags S, Z, H, PV, N, C | `0`, `1`, `0`, `1`, `0`, `1` |
+| Alternate flags S/Z/Y/H/X/PV/N/C | `0/1/0/0/0/1/0/1` |
 | IX, IY, PC, SP | `1234`, `5678`, `0200`, `ABCD` |
 | I, R, IM | `42`, `FE`, `2` |
 | IFF1, IFF2, halted | `1`, `0`, `0` |
@@ -57,9 +57,10 @@ this program uses the processor's HALT instruction.
 
 The first record starts with the initial state; each later before-state equals
 the previous after-state. The columns show after-state except PC before and
-fetched bytes. Both initial loads preserve all six main flags at `1`. The first
-ADD clears all six, and they remain clear through HALT. In particular, the final
-DJNZ leaves Z clear even though B has become zero.
+fetched bytes. Both initial loads preserve F = `D7`. The first ADD clears all
+eight flags. The next two sums, `0A` and `0F`, have bit 3 set, so X stays
+set from step five through HALT. The final DJNZ leaves Z clear even though
+B has become zero.
 
 | Step | PC before | Fetched bytes | PC after | A | B | BC | R | Outcome |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -120,4 +121,4 @@ the original state, entry point `0200`, and memory image in fresh components.
 
 The [CPU tests](../../../../tests/components/cpus/z80) separately cover
 all register forms, JR conditions, every displacement, every B value for DJNZ,
-all flag patterns, and every R value for all supported opcodes.
+all documented flag patterns, and every R value for all supported opcodes.

@@ -31,7 +31,7 @@ test("Z80 generated bit operations read one register, BIT never writes it, and R
       const expected = expectedCb(operation.toUpperCase(), bit, value, before.flags);
       assert.deepEqual({ ...state, flags }, { ...before, [register]: expected.value, flags: expected.flags });
       assert.deepEqual(events, [`read ${register}`, ...(operation === "bit"
-        ? ["flag s", "flag z", "flag h", "flag pv", "flag n"] : [`write ${register}`])]);
+        ? ["flag s", "flag z", "flag h", "flag pv", "flag n", "flag y", "flag x"] : [`write ${register}`])]);
     }
   }
 });
@@ -68,7 +68,7 @@ test("Z80 generated memory bit operations retain one address, current flag stora
       });
       if (failAt === "none") run(); else assert.throws(run, error => error === failure);
       assert.deepEqual(events, failAt === "read" ? ["read"] : ["read", ...(operation === "bit"
-        ? ["flag s", "flag z", "flag h", "flag pv", "flag n"] : ["write"])]);
+        ? ["flag s", "flag z", "flag h", "flag pv", "flag n", "flag y", "flag x"] : ["write"])]);
       assert.deepEqual({ ...state, flags: failAt === "read" ? oldFlags : currentFlags }, failAt === "read" ? before
         : { ...before, h: 0x55, l: 0x55, ix: 0x5555, iy: 0x5555, flags: expected.flags });
       assert.deepEqual(oldFlags, before.flags);

@@ -110,11 +110,10 @@ in address order. Both schedules and both CPUs gave these SHA-256 values.
 | 26 | PRINT and the L cursor | `dda3c7cedd7348e8ae9b9087d2c5fc99768c8913a0175da1e8fdedb812e02701` |
 | 65 | 42 at top left and `0 OK, 0:1` below | `00d98b1173d10f2b5ff4d09b2b5f5677e87d376159a4cce5536370474520a111` |
 
-At IRQ 65 all 49,152 RAM bytes matched in the nominal replay. With
-contention, one byte differed. The previous interrupt’s `PUSH AF` left
-`$54` at `$FF44` in Dromaios and `$5C` in SkoolKit. This is
-[unmodeled F bit 3](../../src/components/cpus/specifications/z80.md#flags-distinguish-parity-from-overflow).
-The refresh register also diverged. At `$1303` the contended reference
+At IRQ 65 all 49,152 RAM bytes matched in both replays. In the contended
+schedule, the previous interrupt’s `PUSH AF` left `$5C` at `$FF44`,
+including [F bit 3](../../src/components/cpus/specifications/z80.md#the-two-other-bits-in-f).
+The refresh register still differed. At `$1303` the contended reference
 spent 9,765 extra four-clock cycles in HALT. Advancing the low seven bits
 of Dromaios’s final R (`$5F`) that many times gives the reference `$04`.
 These counts describe the original probe. The [clocked run](#2-run-basic-on-the-machines-own-clock)
@@ -445,13 +444,18 @@ T-states. Both drew the same beams and produced identical checkpoints
 and 3,196 identical Web Audio samples, including 29 rising edges.
 
 Run [SkoolKit's nominal simulator][skoolkit] from the same **Midshot**
-checkpoint with all keys up. It reached `$9610` at the same T-state with
-the same picture, documented registers and ULA output. All 58 speaker
-transitions matched by instruction address, start time and level. The
-only difference in 48 KiB of RAM was at `$FFB7`. The `PUSH AF` at
-`$FF30` stored `$08` there in SkoolKit and `$00` in Dromaios. The
-[Z80 model](../../src/components/cpus/specifications/z80.md#flags-distinguish-parity-from-overflow)
-packs undocumented flag bits 3 and 5 as zero.
+checkpoint at `$963A` with all keys up. Compare PC, elapsed T-states,
+both flag bytes and the SHA-256 of `$4000–$FFFF` after each instruction
+and interrupt entry. All 18,079 instructions and one accepted interrupt
+matched. At `$9610` compare the full RAM images byte for byte. All 49,152
+bytes matched, as did the 58 speaker transitions by instruction address,
+start time and level.
+
+The interrupt makes an otherwise invisible bit easy to check. Two
+`INC D` instructions at `$802C` and `$802D` take D from `$4A` to `$4C`.
+Only [X, bit 3 of F](../../src/components/cpus/specifications/z80.md#the-two-other-bits-in-f),
+is set. `LD H,D` preserves it. The interrupt handler's `PUSH AF` at
+`$FF30` leaves `08 03` at `$FFB7–$FFB8`.
 
 The [session test](../../tests/site/spectrum-elite.test.ts) uses fixed
 intervals of 1,600,000 T-states for the controls, so the gauge readings
@@ -460,7 +464,10 @@ are repeatable even on a slow host. Set `SPECTRUM_ROM` and
 The tape check ends at the calibration picture. For the flight check,
 also set `SPECTRUM_ELITE_LENS` to the two characters shown after pressing
 Enter at the first instruction boundary at or beyond 1,180,000,000
-T-states. The challenge depends on when Enter is pressed.
+T-states. The challenge depends on when Enter is pressed. For the RAM
+check the test waits 31 frame periods after **Flight** before firing.
+This puts the interrupt at the same point in the drawing loop as in
+the browser capture. Each run uses its own starting RAM for the comparison.
 
 [elite]: https://worldofspectrum.net/item/0001601/
 [jsw]: https://worldofspectrum.net/item/0002589/

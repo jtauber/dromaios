@@ -40,7 +40,7 @@
   .spectrum-laboratory .lab-machine-controls .basic-controls button { padding: 4px; }
 }
 .spectrum-laboratory .lab-registers { grid-template-columns: repeat(3, 1fr); font-size: 16px; gap: 4px 12px; }
-.spectrum-laboratory .lab-flags { margin-top: 9px; max-width: 224px; }
+.spectrum-laboratory .lab-flags { grid-template-columns: repeat(8, minmax(0, 1fr)); margin-top: 9px; max-width: 270px; }
 .spectrum-laboratory .lab-flags .lab-cpu-flag { font-size: 13px; height: 24px; }
 .spectrum-laboratory .lab-state-form { margin-bottom: 6px; }
 .spectrum-laboratory [data-checkpoint-choice] { width: 100%; margin-bottom: 6px; }

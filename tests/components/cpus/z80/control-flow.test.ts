@@ -121,13 +121,13 @@ test("Z80 jumps use live flags after ADD replaces them, DJNZ preserves them, and
   const before = initialState({ a: 0xff, b: 1 });
   const cpu = new CpuZ80(ram, before);
   const afterAdd = { ...before, a: 0, pc: 0x2002, r: 0xff,
-    flags: { s: false, z: true, h: true, pv: false, n: false, c: true } };
+    flags: { s: false, z: true, y: false, h: true, x: false, pv: false, n: false, c: true } };
   assert.deepEqual(cpu.step().after, snapshot(afterAdd));
   const afterDjnz = { ...afterAdd, b: 0, pc: 0x2004, r: 0x80 };
   assert.deepEqual(cpu.step().after, snapshot(afterDjnz));
   assert.deepEqual(cpu.step().after, snapshot({ ...afterDjnz, pc: 0x2008, r: 0x81 }));
   const afterIncrement = { ...afterDjnz, c: 0x34, pc: 0x2009, r: 0x82,
-    flags: { s: false, z: false, h: false, pv: false, n: false, c: true } };
+    flags: { s: false, z: false, y: true, h: false, x: false, pv: false, n: false, c: true } };
   assert.deepEqual(cpu.step().after, snapshot(afterIncrement));
   assert.deepEqual(cpu.step().after, snapshot({ ...afterIncrement, pc: 0x200b, r: 0x83 })); // JR NC untaken
   assert.deepEqual(cpu.step().after, snapshot({ ...afterIncrement, pc: 0x200f, r: 0x84 })); // JR NZ taken
@@ -188,12 +188,13 @@ for (const { high, low, push, pop } of stackForms) {
   test(`Z80 PUSH/POP ${high.toUpperCase()}${low === "flags" ? "F" : low.toUpperCase()} covers word boundaries, flags, and SP wrap`, () => {
     for (const sp of [0, 1, 0xff, 0x100, 0xfffe, 0xffff]) {
       for (const word of [0, 1, 0x7f80, 0x80ff, 0xff00, 0xffff]) {
-        for (let bits = 0; bits < 64; bits++) {
+        for (let bits = 0; bits < (low === "flags" ? 256 : 64); bits++) {
           const ram = new ObservedRam();
           const before = initialState({ sp, flags: flagPattern(bits) });
           before[high] = Math.floor(word / 256);
           const flags = before.flags;
-          const lowByte = low === "flags" ? Number(flags.s) * 128 + Number(flags.z) * 64 + Number(flags.h) * 16
+          const lowByte = low === "flags" ? Number(flags.s) * 128 + Number(flags.z) * 64
+            + Number(flags.y) * 32 + Number(flags.h) * 16 + Number(flags.x) * 8
             + Number(flags.pv) * 4 + Number(flags.n) * 2 + Number(flags.c) : word % 256;
           if (low !== "flags") before[low] = lowByte;
           ram.write(0x2000, push);

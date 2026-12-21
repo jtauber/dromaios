@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { CpuZ80 } from "../../../../src/components/cpus/generated/z80-cpu.js";
 import type { CpuZ80Flags, CpuZ80Access } from "../../../../src/components/cpus/generated/z80-cpu.js";
 import { Ram } from "../../../../src/components/memory/ram.js";
-import { initialState, snapshot, flagPattern, unpackFlags, readAccess, writeAccess, refreshTwice, IoRam } from "./helpers.js";
+import { xy, initialState, snapshot, flagPattern, unpackFlags, readAccess, writeAccess, refreshTwice, IoRam } from "./helpers.js";
 
 const ioRegisters = [
   { register: "b", input: 0x40, output: 0x41 }, { register: "c", input: 0x48, output: 0x49 },
@@ -59,7 +59,7 @@ for (const { register, input, output } of ioRegisters) {
         ram.accesses.length = 0;
         const record = cpu.step();
         assert.deepEqual(record.after, snapshot({ ...state, pc: 1, r: 0x80, [register]: value,
-          flags: isOutput ? state.flags : { s: value >= 128, z: value === 0, h: false, pv: parityByDigits(value), n: false, c: state.flags.c } }));
+          flags: isOutput ? state.flags : { ...xy(value), s: value >= 128, z: value === 0, h: false, pv: parityByDigits(value), n: false, c: state.flags.c } }));
         assert.deepEqual(record.before, snapshot(state));
         assert.equal(record.outcome, "executed");
         assert.deepEqual(record.instruction, { address: 0xffff, bytes: [0xed, opcode] });
@@ -84,7 +84,7 @@ function blockIoFlags(b: number, value: number, added: number, repeating: boolea
     const oddAdjustment = !parityByDigits(adjustment % 8);
     if (oddAdjustment) parity = !parity;
   }
-  return { s: b >= 128, z: b === 0, h: half, pv: parity, n: value >= 128, c: carry };
+  return { ...xy(repeating ? 0x20 : b), s: b >= 128, z: b === 0, h: half, pv: parity, n: value >= 128, c: carry };
 }
 
 for (const { name, opcode, delta, repeat, output } of blockIoForms) {
@@ -271,14 +271,14 @@ for (const { name, opcode, output, delta } of blockIoForms.filter(form => form.r
 }
 
 test("Z80 block-I/O repeat phase has distinct H/PV results before its final iteration", () => {
-  // Literal flag bytes for selected carry/sign/nibble boundaries; F bits 5/3 are omitted.
+  // The prefix at $2000 supplies Y on a rewind. Otherwise Y and X come from B.
   for (const { b, c, value, single, repeat } of [
-    { b: 0x11, c: 0x7f, value: 0x80, single: 0x13, repeat: 0x17 },
-    { b: 0x12, c: 0x7f, value: 0x80, single: 0x17, repeat: 0x07 },
-    { b: 0x10, c: 0xfe, value: 0x01, single: 0x15, repeat: 0x15 },
-    { b: 0x0f, c: 0xfe, value: 0x01, single: 0x11, repeat: 0x05 },
-    { b: 0x03, c: 0x00, value: 0x01, single: 0x04, repeat: 0x00 },
-    { b: 0x04, c: 0x00, value: 0x01, single: 0x00, repeat: 0x00 },
+    { b: 0x11, c: 0x7f, value: 0x80, single: 0x13, repeat: 0x37 },
+    { b: 0x12, c: 0x7f, value: 0x80, single: 0x17, repeat: 0x27 },
+    { b: 0x10, c: 0xfe, value: 0x01, single: 0x1d, repeat: 0x35 },
+    { b: 0x0f, c: 0xfe, value: 0x01, single: 0x19, repeat: 0x25 },
+    { b: 0x03, c: 0x00, value: 0x01, single: 0x04, repeat: 0x20 },
+    { b: 0x04, c: 0x00, value: 0x01, single: 0x00, repeat: 0x20 },
     { b: 0x01, c: 0x7f, value: 0x80, single: 0x57, repeat: 0x57 },
   ]) {
     for (const opcode of [0xa2, 0xb2]) {

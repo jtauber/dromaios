@@ -21,7 +21,7 @@ emulators do not count toward implementation here.
 | [Intel 8080](#8080) | 1974 | [6,000][intel-transistors] | [0](../../src/components/cpus/specifications/8080.md) | [1,616](../../src/components/cpus/specifications/8080.md) | 510 | 244 / 244 | 100% |
 | [Motorola 6800](#6800) | 1974 | [4,100][6800-transistors] | [0](../../src/components/cpus/specifications/6800.md) | [1,784](../../src/components/cpus/specifications/6800.md) | 745 | 197 / 197 | 100% |
 | [MOS 6502](#6502) | 1975 | [3,510][6502-transistors] | [0](../../src/components/cpus/specifications/6502.md) | [1,951](../../src/components/cpus/specifications/6502.md) | 696 | 151 / 151 | 100% |
-| [Zilog Z80](#z80) | 1976 | [8,500][z80-transistors] | [0](../../src/components/cpus/specifications/z80.md) | [3,249](../../src/components/cpus/specifications/z80.md) | 1,762 | 698 / 698 | 100% |
+| [Zilog Z80](#z80) | 1976 | [8,500][z80-transistors] | [0](../../src/components/cpus/specifications/z80.md) | [3,359](../../src/components/cpus/specifications/z80.md) | 1,825 | 698 / 698 | 100% |
 | [Motorola 6809](#6809) | 1978 | [9,000][6809-transistors] | [0](../../src/components/cpus/specifications/6809.md) | [2,806](../../src/components/cpus/specifications/6809.md) | 1,453 | 268 / 268 | 100% |
 | [Intel 8088](#8088) | 1979 | [29,000][intel-transistors] | [0](../../src/components/cpus/specifications/8088.md) | [4,581](../../src/components/cpus/specifications/8088.md) | 2,944 | 291 / 291 | 100% |
 | [Motorola 68000](#68000) | 1979 | [68,000][68000-transistors] | [0](../../src/components/cpus/specifications/68000.md) | [7,822](../../src/components/cpus/specifications/68000.md) | 4,370 | 36,029 / 36,029 | 100% |
@@ -87,10 +87,10 @@ judging source reduction; all counts include comments and blank lines.
 | Other authored CPU source: shared helpers, state schemas, semantic model, builders, validation, generator, reporter, and literate front end | 7,184 |
 | **All authored TypeScript under `src/components/cpus`, excluding both generated directories** | **7,184** |
 | Shared CPU/machine Markdown reader (`src/literate.ts`, outside the CPU directory) | 30 |
-| Authored CPU chapters (Markdown, including prose and formal blocks) | 25,248 |
+| Authored CPU chapters (Markdown, including prose and formal blocks) | 25,358 |
 | CPU compilation and generation scripts (`compile-cpu-chapters.ts`, `generate-cpu-chapters.ts`, and `generate-cpu-semantics.ts`) | 166 |
-| Generated executable CPU output, counted separately | 610,287 |
-| Generated chapter data, catalogues, and entry-point metadata, counted separately | 1,016,146 |
+| Generated executable CPU output, counted separately | 612,054 |
+| Generated chapter data, catalogues, and entry-point metadata, counted separately | 1,017,907 |
 | Generated state schemas/types, counted separately | 213 |
 
 Chapter-data generation reuses an existing reference when it encounters the same
@@ -1038,9 +1038,10 @@ Every form below is two bytes including the CB prefix.
 | `C0`–`FF` | SET b | 64 | Set bit; preserve all flags |
 
 `CB 30`–`CB 37` are undocumented SLL forms and are excluded from both counts.
-AF uses the existing six-flag model: PUSH writes F bits 5/3 as zero and POP
-ignores them. BIT's unspecified S/PV behavior follows the independent reference
-cases. The [model contract](../../src/components/cpus/specifications/z80.md#cb-rotations-shifts-and-individual-bits)
+PUSH, POP and EX AF,AF′ preserve all eight bits of F, including
+[Y and X](../../src/components/cpus/specifications/z80.md#the-two-other-bits-in-f).
+BIT's unspecified S/PV behavior follows the independent reference cases.
+The [model contract](../../src/components/cpus/specifications/z80.md#cb-rotations-shifts-and-individual-bits)
 defines these policies and the ordered memory accesses.
 
 ### Indexed and ED forms

@@ -17,8 +17,8 @@ The explicit initial state sets `interruptDeferred` and `nmiDeferred` to false.
 
 The machine has flat 64 KiB RAM. Its initial main registers are A = `11`,
 B = `22`, C = `33`, D = `44`, E = `55`, H = `66`, L = `77`, with all six
-flags set. Alternate A/B/C/D/E/H/L are `88/99/AA/BB/CC/DD/EE`; alternate
-S/Z/H/PV/N/C are `0/1/0/1/0/1`.
+documented flags set. Alternate A/B/C/D/E/H/L are `88/99/AA/BB/CC/DD/EE`; alternate
+S/Z/H/PV/N/C are `0/1/0/1/0/1`. Y and X start clear in both banks.
 
 IX = `1234`, IY = `5678`, PC = `0200`, SP = `ABCD`, I = `42`, and R = `FE`.
 IFF1 is true, IFF2 is false, IM = 2, and the CPU is not halted.
@@ -70,7 +70,7 @@ and advance R through `FF`, `80`, `81`, and `82`.
 
 The first INC D crosses the signed boundary from `7F` to `80` and sets H and
 P/V. The following INC L replaces those flags. After each complete iteration,
-S/Z/H/PV/N/C are `1/0/0/0/0/1`; DJNZ tests B directly and preserves them.
+S/Z/Y/H/X/PV/N/C are `1/0/0/0/0/0/0/1`. DJNZ tests B directly and preserves them.
 The terminating store, readback loads, register transfer, and HALT preserve them too.
 
 The four data writes, in order, are `[0080] = 7F`, `[0081] = 80`,

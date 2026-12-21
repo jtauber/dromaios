@@ -7,7 +7,7 @@ import { instructions as instructionsZ80 } from "../../../../src/components/cpus
 import { compileCpuChapter } from "../../../../src/components/cpus/semantics/literate/compile.js";
 import { instructions } from "../../../../src/components/cpus/generated/z80.js";
 import { instructions as actions, sourceReaders } from "../../../../src/components/cpus/generated/z80-state.js";
-import { indexOpcodes, initialState } from "../z80/helpers.js";
+import { xy, indexOpcodes, initialState } from "../z80/helpers.js";
 
 const chapter = compileCpuChapter(readFileSync("src/components/cpus/specifications/z80.md", "utf8"), { name: "z80" });
 // The four prefix bytes select separate pages; every other base opcode is documented.
@@ -30,7 +30,7 @@ const opcodes = [...baseOpcodes, ...cbOpcodes, ...edOpcodes,
 
 test("the Z80 chapter owns both banks, numeric interrupt mode, 698 documented forms and 92 index-byte operations", () => {
   const bank = defineState({ a: unsigned(8), b: unsigned(8), c: unsigned(8), d: unsigned(8), e: unsigned(8), h: unsigned(8), l: unsigned(8),
-    flags: group({ s: flag, z: flag, h: flag, pv: flag, n: flag, c: flag }) });
+    flags: group({ s: flag, z: flag, y: flag, h: flag, x: flag, pv: flag, n: flag, c: flag }) });
   const expected = defineState({ ...bank, alternate: group(bank), ix: unsigned(16), iy: unsigned(16), pc: unsigned(16), sp: unsigned(16),
     i: unsigned(8), r: unsigned(8), iff1: boolean, iff2: boolean, im: choices(0, 1, 2), interruptDeferred: boolean, nmiDeferred: boolean, halted: boolean });
   assert.deepEqual(chapter.state, expected); assert.deepEqual(cpuZ80StateDescription, expected);
@@ -63,14 +63,15 @@ test("both banks' pair views read their own high byte then low byte without flag
   }
 });
 
-test("F ignores bits 5/3, packs every documented bit, and replacement leaves the alternate bank untouched", () => {
+test("F packs all eight bits, and replacement leaves the alternate bank untouched", () => {
   for (let status = 0; status < 256; status++) {
     const state = initialState(), alternate = structuredClone(state.alternate), oldFlags = state.flags;
     actions.writeF(state, status);
-    assert.deepEqual(state.flags, { s: Boolean(status & 0x80), z: Boolean(status & 0x40), h: Boolean(status & 0x10),
+    assert.deepEqual(state.flags, { s: Boolean(status & 0x80), z: Boolean(status & 0x40),
+      y: Boolean(status & 0x20), h: Boolean(status & 0x10), x: Boolean(status & 0x08),
       pv: Boolean(status & 0x04), n: Boolean(status & 0x02), c: Boolean(status & 0x01) });
     assert.notEqual(state.flags, oldFlags); assert.deepEqual(state.alternate, alternate);
-    assert.equal(sourceReaders(state).views.F(), status & 0xd7);
+    assert.equal(sourceReaders(state).views.F(), status);
   }
 });
 

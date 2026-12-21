@@ -20,9 +20,9 @@ function views(state: CpuZ80State): CpuZ80Snapshot {
 }
 function initialState(): CpuZ80Snapshot {
   return views({ a: 0x11, b: 0x22, c: 0x33, d: 0x44, e: 0x55, h: 0x66, l: 0x77,
-    flags: { s: true, z: false, h: true, pv: false, n: true, c: false },
+    flags: { s: true, z: false, y: false, h: true, x: false, pv: false, n: true, c: false },
     alternate: { a: 0x88, b: 0x99, c: 0xaa, d: 0xbb, e: 0xcc, h: 0xdd, l: 0xee,
-      flags: { s: false, z: true, h: false, pv: true, n: false, c: true } },
+      flags: { s: false, z: true, y: false, h: false, x: false, pv: true, n: false, c: true } },
     ix: 0x1234, iy: 0x5678, pc: 0x200, sp: 0x9000, i: 0x42, r: 0xfe, im: 2, interruptDeferred: false, nmiDeferred: false, iff1: true, iff2: false, halted: false });
 }
 function checkMemory(ram: Ram, finished = false, input: readonly number[] = amounts): void {
@@ -44,7 +44,7 @@ function checkMemory(ram: Ram, finished = false, input: readonly number[] = amou
 function expectedRecords(): CpuZ80StepRecord[] {
   const records: CpuZ80StepRecord[] = [];
   let state = initialState();
-  const flags = (changes: Partial<CpuZ80Flags> = {}): CpuZ80Flags => ({ s: false, z: false, h: false, pv: false, n: false, c: false, ...changes });
+  const flags = (changes: Partial<CpuZ80Flags> = {}): CpuZ80Flags => ({ s: false, z: false, y: false, h: false, x: false, pv: false, n: false, c: false, ...changes });
   const read = (address: number, value: number): CpuZ80MemoryAccess => ({ kind: "read", address, value });
   const write = (address: number, value: number): CpuZ80MemoryAccess => ({ kind: "write", address, value });
   const append = (bytes: readonly number[], changes: Partial<CpuZ80State> = {}, data: readonly CpuZ80MemoryAccess[] = []) => {
@@ -66,9 +66,9 @@ function expectedRecords(): CpuZ80StepRecord[] {
   // Independently listed binary sums, decimal corrections, and carries: 45,112,201,273.
   const rows = [
     { input: 0x45, binary: 0x45, adjusted: 0x45, hundreds: 0, binaryFlags: flags(), decimalFlags: flags() },
-    { input: 0x67, binary: 0xac, adjusted: 0x12, hundreds: 1, binaryFlags: flags({ s: true, pv: true }), decimalFlags: flags({ h: true, pv: true, c: true }) },
-    { input: 0x89, binary: 0x9b, adjusted: 0x01, hundreds: 2, binaryFlags: flags({ s: true }), decimalFlags: flags({ h: true, c: true }) },
-    { input: 0x72, binary: 0x73, adjusted: 0x73, hundreds: 2, binaryFlags: flags(), decimalFlags: flags() },
+    { input: 0x67, binary: 0xac, adjusted: 0x12, hundreds: 1, binaryFlags: flags({ s: true, pv: true, y: true, x: true }), decimalFlags: flags({ h: true, pv: true, c: true }) },
+    { input: 0x89, binary: 0x9b, adjusted: 0x01, hundreds: 2, binaryFlags: flags({ s: true, x: true }), decimalFlags: flags({ h: true, c: true }) },
+    { input: 0x72, binary: 0x73, adjusted: 0x73, hundreds: 2, binaryFlags: flags({ y: true }), decimalFlags: flags({ y: true }) },
   ];
   for (const [i, row] of rows.entries()) {
     append([0xef], { pc: 0x28, sp: 0x8ffc }, [write(0x8ffd, 2), write(0x8ffc, 0x2e)]);

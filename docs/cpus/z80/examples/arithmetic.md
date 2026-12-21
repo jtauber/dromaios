@@ -39,8 +39,8 @@ changes below. Instruction bytes match the program table above.
 | Store | 0007 | 05 | 03 | Read 0004 → 32; read 0005 → 80; read 0006 → 00; write 0080 ← 05 | executed |
 | HALT | 0008 | 05 | 04 | Read 0007 → 76 | halted |
 
-ADD replaces S/Z/H/PV/N/C with six clear flags: the result is positive and
-nonzero, with no half carry, signed overflow, subtraction, or carry. LD, the
+ADD clears all eight flags. The result is positive and nonzero, with bits 5
+and 3 clear and no half carry, signed overflow, subtraction or carry. LD, the
 store, and HALT preserve flags. The 8080 sets its P flag for the even parity
 of 05; the Z80 leaves P/V clear because ADD gives that flag overflow semantics.
 

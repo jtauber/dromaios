@@ -46,7 +46,7 @@ test("Z80 reads declared getters once, including nested non-enumerable fields, a
   }
   const cpu = new CpuZ80(new Ram(0x10000), supplied);
   assert.deepEqual(cpu.snapshot(), expected);
-  assert.equal(calls.size, 41);
+  assert.equal(calls.size, 45);
   assert.ok([...calls.values()].every(count => count === 1));
 });
 
@@ -77,7 +77,7 @@ test("Z80 validates both banks, control fields, and RAM size before accessing me
         assert.throws(() => new CpuZ80(ram, state), RangeError);
       }
     }
-    for (const name of ["s", "z", "h", "pv", "n", "c"]) {
+    for (const name of ["s", "z", "y", "h", "x", "pv", "n", "c"]) {
       for (const value of [0, 1, undefined, "false"]) {
         const state = initialState();
         Reflect.set(alternate ? state.alternate.flags : state.flags, name, value);

@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { CpuZ80 } from "../../../../src/components/cpus/generated/z80-cpu.js";
 import type { CpuZ80InterruptAccess } from "../../../../src/components/cpus/generated/z80-cpu.js";
 import { ObservedRam } from "../../../helpers/observed-ram.js";
-import { initialState, snapshot, flagPattern, transferColumns, indexes, readAccess, writeAccess, checkPrefixedStep } from "./helpers.js";
+import { xy, initialState, snapshot, flagPattern, transferColumns, indexes, readAccess, writeAccess, checkPrefixedStep } from "./helpers.js";
 
 // Independently transcribed register columns and memory forms; expectations use integer ranges.
 const adjustments = [
@@ -13,7 +13,7 @@ const adjustments = [
 function expected(original: number, delta: number, carry: boolean) {
   const value = (original + delta + 256) % 256, low = original % 16 + delta;
   const signed = (original < 128 ? original : original - 256) + delta;
-  return { value, flags: { s: value >= 128, z: value === 0, h: low < 0 || low > 15,
+  return { value, flags: { ...xy(value), s: value >= 128, z: value === 0, h: low < 0 || low > 15,
     pv: signed < -128 || signed > 127, n: delta < 0, c: carry } };
 }
 

@@ -93,7 +93,7 @@ test("Z80 digit rotates retain captured addresses/results but sample carry only 
       ...(failAt < 0 ? ["read flag c", "write flags", "write a"] : [])]);
     const result = left ? 0xa3 : 0xa4;
     assert.deepEqual(state, failAt === 0 ? before : failAt === 1 ? { ...before, h: 0, l: 1, a: 0xab, flags: flagPattern(0) }
-      : { ...before, h: 9, l: 1, a: result, flags: { s: true, z: false, h: false, pv: parity(result), n: false, c: true } });
+      : { ...before, h: 9, l: 1, a: result, flags: { s: true, z: false, y: true, h: false, x: false, pv: parity(result), n: false, c: true } });
   }
 });
 
@@ -119,14 +119,18 @@ test("Z80 block bodies preserve live pair reads, captured counters, flag stages,
       },
     });
     const remaining = (count + 65535) % 65536, next = delta === 1 ? 0 : 0xfffe, repeating = repeat && remaining !== 0 && (!compare || byte !== 0x40);
+    // The adjusted difference is zero for both operands. Only the copy of $3F
+    // and a rewind to $FFFF have both bits set.
+    const set = repeating || (!compare && byte === 0x3f);
     assert.deepEqual(state, { ...before, a: 0x40, b: Math.floor(remaining / 256), c: remaining % 256,
       h: Math.floor(next / 256), l: next % 256, d: compare ? 0x10 : Math.floor(next / 256), e: compare ? 0 : next % 256,
-      pc: repeating ? 0xffff : 1, flags: compare ? { s: false, z: byte === 0x40, h: byte === 0x3f, pv: remaining !== 0, n: true, c: true }
-        : { ...flagPattern(63), n: false, h: false, pv: remaining !== 0 } });
+      pc: repeating ? 0xffff : 1, flags: compare ? { x: set, y: set, s: false, z: byte === 0x40, h: byte === 0x3f, pv: remaining !== 0, n: true, c: true }
+        : { ...flagPattern(63), x: set, y: set, n: false, h: false, pv: remaining !== 0 } });
     assert.deepEqual(events, ["read h", "read l", "read memory", "read b", "read c",
-      ...(compare ? ["read a", "read flag c", "write flags"] : ["read d", "read e", "write memory", "read d", "read e", "write d", "write e", "write flag n", "write flag h", "write flag pv"]),
+      ...(compare ? ["read a", "read flag c", "write flags"] : ["read d", "read e", "write memory", "read d", "read e", "write d", "write e",
+        "read a", "write flag n", "write flag h", "write flag pv", "write flag y", "write flag x"]),
       "read h", "read l", "write h", "write l", "write b", "write c",
-      ...(repeat && remaining && compare ? ["read flag z"] : []), ...(repeating ? ["read pc", "write pc"] : [])]);
+      ...(repeat && remaining && compare ? ["read flag z"] : []), ...(repeating ? ["read pc", "write pc", "write flag y", "write flag x"] : [])]);
   }
 });
 

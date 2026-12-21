@@ -121,5 +121,26 @@ test("Elite loads the original 48K tape through the ROM and its own turbo reader
       }
       const original = await fire();
       assert.deepEqual(await fire(), original);
+
+      // This firing time puts the interrupt just after INC D, with only X set in F.
+      session = createSpectrumSession(image, await checkpoints.restore("Flight"));
+      advance(31 * session.machine.ula.frameClocks());
+      session.holds.down("KeyA", ["A"]);
+      runTo(0x9638, 1_000_000);
+      session.holds.up("KeyA");
+      assert.equal(session.step().after.pc, 0x963a);
+      await checkpoints.save("Midshot", session.snapshot());
+      session = createSpectrumSession(image, await checkpoints.restore("Midshot"));
+      const start = ticks();
+      runTo(0xff30, 200_000);
+      const push = session.step();
+      assert.equal(push.before.d, 0x4c);
+      assert.equal(push.before.flags.x, true);
+      assert.equal(session.machine.memory.read(0xffb7), 0x08);
+      runTo(0x9610, 100_000);
+      assert.equal(ticks() - start, 233_065);
+      // SkoolKit 10.0, nominal timing, from the same $963A with all keys up.
+      assert.equal(sha256(Uint8Array.from(session.machine.snapshot().ram)),
+        "c46ed775a966ed1e5e9376dd20cae47a4f7cbadc6178048b4b20a76d753d1121");
     });
 });

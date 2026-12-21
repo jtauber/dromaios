@@ -17,6 +17,7 @@ The explicit initial state sets `interruptDeferred` and `nmiDeferred` to false.
 The machine has 64 KiB of RAM. Main A/B/C/D/E/H/L are `11/22/33/44/55/66/77`,
 with S/Z/H/PV/N/C = `1/0/1/0/1/0`. Alternate A/B/C/D/E/H/L are
 `88/99/AA/BB/CC/DD/EE`, with S/Z/H/PV/N/C = `0/1/0/1/0/1`.
+Y and X start clear in both banks.
 IX/IY/PC/SP are `1234/5678/0200/9000`, I = `42`, R = `FE`, IM = 2,
 IFF1 is true, IFF2 is false, and the CPU is running. These are explicit
 example choices.
@@ -85,8 +86,8 @@ records, and ADD HL,BC preserves its Z flag for JP NZ.
 
 The normal run halts after **46 instructions**. Output `0400–0401` becomes
 `73 02`, representing 273. The two final exchanges restore every main byte
-register and all six main flags. Alternate A/B/C/D/E/H/L are then
-`02/00/02/00/02/01/08`, with S/Z/H/PV/N/C = `0/1/0/0/0/0`.
+register and all eight main flags. Alternate A/B/C/D/E/H/L are then
+`02/00/02/00/02/01/08`, with S/Z/Y/H/X/PV/N/C = `0/1/0/0/0/0/0/0`.
 PC = `0204`, SP = `9000`, R = `AC`, and `halted` is true. IX/IY/I, IM,
 and both interrupt-enable latches retain their initial values.
 

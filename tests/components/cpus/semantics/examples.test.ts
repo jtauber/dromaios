@@ -298,7 +298,7 @@ test("Intel exchange explanations expose captured registers and addresses, read/
     assert.ok(ordered.every((position, index) => position >= 0 && (index === 0 || position > ordered[index - 1]!)));
     assert.doesNotMatch(body, /fetch byte|write SP|:flag := read/);
     assert.match(text, /A failed access prevents register writeback and retains completed memory writes|A failure retains completed writes but prevents register replacement|failed accesses retain completed effects without replacing the index/);
-    assert.match(text, cpu === "8080" ? /Flags preserved throughout: S, Z, AC, P, CY\./ : /Flags preserved throughout: S, Z, H, PV, N, C\./);
+    assert.match(text, cpu === "8080" ? /Flags preserved throughout: S, Z, AC, P, CY\./ : /Flags preserved throughout: S, Z, Y, H, X, PV, N, C\./);
   }
   for (const [cpu, name] of [["8080", "XCHG"], ["z80", "EX DE,HL"]] as const) {
     assert.doesNotMatch(description(cpu, name), /fetch byte|read memory|write memory|simultaneously/);
@@ -508,7 +508,7 @@ test("Z80 bit explanations expose fixed masks, BIT's preserved carry, and flag-f
       assert.ok(text.includes(`yield ${masks[bit]}:u8`));
       assert.ok(text.includes(`result := ${mnemonic === "RES" ? "bitAnd(original, bitXor(mask, FF:u8))" : "bitOr(original, mask)"}`));
       assert.ok(text.indexOf("result :=") < text.indexOf(target === "(IX+d)" ? "write memory[address] := result" : "write B:u8 := result"));
-      assert.match(text, /Flags preserved throughout: S, Z, H, PV, N, C\./);
+      assert.match(text, /Flags preserved throughout: S, Z, Y, H, X, PV, N, C\./);
       assert.doesNotMatch(text, /apply flags|:= read (S|Z|H|PV|N|C)\b/);
     }
     for (const mnemonic of ["BIT", "RES", "SET"]) {

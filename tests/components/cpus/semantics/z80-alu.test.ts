@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { bodiesZ80 as instructions } from "../../../helpers/z80-bodies.js";
-import { initialState, expectedAlu, aluForms } from "../z80/helpers.js";
+import { xy, initialState, expectedAlu, aluForms } from "../z80/helpers.js";
 
 const families = ["add", "adc", "sub", "sbc", "and", "xor", "or", "cp"] as const;
 const sources = ["B", "C", "D", "E", "H", "L", "M", "A", "Immediate", "Memory"] as const;
@@ -46,7 +46,7 @@ test("Z80 generated ALU bodies capture source, optional C, then A and apply flag
     assert.deepEqual(events, [
       ...(source === "M" ? ["read h", "read l", "memory"] : source === "Memory" ? ["memory"]
         : source === "Immediate" ? ["fetch"] : [`read ${source.toLowerCase()}`]),
-      ...(carries ? ["read carry"] : []), "read a", "flag s", "flag z", "flag h", "flag pv", "flag n", "flag c",
+      ...(carries ? ["read carry"] : []), "read a", "flag s", "flag z", "flag h", "flag pv", "flag n", "flag c", "flag y", "flag x",
       ...(operation === "cp" ? [] : ["write a"]),
     ], `${operation} ${source}, C=${incoming}`);
   }
@@ -66,7 +66,7 @@ test("Z80 generated ALU bodies use state changed by successful reads and stop be
     const read = () => {
       events.push("operand");
       if (fail) throw failure;
-      state.a = 0x80; state.flags = { s: true, z: true, h: true, pv: true, n: true, c: true };
+      state.a = 0x80; state.flags = { s: true, z: true, y: false, h: true, x: false, pv: true, n: true, c: true };
       return 0x81;
     };
     const context = { fetchByte: read, readByte: read };

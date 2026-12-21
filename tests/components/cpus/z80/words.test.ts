@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { CpuZ80 } from "../../../../src/components/cpus/generated/z80-cpu.js";
 import type { CpuZ80Flags } from "../../../../src/components/cpus/generated/z80-cpu.js";
 import { ObservedRam } from "../../../helpers/observed-ram.js";
-import { initialState, flagPattern, checkBaseStep, wordPairForms, withPair, readAccess, writeAccess, refreshTwice, checkPrefixedStep } from "./helpers.js";
+import { xy, initialState, flagPattern, checkBaseStep, wordPairForms, withPair, readAccess, writeAccess, refreshTwice, checkPrefixedStep } from "./helpers.js";
 
 for (const form of wordPairForms) {
   test(`Z80 pair INC/DEC ${form.high ?? "SP"} wraps every word and preserves every flag and the alternate bank`, () => {
@@ -22,7 +22,7 @@ for (const form of wordPairForms) {
       const hl = before.h * 256 + before.l;
       const total = hl + right, result = total % 65536;
       checkBaseStep(ram, before, [form.add], { h: Math.floor(result / 256), l: result % 256,
-        flags: { ...flags, h: hl % 4096 + right % 4096 >= 4096, n: false, c: total >= 65536 } });
+        flags: { ...flags, ...xy(result >>> 8), h: hl % 4096 + right % 4096 >= 4096, n: false, c: total >= 65536 } });
     };
     const boundaries = [0, 1, 0x0fff, 0x1000, 0x7fff, 0x8000, 0xffff];
     for (let value = 0; value < 65536; value++) {
@@ -54,7 +54,7 @@ for (const form of edWords) {
       const result = (total + 65536) % 65536;
       checkPrefixedStep(ram, before, [0xed, subtract ? form.sbc : form.adc], {
         h: Math.floor(result / 256), l: result % 256,
-        flags: { s: result >= 32768, z: result === 0, h: lowTotal < 0 || lowTotal >= 4096,
+        flags: { ...xy(result >>> 8), s: result >= 32768, z: result === 0, h: lowTotal < 0 || lowTotal >= 4096,
           pv: signedTotal < -32768 || signedTotal > 32767, n: subtract, c: total < 0 || total >= 65536 },
       });
     }
@@ -86,7 +86,7 @@ test("Z80 special-register transfers distinguish IFF2 from IFF1 and observe R af
     checkPrefixedStep(ram, before, [0xed, 0x47], { i: value });
     checkPrefixedStep(ram, before, [0xed, 0x4f], { r: value });
     for (const [opcode, a] of [[0x57, before.i], [0x5f, refreshTwice(before.r)]] as const) {
-      checkPrefixedStep(ram, before, [0xed, opcode], { a, flags: { s: a >= 128, z: a === 0, h: false, pv: iff2, n: false, c: before.flags.c } });
+      checkPrefixedStep(ram, before, [0xed, opcode], { a, flags: { ...xy(a), s: a >= 128, z: a === 0, h: false, pv: iff2, n: false, c: before.flags.c } });
     }
   }
   [0xed, 0x4f, 0xed, 0x5f, 0x00].forEach((value, i) => ram.write(0x2000 + i, value));

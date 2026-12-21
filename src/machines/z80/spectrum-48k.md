@@ -47,10 +47,10 @@ Only the identity of the external ROM travels with a checkpoint.
 ```machine
 cpu z80 {
     A = 00  B = 00  C = 00  D = 00  E = 00  H = 00  L = 00
-    flags { S = 0  Z = 0  H = 0  PV = 0  N = 0  C = 0 }
+    flags { S = 0  Z = 0  Y = 0  H = 0  X = 0  PV = 0  N = 0  C = 0 }
     alternate {
         A = 00  B = 00  C = 00  D = 00  E = 00  H = 00  L = 00
-        flags { S = 0  Z = 0  H = 0  PV = 0  N = 0  C = 0 }
+        flags { S = 0  Z = 0  Y = 0  H = 0  X = 0  PV = 0  N = 0  C = 0 }
     }
     IX = 0000  IY = 0000  PC = 0000  SP = 0000
     I = 00  R = 00  IM = 0
@@ -432,7 +432,8 @@ Only timed taps travel with a checkpoint.
 Pause at the copyright line and save a named checkpoint. Run the example,
 then pause and restore. The clock, RAM, CPU, ULA and any unfinished taps
 return together. A checkpoint records the ROM identity, so keep the same
-image loaded. **Reset CPU** retains memory and elapsed time. **Fresh
+image loaded. Older checkpoints that lack X and Y restore both flags
+as zero in both banks. **Reset CPU** retains memory and elapsed time. **Fresh
 power-on** starts again with zeroed RAM and the installed ROM.
 
 **Step** advances one instruction, interrupt entry or halted refresh period.
@@ -725,6 +726,16 @@ When the Z80 stops at `OUT ($FE),A`, release **A** and choose **Step**
 once. Save **Midshot** at `$963A`. Disable the first breakpoint, add
 `9610` and run. Look for the two beams converging on the sight.
 Restore **Midshot** and run to the same stop again without pressing A.
+
+Where does the Z80 keep its flags during a shot? Restore **Midshot**
+and add a breakpoint at `FF30`. If an interrupt arrives before `$9610`,
+the machine stops at `PUSH AF`. Read the **Main** flags from left to
+right as bits 7 to 0 of F. Choose **Step** and look in **Memory** at
+the new SP. The first byte is F and the next is A.
+
+The exact values depend on when you fire. In our run the last `INC D`
+left D at `$4C`. Only X was set, so the stack held `08 03` at `$FFB7`.
+Bit 3 of the result had travelled all the way from D into RAM.
 
 [interrupt]: https://skoolkit.ca/disassemblies/rom/hex/asm/0038.html
 [service]: https://oldcrap.org/wp-content/uploads/2023/04/sinclair-zx-spectrum-service-manual.pdf

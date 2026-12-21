@@ -3,7 +3,33 @@ import { test } from "node:test";
 import { CpuZ80 } from "../../../../src/components/cpus/generated/z80-cpu.js";
 import { Ram } from "../../../../src/components/memory/ram.js";
 import { ObservedRam } from "../../../helpers/observed-ram.js";
-import { initialState, snapshot, flagPattern, cbRows, indexOpcodes, edOpcodes, indexes, readAccess, writeAccess, IoRam } from "./helpers.js";
+import { initialState, snapshot, flagPattern, unpackFlags, cbRows, indexOpcodes, edOpcodes, indexes, readAccess, writeAccess, IoRam } from "./helpers.js";
+
+test("Elite's two INC D instructions leave X set for PUSH AF in an interrupt handler", () => {
+  const ram = new Ram(65536);
+  ram.write(0x802c, 0x14); // INC D
+  ram.write(0x802d, 0x14); // INC D
+  // A minimal IM 2 handler saves AF at the same stack address as the game.
+  ram.write(0xfdff, 0x30);
+  ram.write(0xfe00, 0xff);
+  ram.write(0xff30, 0xf5); // PUSH AF
+  ram.write(0xff31, 0x08); // EX AF,AF′
+  ram.write(0xff32, 0xf1); // POP AF
+  const state = initialState({ pc: 0x802c, d: 0x4a, a: 3, flags: unpackFlags(0x24), i: 0xfd, sp: 0xffbb });
+  state.alternate.flags = unpackFlags(0x20);
+  const cpu = new CpuZ80(ram, state);
+  cpu.step();
+  assert.equal(cpu.step().after.d, 0x4c);
+  const resumed = new CpuZ80(ram, cpu.snapshot());
+  assert.equal(resumed.interrupt("irq", () => 0xff).after.pc, 0xff30);
+  resumed.step();
+  assert.equal(ram.read(0xffb7), 0x08);
+  assert.equal(ram.read(0xffb8), 3);
+  const swapped = resumed.step().after;
+  assert.deepEqual(swapped.flags, unpackFlags(0x20));
+  assert.deepEqual(swapped.alternate.flags, unpackFlags(0x08));
+  assert.deepEqual(resumed.step().after.flags, unpackFlags(0x08));
+});
 
 for (const opcode of [0xf3, 0xfb]) {
   test(`Z80 interrupt ${opcode === 0xf3 ? "DI" : "EI"} checks both IFFs, inhibition latches, every flag pattern, and every R value`, () => {
@@ -263,7 +289,7 @@ test("Z80 interrupt mode 0 keeps indexed operands, data memory, port input, and 
   ram.accesses.length = 0;
   const record = new CpuZ80(ram, state).interrupt("irq", () => bytes[cursor++]!);
   assert.deepEqual(record.after, snapshot({ ...state, r: 0x80, iff1: false, iff2: false,
-    flags: { s: false, z: false, h: false, pv: false, n: false, c: true } }));
+    flags: { s: false, z: false, y: false, h: false, x: false, pv: false, n: false, c: true } }));
   assert.deepEqual(record.accesses, [...bytes.map(value => ({ kind: "acknowledge", value })), readAccess(0x3ffe, 0x80), writeAccess(0x3ffe, 1)]);
   assert.deepEqual(ram.accesses, [readAccess(0x3ffe, 0x80), writeAccess(0x3ffe, 1)]);
 

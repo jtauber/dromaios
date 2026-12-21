@@ -21,9 +21,9 @@ identified as decimal. The `.machine` definition gives every stored field.
 | State | Value |
 | --- | --- |
 | A, BC, DE, HL | `11`, `2233`, `4455`, `6677` |
-| S/Z/H/PV/N/C | All set |
+| S/Z/Y/H/X/PV/N/C | `1/1/0/1/0/1/1/1` |
 | Alternate A, BC, DE, HL | `88`, `99AA`, `BBCC`, `DDEE` |
-| Alternate S/Z/H/PV/N/C | `0/1/0/1/0/1` |
+| Alternate S/Z/Y/H/X/PV/N/C | `0/1/0/0/0/1/0/1` |
 | IX, IY, PC, SP | `1234`, `5678`, `0200`, `ABCD` |
 | I, R, IM | `42`, `FE`, `2` |
 | IFF1, IFF2, halted | true, false, false |
@@ -101,7 +101,7 @@ on the stack. Popping leaves the memory bytes behind:
 | `8FF6` | `77 66` | Caller HL |
 | `8FF8` | `55 44` | Caller DE |
 | `8FFA` | `33 22` | Caller BC |
-| `8FFC` | `D7 11` | Caller AF under the six-flag packing policy |
+| `8FFC` | `D7 11` | Caller AF with Y and X clear and all six documented flags set |
 | `8FFE` | `06 02` | Return to main |
 
 Every record includes full before/after snapshots, exact captured instruction

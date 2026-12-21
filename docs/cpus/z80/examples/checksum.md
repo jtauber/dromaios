@@ -13,8 +13,9 @@ The explicit initial state sets `interruptDeferred` and `nmiDeferred` to false.
 ## Initial state and memory
 
 The machine has 64 KiB of RAM. Main A/B/C/D/E/H/L are `11/22/33/44/55/66/77`,
-with all six flags set. Alternate A/B/C/D/E/H/L are `88/99/AA/BB/CC/DD/EE`,
-with S/Z/H/PV/N/C = `0/1/0/1/0/1`. IX/IY/SP are `1234/5678/ABCD`, PC =
+with all six documented flags set. Alternate A/B/C/D/E/H/L are `88/99/AA/BB/CC/DD/EE`,
+with S/Z/H/PV/N/C = `0/1/0/1/0/1`. Y and X start clear in both banks.
+IX/IY/SP are `1234/5678/ABCD`, PC =
 `0200`, I = `42`, R = `FE`, IM = 2, IFF1 is true, IFF2 is false, and the
 CPU is running. These are explicit example choices.
 
@@ -73,7 +74,8 @@ DJNZ counts iterations independently of Z.
 | `0082` | `FF` | `00` | 1 | `02` | `0200` |
 
 ADD/ADC set P/V for overflow, not parity; it is clear throughout these
-additions. CP compares each checksum byte without replacing A. Both
+additions. The first ADD sets Y and X from `FF` and the following ADC
+clears both. CP compares each checksum byte without replacing A. Both
 comparisons set Z and N, so neither JR NZ takes the failure path.
 
 The normal run halts after **38 instructions**: four setup instructions,

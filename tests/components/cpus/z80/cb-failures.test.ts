@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { CpuZ80 } from "../../../../src/components/cpus/generated/z80-cpu.js";
 import type { CpuZ80InterruptAccess } from "../../../../src/components/cpus/generated/z80-cpu.js";
 import { ObservedRam } from "../../../helpers/observed-ram.js";
-import { initialState, snapshot, flagPattern, transferColumns, cbRows, expectedCb, indexes, readAccess, writeAccess } from "./helpers.js";
+import { xy, initialState, snapshot, flagPattern, transferColumns, cbRows, expectedCb, indexes, readAccess, writeAccess } from "./helpers.js";
 
 test("Z80 accumulator rotates and all CB operations retain exact completed effects at every ordinary or IM 0 failure", () => {
   const forms = [
@@ -43,8 +43,8 @@ test("Z80 accumulator rotates and all CB operations retain exact completed effec
       const cpu = new CpuZ80(ram, state);
       const overlap = external ? -1 : bytes.findIndex((_, index) => (state.pc + index) % 65536 === address);
       const operand = memory ? (overlap < 0 ? original : bytes[overlap]!) : state[target];
-      const result = expectedCb(name, bit, operand, state.flags);
-      const flags = accumulator ? { ...state.flags, c: result.flags.c, h: false, n: false } : result.flags;
+      const result = expectedCb(name, bit, operand, state.flags, target === "ix" || target === "iy" ? address >>> 8 : operand);
+      const flags = accumulator ? { ...state.flags, ...xy(result.value), c: result.flags.c, h: false, n: false } : result.flags;
       const accesses: CpuZ80InterruptAccess[] = [
         ...bytes.map((value, index) => external ? { kind: "acknowledge" as const, value } : readAccess((state.pc + index) % 65536, value)),
         ...(memory ? [readAccess(address, operand), ...(writes ? [writeAccess(address, result.value)] : [])] : []),

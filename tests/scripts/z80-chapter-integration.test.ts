@@ -35,7 +35,7 @@ test("Z80 public banks, recognition gates, acceptance effects, and mode delivery
     import assert from "node:assert/strict";
     import { CpuZ80 } from ${url("src/components/cpus/generated/z80-cpu.ts")};
     const bank = { a: 0, b: 1, c: 2, d: 3, e: 4, h: 5, l: 6,
-      flags: { s: false, z: false, h: false, pv: false, n: false, c: false } };
+      flags: { s: false, z: false, y: false, h: false, x: false, pv: false, n: false, c: false } };
     const initial = { ...bank, alternate: structuredClone(bank), ix: 0, iy: 0, pc: 0x200, sp: 0x600,
       i: 0x80, r: 0xfe, iff1: false, iff2: true, im: 1, interruptDeferred: false, nmiDeferred: false, halted: false };
     const bytes = new Uint8Array(65536); bytes[0x1280] = 0x56; bytes[0x1281] = 0x34;
@@ -59,7 +59,7 @@ test("Z80 chapter edits reach construction, both snapshots, byte/word dispatch, 
   const url = editedChapter(t, chapter => chapter.replace("register PC: 16", "register SCRATCH: 8\n  register PC: 16")
     .replaceAll("return concat(high, low)", "return concat(low, high)")
     .replace("  Z = zero(result)", "  Z = not(zero(result))")
-    .replace("pack<8>(sign, zero, 0, half, 0, parity, subtract, carry)", "pack<8>(sign, zero, carry, half, 0, parity, subtract, 0)")
+    .replace("pack<8>(sign, zero, y, half, x, parity, subtract, carry)", "pack<8>(sign, zero, carry, half, x, parity, subtract, y)")
     .replace("C = bit(status, 0)", "C = not(bit(status, 0))")
     .replace("B <- highByte(word)\n  C <- lowByte(word)", "B <- lowByte(word)\n  C <- highByte(word)")
     .replace("PC <- add(pc, signExtend(offset, 16))", "PC <- add(add(pc, u16(1)), signExtend(offset, 16))")
@@ -73,7 +73,7 @@ test("Z80 chapter edits reach construction, both snapshots, byte/word dispatch, 
     assert.equal(cpuZ80StateDescription.scratch.bits, 8);
     assert.throws(() => parseMachine(machine), /Missing fields.*SCRATCH/);
     assert.equal(parseMachine(machine.replace("cpu z80 {", "cpu z80 { SCRATCH = A5")).initialState.scratch, 0xa5);
-    const flags = { s: false, z: false, h: false, pv: false, n: false, c: true };
+    const flags = { s: false, z: false, y: false, h: false, x: false, pv: false, n: false, c: true };
     const bank = { a: 1, b: 0x12, c: 0x34, d: 0x56, e: 0x78, h: 0x9a, l: 0xbc, flags };
     for (const code of [[0x80], [0xc6, 1], [0xdd, 0x86, 0], [0xfd, 0x86, 0], [0xf5], [0xf1], [0x7e], [0x01, 1, 2], [0xed, 0x4b, 4, 0], [0x03], [0x18, 1], [0xcd, 1, 2], [0x27]]) {
       const bytes = new Uint8Array(65536); bytes.set(code, 0x200); bytes[0x400] = 1; bytes[0xbc9a] = 0x7f;
@@ -115,7 +115,7 @@ test("Z80 CB prefix, policies, and masks reach ordinary, indexed, and interrupt-
     import assert from "node:assert/strict";
     import { CpuZ80 } from ${url("src/components/cpus/generated/z80-cpu.ts")};
     const bank = { a: 0, b: 0x40, c: 0, d: 0, e: 0, h: 4, l: 0,
-      flags: { s: true, z: false, h: true, pv: false, n: true, c: true } };
+      flags: { s: true, z: false, y: false, h: true, x: false, pv: false, n: true, c: true } };
     for (const prefix of [[0x10], [0xdd, 0xcb, 0], [0xfd, 0xcb, 0]]) {
       for (const opcode of prefix.length === 1 ? [0x00, 0x06, 0x46, 0x86, 0xc6, 0x36] : [0x06, 0x46, 0x86, 0xc6, 0x36]) {
         for (const supplied of [false, true]) {
@@ -155,7 +155,7 @@ test("Z80 ED prefix, word flags, block steps, ports, modes, and RETI notificatio
     .replace("page ED = $ED", "page ED = $10")
     .replace(/policy WORDADC([\s\S]*?)N = 0/, 'policy WORDADC$1N = 1')
     .replace('0 "I" = $0001', '0 "I" = $0003')
-    .replace("PC <- subtract(pc, u16(2))", "PC <- subtract(pc, u16(3))")
+    .replace("target = subtract(pc, u16(2))", "target = subtract(pc, u16(3))")
     .replaceAll("shiftBits(memoryByte, right, 4)", "shiftBits(memoryByte, right, 3)")
     .replace(/policy INPUTFLAGS([\s\S]*?)PV = evenParity\(result\)/, 'policy INPUTFLAGS$1PV = not(evenParity(result))')
     .replace("  IM <- 2", "  IM <- 1")
@@ -164,7 +164,7 @@ test("Z80 ED prefix, word flags, block steps, ports, modes, and RETI notificatio
     import assert from "node:assert/strict";
     import { CpuZ80 } from ${url("src/components/cpus/generated/z80-cpu.ts")};
     const bank = { a: 0xab, b: 0, c: 2, d: 5, e: 0, h: 4, l: 0,
-      flags: { s: false, z: false, h: false, pv: false, n: false, c: true } };
+      flags: { s: false, z: false, y: false, h: false, x: false, pv: false, n: false, c: true } };
     const initial = { ...bank, alternate: structuredClone(bank), ix: 0, iy: 0, pc: 0x200, sp: 0x600,
       i: 0x80, r: 0xfe, iff1: true, iff2: true, im: 0, interruptDeferred: false, nmiDeferred: false, halted: false };
     for (const opcode of [0x4a, 0x57, 0x6f, 0xb0, 0xb1, 0xb2, 0xb3, 0x40, 0x5e, 0x4d]) for (const supplied of [false, true]) {
@@ -208,7 +208,7 @@ test("Z80 indexed chapter edits control both prefix pages, addressing, and suppl
   const result = spawnSync(process.execPath, ["--input-type=module", "-e", `
     import assert from "node:assert/strict";
     import { CpuZ80 } from ${url("src/components/cpus/generated/z80-cpu.ts")};
-    const flags = { s: false, z: false, h: false, pv: false, n: false, c: false };
+    const flags = { s: false, z: false, y: false, h: false, x: false, pv: false, n: false, c: false };
     const bank = { a: 0, b: 0, c: 0, d: 0, e: 0, h: 0, l: 0, flags };
     const initial = { ...bank, alternate: bank, ix: 0xffff, iy: 0xffff, pc: 0x200, sp: 0x600,
       i: 0, r: 0x80, iff1: true, iff2: true, im: 0, interruptDeferred: false, nmiDeferred: false, halted: false };
@@ -244,7 +244,7 @@ test("Z80 reset, refresh, retirement destinations, and RETI callback timing come
     import assert from "node:assert/strict";
     import { CpuZ80 } from ${url("src/components/cpus/generated/z80-cpu.ts")};
     const bank = { a: 1, b: 2, c: 3, d: 4, e: 5, h: 6, l: 7,
-      flags: { s: false, z: false, h: false, pv: false, n: false, c: false } };
+      flags: { s: false, z: false, y: false, h: false, x: false, pv: false, n: false, c: false } };
     const initial = { ...bank, alternate: structuredClone(bank), ix: 0x800, iy: 0x900, pc: 0x200, sp: 0x600,
       i: 0x80, r: 0xfe, iff1: true, iff2: true, im: 0, interruptDeferred: false, nmiDeferred: false, halted: false };
     for (const code of [[0], [0xcb, 0], [0xed, 0x4d], [0xdd, 0xcb, 0, 6], [0xfb]]) for (const supplied of [false, true]) {

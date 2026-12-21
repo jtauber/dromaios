@@ -31,7 +31,7 @@ for (const name of ["8080", "z80"] as const) {
       });
       form.execute(observed);
       const withCarry = form.operation === "adc" || form.operation === "sbc";
-      const updated = !form.source ? [] : name === "8080" ? ["cy"] : withCarry ? ["s", "z", "h", "pv", "n", "c"] : ["h", "c", "n"];
+      const updated = !form.source ? [] : name === "8080" ? ["cy"] : withCarry ? ["s", "z", "h", "pv", "n", "c", "y", "x"] : ["h", "c", "n", "y", "x"];
       assert.deepEqual(events, [
         ...(form.source ?? []).map(field => `read ${field}`), ...form.destination.map(field => `read ${field}`),
         ...(withCarry ? ["read flag c"] : []), ...form.destination.map(field => `write ${field}`), ...updated.map(flag => `write flag ${flag}`),

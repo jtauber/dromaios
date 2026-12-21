@@ -5,7 +5,7 @@ import type { CpuZ80Flags } from "../../../../src/components/cpus/generated/z80-
 import { Cpu8080 } from "../../../../src/components/cpus/generated/8080-cpu.js";
 import { Ram } from "../../../../src/components/memory/ram.js";
 import { ObservedRam } from "../../../helpers/observed-ram.js";
-import { initialState, snapshot, flagPattern, transferColumns, aluForms, expectedAlu, checkBaseStep, checkPrefixedStep } from "./helpers.js";
+import { xy, initialState, snapshot, flagPattern, transferColumns, aluForms, expectedAlu, checkBaseStep, checkPrefixedStep } from "./helpers.js";
 
 // Literal register encodings from the manual; memory INC/DEC have separate access tests.
 const byteRegisterCases = [
@@ -59,7 +59,7 @@ for (const { register, load, increment, decrement } of byteRegisterCases) {
           assert.deepEqual(record, {
             before: snapshot(before),
             after: snapshot({ ...before, [register]: result, pc: 0, r: 0x80,
-              flags: { s: result >= 128, z: result === 0, h: lowDigitResult < 0 || lowDigitResult > 15,
+              flags: { ...xy(result), s: result >= 128, z: result === 0, h: lowDigitResult < 0 || lowDigitResult > 15,
                 pv: signedResult < -128 || signedResult > 127, n: delta === -1, c: flags.c } }),
             instruction: { address: 0xffff, bytes: [opcode] }, outcome: "executed",
             accesses: [{ kind: "read", address: 0xffff, value: opcode }],
@@ -188,11 +188,11 @@ test("Z80 SBC and ADC pass live borrow/carry into the next operation, including 
   [0xde, 0, 0xce, 0, 0x9f, 0xbf, 0xee, 0xff].forEach((byte, offset) => ram.write(0x2000 + offset, byte));
   const cpu = new CpuZ80(ram, initialState({ a: 0, flags: flagPattern(63) }));
   const expected = [
-    { a: 0xff, flags: { s: true, z: false, h: true, pv: false, n: true, c: true } },
-    { a: 0, flags: { s: false, z: true, h: true, pv: false, n: false, c: true } },
-    { a: 0xff, flags: { s: true, z: false, h: true, pv: false, n: true, c: true } },
-    { a: 0xff, flags: { s: false, z: true, h: false, pv: false, n: true, c: false } },
-    { a: 0, flags: { s: false, z: true, h: false, pv: true, n: false, c: false } },
+    { a: 0xff, flags: { s: true, z: false, y: true, h: true, x: true, pv: false, n: true, c: true } },
+    { a: 0, flags: { s: false, z: true, y: false, h: true, x: false, pv: false, n: false, c: true } },
+    { a: 0xff, flags: { s: true, z: false, y: true, h: true, x: true, pv: false, n: true, c: true } },
+    { a: 0xff, flags: { s: false, z: true, y: true, h: false, x: true, pv: false, n: true, c: false } },
+    { a: 0, flags: { s: false, z: true, y: false, h: false, x: false, pv: true, n: false, c: false } },
   ];
   for (const next of expected) {
     const record = cpu.step();
@@ -224,7 +224,7 @@ test("8080 and Z80 ALU encodings retain their distinct half-carry and parity/ove
     assert.deepEqual(z80.accesses, intel.accesses);
     assert.equal(z80.after.a, result);
     assert.equal(intel.after.a, result);
-    assert.deepEqual(z80.after.flags, { s: result >= 128, z: result === 0, h, pv, n, c });
+    assert.deepEqual(z80.after.flags, { ...xy(result), s: result >= 128, z: result === 0, h, pv, n, c });
     assert.deepEqual(intel.after.flags, { s: result >= 128, z: result === 0, ac, p, cy: c });
   }
 });
@@ -260,7 +260,7 @@ test("8080 and Z80 share these instruction bytes but arithmetic P and P/V mean d
         assert.equal(z.after.pc, i.after.pc);
         assert.equal(z.after.r, step + 1);
         if (step >= 1) {
-          assert.deepEqual(z.after.flags, { s: result >= 128, z: result === 0, h, pv, n: false, c });
+          assert.deepEqual(z.after.flags, { ...xy(result), s: result >= 128, z: result === 0, h, pv, n: false, c });
           assert.deepEqual(i.after.flags, { s: result >= 128, z: result === 0, ac: h, p, cy: c });
         }
       }
@@ -291,7 +291,7 @@ for (const [name, opcode] of [["RLCA", 0x07], ["RRCA", 0x0f], ["RLA", 0x17], ["R
         result = parseInt(left ? digits.slice(1) + incoming : incoming + digits.slice(0, -1), 2);
         flags.c = outgoing === "1";
       }
-      checkBaseStep(ram, before, [opcode], { a: result, flags });
+      checkBaseStep(ram, before, [opcode], { a: result, flags: { ...flags, ...xy(result) } });
     }
   });
 }
@@ -299,11 +299,11 @@ for (const [name, opcode] of [["RLCA", 0x07], ["RRCA", 0x0f], ["RLA", 0x17], ["R
 test("Z80 accumulator rotates preserve S/Z/PV while their CB counterparts derive them from the result", () => {
   const ram = new ObservedRam();
   for (const [unprefixed, cb] of [[0x07, 0x07], [0x0f, 0x0f], [0x17, 0x17], [0x1f, 0x1f]]) {
-    const before = initialState({ a: 0, flags: { s: true, z: false, h: true, pv: false, n: true, c: false } });
+    const before = initialState({ a: 0, flags: { s: true, z: false, y: false, h: true, x: false, pv: false, n: true, c: false } });
     checkBaseStep(ram, before, [unprefixed!], { flags: { ...before.flags, h: false, n: false } });
     ram.write(before.pc, 0xcb); ram.write(before.pc + 1, cb!);
     const record = new CpuZ80(ram, before).step();
-    assert.deepEqual(record.after.flags, { s: false, z: true, h: false, pv: true, n: false, c: false });
+    assert.deepEqual(record.after.flags, { s: false, z: true, y: false, h: false, x: false, pv: true, n: false, c: false });
   }
 });
 
@@ -315,7 +315,7 @@ function adjustedDecimal(a: number, old: CpuZ80Flags) {
   const amount = [0, 6, 96, 102][Number(lowCorrection) + 2 * Number(carry)]!;
   const result = (a + (old.n ? -amount : amount) + 256) % 256;
   const lowTotal = units + (old.n ? -amount % 16 : amount % 16);
-  return { a: result, flags: { s: result >= 128, z: result === 0, h: lowTotal < 0 || lowTotal >= 16,
+  return { a: result, flags: { ...xy(result), s: result >= 128, z: result === 0, h: lowTotal < 0 || lowTotal >= 16,
     pv: result.toString(2).replaceAll("0", "").length % 2 === 0, n: old.n, c: carry } };
 }
 
@@ -357,14 +357,14 @@ for (const [opcode, delta] of [[0x34, 1], [0x35, -1]] as const) {
       const result = (value + delta + 256) % 256;
       const signed = (value < 128 ? value : value - 256) + delta;
       ram.write(0xffff, value);
-      checkBaseStep(ram, before, [opcode], { flags: { s: result >= 128, z: result === 0,
+      checkBaseStep(ram, before, [opcode], { flags: { ...xy(result), s: result >= 128, z: result === 0,
         h: value % 16 + delta < 0 || value % 16 + delta > 15,
         pv: signed < -128 || signed > 127, n: delta < 0, c: before.flags.c } },
       [{ kind: "read", address: 0xffff, value }, { kind: "write", address: 0xffff, value: result }]);
     }
     const before = initialState({ pc: 0xffff, h: 0xff, l: 0xff });
     const result = opcode + delta;
-    checkBaseStep(ram, before, [opcode], { flags: { s: false, z: false, h: false, pv: false, n: delta < 0, c: false } },
+    checkBaseStep(ram, before, [opcode], { flags: { ...xy(result), s: false, z: false, h: false, pv: false, n: delta < 0, c: false } },
       [{ kind: "read", address: 0xffff, value: opcode }, { kind: "write", address: 0xffff, value: result }]);
   });
 }

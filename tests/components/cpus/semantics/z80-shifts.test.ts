@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { bodiesZ80 as instructions } from "../../../helpers/z80-bodies.js";
-import { initialState, expectedCb, flagPattern } from "../z80/helpers.js";
+import { xy, initialState, expectedCb, flagPattern } from "../z80/helpers.js";
 
 const operations = ["rlc", "rrc", "rl", "rr", "sla", "sra", "srl"] as const;
 const registers = [["B", "b"], ["C", "c"], ["D", "d"], ["E", "e"], ["H", "h"], ["L", "l"], ["A", "a"]] as const;
@@ -31,7 +31,7 @@ test("Z80 generated register shifts capture the operand before C and apply all f
       const expected = expectedCb(operation.toUpperCase(), 0, value, before.flags);
       assert.deepEqual({ ...state, flags }, { ...before, [register]: expected.value, flags: expected.flags });
       assert.deepEqual(events, [`read ${register}`, ...(throughCarry ? ["read c"] : []),
-        "flag s", "flag z", "flag h", "flag pv", "flag n", "flag c", `write ${register}`]);
+        "flag s", "flag z", "flag h", "flag pv", "flag n", "flag c", "flag y", "flag x", `write ${register}`]);
     }
   }
 });
@@ -67,7 +67,7 @@ test("Z80 generated memory shifts use current carry after reading, retain one ad
       });
       if (failAt === "none") run(); else assert.throws(run, error => error === failure);
       assert.deepEqual(events, failAt === "read" ? ["read"] : ["read", ...(operation === "rl" || operation === "rr" ? ["read c"] : []),
-        "flag s", "flag z", "flag h", "flag pv", "flag n", "flag c", "write"]);
+        "flag s", "flag z", "flag h", "flag pv", "flag n", "flag c", "flag y", "flag x", "write"]);
       assert.deepEqual({ ...state, flags: failAt === "read" ? oldFlags : currentFlags }, failAt === "read" ? before
         : { ...before, h: 0x55, l: 0x55, ix: 0x5555, iy: 0x5555, flags: expected.flags });
       assert.deepEqual(oldFlags, before.flags);
@@ -96,8 +96,8 @@ test("Z80 generated accumulator rotates preserve S/Z/PV and write A before C and
       });
       instructions[operation](observed);
       const expected = expectedCb(cb, 0, a, before.flags);
-      assert.deepEqual({ ...state, flags }, { ...before, a: expected.value, flags: { ...before.flags, c: expected.flags.c, h: false, n: false } });
-      assert.deepEqual(events, ["read a", ...(throughCarry ? ["read c"] : []), "write a", "flag c", "flag n", "flag h"]);
+      assert.deepEqual({ ...state, flags }, { ...before, a: expected.value, flags: { ...before.flags, ...xy(expected.value), c: expected.flags.c, h: false, n: false } });
+      assert.deepEqual(events, ["read a", ...(throughCarry ? ["read c"] : []), "write a", "flag c", "flag n", "flag h", "flag y", "flag x"]);
     }
   }
 });

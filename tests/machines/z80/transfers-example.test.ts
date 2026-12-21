@@ -13,11 +13,11 @@ function expectedInitialState(): CpuZ80Snapshot {
   return {
     a: 0x11, b: 0x22, c: 0x33, d: 0x44, e: 0x55, h: 0x66, l: 0x77,
     bc: 0x2233, de: 0x4455, hl: 0x6677,
-    flags: { s: true, z: true, h: true, pv: true, n: true, c: true },
+    flags: { s: true, z: true, y: false, h: true, x: false, pv: true, n: true, c: true },
     alternate: {
       a: 0x88, b: 0x99, c: 0xaa, d: 0xbb, e: 0xcc, h: 0xdd, l: 0xee,
       bc: 0x99aa, de: 0xbbcc, hl: 0xddee,
-      flags: { s: false, z: true, h: false, pv: true, n: false, c: true },
+      flags: { s: false, z: true, y: false, h: false, x: false, pv: true, n: false, c: true },
     },
     ix: 0x1234, iy: 0x5678, pc: 0x0200, sp: 0xabcd, i: 0x42, r: 0xfe,
     interruptDeferred: false, nmiDeferred: false, iff1: true, iff2: false, im: 2, halted: false,
@@ -38,7 +38,7 @@ function checkMemory(ram: Ram, buffer: readonly number[]): void {
 }
 
 function expectedRecords(): readonly CpuZ80StepRecord[] {
-  const incrementFlags = { s: true, z: false, h: false, pv: false, n: false, c: true };
+  const incrementFlags = { s: true, z: false, y: false, h: false, x: false, pv: false, n: false, c: true };
   const steps: readonly {
     bytes: readonly number[]; changes: Partial<CpuZ80Snapshot>; data?: readonly CpuZ80MemoryAccess[];
   }[] = [

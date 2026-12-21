@@ -3,7 +3,12 @@ import { test } from "node:test";
 import { CpuZ80 } from "../../../../src/components/cpus/generated/z80-cpu.js";
 import { Ram } from "../../../../src/components/memory/ram.js";
 import { ObservedRam } from "../../../helpers/observed-ram.js";
-import { initialState, flagPattern, readAccess, writeAccess, checkPrefixedStep } from "./helpers.js";
+import { xy, initialState, flagPattern, readAccess, writeAccess, checkPrefixedStep } from "./helpers.js";
+
+// Block transfer and search use bit 1 for Y, unlike a normal byte result.
+function blockBits(byte: number) {
+  return { y: Boolean(byte & 2), x: Boolean(byte & 8) };
+}
 
 const blockForms = [
   { name: "LDI", opcode: 0xa0, delta: 1, compare: false, repeat: false },
@@ -25,12 +30,15 @@ for (const { name, opcode, delta, compare, repeat } of blockForms) {
           h: Math.floor(hl / 256), l: hl % 256, flags: flagPattern(bits) });
         const remaining = (count + 65535) % 65536, next = (hl + delta + 65536) % 65536;
         const difference = (a - value + 256) % 256;
-        const flags = compare ? { s: difference >= 128, z: a === value, h: a % 16 < value % 16, pv: remaining !== 0, n: true, c: before.flags.c }
-          : { ...before.flags, h: false, pv: remaining !== 0, n: false };
+        const again = repeat && remaining !== 0 && (!compare || a !== value);
+        const adjusted = difference - Number(a % 16 < value % 16);
+        const bitsXY = again ? xy(before.pc >>> 8) : blockBits(compare ? adjusted : a + value);
+        const flags = compare ? { ...bitsXY, s: difference >= 128, z: a === value, h: a % 16 < value % 16, pv: remaining !== 0, n: true, c: before.flags.c }
+          : { ...before.flags, ...bitsXY, h: false, pv: remaining !== 0, n: false };
         ram.write(hl, value);
         checkPrefixedStep(ram, before, [0xed, opcode], { b: Math.floor(remaining / 256), c: remaining % 256,
           h: Math.floor(next / 256), l: next % 256, ...(compare ? {} : { d: Math.floor(next / 256), e: next % 256 }), flags,
-          pc: repeat && remaining !== 0 && (!compare || a !== value) ? before.pc : before.pc + 2 },
+          pc: again ? before.pc : before.pc + 2 },
         [readAccess(hl, value), ...(compare ? [] : [writeAccess(hl, value)])]);
       }
     }
@@ -44,7 +52,7 @@ test("Z80 block comparisons set S/Z/H from every byte pair, PV from BC, and pres
     ram.write(0x6677, value);
     const result = (a - value + 256) % 256;
     checkPrefixedStep(ram, before, [0xed, 0xa1], { c: 1, l: 0x78,
-      flags: { s: result >= 128, z: result === 0, h: a % 16 < value % 16, pv: true, n: true, c: before.flags.c } }, [readAccess(0x6677, value)]);
+      flags: { ...blockBits(result - Number(a % 16 < value % 16)), s: result >= 128, z: result === 0, h: a % 16 < value % 16, pv: true, n: true, c: before.flags.c } }, [readAccess(0x6677, value)]);
   }
 });
 

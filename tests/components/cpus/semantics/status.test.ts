@@ -17,7 +17,7 @@ import { describeInstruction } from "../../../../src/components/cpus/semantics/d
 
 // Independently listed hardware bits; reserved bits are not stored flags.
 const positions = { "6502": { n: 7, v: 6, d: 3, i: 2, z: 1, c: 0 }, "8080": { s: 7, z: 6, ac: 4, p: 2, cy: 0 },
-  z80: { s: 7, z: 6, h: 4, pv: 2, n: 1, c: 0 } };
+  z80: { s: 7, z: 6, y: 5, h: 4, x: 3, pv: 2, n: 1, c: 0 } };
 const decoded = (cpu: keyof typeof positions, byte: number) => Object.fromEntries(Object.entries(positions[cpu]).map(([flag, bit]) => [flag, Boolean(byte & 2 ** bit)]));
 
 test("packed-status stacks capture pushes before callbacks and replace pop destinations only after all reads", () => {
@@ -34,7 +34,7 @@ test("packed-status stacks capture pushes before callbacks and replace pop desti
         assert.equal(state.a, index === 0 ? 0x5a : 0x11);
         const expectedAddress = mosCpu ? push ? 0x100 : 0x101 : index === 0 ? push ? 0xffff : 0 : push ? 0x1ff : 0x201;
         assert.equal(address, expectedAddress);
-        if (push) assert.equal(byte, mosCpu ? 0xb5 : index === 0 ? 0x5a : cpu === "8080" ? 0x87 : 0x85);
+        if (push) assert.equal(byte, mosCpu ? 0xb5 : index === 0 ? 0x5a : cpu === "8080" ? 0x87 : 0xa5);
         if (index === failAt) throw failure;
         events.push([address, byte ?? [0x96, 0x34][index]!]);
         state.sp = mosCpu ? 0x40 : 0x200; state.a = 0x11;

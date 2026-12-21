@@ -406,7 +406,7 @@ All fields listed for the selected CPU are required, including every flag.
 | 6502 | A, X, Y, SP | PC | N, V, D, I, Z, C | — |
 | 6800 | A, B | X, SP, PC | H, I, N, Z, V, C | waiting |
 | 6809 | A, B, DP | X, Y, S, U, PC | E, F, H, I, N, Z, V, C | waitMode (none/sync/cwai), nmiArmed |
-| z80 | A, B, C, D, E, H, L in both banks; I, R | IX, IY, PC, SP | S, Z, H, PV, N, C in both banks | iff1, iff2, interruptDeferred, nmiDeferred, halted |
+| z80 | A, B, C, D, E, H, L in both banks; I, R | IX, IY, PC, SP | S, Z, Y, H, X, PV, N, C in both banks | iff1, iff2, interruptDeferred, nmiDeferred, halted |
 | 8088 | — | AX, BX, CX, DX, SP, BP, SI, DI, CS, DS, SS, ES, IP | CF, PF, AF, ZF, SF, TF, IF, DF, OF | `halted`, `waiting`, `interruptDeferred`, `recognitionDeferred`, `trapPending` |
 
 The 8008 also requires its complete address stack and selector. There is no
@@ -427,16 +427,16 @@ The [8008 example](../cpus/8008/examples/arithmetic.md) pairs this state with
 The Z80 also requires `IM`, an integer in `0`–`2`, for its interrupt mode.
 Its `interruptDeferred` and `nmiDeferred` Boolean fields preserve instruction-boundary
 inhibition; ordinary examples initialize both to false.
-`PV` names the manual's P/V flag. Its initial state includes a complete alternate
-bank using the same register and flag names in a separate scope:
+`PV` names the manual's P/V flag. `Y` and `X` are bits 5 and 3 of F.
+The alternate bank uses the same register and flag names in a separate scope.
 
 ```text
 cpu z80 {
     A = 00  B = 00  C = 00  D = 00  E = 00  H = 00  L = 00
-    flags { S = 0  Z = 0  H = 0  PV = 0  N = 0  C = 0 }
+    flags { S = 0  Z = 0  Y = 0  H = 0  X = 0  PV = 0  N = 0  C = 0 }
     alternate {
         A = 00  B = 00  C = 00  D = 00  E = 00  H = 00  L = 00
-        flags { S = 0  Z = 0  H = 0  PV = 0  N = 0  C = 0 }
+        flags { S = 0  Z = 0  Y = 0  H = 0  X = 0  PV = 0  N = 0  C = 0 }
     }
     IX = 0000  IY = 0000  PC = 0000  SP = 0000
     I = 00  R = 00  IM = 0
