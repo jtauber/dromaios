@@ -8,8 +8,10 @@ stored program that survives a trip through the cassette sockets.
 now runs Sinclair BASIC headlessly and in the browser on its own clock.
 At the reference stop, all 48 KiB of RAM match [SkoolKit][skoolkit] with
 nominal timing. The [cassette round trip](#4-save-export-and-load-through-the-cassette-sockets)
-also reproduces the independent recording byte for byte. The earlier audit
-below used a reference interrupt schedule to check the CPU in isolation.
+also reproduces the independent recording byte for byte. In the laboratory,
+[The Hobbit](#5-save-and-restore-the-hobbit) loads from tape and restores
+a saved adventure after a cold boot. The earlier audit below used a
+reference interrupt schedule to check the CPU in isolation.
 
 ## Selected hardware and references
 
@@ -290,13 +292,56 @@ check both pilots, sync, data and the one-second gap without firmware.
 Run `SPECTRUM_ROM=media/spectrum/48.rom npm test` to include the
 [ROM replay](../../tests/site/spectrum-debugger.test.ts).
 
-### 5. Try an independent cassette
+### 5. Save and restore The Hobbit
 
-For the first independent software check, try Sinclair’s
-[Horizons starter cassette][horizons]. Pin the image and verify its block
-format before adopting it. Use `LOAD "sideb"`, select **Thro’ the Wall**
-and compare bat motion with no key held and with a movement key held from
-the same checkpoint. This is a proposed follow-up, still untested.
+Use the 48K release of [The Hobbit 1.2][hobbit] from Melbourne House.
+Keep the game and recordings under `media/spectrum/`, outside Git and the
+site. The 47,178-byte TAP has SHA-256
+`541544784b649cf18a2801eb4c0d6b62e5674eca5dc99bc7d946e4df49b87e05`.
+All six blocks match the standard-speed blocks of the archived TZX,
+including flags and checksums. The three header/data pairs contain a
+191-byte BASIC loader, a 6,912-byte screen and 40,000 bytes of game code
+and data at `$6000`. The loader starts the game at `$6C00`.
+
+Follow [Saving an adventure](../../src/machines/z80/spectrum-48k.md#saving-an-adventure-in-the-hobbit)
+in Chromium. Both boots ran from reset through the ROM tape routines.
+For an independent picture, use [SkoolKit][commands] to load the TZX
+up to `$6C00`, then run its simulator and press Enter at the title.
+At the key wait at `$969B`, before dismissing the picture of the hall,
+all 6,912 bytes at `$4000–$5AFF` matched both browser runs. The SHA-256 was
+`3debe74a3de7a684a7198e4b7c72afab41533d04e6a63bba8c9ca04b731f60c5`.
+
+Advance past the picture. `I` showed the map and Gandalf opened the door.
+From that checkpoint, `OPEN CHEST` opened the chest. Restore the checkpoint
+and go `EAST` instead. Advance past the hills and follow the
+[manual’s SAVE and verification sequence][hobbit-manual]. Each row below
+is one call to the ROM writer at `$04C2`. File offsets point to the
+two-byte TAP lengths. There are no BASIC headers.
+
+| Z80 CALL | File offset | IX | DE (bytes) |
+| --- | --- | --- | ---: |
+| `$84EF` | `$0000` | `$B6EB` | 29 |
+| `$84FB` | `$0021` | `$C11B` | 1,557 |
+| `$8507` | `$063A` | `$CA84` | 191 |
+| `$8513` | `$06FD` | `$BA8A` | 1,497 |
+
+Compare each payload with RAM at the record prompt and check its `$FF`
+flag and XOR checksum. The 3,290-byte export also passed the game’s own
+verification through `$0556` and returned to the prompt. After a fresh
+power-on, load the game again, swap tapes and type `LOAD`. The same
+four ranges matched all 3,274 saved bytes. `LOOK` reproduced the
+4,096 bitmap bytes and 512 attributes of the hills. The command history
+below the picture differs. `WEST` took us back to the hall.
+
+Replay both transfers from inside the second block. A checkpoint with
+588 bytes received on MIC produced an identical export. Restoring at
+pulse 8,865 on EAR and letting playback finish restored all four ranges
+again without rewinding or retyping `LOAD`.
+
+The [opt-in session test](../../tests/site/spectrum-hobbit.test.ts) plays
+the whole game tape once, then reuses the untouched hall checkpoint for
+the restore. Run it with
+`SPECTRUM_ROM=media/spectrum/48.rom SPECTRUM_HOBBIT=media/spectrum/HOBBIT12.TAP npm test`.
 
 [service]: https://oldcrap.org/wp-content/uploads/2023/04/sinclair-zx-spectrum-service-manual.pdf
 [memory]: https://worldofspectrum.org/ZXBasicManual/zxmanchap24.html
@@ -309,4 +354,5 @@ the same checkpoint. This is a proposed follow-up, still untested.
 [interrupt]: https://skoolkit.ca/disassemblies/rom/hex/asm/0038.html
 [tap]: https://worldofspectrum.org/faq/reference/formats.htm
 [tape]: https://sinclair.wiki.zxnet.co.uk/wiki/Spectrum_tape_interface
-[horizons]: https://s3.eu-west-2.amazonaws.com/media.lostretrotapes.com/lostretrotapes/content/2023/01/07185019/horizons-tape.pdf
+[hobbit]: https://worldofspectrum.net/item/0006440/
+[hobbit-manual]: https://www.mocagh.org/tolkien/hobbit-alt-spectrummanual.pdf#page=7

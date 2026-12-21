@@ -52,11 +52,11 @@ export function createSpectrumCassetteView(root: HTMLElement, current: () => Spe
 
     at("status").textContent = position(tape);
     at("hint").textContent = !name ? "Pause to load a standard-speed TAP or create a blank tape."
-      : mode === "record" ? "Wait for 0 OK and both blocks, then choose Stop and export."
-      : !length ? "Choose Record, then Queue SAVE in Walkthrough. Only a blank tape can be recorded."
+      : mode === "record" ? "Choose Stop when BASIC reports 0 OK or the program asks you to rewind. Pause to export."
+      : !length ? "Choose Record before saving. For the BASIC example, use Queue SAVE in Walkthrough."
       : !stopped ? "Pause the computer to checkpoint the exact tape position. Stop disconnects EAR."
       : end ? "Rewind to play again. Fresh power-on also rewinds. Export before ejecting a recording."
-      : 'Enter LOAD "" (J, two quotes and Enter), then choose Play. Or use Queue LOAD in Walkthrough.';
+      : 'Choose Play when the program is ready to read. In BASIC, use Queue LOAD "" in Walkthrough first.';
   }
   return { refresh, clear() { message.textContent = ""; } };
 }

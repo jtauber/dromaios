@@ -588,6 +588,45 @@ mounted and rewinds it. To record again, export any blocks you want to
 keep, eject the tape and start with a new blank. A checkpoint includes
 the tape bytes, position within a pulse and any partly recorded byte.
 
+## Saving an adventure in The Hobbit
+
+You need two tapes. The first holds the game. The second holds your
+place in the story. Keep both, because only the game knows where the
+bytes on the second tape belong.
+
+1. On a fresh machine, open **Cassette** and load the 48K version 1.2
+   TAP of *The Hobbit*. In **Walkthrough**, run to **Copyright screen**,
+   choose **Queue LOAD ""**, then **Run to stop**.
+2. At **Listen for the header**, choose **Play** in Cassette and **Run**
+   in Execution. The dragon appears while the game is still loading.
+   Wait for **End of tape** and a black border. At Normal speed the
+   six blocks take about four and a half minutes.
+3. Click the screen and press Enter. Let the hall with the round green
+   door finish drawing. Press Enter again to read the description.
+   At the prompt, type `I` and press Enter to see the map Gandalf gave
+   you. Once the door is open, type `EAST`. Wait for the hills to finish
+   drawing and press Enter. You can pause while deciding what to do.
+4. **Pause**, eject the game, choose **New blank**, then **Record**.
+   Run and type `SAVE` in the game. Press Enter at the request to start
+   the tape. Wait for the game to ask you to rewind.
+5. **Pause**, choose **Stop** in Cassette and check for **4 blocks · 3290
+   bytes**. Choose **Rewind** and **Play**, press Enter on the Spectrum
+   and **Run**. The game reads the recording back to check it. When the
+   prompt returns, pause and **Export TAP**.
+6. Eject the recording, choose **Fresh power-on** and load the game again.
+   At the first command prompt in the hall, pause and replace the game
+   tape with your exported TAP. Run, type `LOAD` and press Enter. Choose
+   **Play**. When the prompt returns, type `LOOK` to redraw the scene.
+   You should see the hills again, with the green door to the west.
+
+Sinclair BASIC saves a header to describe each block of data. The game
+calls the same ROM routines directly. It supplies the start address in
+IX and the length in DE for each of four blocks. Each call to `$04C2`
+sends a flag byte, the data and a checksum. The recorder adds a two-byte
+length. That is how 3,274 bytes of adventure state become 3,290 bytes
+in the file. On the way back, the carry flag tells `$0556` whether to
+compare the bytes with RAM (clear) or load them into RAM (set).
+
 [interrupt]: https://skoolkit.ca/disassemblies/rom/hex/asm/0038.html
 [service]: https://oldcrap.org/wp-content/uploads/2023/04/sinclair-zx-spectrum-service-manual.pdf
 [hardware]: https://worldofspectrum.org/faq/reference/48kreference.htm
