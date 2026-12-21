@@ -80,8 +80,8 @@ ports {
 An even port selects the same five output bits whatever the high byte.
 The bottom three are blue, red and green in order from bit 0, so 7 gives
 us a white border. Bits 3 and 4 drive MIC and the speaker. The laboratory
-plays [the speaker](#hearing-the-speaker) from bit 4. The model omits the
-analogue circuit and external cassette signals.
+plays [the speaker](#hearing-the-speaker) from bit 4 and records
+[cassette pulses](#the-cassette-sockets) from bit 3.
 
 ```device
 device "spectrum-ula"
@@ -89,11 +89,15 @@ device "spectrum-ula"
 state {
   register OUTPUT: 8
   array KEYS: 8[8]
+  latch PLAYING
+  latch SIGNAL
 }
 
 action powerOn "Clear the latch and release every switch" {
   OUTPUT <- u8(0)
   KEYS[] <- u8(0)
+  PLAYING <- 0
+  SIGNAL <- 0
 }
 
 source validState "Only five output bits are connected" : flag {
@@ -146,6 +150,18 @@ source columns "Unselected rows leave all columns high" (row: 3, unselected: fla
   return select(unselected, u8($1F), xor(and(keys, u8($1F)), u8($1F)))
 }
 
+action setTape "Connect the player and supply the current pulse level" (playing: flag, high: flag) {
+  PLAYING <- playing
+  SIGNAL <- high
+}
+
+source ear "The player drives EAR during playback" : flag {
+  playing = latch PLAYING
+  signal = latch SIGNAL
+  speaker = source speaker()
+  return or(and(playing, signal), and(not(playing), speaker))
+}
+
 source readInput "Combine the selected rows with EAR and the two high bits" (rows: 8): 8 {
   a8 = source columns(u3(0), bit(rows, 0))
   a9 = source columns(u3(1), bit(rows, 1))
@@ -157,10 +173,51 @@ source readInput "Combine the selected rows with EAR and the two high bits" (row
   a15 = source columns(u3(7), bit(rows, 7))
   left = and(and(a8, a9), and(a10, a11))
   right = and(and(a12, a13), and(a14, a15))
-  ear = source speaker()
+  ear = source ear()
   return or(and(left, right), select(ear, u8($E0), u8($A0)))
 }
 ```
+
+## The cassette sockets
+
+The recorder has no connection to RAM. To save one bit the ROM switches
+MIC twice. To load it the ROM keeps reading bit 6 of port FE and counts
+how long it takes EAR to change twice. The keyboard still works on those
+same reads, so the ROM can also test for BREAK.
+
+The [standard tape format][tape] starts each block with a pilot tone.
+A long train of equal pulses gives the loader time to find the signal.
+Two short pulses mark the change to data. A pair of short data pulses
+means zero, a pair twice as long means one. The most significant bit
+comes first. These timings in T-states describe the ROM's convention
+at the ULA pins. The ULA itself has no byte decoder.
+
+```device
+source pilotPulses "The flag byte selects a long or short pilot" (first: 8): 16 {
+  return select(bit(first, 7), u16(3223), u16(8063))
+}
+
+source pilotClocks "One half-period of the pilot tone" : 16 {
+  return u16(2168)
+}
+
+source syncClocks "Two unequal pulses mark the end of the pilot" (second: flag): 16 {
+  return select(second, u16(735), u16(667))
+}
+
+source bitClocks "Each bit takes two pulses of this length" (one: flag): 16 {
+  return select(one, u16(1710), u16(855))
+}
+```
+
+The laboratory samples EAR at the start of an instruction and records
+MIC changes at the end. Its external recorder recognises standard pulses
+and stores complete blocks in [TAP format][tap]. Each starts with a
+little-endian length counting the flag, payload and checksum. Playback
+regenerates the pulses with a tenth of a second of initial silence and
+one second between blocks. The ROM checks the checksum itself. TAP loses
+the exact spacing of the original recording. Custom loaders with other
+timings and the analogue behaviour of the sockets are outside this model.
 
 ## When the keyboard gets read
 
@@ -276,6 +333,12 @@ interface SpectrumUla {
   read * readInput
   write 0 writeOutput
   input setKeys
+  input setTape
+  view ear
+  view pilotPulses
+  view pilotClocks
+  view syncClocks
+  view bitClocks
   view border
   view mic
   view speaker
@@ -332,7 +395,9 @@ The host arrows press Caps Shift with 5, 6, 7 or 8. Escape presses Caps
 Shift with Space for BREAK.
 
 Each tap closes the switches for three frames and releases them for
-another three, measured at CPU boundaries. Host key repeat is ignored.
+at least three, measured at CPU boundaries. Allow four frames when the
+same key could come next so the ROM recognises a second press. Try the
+two quotes in `LOAD ""`. Host key repeat is ignored.
 Pause freezes delivery. Switching away from the browser window pauses the
 machine and releases queued input. **Normal** limits execution to the board
 clock. **Unlimited** removes that limit. Neither setting advances the
@@ -369,7 +434,7 @@ execution. **IN**, **Read** and **Write** show the completed transfer.
 
 | PRINT stop | ROM PC | Test | Value | What to look for |
 | --- | --- | --- | --- | --- |
-| Copyright screen | `$15D4` | RAM `$4101` | `$00` | Save a checkpoint here. Queue PRINT or BEEP to try a walkthrough. |
+| Copyright screen | `$15D4` | RAM `$4101` | `$00` | Save a checkpoint here. Queue an example or open Cassette to try SAVE and LOAD. |
 | Scan P | `$0296` | IN `$DFFE` | `$BE` | A13 selects the P half-row. P pulls D0 low. Look at the ULA matrix. |
 | Decode PRINT | `$0308` | Write `$5C08` | `$F5` | The interrupt routine puts the PRINT token into LAST_K. |
 | Collect the key | `$10B5` | Read `$5C08` | `$F5` | The editor picks up the token after the interrupt. |
@@ -455,6 +520,76 @@ ULA latch gives the next level. Browser playback buffers stay outside
 the checkpoint. For older checkpoints that lack the high time, the
 laboratory assumes the saved level held for the whole partial sample.
 
+## Saving a program
+
+In **Walkthrough**, run to **Copyright screen** on a fresh machine. Open
+**Cassette** beside **Checkpoints**, choose **New blank**, then **Record**.
+The recorder listens to MIC. It ignores the clicks made by typing.
+
+Choose **Queue SAVE "a"** in **Walkthrough**. This types the two lines
+below, including Enter after each, then presses A at the recorder prompt.
+To do it yourself, press P for PRINT and S for SAVE. The quote is
+Symbol Shift + P. The filename is a lower-case a.
+
+```text
+10 PRINT 6*7
+SAVE "a"
+```
+
+Choose **Run to stop**, then **Next stop**. At **Midway through SAVE**
+save a checkpoint while the recorder is still running. Continue to
+**SAVE complete**. Choose **Stop** in Cassette, then **Export TAP**.
+Restore the checkpoint and run to the same final stop. Both recordings
+should be identical.
+
+| SAVE stop | ROM PC | Test | Value | What to look for |
+| --- | --- | --- | --- | --- |
+| Send the header | `$04C2` | DE | `$0011` | IX points to the 17-byte header. The pilot tone comes first. |
+| Midway through SAVE | `$0511` | DE | `$000A` | Pause inside a pulse pair in the header. Checkpoint now, leaving Record on. |
+| Send the program | `$04C2` | DE | `$0015` | The header is on tape. IX now points to the 21 bytes of line 10. |
+| Read the six | `$0502` | Read `$5CD4` | `$06` | This is the binary value of 6 inside the program. The earlier digit was $36. |
+| SAVE complete | `$15D4` | RAM `$5CDF` | `$0D` | The last program byte is Enter. Look for 0 OK, stop the recorder and export both blocks. |
+
+Why 46 bytes? The header needs 17 and the program needs 21. Each gains
+a flag, a checksum and two length bytes. The header block occupies the
+first 21 bytes of the file. The next 25 hold the program block, starting
+with `17 00 FF` and ending in checksum `36`.
+
+## Loading the recording
+
+Choose **Eject**, then **Fresh power-on**. Choose **Load TAP** and open
+the exported file. Run to **Copyright screen**. Choose **Queue LOAD ""**
+and **Run to stop**. The two empty quotes tell the ROM to accept the
+first program it finds. To type it yourself, press J, Symbol Shift + P
+twice and Enter.
+
+At **Listen for the header** choose **Play** in Cassette, then **Next
+stop** in Walkthrough. The border changes as the ROM measures the pulses.
+Save a checkpoint at **Midway through LOAD**. Continue to **LOAD complete**,
+choose **Queue RUN** and **Run to stop**. Try the same steps after restoring
+the checkpoint. Playback resumes on its own when the CPU runs.
+
+| LOAD stop | ROM PC | Test | Value | What to look for |
+| --- | --- | --- | --- | --- |
+| Listen for the header | `$0556` | DE | `$0011` | Choose Play in Cassette. The ROM is waiting for a header. |
+| Midway through LOAD | `$05AE` | Write `$5CE3` | `$61` | The first letter of the filename is in RAM. Save a checkpoint during this pulse. |
+| Listen for the program | `$0556` | DE | `$0015` | The header told the ROM to expect 21 bytes. Look at IX for their destination. |
+| Restore the six | `$05AE` | Write `$5CD4` | `$06` | Compare the six with the byte read by SAVE at the same address. |
+| LOAD complete | `$15D4` | RAM `$5CDF` | `$0D` | Check the report for 0 OK before queuing RUN. A bad checksum can still leave all the program bytes in RAM. |
+
+| RUN stop | ROM PC | Test | Value | What to look for |
+| --- | --- | --- | --- | --- |
+| Run line 10 | `$15D4` | RAM `$4101` | `$3C` | Look for 42 and the report 0 OK, 10:1. The 10 is the line number of the loaded program. |
+
+**Pause** freezes the CPU and recorder together. **Stop** on the recorder
+disconnects playback or ends a recording, discarding any incomplete block.
+**Rewind** returns to the first block. **Fresh power-on** keeps the tape
+mounted and rewinds it. To record again, export any blocks you want to
+keep, eject the tape and start with a new blank. A checkpoint includes
+the tape bytes, position within a pulse and any partly recorded byte.
+
 [interrupt]: https://skoolkit.ca/disassemblies/rom/hex/asm/0038.html
 [service]: https://oldcrap.org/wp-content/uploads/2023/04/sinclair-zx-spectrum-service-manual.pdf
 [hardware]: https://worldofspectrum.org/faq/reference/48kreference.htm
+[tape]: https://sinclair.wiki.zxnet.co.uk/wiki/Spectrum_tape_interface
+[tap]: https://worldofspectrum.org/faq/reference/formats.htm

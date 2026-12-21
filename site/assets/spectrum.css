@@ -75,3 +75,7 @@
   .spectrum-laboratory .lab-hint { margin-block: 4px; }
   .spectrum-laboratory .lab-registers { font-size: 15px; gap: 3px 12px; }
 }
+.spectrum-laboratory [data-workspace-panel=cassette] .basic-controls { margin-block: 8px; }
+.spectrum-laboratory [data-workspace-panel=cassette] button[aria-pressed=true] { color: #ffd18a; border-color: currentColor; opacity: 1; }
+.spectrum-laboratory [data-cassette-record][aria-pressed=true] { background: #732f3a; }
+.spectrum-laboratory [data-cassette-medium] { overflow-wrap: anywhere; }

@@ -3,9 +3,14 @@ import type { SpectrumKey } from "../../src/machines/z80/spectrum/keyboard.js";
 export type SpectrumChord = readonly SpectrumKey[];
 
 // BASIC keywords are entered through the matrix like any other keystroke.
+const print = [["P"], ["6"], ["Symbol Shift", "B"], ["7"], ["Enter"]] as const;
+const quote = ["Symbol Shift", "P"] as const;
 export const spectrumExamples = {
-  PRINT: [["P"], ["6"], ["Symbol Shift", "B"], ["7"], ["Enter"]],
+  PRINT: print,
   BEEP: [["Caps Shift", "Symbol Shift"], ["Symbol Shift", "Z"], ["1"], ["Symbol Shift", "N"], ["0"], ["Enter"]],
+  SAVE: [["1"], ["0"], ...print, ["S"], quote, ["A"], quote, ["Enter"], ["A"]],
+  LOAD: [["J"], quote, quote, ["Enter"]],
+  RUN: [["R"], ["Enter"]],
 } as const satisfies Record<string, readonly SpectrumChord[]>;
 
 // Keycaps in physical order. The ROM interprets a switch according to the current editor mode.

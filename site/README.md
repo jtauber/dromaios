@@ -33,7 +33,9 @@ their individual templates. The index works without JavaScript.
 `/machines/zx-spectrum-48k/laboratory/` runs the [Spectrum board](../src/machines/z80/spectrum-48k.md#using-the-laboratory).
 The [session](interactive/spectrum-session.ts) joins the ULA switches to
 the same [clocked keyboard queue](interactive/keyboard-transport.ts) used by
-the CoCo. Named checkpoints keep the remaining press or release time.
+the CoCo. The [cassette recorder](../src/machines/z80/spectrum/cassette.ts)
+samples MIC and drives EAR on that same clock. Named checkpoints keep
+the remaining press or release time, partial sound sample and tape state.
 The browser verifies the local ROM separately on each load.
 
 The [Z80 catalogue](z80-instruction-catalogue.ts) derives lengths, prefixes
@@ -41,7 +43,7 @@ and control flow from the executable CPU chapter at build time. The
 [disassembler](interactive/z80-disassembly.ts) reads captured instructions or
 a detached image shared with Memory. Run
 `SPECTRUM_ROM=media/spectrum/48.rom npm test` to include the cold boot and
-the checkpoint replay during a multiplication chord.
+checkpoint replays during a multiplication chord, BEEP, SAVE and LOAD.
 
 ## Macintosh 128K laboratory
 

@@ -18,7 +18,7 @@ const hostKey = (key: string) => spectrumScreenKey({ key, ...modifiers })!;
 
 test("the new Spectrum tools join saved layouts without changing the open tabs", () => {
   const active = ["screen", "keyboard", "execution", "registers", "code", "memory", "rom", "states"];
-  const additions = ["walkthrough", "debugger", "ula"];
+  const additions = ["walkthrough", "debugger", "ula", "cassette"];
   const ids = [...active, ...additions];
   const layout = decodeWorkspaceState(encodeWorkspaceState(spectrumLayout), ids);
   assert.deepEqual(groups(layout).flatMap(group => group.panels).sort(), [...ids].sort());
@@ -28,6 +28,10 @@ test("the new Spectrum tools join saved layouts without changing the open tabs",
   const migrated = decodeWorkspaceState(storage.getItem(spectrumWorkspaceKey)!, ids);
   assert.deepEqual(groups(migrated).map(group => group.active).sort(), active.sort());
   assert.deepEqual(migrated, layout);
+  const previous = memoryStorage();
+  previous.setItem("dromaios:workspace:spectrum:2", encodeWorkspaceState(closePanel(closePanel(layout, "cassette"), "ula")));
+  migrateSpectrumLayout(previous, ids);
+  assert.deepEqual(decodeWorkspaceState(previous.getItem(spectrumWorkspaceKey)!, ids), closePanel(layout, "ula"));
 });
 
 test("Spectrum RAM is visible before a ROM is loaded", () => {
@@ -58,7 +62,7 @@ test("all forty keycaps address distinct switches and host punctuation produces 
   }
 });
 
-test("Spectrum input holds and releases switches for three whole frames each and clears safely", () => {
+test("Spectrum input holds for three frames and allows an extra released frame between identical taps", () => {
   const { machine, keyboard } = createSpectrumSession(null);
   const phase = machine.ula.frameClocks() * 3;
   keyboard.send([hostKey("*"), hostKey("*")]);
@@ -66,8 +70,10 @@ test("Spectrum input holds and releases switches for three whole frames each and
   assert.equal(machine.ports.readPort(0x7ffe), 0xad);
   keyboard.afterStep(3); keyboard.beforeStep();
   assert.equal(machine.ports.readPort(0x7ffe), 0xbf);
-  assert.equal(keyboard.snapshot().remainingClocks, phase);
+  assert.equal(keyboard.snapshot().remainingClocks, phase + machine.ula.frameClocks());
   keyboard.afterStep(phase); keyboard.beforeStep();
+  assert.equal(machine.ports.readPort(0x7ffe), 0xbf);
+  keyboard.afterStep(machine.ula.frameClocks()); keyboard.beforeStep();
   assert.equal(machine.ports.readPort(0x7ffe), 0xad);
   keyboard.release();
   assert.equal(keyboard.settled, true);
@@ -86,6 +92,11 @@ test("Sinclair BASIC prints 42 after reloading a browser checkpoint midway throu
     // At frame 101 the copyright screen is up. Queue all five taps in one host turn.
     while (session.machine.clock.ticks < 101 * frame) session.step();
     const copyright = session.snapshot();
+    const legacy = JSON.parse(JSON.stringify(copyright));
+    delete legacy.cassette;
+    delete legacy.machine.ula.playing;
+    delete legacy.machine.ula.signal;
+    assert.deepEqual(createSpectrumSession(image, legacy).snapshot(), copyright);
     await store.save("Copyright", copyright);
     session.keyboard.send(["p", "6", "*", "7", "Enter"].map(hostKey));
     while (session.machine.clock.ticks < 114 * frame) session.step();

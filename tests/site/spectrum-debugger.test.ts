@@ -233,3 +233,94 @@ test("BEEP 1,0 matches the ROM speaker trace and a mid-tone restore reproduces t
     session = createSpectrumSession(image, saved); debug.reset();
     assert.deepEqual(run(end, false).state, whole.state);
   });
+
+test("Sinclair BASIC saves both TAP blocks, reloads after cold boot and replays both transfers from browser storage",
+  { skip: needsRom }, async () => {
+    const image = await firmware(), storage = memoryStorage();
+    // Complete SkoolKit recording from the Spectrum reference audit, including both checksums.
+    const expected = Uint8Array.from(Buffer.from(
+      "130000006120202020202020202015008080150041" +
+      "1700ff000a1100f5360e00000600002a370e00000700000d36", "hex"));
+    let session = createSpectrumSession(image);
+    const debug = createSpectrumDebugger(() => session.machine, catalogue);
+    const enter = (pc: number, value: number) => ({ kind: "de", pc, value, label: "", note: "" } as const);
+    const editor = enter(0x15d4, 6);
+    function run(target: SpectrumTarget) {
+      debug.run(target);
+      while (!debug.beforeStep()) debug.capture(session.step);
+      assert.ok(debug.stop?.kind === "target" || debug.stop?.kind === "event", debug.stop?.kind);
+    }
+    function checkText(row: number, text: string) {
+      const { memory } = session.machine;
+      const start = 0x4000 + (row >> 3) * 2048 + (row & 7) * 32;
+      for (let x = 0; x < text.length; x++) {
+        const glyph = 0x3c00 + 8 * text.charCodeAt(x);
+        for (let y = 0; y < 8; y++) assert.equal(memory.read(start + y * 256 + x), memory.read(glyph + y));
+      }
+    }
+    async function restore(name: string) {
+      session = createSpectrumSession(image, await spectrumCheckpoints(() => storage).restore(name));
+      debug.reset();
+    }
+    function finishSave() {
+      run(enter(0x04c2, 21));
+      assert.equal(session.machine.cpu.snapshot().ix, 0x5ccb);
+      run({ kind: "read", pc: 0x0502, address: 0x5cd4, value: 6, label: "", note: "" });
+      run(editor);
+      checkText(23, "0 OK, 0:1");
+      session.cassette.stop();
+      assert.deepEqual(session.cassette.exportTap(), expected);
+      return session.snapshot();
+    }
+    run(editor);
+    session.cassette.blank(); session.cassette.record();
+    session.keyboard.send(spectrumExamples.SAVE);
+    run(enter(0x04c2, 17));
+    assert.equal(session.machine.cpu.snapshot().ix, 0x5ce7);
+    run(enter(0x0511, 10));
+    const recording = session.snapshot();
+    const partial = recording.cassette!.recording!;
+    assert.deepEqual(partial.block, [...expected.slice(2, 10)]);
+    assert.deepEqual([partial.first, partial.elapsed], [false, 19]);
+    await spectrumCheckpoints(() => storage).save("Recording", recording);
+    const saved = finishSave();
+    await restore("Recording");
+    assert.deepEqual(finishSave(), saved);
+
+    const tape = session.cassette.exportTap();
+    session = createSpectrumSession(image); debug.reset();
+    session.cassette.insert("answer.tap", tape);
+    run(editor);
+    session.keyboard.send(spectrumExamples.LOAD);
+    run(enter(0x0556, 17));
+    const waiting = session.snapshot();
+    session.cassette.play();
+    run({ kind: "write", pc: 0x05ae, address: 0x5ce3, value: 0x61, label: "", note: "" });
+    const playing = session.snapshot();
+    assert.deepEqual([playing.cassette!.pulse, playing.cassette!.elapsed], [8114, 235]);
+    await spectrumCheckpoints(() => storage).save("Playing", playing);
+    function finishLoad() {
+      run(enter(0x0556, 21));
+      run({ kind: "write", pc: 0x05ae, address: 0x5cd4, value: 6, label: "", note: "" });
+      run(editor);
+      assert.deepEqual(session.machine.snapshot().ram.slice(0x1ccb, 0x1ce0), [...expected.slice(24, 45)]);
+      assert.equal(session.cassette.inspect().mode, "stop");
+      checkText(23, "0 OK, 0:1");
+      const loaded = session.snapshot();
+      session.keyboard.send(spectrumExamples.RUN);
+      run({ kind: "ram", pc: 0x15d4, address: 0x4101, value: 0x3c, label: "", note: "" });
+      checkText(0, "42"); checkText(23, "0 OK, 10:1");
+      return { loaded, result: session.snapshot() };
+    }
+    const result = finishLoad();
+    await restore("Playing");
+    assert.deepEqual(finishLoad(), result);
+
+    // Flip the data checksum only. The ROM has already stored all 21 bytes when it reports the error.
+    tape[45] = 0x37;
+    session = createSpectrumSession(image, waiting); debug.reset();
+    session.cassette.insert("bad.tap", tape); session.cassette.play();
+    run(editor);
+    assert.deepEqual(session.machine.snapshot().ram.slice(0x1ccb, 0x1ce0), [...expected.slice(24, 45)]);
+    checkText(23, "R Tape loading error, 0:1");
+  });

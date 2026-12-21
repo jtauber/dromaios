@@ -549,6 +549,11 @@ class PublishingTests(unittest.TestCase):
         for invalid in ("DE | `$82`", "DE `$4100` | `$0082`", "A | `$0082`"):
             with self.assertRaises(ValueError):
                 spectrum_lab_stops(source.replace("DE | `$0082`", invalid), "BEEP")
+        for command, pc, kind in [("SAVE", 0x0502, "read"), ("LOAD", 0x05AE, "write")]:
+            stops = spectrum_lab_stops(source, command)
+            self.assertEqual([(stop["pc"], stop["kind"], stop["value"])
+                              for stop in stops if stop.get("address") == 0x5CD4], [(pc, kind, 6)])
+        self.assertEqual(spectrum_lab_stops(source, "RUN")[0]["address"], 0x4101)
 
     def test_spectrum_guide_preserves_board_and_ula_definitions(self):
         source = SPECTRUM.read_text()

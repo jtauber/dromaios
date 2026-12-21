@@ -12,6 +12,7 @@ import { createPanelUpdates } from "./panel-updates.js";
 import { createRefreshCadence } from "./refresh-cadence.js";
 import { readRomFile, type RomFile } from "./rom-file.js";
 import { romFileStorage } from "./rom-storage.js";
+import { createSpectrumCassetteView } from "./spectrum-cassette-view.js";
 import { createSpectrumDebugger, type SpectrumTarget } from "./spectrum-debugger.js";
 import { createSpectrumPoints, createSpectrumUlaView, createSpectrumWalkthrough } from "./spectrum-inspectors.js";
 import { createSpectrumDisplay, createSpectrumKeyboard, createSpectrumPixelView } from "./spectrum-screen.js";
@@ -89,6 +90,10 @@ function mountSpectrum(root: HTMLElement): void {
   const pixels = createSpectrumPixelView(root, screen, resume, browse, points.writes);
   const ula = createSpectrumUlaView(panel("ula"), debug, resume);
   const walkthrough = createSpectrumWalkthrough(root, debug, resume, browse, () => session, () => refresh());
+  const cassette = createSpectrumCassetteView(panel("cassette"), () => session.cassette, {
+    changed: () => refresh("cassette"),
+    selecting(value) { selecting = value; refresh(); },
+  });
   const registers = createZ80Registers(panel("registers"));
   const checkpoints = createCheckpointView(panel("states"), spectrumCheckpoints(() => localStorage), {
     capture: () => session.snapshot(),
@@ -146,6 +151,7 @@ function mountSpectrum(root: HTMLElement): void {
     button("next-irq").disabled = !runnable;
     if (update("ula")) ula(machine);
     points.refresh();
+    cassette.refresh(busy, running);
     walkthrough.refresh(runnable, running, message);
     speed.refresh(busy);
     sound.refresh({ running, normal: speed.normal, unavailable });
@@ -163,12 +169,20 @@ function mountSpectrum(root: HTMLElement): void {
   }
 
   function replace(next: typeof session) {
-    execution.reset(); recent.length = 0; memory.reset(); keyboard.clear();
+    execution.reset(); recent.length = 0; memory.reset(); keyboard.clear(); cassette.clear();
     intervals.clearStep(); session = next; debug.reset();
     if (!session.machine.clock.ticks) walkthrough.reset();
   }
   function boot(next: RomFile | undefined) {
-    replace(createSpectrumSession(next?.image ?? null));
+    const fresh = createSpectrumSession(next?.image ?? null);
+    const tape = session.cassette;
+    const { name, length } = tape.inspect();
+    if (name) {
+      tape.stop();
+      if (length) fresh.cassette.insert(name, tape.exportTap());
+      else fresh.cassette.blank();
+    }
+    replace(fresh);
     rom = next;
   }
   run.onclick = () => {

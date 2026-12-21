@@ -1,6 +1,7 @@
 import { createZ80Spectrum48k } from "../../src/machines/generated/z80/spectrum-48k.js";
 import type { RomImage } from "../../src/machines/rom-image.js";
 import { checkMachineSnapshot } from "../../src/machines/snapshot.js";
+import { SpectrumCassette, spectrumTapeLimit } from "../../src/machines/z80/spectrum/cassette.js";
 import { setSpectrumKeys, spectrumKeyRows, type SpectrumKey } from "../../src/machines/z80/spectrum/keyboard.js";
 import { stepSpectrum, type Spectrum } from "../../src/machines/z80/spectrum/runtime.js";
 import { createKeyboardTransport, type KeyboardTransportState } from "./keyboard-transport.js";
@@ -14,9 +15,11 @@ export interface SpectrumCheckpoint {
   readonly machine: ReturnType<Spectrum["snapshot"]>;
   readonly keyboard: KeyboardTransportState<SpectrumKey>;
   readonly speakerHigh?: number;
+  readonly cassette?: ReturnType<SpectrumCassette["snapshot"]>;
 }
 
-const maximumCheckpointBytes = 300_000;
+// JSON needs up to four characters per byte, including the unfinished block.
+const maximumCheckpointBytes = 300_000 + 4 * (spectrumTapeLimit + 0xffff);
 
 export function spectrumCheckpoints(storage: () => StateStorage) {
   return namedCheckpoints<SpectrumCheckpoint>(storage, "dromaios:spectrum:checkpoint:1",
@@ -27,24 +30,34 @@ export function spectrumCheckpoints(storage: () => StateStorage) {
     });
 }
 
-/** Restore the board, unfinished keystroke and partial audio sample together. */
+/** Restore the board, tape pulse, unfinished keystroke and partial audio sample together. */
 export function createSpectrumSession(firmware: RomImage | null, saved?: SpectrumCheckpoint) {
   if (saved !== undefined) {
     const fields = ["machine", "keyboard"];
     if (saved?.speakerHigh !== undefined) fields.push("speakerHigh");
+    if (saved?.cassette !== undefined) fields.push("cassette");
     checkMachineSnapshot(saved, fields);
     if (!firmware) throw new Error("Load the Spectrum ROM before restoring a checkpoint.");
   }
-  const machine = createZ80Spectrum48k({ firmware }, saved?.machine);
+  let state = saved?.machine;
+  if (state && saved?.cassette === undefined) {
+    // Older checkpoints predate the external EAR input.
+    state = { ...state, ula: Object.assign({ playing: false, signal: false }, state.ula) };
+  }
+  const machine = createZ80Spectrum48k({ firmware }, state);
   if (!saved) machine.reset();
+  const cassette = new SpectrumCassette(machine, saved?.cassette);
   const speaker = createOneBitSpeaker(machine.clock.hertz!, spectrumSampleRate, machine.clock.ticks,
     machine.ula.speaker(), saved?.speakerHigh);
-  const keyboard = createKeyboardTransport<SpectrumKey>(3 * machine.ula.frameClocks(), {
+  const frame = machine.ula.frameClocks();
+  const keyboard = createKeyboardTransport<SpectrumKey>(3 * frame, {
+    // Let the ROM forget the first quote before the second one in LOAD "".
+    repeatGapClocks: 4 * frame,
     current: machine.ula.snapshot().keys, rows: spectrumKeyRows,
     apply: keys => setSpectrumKeys(machine, ...keys),
   }, saved?.keyboard);
   return {
-    machine, keyboard,
+    machine, keyboard, cassette,
     get ready() { return machine.firmware.loaded; },
     step(onSample?: (sample: number) => void) {
       if (!machine.firmware.loaded) throw new Error("Load the 16 KiB Spectrum ROM first.");
@@ -52,13 +65,15 @@ export function createSpectrumSession(firmware: RomImage | null, saved?: Spectru
       // An OUT takes effect at the end of its instruction in this model.
       const held = machine.ula.speaker();
       const record = stepSpectrum(machine);
+      cassette.advance(record.clocks);
       speaker.advance(record.clocks, held, onSample);
       keyboard.afterStep(record.clocks);
       return record;
     },
     reset() { keyboard.release(); machine.reset(); },
     snapshot(): SpectrumCheckpoint {
-      return { machine: machine.snapshot(), keyboard: keyboard.snapshot(), speakerHigh: speaker.highTime };
+      return { machine: machine.snapshot(), keyboard: keyboard.snapshot(), speakerHigh: speaker.highTime,
+        cassette: cassette.snapshot() };
     },
   };
 }

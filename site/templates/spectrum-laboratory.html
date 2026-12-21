@@ -68,6 +68,11 @@
         <a data-guide-link href="{{ calc_url(spectrum_url) }}#following-print-from-the-keyboard-to-the-screen" target="_blank" rel="noopener">Follow the ROM ↗</a>
       </div>
       <div class="basic-controls">
+        <button type="button" data-queue-save title='Enter 10 PRINT 6*7, SAVE "a" and A at the prompt'>Queue SAVE "a"</button>
+        <button type="button" data-queue-load>Queue LOAD ""</button>
+        <button type="button" data-queue-run>Queue RUN</button>
+      </div>
+      <div class="basic-controls">
         <select data-guide-choice aria-label="Walkthrough stop"></select>
         <button type="button" data-guide-run>Run to stop</button>
         <button type="button" data-guide-next>Next stop →</button>
@@ -148,9 +153,28 @@
           <button type="button" data-watch-write>Watch writes</button></div>
       </div>
     </section>
+    <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="cassette" data-panel-title="Cassette">
+      <p class="basic-readout" data-cassette-medium>No tape mounted</p>
+      <div class="basic-controls">
+        <input type="file" accept=".tap" data-cassette-file hidden>
+        <button type="button" data-cassette-load disabled>Load TAP…</button>
+        <button type="button" data-cassette-blank disabled>New blank</button>
+        <button type="button" data-cassette-export disabled>Export TAP</button>
+        <button type="button" data-cassette-eject disabled>Eject</button>
+      </div>
+      <div class="basic-controls" role="group" aria-label="Cassette transport">
+        {% for command in ["Rewind", "Play", "Record", "Stop"] %}
+        <button type="button" data-cassette-{{ command | lower }} disabled>{{ command }}</button>
+        {% endfor %}
+      </div>
+      <p class="basic-readout" data-cassette-status></p>
+      <p class="basic-message" data-cassette-message role="status"></p>
+      <p class="lab-hint" data-cassette-hint></p>
+      <a href="{{ calc_url(spectrum_url) }}#saving-a-program" target="_blank" rel="noopener">Save and reload a BASIC program ↗</a>
+    </section>
     <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="states" data-panel-title="Checkpoints">
       {% include "checkpoint-controls.html" %}
-      <p class="lab-hint">Pause to save or restore. Checkpoints include the Z80, RAM, ULA, clock, pending keys and partial sound sample. Keep the same ROM loaded.</p>
+      <p class="lab-hint">Pause to save or restore. Checkpoints include the Z80, RAM, ULA, clock, pending keys, partial sound sample and tape, even during SAVE and LOAD. Keep the same ROM loaded.</p>
     </section>
   </div>
 </main>

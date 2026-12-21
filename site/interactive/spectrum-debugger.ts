@@ -31,7 +31,8 @@ function describeChange(before: Pixel, after: Pixel) {
 }
 
 /** Execution stops precede a fetch. Port, data, interrupt and display observations follow the boundary. */
-export function createSpectrumDebugger(current: () => Spectrum, catalogue: Z80Catalogue, budget = 2_000_000) {
+// A standard two-block LOAD spends nearly four million instructions measuring pulses.
+export function createSpectrumDebugger(current: () => Spectrum, catalogue: Z80Catalogue, budget = 5_000_000) {
   const policy = createInstructionDebugger(budget);
   const stores = createRamWriteCapture(() => current().ram);
   let cpu: CpuZ80Snapshot | undefined, target: SpectrumTarget | undefined, pixel: Pixel | undefined;

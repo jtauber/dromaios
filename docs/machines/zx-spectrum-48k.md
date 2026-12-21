@@ -2,15 +2,14 @@
 
 The first milestone is a PAL 48K Spectrum that boots its own ROM, accepts
 the five keystrokes for `PRINT 6*7` and displays **42**. The second is a
-stored program that survives a trip through the cassette sockets. Both
-should work headlessly and in the laboratory.
+stored program that survives a trip through the cassette sockets.
 
 **Native result.** The [executable Spectrum chapter](../../src/machines/z80/spectrum-48k.md)
 now runs Sinclair BASIC headlessly and in the browser on its own clock.
 At the reference stop, all 48 KiB of RAM match [SkoolKit][skoolkit] with
-nominal timing. The earlier audit below
-used a reference interrupt schedule to check the CPU in isolation. The
-cassette round trip has run only in SkoolKit.
+nominal timing. The [cassette round trip](#4-save-export-and-load-through-the-cassette-sockets)
+also reproduces the independent recording byte for byte. The earlier audit
+below used a reference interrupt schedule to check the CPU in isolation.
 
 ## Selected hardware and references
 
@@ -267,18 +266,31 @@ also compares every remaining edge and the entire saved state.
 
 ### 4. Save, export and load through the cassette sockets
 
-Repeat the reference save and compare the entire TAP above. On a fresh
-boot reproduce both the successful load and the corrupt-checksum failure.
-Reject a truncated TAP before playback. For standard-speed playback use
-8,063 header or 3,223 data pilot pulses of 2,168 T-states, sync pulses of
-667 and 735, then two pulses of 855 for zero or 1,710 for one. Let the ROM
-measure the edges and decide whether the data is valid.
+Follow [Saving a program](../../src/machines/z80/spectrum-48k.md#saving-a-program)
+in Chromium, beginning at the copyright stop. The [recorder](../../src/machines/z80/spectrum/cassette.ts)
+measures transitions on MIC. At `$0511`, 28,595,308 T-states after power-on,
+the recorder has eight bytes of the header block. The first pulse of a
+zero has finished and 19 clocks of its partner have elapsed. Save a
+checkpoint, finish recording, stop and export. Reload the page, restore
+and finish again. Both 46-byte downloads matched the [reference TAP](#a-tape-made-by-the-rom).
 
-Borrow the [CoCo transport](../../src/components/devices/specifications/coco-cassette.md)
-controls where useful. Preserve the tape, position within a pulse, signal
-level and partial recording across a checkpoint. Restore halfway through
-both SAVE and LOAD and repeat the comparisons. A TAP preserves blocks.
-Custom timings and analogue recordings require other media formats.
+Eject the tape, power on afresh and mount the download. Follow
+[Loading the recording](../../src/machines/z80/spectrum-48k.md#loading-the-recording).
+Start Play on entry to `$0556`. At the `$05AE` store of `$61` to `$5CE3`,
+the player is 235 clocks into pulse 8,114 of the first block. Save here.
+On the next call to `$0556`, IX is `$5CCB` and DE is 21. Check all 21 bytes
+there against file offsets 24–44. Run line 10 and check the rendered **42**
+and `0 OK, 10:1`. After a page reload and restore, both the LOAD and RUN
+stops reproduced the full saved state, including the clock and display.
+
+Removing the last byte prevented mounting. Changing it to `$37` instead
+let the ROM read the program and report `R Tape loading error, 0:1`.
+The [pulse tests](../../tests/machines/z80/spectrum-cassette.test.ts)
+check both pilots, sync, data and the one-second gap without firmware.
+Run `SPECTRUM_ROM=media/spectrum/48.rom npm test` to include the
+[ROM replay](../../tests/site/spectrum-debugger.test.ts).
+
+### 5. Try an independent cassette
 
 For the first independent software check, try Sinclair’s
 [Horizons starter cassette][horizons]. Pin the image and verify its block

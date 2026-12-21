@@ -250,8 +250,9 @@ The [Sinclair ZX Spectrum 48K laboratory](src/machines/z80/spectrum-48k.md#using
 boots the original ROM and runs `PRINT 6*7` through interrupt-driven keyboard
 scans on its own clock. Its walkthroughs trace [a keypress to the display](src/machines/z80/spectrum-48k.md#following-print-from-the-keyboard-to-the-screen)
 and [a BASIC tone to the speaker](src/machines/z80/spectrum-48k.md#hearing-the-speaker).
-Next, [save a BASIC program to tape](docs/machines/zx-spectrum-48k.md#4-save-export-and-load-through-the-cassette-sockets)
-and load it after a cold boot.
+It can [save a BASIC program to tape](src/machines/z80/spectrum-48k.md#saving-a-program)
+and load it after a cold boot. Next, [try an independent cassette](docs/machines/zx-spectrum-48k.md#5-try-an-independent-cassette)
+and check input and checkpoint recovery during play.
 
 The **Macintosh 128K** has met its [desktop and application milestone](docs/machines/mac-128k.md).
 The ROM boots Finder through the Sony driver. With one or two drives, the

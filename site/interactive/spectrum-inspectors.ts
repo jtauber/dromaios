@@ -83,7 +83,7 @@ export function createSpectrumUlaView(panel: HTMLElement, debug: SpectrumDebugge
     at("frames").textContent = `FRAMES ${frames.toLocaleString()}`;
     at("irq").textContent = interrupt ? `INT ${address(interrupt.pc)} → ${address(interrupt.destination)} · frame ${Math.floor(interrupt.ticks / ula.frameClocks())} +${interrupt.ticks % ula.frameClocks()} · ${interrupt.clocks} T` : "No INT observed";
     at("output").textContent = `OUT ${transfer(debug.output)} · latch ${byte(output)} · ${spectrumColour(ula.border())} · MIC ${+ula.mic()} · SPK ${+ula.speaker()}`;
-    at("input").textContent = `IN ${transfer(input)}` + (input ? ` · D4…D0 ${(input.value & 31).toString(2).padStart(5, "0")}` : "");
+    at("input").textContent = `IN ${transfer(input)} · EAR ${+ula.ear()}` + (input ? ` · D4…D0 ${(input.value & 31).toString(2).padStart(5, "0")}` : "");
     matrix.forEach(({ row, cells }, index) => {
       row.classList.toggle("is-read", !!input && !(input.port & (0x100 << index)));
       cells.forEach((cell, bit) => cell.classList.toggle("is-down", !!(keys[index]! & (1 << bit))));
@@ -95,20 +95,31 @@ export function createSpectrumWalkthrough(root: HTMLElement, debug: SpectrumDebu
   browse: (address: number) => void, current: () => ReturnType<typeof createSpectrumSession>, changed: () => void) {
   const guides: Record<keyof typeof spectrumExamples, SpectrumStop[]> = JSON.parse(root.querySelector("[data-spectrum-stops]")!.textContent!);
   const guide = root.querySelector<HTMLAnchorElement>("[data-guide-link]")!;
-  const printSection = guide.hash;
+  const sections = {
+    PRINT: guide.hash, BEEP: "hearing-the-speaker", SAVE: "saving-a-program", LOAD: "loading-the-recording", RUN: "loading-the-recording",
+  };
   const choice = root.querySelector<HTMLSelectElement>("[data-guide-choice]")!;
   const button = (name: string) => root.querySelector<HTMLButtonElement>(`[data-${name}]`)!;
-  const print = button("queue-print"), beep = button("queue-beep"), go = button("guide-run"), next = button("guide-next");
+  const go = button("guide-run"), next = button("guide-next");
   const condition = root.querySelector<HTMLElement>("[data-guide-condition]")!;
   const status = root.querySelector<HTMLElement>("[data-guide-status]")!;
   const note = root.querySelector<HTMLElement>("[data-guide-note]")!;
-  const stops = [...guides.PRINT, ...guides.BEEP];
-  for (const command of ["PRINT", "BEEP"] as const) {
+  const stops: { stop: SpectrumStop; section: string }[] = [];
+  const queues = (Object.keys(spectrumExamples) as (keyof typeof spectrumExamples)[]).map(command => {
+    const first = stops.length;
+    stops.push(...guides[command].map(stop => ({ stop, section: sections[command] })));
+    const queue = button("queue-" + command.toLowerCase());
+    queue.onclick = () => {
+      current().keyboard.send(spectrumExamples[command]);
+      show(command === "PRINT" ? 1 : first);
+      changed();
+    };
     const group = document.createElement("optgroup"); group.label = command;
     guides[command].forEach(({ label }, i) => group.append(new Option(`${i + 1}. ${label}`)));
     choice.append(group);
-  }
-  const selected = () => stops[choice.selectedIndex]!;
+    return { command, queue };
+  });
+  const selected = () => stops[choice.selectedIndex]!.stop;
   function link(at: number) {
     const element = document.createElement("button");
     element.className = "lab-memory-link"; element.type = "button";
@@ -117,8 +128,8 @@ export function createSpectrumWalkthrough(root: HTMLElement, debug: SpectrumDebu
   }
   function show(index: number) {
     choice.selectedIndex = index;
-    guide.hash = index < guides.PRINT.length ? printSection : "hearing-the-speaker";
-    const stop = selected();
+    const { stop, section } = stops[index]!;
+    guide.hash = section;
     condition.replaceChildren("ROM ", link(stop.pc));
     if (!("address" in stop)) {
       const value = stop.kind === "de" ? address(stop.value) : byte(stop.value);
@@ -129,27 +140,27 @@ export function createSpectrumWalkthrough(root: HTMLElement, debug: SpectrumDebu
     note.textContent = stop.note;
   }
   choice.onchange = () => { show(choice.selectedIndex); changed(); };
-  function queue(command: keyof typeof spectrumExamples) {
-    current().keyboard.send(spectrumExamples[command]);
-    show(command === "PRINT" ? 1 : guides.PRINT.length); changed();
-  }
-  print.onclick = () => queue("PRINT");
-  beep.onclick = () => queue("BEEP");
   go.onclick = () => run(selected());
   next.onclick = () => { show(choice.selectedIndex + 1); run(selected()); };
   show(0);
   function refresh(runnable: boolean, running: boolean, message: string) {
-    const { keyboard, machine } = current();
+    const { keyboard, machine, cassette } = current();
     const reached = debug.target === selected() && (debug.stop?.kind === "target" || debug.stop?.kind === "event");
-    print.disabled = beep.disabled = !runnable || !machine.clock.ticks || !!keyboard.pending;
+    const tape = cassette.inspect();
+    for (const { command, queue } of queues) {
+      queue.disabled = !runnable || !machine.clock.ticks || !!keyboard.pending
+        || command === "SAVE" && tape.mode !== "record"
+        || command === "LOAD" && tape.current === tape.blocks;
+    }
     choice.disabled = running;
     go.disabled = !runnable || reached;
-    next.disabled = !runnable || !reached || !choice.selectedOptions[0]?.nextElementSibling || choice.selectedIndex === 0;
+    const waitingForPlay = selected() === guides.LOAD[0] && tape.mode !== "play";
+    next.disabled = !runnable || !reached || waitingForPlay || !choice.selectedOptions[0]?.nextElementSibling || choice.selectedIndex === 0;
     if (reached) status.textContent = `Reached ${selected().label}. ${debug.stop?.detail ?? ""}`;
     else if (running) status.textContent = debug.target === selected() ? `Running to ${selected().label}…` : "";
     else if (debug.stop && debug.target === selected()) status.textContent = message;
     else if (keyboard.pending) status.textContent = "Input queued. Run to the selected stop.";
-    else status.textContent = machine.clock.ticks ? "Queue the keys from the copyright screen." : "Load the ROM and run to the copyright screen.";
+    else status.textContent = machine.clock.ticks ? "For SAVE, record on a blank tape. For LOAD, mount or rewind a TAP." : "Load the ROM and run to the copyright screen.";
   }
   return { refresh, reset: () => show(0) };
 }

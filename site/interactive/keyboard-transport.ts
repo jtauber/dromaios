@@ -11,10 +11,13 @@ export interface KeyboardTransportState<Key> {
 /** Give each chord and the gap after it a full phase of machine time, even between host draws. */
 export function createKeyboardTransport<Key>(phaseClocks: number, matrix: {
   readonly current: ArrayLike<number>;
+  readonly repeatGapClocks?: number;
   rows(keys: readonly Key[]): ArrayLike<number>;
   apply(keys: readonly Key[]): void;
 }, state?: KeyboardTransportState<Key>) {
   if (!Number.isSafeInteger(phaseClocks) || phaseClocks < 1) throw new RangeError("Invalid keyboard phase length.");
+  const repeatGap = matrix.repeatGapClocks ?? phaseClocks;
+  if (!Number.isSafeInteger(repeatGap) || repeatGap < phaseClocks) throw new RangeError("Invalid keyboard repeat gap.");
   function checkChord(keys: readonly Key[]): void {
     if (!Array.isArray(keys) || keys.length < 1 || keys.length > 2 || new Set(keys).size !== keys.length) {
       throw new Error("A keyboard chord requires one or two distinct keys.");
@@ -26,7 +29,7 @@ export function createKeyboardTransport<Key>(phaseClocks: number, matrix: {
     if (!Array.isArray(state.input) || state.input.length > queueLimit || typeof state.pressed !== "boolean"
       || state.pressed && !state.input.length) throw new Error("Invalid saved keyboard transport.");
     for (const chord of state.input) checkChord(chord);
-    checkUnsigned("Remaining keyboard clocks", state.remainingClocks, phaseClocks);
+    checkUnsigned("Remaining keyboard clocks", state.remainingClocks, state.pressed ? phaseClocks : repeatGap);
   }
   const expected = matrix.rows(state?.pressed ? state.input[0]! : []);
   if (expected.length !== matrix.current.length || Array.from(expected).some((row, i) => row !== matrix.current[i])) {
@@ -45,7 +48,11 @@ export function createKeyboardTransport<Key>(phaseClocks: number, matrix: {
     beforeStep(): void {
       if (remainingClocks !== 0) return;
       if (pressed) {
-        matrix.apply([]); pressed = false; input.shift(); remainingClocks = phaseClocks;
+        const held = input.shift()!, next = input[0];
+        matrix.apply([]); pressed = false;
+        // A second tap can also arrive from the host during this gap.
+        const mayRepeat = !next || next.length === held.length && held.every(key => next.includes(key));
+        remainingClocks = mayRepeat ? repeatGap : phaseClocks;
       } else if (input.length) {
         matrix.apply(input[0]!);
         pressed = true; remainingClocks = phaseClocks;

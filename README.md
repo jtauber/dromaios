@@ -119,8 +119,10 @@ through the clipboard, RAM and the document on disk.
 The [ZX Spectrum 48K laboratory](src/machines/z80/spectrum-48k.md#using-the-laboratory)
 boots the original Sinclair ROM. [Follow `PRINT 6*7`](src/machines/z80/spectrum-48k.md#following-print-from-the-keyboard-to-the-screen)
 from a keyboard switch through the BASIC calculator to one dot of the 4.
-Inspect the ULA, set Z80 breakpoints and watch memory accesses. Named
-checkpoints preserve the machine and pending keys.
+Inspect the ULA, set Z80 breakpoints and watch memory accesses.
+[Save the same calculation on tape](src/machines/z80/spectrum-48k.md#saving-a-program)
+and run it after a cold boot. Named checkpoints can resume midway through
+a keystroke, a tone or a tape transfer.
 
 All eight documented instruction sets now use shared definitions that generate
 execution and explanations. [CPU implementation coverage](docs/cpus/coverage.md)
