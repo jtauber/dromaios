@@ -28,8 +28,9 @@
 .spectrum-sequence { display: flex; gap: 5px; align-items: center; font-size: 11px; color: var(--muted); }
 .spectrum-sequence kbd { border: 1px solid #435674; padding: 2px 6px; border-radius: 4px; color: #d3e6fb; font-family: var(--mono); }
 .spectrum-clock { display: flex; flex-wrap: wrap; gap: 4px 12px; }
-.spectrum-clock .execution-speed { margin: 0; }
-.spectrum-clock .basic-readout { margin: 0; flex-basis: 100%; }
+.spectrum-laboratory .spectrum-clock :is(.execution-speed, .sound-controls) { margin: 0; }
+.spectrum-clock > .basic-readout { margin: 0; flex-basis: 100%; }
+.spectrum-clock .sound-controls .basic-readout { margin: 0; }
 .spectrum-laboratory .lab-machine-controls { container-type: inline-size; }
 @container (max-width: 332px) {
   .spectrum-laboratory .lab-machine-controls .basic-controls button { padding: 4px; }

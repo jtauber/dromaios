@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "execution-controls.html" import run_speed, clock_measurements %}
+{% from "execution-controls.html" import run_speed, clock_measurements, sound_controls %}
 {% block description %}Run Sinclair BASIC on a ZX Spectrum 48K and inspect the Z80, display and memory as you type.{% endblock %}
 {% block body_class %}laboratory-page{% endblock %}
 {% block head %}<script type="module" src="{{ calc_url(spectrum_lab_script) }}"></script>{% endblock %}
@@ -63,9 +63,9 @@
     </section>
     <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="walkthrough" data-panel-title="Walkthrough">
       <div class="basic-controls">
-        <strong>PRINT 6*7</strong>
         <button type="button" data-queue-print>Queue PRINT 6*7</button>
-        <a href="{{ calc_url(spectrum_url) }}#following-print-from-the-keyboard-to-the-screen" target="_blank" rel="noopener">Follow the ROM ↗</a>
+        <button type="button" data-queue-beep>Queue BEEP 1,0</button>
+        <a data-guide-link href="{{ calc_url(spectrum_url) }}#following-print-from-the-keyboard-to-the-screen" target="_blank" rel="noopener">Follow the ROM ↗</a>
       </div>
       <div class="basic-controls">
         <select data-guide-choice aria-label="Walkthrough stop"></select>
@@ -119,7 +119,7 @@
       <p class="basic-readout" data-machine-status></p>
       <p class="basic-message" data-debug-status role="status"></p>
       <p class="basic-message" data-machine-error role="alert"></p>
-      <div class="spectrum-clock">{{ run_speed() }}{{ clock_measurements() }}</div>
+      <div class="spectrum-clock">{{ run_speed() }}{{ sound_controls() }}{{ clock_measurements() }}</div>
     </section>
     <section class="lab-tool lab-panel-body lab-scroll lab-tool-registers" data-workspace-panel="registers" data-panel-title="Registers" data-panel-heading="Zilog Z80" data-panel-live="true">
       <div class="lab-registers"></div><div class="lab-flags"></div>
@@ -150,7 +150,7 @@
     </section>
     <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="states" data-panel-title="Checkpoints">
       {% include "checkpoint-controls.html" %}
-      <p class="lab-hint">Pause to save or restore. Checkpoints include the Z80, RAM, ULA, clock and pending keys. Keep the same ROM loaded.</p>
+      <p class="lab-hint">Pause to save or restore. Checkpoints include the Z80, RAM, ULA, clock, pending keys and partial sound sample. Keep the same ROM loaded.</p>
     </section>
   </div>
 </main>

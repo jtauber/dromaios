@@ -5,6 +5,7 @@ import { hex } from "./hex.js";
 import { decodeInstructionBreakpoints, type InstructionBreakpoint } from "./instruction-debugger.js";
 import { parseMemoryAddress } from "./memory-window.js";
 import { spectrumColour, type SpectrumDebugger, type SpectrumStop, type SpectrumTarget } from "./spectrum-debugger.js";
+import { spectrumExamples } from "./spectrum-input.js";
 import type { createSpectrumSession } from "./spectrum-session.js";
 
 const address = (n: number) => `$${hex(n, 4)}`;
@@ -92,14 +93,21 @@ export function createSpectrumUlaView(panel: HTMLElement, debug: SpectrumDebugge
 
 export function createSpectrumWalkthrough(root: HTMLElement, debug: SpectrumDebugger, run: Run,
   browse: (address: number) => void, current: () => ReturnType<typeof createSpectrumSession>, changed: () => void) {
-  const stops: SpectrumStop[] = JSON.parse(root.querySelector("[data-spectrum-stops]")!.textContent!);
+  const guides: Record<keyof typeof spectrumExamples, SpectrumStop[]> = JSON.parse(root.querySelector("[data-spectrum-stops]")!.textContent!);
+  const guide = root.querySelector<HTMLAnchorElement>("[data-guide-link]")!;
+  const printSection = guide.hash;
   const choice = root.querySelector<HTMLSelectElement>("[data-guide-choice]")!;
   const button = (name: string) => root.querySelector<HTMLButtonElement>(`[data-${name}]`)!;
-  const queue = button("queue-print"), go = button("guide-run"), next = button("guide-next");
+  const print = button("queue-print"), beep = button("queue-beep"), go = button("guide-run"), next = button("guide-next");
   const condition = root.querySelector<HTMLElement>("[data-guide-condition]")!;
   const status = root.querySelector<HTMLElement>("[data-guide-status]")!;
   const note = root.querySelector<HTMLElement>("[data-guide-note]")!;
-  stops.forEach(({ label }, i) => choice.add(new Option(`${i + 1}. ${label}`)));
+  const stops = [...guides.PRINT, ...guides.BEEP];
+  for (const command of ["PRINT", "BEEP"] as const) {
+    const group = document.createElement("optgroup"); group.label = command;
+    guides[command].forEach(({ label }, i) => group.append(new Option(`${i + 1}. ${label}`)));
+    choice.append(group);
+  }
   const selected = () => stops[choice.selectedIndex]!;
   function link(at: number) {
     const element = document.createElement("button");
@@ -109,29 +117,34 @@ export function createSpectrumWalkthrough(root: HTMLElement, debug: SpectrumDebu
   }
   function show(index: number) {
     choice.selectedIndex = index;
+    guide.hash = index < guides.PRINT.length ? printSection : "hearing-the-speaker";
     const stop = selected();
     condition.replaceChildren("ROM ", link(stop.pc));
-    if (stop.kind === "ram") condition.append(" · RAM ", link(stop.address), ` = ${byte(stop.value)} on entry`);
-    else if (stop.kind === "a") condition.append(` · A = ${byte(stop.value)} on entry`);
+    if (!("address" in stop)) {
+      const value = stop.kind === "de" ? address(stop.value) : byte(stop.value);
+      condition.append(` · ${stop.kind.toUpperCase()} = ${value} on entry`);
+    } else if (stop.kind === "ram") condition.append(" · RAM ", link(stop.address), ` = ${byte(stop.value)} on entry`);
     else if (stop.kind === "in") condition.append(` · IN ${address(stop.address)} = ${byte(stop.value)}`);
     else condition.append(` · ${stop.kind} `, link(stop.address), ` = ${byte(stop.value)}`);
     note.textContent = stop.note;
   }
   choice.onchange = () => { show(choice.selectedIndex); changed(); };
-  queue.onclick = () => {
-    current().keyboard.send([["P"], ["6"], ["Symbol Shift", "B"], ["7"], ["Enter"]]);
-    show(1); changed();
-  };
+  function queue(command: keyof typeof spectrumExamples) {
+    current().keyboard.send(spectrumExamples[command]);
+    show(command === "PRINT" ? 1 : guides.PRINT.length); changed();
+  }
+  print.onclick = () => queue("PRINT");
+  beep.onclick = () => queue("BEEP");
   go.onclick = () => run(selected());
   next.onclick = () => { show(choice.selectedIndex + 1); run(selected()); };
   show(0);
   function refresh(runnable: boolean, running: boolean, message: string) {
     const { keyboard, machine } = current();
     const reached = debug.target === selected() && (debug.stop?.kind === "target" || debug.stop?.kind === "event");
-    queue.disabled = !runnable || !machine.clock.ticks || !!keyboard.pending;
+    print.disabled = beep.disabled = !runnable || !machine.clock.ticks || !!keyboard.pending;
     choice.disabled = running;
     go.disabled = !runnable || reached;
-    next.disabled = !runnable || !reached || choice.selectedIndex === stops.length - 1 || choice.selectedIndex === 0;
+    next.disabled = !runnable || !reached || !choice.selectedOptions[0]?.nextElementSibling || choice.selectedIndex === 0;
     if (reached) status.textContent = `Reached ${selected().label}. ${debug.stop?.detail ?? ""}`;
     else if (running) status.textContent = debug.target === selected() ? `Running to ${selected().label}…` : "";
     else if (debug.stop && debug.target === selected()) status.textContent = message;

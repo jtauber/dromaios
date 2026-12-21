@@ -1,6 +1,25 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createSpeakerSamples, createSpeakerPlayback } from "../../site/interactive/speaker-samples.js";
+import { createOneBitSpeaker, createSpeakerSamples, createSpeakerPlayback } from "../../site/interactive/speaker-samples.js";
+
+test("a one-bit speaker retains partial high time across mute, multiple edges and a restored clock", () => {
+  const speaker = createOneBitSpeaker(10, 3, 0, false);
+  speaker.advance(1, false);
+  speaker.advance(1, true);
+  speaker.advance(1, false);
+  assert.equal(speaker.highTime, 3);
+  const restored = createOneBitSpeaker(10, 3, 3, true, speaker.highTime);
+  for (const signal of [speaker, restored]) {
+    const samples: number[] = [];
+    signal.advance(7, true, sample => samples.push(sample));
+    assert.deepEqual(samples, [0.4, 1, 1]);
+    assert.equal(signal.highTime, 0);
+  }
+  assert.throws(() => createOneBitSpeaker(10, 3, 3, true, 10), /high time/);
+  assert.throws(() => createOneBitSpeaker(10, 3, 3, true, -1), /high time/);
+  assert.throws(() => createOneBitSpeaker(10, 0, 0, true), /rates/);
+  assert.throws(() => speaker.advance(-1, false), /clocks/);
+});
 
 test("sample averages preserve sub-sample edges and phase across drains and instruction boundaries", () => {
   const signal = createSpeakerSamples(1000, 100, 0, 0);

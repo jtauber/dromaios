@@ -13,6 +13,8 @@ interface ExecutionOptions<Record> {
   readonly onChange: () => void;
   /** Schedule one callback, returning a function that cancels it. */
   readonly schedule: (callback: () => void, delayMs: number) => () => void;
+  /** Let the next timer run during this batch to keep up with continuous audio. */
+  readonly scheduleAhead?: boolean;
   readonly batchSize?: number;
   /** Optional host-time bound as well as the instruction limit. */
   readonly batchTimeMs?: number;
@@ -21,7 +23,7 @@ interface ExecutionOptions<Record> {
 
 /** Yield between bounded batches; manual Step always executes just one instruction. */
 export function createExecutionController<Record>({ step, canStep, pauseBeforeStep, onChange, schedule,
-  batchSize = 1, batchTimeMs, now = () => performance.now(),
+  batchSize = 1, batchTimeMs, scheduleAhead = false, now = () => performance.now(),
 }: ExecutionOptions<Record>) {
   if (!Number.isSafeInteger(batchSize) || batchSize < 1 || batchSize > 10_000) throw new RangeError("Instruction batch size must be in 1..10000.");
   if (batchTimeMs !== undefined && (!Number.isFinite(batchTimeMs) || batchTimeMs <= 0)) throw new RangeError("The batch time limit must be positive.");
@@ -58,6 +60,7 @@ export function createExecutionController<Record>({ step, canStep, pauseBeforeSt
       // Cancellation also rejects callbacks already queued by the host before STOP.
       if (!running || token !== generation) return;
       cancel = () => {};
+      if (scheduleAhead) queue();
       pacing?.beginBatch();
       const deadline = batchTimeMs === undefined ? undefined : now() + batchTimeMs;
       for (let count = 0; count < batchSize && running && error === undefined && canStep(); count++) {
@@ -67,8 +70,9 @@ export function createExecutionController<Record>({ step, canStep, pauseBeforeSt
         advance();
       }
       if (error !== undefined || !canStep()) running = false;
+      if (!running && scheduleAhead) cancelPending();
       onChange();
-      if (running) queue();
+      if (running && !scheduleAhead) queue();
     }, delayMs);
   }
 

@@ -79,8 +79,9 @@ ports {
 
 An even port selects the same five output bits whatever the high byte.
 The bottom three are blue, red and green in order from bit 0, so 7 gives
-us a white border. Bits 3 and 4 drive MIC and the speaker. We expose the
-levels here. Sound synthesis and cassette signals remain outside this model.
+us a white border. Bits 3 and 4 drive MIC and the speaker. The laboratory
+plays [the speaker](#hearing-the-speaker) from bit 4. The model omits the
+analogue circuit and external cassette signals.
 
 ```device
 device "spectrum-ula"
@@ -366,9 +367,9 @@ on entry so they can tell the blank screen from the result. The second
 row of the digit 2 is `$3C` at `$4101`. The **A** test also stops before
 execution. **IN**, **Read** and **Write** show the completed transfer.
 
-| Stop | ROM PC | Test | Byte | What to look for |
+| PRINT stop | ROM PC | Test | Value | What to look for |
 | --- | --- | --- | --- | --- |
-| Copyright screen | `$15D4` | RAM `$4101` | `$00` | Save a checkpoint here. Queue the five taps before continuing. |
+| Copyright screen | `$15D4` | RAM `$4101` | `$00` | Save a checkpoint here. Queue PRINT or BEEP to try a walkthrough. |
 | Scan P | `$0296` | IN `$DFFE` | `$BE` | A13 selects the P half-row. P pulls D0 low. Look at the ULA matrix. |
 | Decode PRINT | `$0308` | Write `$5C08` | `$F5` | The interrupt routine puts the PRINT token into LAST_K. |
 | Collect the key | `$10B5` | Read `$5C08` | `$F5` | The editor picks up the token after the interrupt. |
@@ -406,6 +407,53 @@ choose **Inspect pixel** while paused. Select (4,1) or use the arrows to move
 one dot at a time. **Run until this pixel changes** catches the bitmap
 store. Arm **Watch writes** for the attribute and continue. All 64 dots
 in the cell share that byte. The store leaves their colours unchanged.
+
+## Hearing the speaker
+
+The ULA can hold the speaker high or low. How does one bit make a note?
+Try `BEEP 1,0` for one second of middle C. In **Execution**, choose
+**Normal** and enable **Sound**. Pause and Unlimited are silent. In
+**Walkthrough**, run to **Copyright screen**, choose **Queue BEEP 1,0**
+and press **Run**. Listen for the short key clicks before the longer tone.
+
+To enter the same command with the pictured keys, tap **Caps Shift** then
+**Symbol Shift**. The two switches close together, putting the editor in
+extended mode. Now tap **Symbol Shift** then **Z** for BEEP. Finish with
+**1**, **Symbol Shift** then **N** for the comma, **0** and **Enter**.
+
+The ROM uses the same routine at `$03B5` for the clicks and the note.
+It disables interrupts so the keyboard scan cannot interrupt the delay
+loop. At `$03DF`, `XOR $10` changes just bit 4. At `$03E1`, `OUT ($FE),A`
+writes the new level to the ULA. With the white border, A alternates
+between `$1F` and `$0F`. Watch the latch in **ULA**. Both values leave the
+border white and MIC high.
+
+For the note, the ROM starts with HL = `$066A` and DE = `$0105`. The loop
+spends 6,686 T-states between changes of level. Two changes make one
+period, so the frequency is 3,500,000 ÷ 13,372, about 261.74 Hz. DE
+counts down through zero for 262 periods. The clicks start with DE = 0
+and use a much shorter delay.
+
+Restore the copyright checkpoint, queue the command and use **Run to stop**
+and **Next stop** to follow the four stops below. Save a checkpoint at
+**Halfway through BEEP**. Run to **Return from BEEP**, restore, then
+choose that same return stop and run to it again.
+
+| BEEP stop | ROM PC | Test | Value | What to look for |
+| --- | --- | --- | --- | --- |
+| Decode BEEP | `$0308` | Write `$5C08` | `$D7` | Extended mode and Symbol Shift + Z give the BEEP token in LAST_K. |
+| Start the tone | `$03B5` | DE | `$0105` | The key clicks have finished. Set Normal speed and turn on Sound before continuing. |
+| Halfway through BEEP | `$03E3` | DE | `$0082` | The speaker has just gone high. Save a checkpoint here and mark the clock. |
+| Return from BEEP | `$1B76` | DE | `$0000` | The speaker is low again. The last part took 1,745,103 T-states. Run to see the BASIC report. |
+
+The laboratory treats the level as held until an instruction completes.
+Each of the 48,000 samples per second measures the fraction of that
+interval spent high. At the halfway stop the current sample has already
+spent part of its time low. The checkpoint keeps its accumulated high
+time. The machine clock gives the position within the sample, and the
+ULA latch gives the next level. Browser playback buffers stay outside
+the checkpoint. For older checkpoints that lack the high time, the
+laboratory assumes the saved level held for the whole partial sample.
 
 [interrupt]: https://skoolkit.ca/disassemblies/rom/hex/asm/0038.html
 [service]: https://oldcrap.org/wp-content/uploads/2023/04/sinclair-zx-spectrum-service-manual.pdf

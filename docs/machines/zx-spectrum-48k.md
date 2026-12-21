@@ -248,10 +248,22 @@ From a second checkpoint with Symbol Shift and B held, the named product
 stop and the seventh write to `$5CE0` both paused at 7,680,041 T-states.
 Run the ROM checks with `SPECTRUM_ROM=media/spectrum/48.rom npm test`.
 
-**Next check.** Try [BEEP](https://worldofspectrum.org/ZXBasicManual/zxmanchap19.html)
-with `BEEP 1,0`. Compare speaker transitions and remaining samples after
-restoring mid-tone. Browser refresh, mute and Run speed must leave guest
-time and output at a chosen stop unchanged.
+**Speaker playback.** From that same copyright checkpoint, queue
+[`BEEP 1,0`](../../src/machines/z80/spectrum-48k.md#hearing-the-speaker).
+Check the [BASIC manual](https://worldofspectrum.org/ZXBasicManual/zxmanchap19.html)
+for the duration and pitch arguments. With nominal timing, SkoolKit and
+Dromaios agreed on all 534 transitions. The first ten were keyboard clicks.
+The first rising edge of the note came at 8,150,836 T-states. Each of the
+next 523 edges followed 6,686 T-states later.
+
+In Chromium, capture the 48 kHz mono samples submitted to Web Audio before
+gain, filtering and host resampling. From the tone entry to the ROM return
+there were 47,959 samples. At **Halfway through BEEP** save a checkpoint.
+After a page reload and restore, all 23,933 remaining samples matched the
+uninterrupted suffix byte for byte, including the first partially filled
+sample. With Sound off or Unlimited selected the same return occurred at
+11,647,671 T-states without scheduling audio. The [replay test](../../tests/site/spectrum-debugger.test.ts)
+also compares every remaining edge and the entire saved state.
 
 ### 4. Save, export and load through the cassette sockets
 

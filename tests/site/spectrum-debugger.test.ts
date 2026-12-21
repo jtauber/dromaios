@@ -8,8 +8,10 @@ import { setSpectrumKeys } from "../../src/machines/z80/spectrum/keyboard.js";
 import { stepSpectrum } from "../../src/machines/z80/spectrum/runtime.js";
 import { readRomFile } from "../../site/interactive/rom-file.js";
 import { createSpectrumDebugger, type SpectrumTarget } from "../../site/interactive/spectrum-debugger.js";
-import { createSpectrumSession } from "../../site/interactive/spectrum-session.js";
+import { spectrumExamples } from "../../site/interactive/spectrum-input.js";
+import { createSpectrumSession, spectrumCheckpoints, spectrumSampleRate } from "../../site/interactive/spectrum-session.js";
 import { z80Catalogue } from "../../site/z80-instruction-catalogue.js";
+import { memoryStorage } from "../helpers/browser-storage.js";
 
 const catalogue = z80Catalogue(compileCpuChapter(readFileSync("src/components/cpus/specifications/z80.md", "utf8")));
 const empty = { firmware: null };
@@ -118,11 +120,17 @@ test("a pixel stop ignores neighbouring bits and invisible ink changes but catch
 });
 
 const romPath = process.env.SPECTRUM_ROM;
+const needsRom = !romPath && "Set SPECTRUM_ROM to the original 16 KiB 48.rom";
+async function firmware() {
+  const bytes = new Uint8Array(readFileSync(romPath!));
+  const { image } = await readRomFile({ name: "48.rom", size: bytes.length, async arrayBuffer() { return bytes.buffer; } },
+    romImages.firmware);
+  return image;
+}
+
 test("one queued PRINT follows the ULA, editor, calculator and glyph, then replays as a pixel stop",
-  { skip: !romPath && "Set SPECTRUM_ROM to the original 16 KiB 48.rom" }, async () => {
-    const bytes = new Uint8Array(readFileSync(romPath!));
-    const { image } = await readRomFile({ name: "48.rom", size: bytes.length, async arrayBuffer() { return bytes.buffer; } },
-      romImages.firmware);
+  { skip: needsRom }, async () => {
+    const image = await firmware();
     let session = createSpectrumSession(image);
     const debug = createSpectrumDebugger(() => session.machine, catalogue);
     function run(target?: SpectrumTarget) {
@@ -137,7 +145,7 @@ test("one queued PRINT follows the ULA, editor, calculator and glyph, then repla
     const editor = { kind: "ram", pc: 0x15d4, address: 0x4101, value: 0, label: "Editor", note: "" } as const;
     assert.equal(run(editor).kind, "target");
     const start = session.snapshot();
-    const queue = () => session.keyboard.send([["P"], ["6"], ["Symbol Shift", "B"], ["7"], ["Enter"]]);
+    const queue = () => session.keyboard.send(spectrumExamples.PRINT);
     queue();
     for (const [kind, pc, address, value] of [
       ["in", 0x0296, 0xdffe, 0xbe], ["write", 0x0308, 0x5c08, 0xf5], ["read", 0x10b5, 0x5c08, 0xf5],
@@ -164,4 +172,64 @@ test("one queued PRINT follows the ULA, editor, calculator and glyph, then repla
     assert.deepEqual(session.snapshot(), drawn);
     assert.deepEqual(inspectSpectrumPixel(session.machine, 4, 1),
       { x: 4, y: 1, bit: 3, bitmap: 0x4100, attribute: 0x5800, byte: 8, colours: 0x38, colour: 0 });
+  });
+
+test("BEEP 1,0 matches the ROM speaker trace and a mid-tone restore reproduces the uninterrupted samples",
+  { skip: needsRom }, async () => {
+    const image = await firmware(), storage = memoryStorage();
+    let session = createSpectrumSession(image);
+    const debug = createSpectrumDebugger(() => session.machine, catalogue);
+    const enter = (pc: number, value: number) => ({ kind: "de", pc, value, label: "", note: "" } as const);
+    const halfway = enter(0x03e3, 0x82), end = enter(0x1b76, 0);
+    function run(target: SpectrumTarget, audible = true) {
+      const { machine } = session;
+      const samples: number[] = [], edges: number[] = [];
+      const emit = audible ? (sample: number) => samples.push(sample) : undefined;
+      const advance = () => session.step(emit);
+      debug.run(target);
+      let level = machine.ula.speaker();
+      while (!debug.beforeStep()) {
+        const record = debug.capture(advance);
+        if (machine.ula.speaker() !== level) {
+          level = !level;
+          assert.equal(record.before.pc, 0x03e1);
+          assert.equal(machine.ula.snapshot().output, level ? 0x1f : 0x0f);
+          edges.push(machine.clock.ticks);
+        }
+      }
+      assert.equal(debug.stop?.kind, "target");
+      return { samples: Float32Array.from(samples), edges, state: session.snapshot() };
+    }
+
+    run(enter(0x15d4, 6), false);
+    session.keyboard.send(spectrumExamples.BEEP);
+    const start = run(enter(0x03b5, 0x105), false);
+    assert.equal(start.edges.length, 10, "five keyboard clicks precede the tone");
+    assert.equal(start.state.machine.clock.ticks, 8_150_636);
+    const whole = run(end);
+    // Independent SkoolKit trace at nominal timing, starting at the first ROM editor visit.
+    assert.deepEqual(whole.edges, Array.from({ length: 524 }, (_, i) => 8_150_836 + i * 6_686));
+    assert.equal(whole.state.machine.clock.ticks, 11_647_671);
+    assert.equal(spectrumSampleRate, 48_000);
+    assert.equal(whole.samples.length, 47_959);
+
+    // A pre-audio checkpoint still restores. At tone entry the speaker has been low for many samples.
+    const { machine, keyboard } = start.state;
+    session = createSpectrumSession(image, { machine, keyboard }); debug.reset();
+    const first = run(halfway);
+    assert.equal(first.state.machine.clock.ticks, 9_902_568);
+    assert.equal(session.machine.ula.speaker(), true);
+    assert.deepEqual(first.samples, whole.samples.subarray(0, first.samples.length));
+    await spectrumCheckpoints(() => storage).save("Mid-tone", first.state);
+    const remaining = run(end);
+    assert.equal(remaining.samples.length, 23_933);
+    assert.equal(remaining.samples[0], Math.fround(1_236_000 / 3_500_000), "first sample straddles the rising edge");
+    assert.deepEqual(remaining.samples, whole.samples.subarray(first.samples.length));
+    assert.deepEqual(remaining.state, whole.state);
+    const saved = await spectrumCheckpoints(() => storage).restore("Mid-tone");
+    assert.throws(() => createSpectrumSession(image, { ...saved, speakerHigh: 2_264_001 }), /high time/);
+    session = createSpectrumSession(image, saved); debug.reset();
+    assert.deepEqual(run(end), remaining);
+    session = createSpectrumSession(image, saved); debug.reset();
+    assert.deepEqual(run(end, false).state, whole.state);
   });

@@ -11,7 +11,7 @@ type Pixel = ReturnType<typeof inspectSpectrumPixel>;
 type Transfer = { pc: number; port: number; value: number };
 type Interrupt = { pc: number; destination: number; ticks: number; clocks: number };
 export type SpectrumStop = { label: string; pc: number; note: string; value: number } & (
-  | { kind: "a" }
+  | { kind: "a" | "de" }
   | { kind: "ram" | "in" | "read" | "write"; address: number }
 );
 export type SpectrumTarget = SpectrumStop | { kind: "irq" } | { kind: "pixel"; x: number; y: number };
@@ -56,9 +56,10 @@ export function createSpectrumDebugger(current: () => Spectrum, catalogue: Z80Ca
     pixel = request?.kind === "pixel" ? inspectSpectrumPixel(current(), request.x, request.y) : undefined;
     armStores();
     if (!request) policy.run(nextLocation());
-    else if (request.kind === "ram" || request.kind === "a") {
+    else if (request.kind === "ram" || request.kind === "a" || request.kind === "de") {
+      const { kind, value } = request;
       policy.runTo(nextLocation(), request.pc, "ROM", {
-        when: () => (request.kind === "a" ? state().a : current().ram.read(request.address - 0x4000)) === request.value,
+        when: kind === "ram" ? () => current().ram.read(request.address - 0x4000) === value : () => state()[kind] === value,
       });
     } else policy.stepUntil(nextLocation(), () => undefined); // Bound searches for events that may never occur.
   }

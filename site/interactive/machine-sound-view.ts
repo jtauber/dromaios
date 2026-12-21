@@ -82,7 +82,7 @@ export function createMachineSound(root: HTMLElement, machine: () => {
   };
 }
 
-/** Keep short gated sounds contiguous even when the debugger runs slower than the guest clock. */
+/** Gated sources flush at the end of a sound. Continuous sources flush at each execution batch. */
 export function createSampledMachineSound(root: HTMLElement, sampleRate: number) {
   const blockSeconds = 0.2, blockSize = Math.floor(sampleRate * blockSeconds);
   const samples: number[] = [];
@@ -96,12 +96,14 @@ export function createSampledMachineSound(root: HTMLElement, sampleRate: number)
       stop,
     };
   });
-  function collect(sample: number, enabled: boolean): void {
-    if (enabled) samples.push(sample);
-    if (samples.length && (!enabled || samples.length === blockSize)) {
-      try { output!.play(Float32Array.from(samples)); } catch (cause) { control.failed(cause); }
-      samples.length = 0;
-    }
+  function flush(): void {
+    if (!samples.length) return;
+    try { output!.play(Float32Array.from(samples)); } catch (cause) { control.failed(cause); }
+    samples.length = 0;
   }
-  return { refresh: control.refresh, get observer() { return control.audible() ? collect : undefined; } };
+  function collect(sample: number, enabled = true): void {
+    if (enabled) samples.push(sample);
+    if (!enabled || samples.length === blockSize) flush();
+  }
+  return { refresh: control.refresh, flush, get observer() { return control.audible() ? collect : undefined; } };
 }

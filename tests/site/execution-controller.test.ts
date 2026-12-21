@@ -23,6 +23,31 @@ function clock() {
   };
 }
 
+test("scheduling ahead overlaps the timer with execution and cancels it on a debugger stop or error", () => {
+  const timer = clock();
+  let pause = false, fail = false, steps = 0;
+  const execution = createExecutionController({
+    schedule: timer.schedule, scheduleAhead: true, onChange() {}, canStep: () => true,
+    pauseBeforeStep: () => pause,
+    step() {
+      assert.equal(timer.pending.length, 1);
+      if (fail) throw new Error("failed");
+      return ++steps;
+    },
+  });
+  execution.run(); timer.tick();
+  assert.equal(steps, 1);
+  pause = true; timer.tick();
+  assert.equal(execution.running, false);
+  assert.equal(timer.pending.length, 0);
+  const cancelled = timer.jobs.at(-1)!;
+  pause = false; execution.run(); cancelled.callback();
+  assert.equal(steps, 1);
+  fail = true; timer.tick();
+  assert.equal(execution.error, "failed");
+  assert.equal(timer.pending.length, 0);
+});
+
 test("STOP before a buffer store preserves A and later input; resume stores once and reads RAM for playback", () => {
   const timer = clock();
   const lesson = createTerminalLesson("buffer");

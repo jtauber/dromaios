@@ -1,3 +1,38 @@
+import { checkUnsigned } from "../../src/components/validation.js";
+
+/** Integrate a one-bit speaker on a fixed sample grid, even while the host is muted.
+ * Each clock contributes sampleRate units and each sample spans hertz units. The
+ * clock determines the phase. Only the high time in the unfinished sample is saved.
+ */
+export function createOneBitSpeaker(hertz: number, sampleRate: number, ticks: number, level: boolean, savedHigh?: number) {
+  if (!Number.isSafeInteger(hertz) || !Number.isSafeInteger(sampleRate) || hertz <= 0 || sampleRate <= 0
+    || !Number.isSafeInteger(hertz * sampleRate)) throw new RangeError("Speaker rates must be positive whole numbers in range.");
+  checkUnsigned("Speaker clock", ticks, Number.MAX_SAFE_INTEGER);
+  const maximumClocks = Math.floor(Number.MAX_SAFE_INTEGER / sampleRate);
+  let phase = (ticks % hertz) * sampleRate % hertz;
+  // A checkpoint predating sound can only tell us the current latch level.
+  let high = savedHigh === undefined ? (level ? phase : 0) : savedHigh;
+  checkUnsigned("Speaker high time", high, phase);
+  return {
+    get highTime() { return high; },
+    advance(clocks: number, held: boolean, emit?: (sample: number) => void) {
+      checkUnsigned("Speaker clocks", clocks, maximumClocks);
+      let duration = clocks * sampleRate;
+      while (duration > 0) {
+        const span = Math.min(duration, hertz - phase);
+        if (held) high += span;
+        duration -= span;
+        phase += span;
+        if (phase === hertz) {
+          const sample = high / hertz;
+          phase = high = 0;
+          emit?.(sample);
+        }
+      }
+    },
+  };
+}
+
 function checkLevel(level: number): void {
   if (!Number.isFinite(level) || level < 0 || level > 1) throw new RangeError("Speaker level must be between zero and one.");
 }

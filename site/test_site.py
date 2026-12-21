@@ -534,7 +534,7 @@ class PublishingTests(unittest.TestCase):
 
     def test_spectrum_stops_distinguish_port_memory_and_register_values(self):
         source = SPECTRUM.read_text()
-        stops = spectrum_lab_stops(source)
+        stops = spectrum_lab_stops(source, "PRINT")
         self.assertEqual([(stop["pc"], stop["kind"], stop.get("address"), stop.get("value"))
                           for stop in stops if stop["kind"] in ("in", "a")],
                          [(0x0296, "in", 0xDFFE, 0xBE), (0x0296, "in", 0x7FFE, 0xAD), (0x09F4, "a", None, 0x34)])
@@ -542,7 +542,13 @@ class PublishingTests(unittest.TestCase):
         for old, new in [("IN `$DFFE`", "IN `$DFFF`"), ("Write `$5800`", "Write `$3800`"),
                          ("Read `$5C08`", "Read"), ("| Scan P |", "| Decode PRINT |"), ("| A | `$34`", "| A | —")]:
             with self.assertRaises(ValueError):
-                spectrum_lab_stops(source.replace(old, new))
+                spectrum_lab_stops(source.replace(old, new), "PRINT")
+        sound = spectrum_lab_stops(source, "BEEP")
+        self.assertEqual([(stop["pc"], stop["value"]) for stop in sound if stop["kind"] == "de"],
+                         [(0x03B5, 0x0105), (0x03E3, 0x0082), (0x1B76, 0)])
+        for invalid in ("DE | `$82`", "DE `$4100` | `$0082`", "A | `$0082`"):
+            with self.assertRaises(ValueError):
+                spectrum_lab_stops(source.replace("DE | `$0082`", invalid), "BEEP")
 
     def test_spectrum_guide_preserves_board_and_ula_definitions(self):
         source = SPECTRUM.read_text()

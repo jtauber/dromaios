@@ -159,12 +159,14 @@ def build(base):
 
     spectrum_lab = machine_guide(SPECTRUM, "Zilog Z80", "Spectrum",
                                  "Explore the Spectrum keyboard and display, then run Sinclair BASIC in the laboratory.")
+    spectrum_source = SPECTRUM.read_text()
     spectrum_instructions = json.loads(subprocess.run(["node", "site/spectrum-instructions.ts"], cwd=ROOT,
                                                       check=True, capture_output=True, text=True).stdout)
     site.render_template("spectrum-laboratory.html", f"{spectrum_lab}index.html",
                          {"spectrum_url": MACHINES[SPECTRUM], "title": "ZX Spectrum 48K laboratory",
                           "spectrum_instructions": spectrum_instructions,
-                          "spectrum_stops": spectrum_lab_stops(SPECTRUM.read_text())})
+                          "spectrum_stops": {name: spectrum_lab_stops(spectrum_source, name)
+                                             for name in ("PRINT", "BEEP")}})
     coco_lab = machine_guide(COCO, "Motorola 6809", "CoCo",
                              "Explore the TRS-80 Color Computer's executable specification and run Color BASIC in its laboratory.")
     coco_instructions = json.loads(subprocess.run(["node", "site/coco-instructions.ts"], cwd=ROOT,

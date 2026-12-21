@@ -6,10 +6,14 @@ import { stepSpectrum, type Spectrum } from "../../src/machines/z80/spectrum/run
 import { createKeyboardTransport, type KeyboardTransportState } from "./keyboard-transport.js";
 import { compressCheckpoint, expandCheckpoint, namedCheckpoints } from "./checkpoint-storage.js";
 import type { StateStorage } from "./named-state-storage.js";
+import { createOneBitSpeaker } from "./speaker-samples.js";
+
+export const spectrumSampleRate = 48_000;
 
 export interface SpectrumCheckpoint {
   readonly machine: ReturnType<Spectrum["snapshot"]>;
   readonly keyboard: KeyboardTransportState<SpectrumKey>;
+  readonly speakerHigh?: number;
 }
 
 const maximumCheckpointBytes = 300_000;
@@ -23,14 +27,18 @@ export function spectrumCheckpoints(storage: () => StateStorage) {
     });
 }
 
-/** Rebuild both the hardware and any unfinished keystroke before replacing the running session. */
+/** Restore the board, unfinished keystroke and partial audio sample together. */
 export function createSpectrumSession(firmware: RomImage | null, saved?: SpectrumCheckpoint) {
   if (saved !== undefined) {
-    checkMachineSnapshot(saved, ["machine", "keyboard"]);
+    const fields = ["machine", "keyboard"];
+    if (saved?.speakerHigh !== undefined) fields.push("speakerHigh");
+    checkMachineSnapshot(saved, fields);
     if (!firmware) throw new Error("Load the Spectrum ROM before restoring a checkpoint.");
   }
   const machine = createZ80Spectrum48k({ firmware }, saved?.machine);
   if (!saved) machine.reset();
+  const speaker = createOneBitSpeaker(machine.clock.hertz!, spectrumSampleRate, machine.clock.ticks,
+    machine.ula.speaker(), saved?.speakerHigh);
   const keyboard = createKeyboardTransport<SpectrumKey>(3 * machine.ula.frameClocks(), {
     current: machine.ula.snapshot().keys, rows: spectrumKeyRows,
     apply: keys => setSpectrumKeys(machine, ...keys),
@@ -38,16 +46,19 @@ export function createSpectrumSession(firmware: RomImage | null, saved?: Spectru
   return {
     machine, keyboard,
     get ready() { return machine.firmware.loaded; },
-    step() {
+    step(onSample?: (sample: number) => void) {
       if (!machine.firmware.loaded) throw new Error("Load the 16 KiB Spectrum ROM first.");
       keyboard.beforeStep();
+      // An OUT takes effect at the end of its instruction in this model.
+      const held = machine.ula.speaker();
       const record = stepSpectrum(machine);
+      speaker.advance(record.clocks, held, onSample);
       keyboard.afterStep(record.clocks);
       return record;
     },
     reset() { keyboard.release(); machine.reset(); },
     snapshot(): SpectrumCheckpoint {
-      return { machine: machine.snapshot(), keyboard: keyboard.snapshot() };
+      return { machine: machine.snapshot(), keyboard: keyboard.snapshot(), speakerHigh: speaker.highTime };
     },
   };
 }

@@ -5,6 +5,7 @@ import { debuggerStatus } from "./debugger-status.js";
 import { createExecutionController } from "./execution-controller.js";
 import { createExecutionIntervalView } from "./execution-interval-view.js";
 import { createExecutionSpeedControls } from "./execution-speed-controls.js";
+import { createSampledMachineSound } from "./machine-sound-view.js";
 import { createMemoryInspector } from "./memory-inspector.js";
 import { captureMemory } from "./memory-window.js";
 import { createPanelUpdates } from "./panel-updates.js";
@@ -14,7 +15,7 @@ import { romFileStorage } from "./rom-storage.js";
 import { createSpectrumDebugger, type SpectrumTarget } from "./spectrum-debugger.js";
 import { createSpectrumPoints, createSpectrumUlaView, createSpectrumWalkthrough } from "./spectrum-inspectors.js";
 import { createSpectrumDisplay, createSpectrumKeyboard, createSpectrumPixelView } from "./spectrum-screen.js";
-import { createSpectrumSession, readSpectrumStorage, spectrumCheckpoints } from "./spectrum-session.js";
+import { createSpectrumSession, readSpectrumStorage, spectrumCheckpoints, spectrumSampleRate } from "./spectrum-session.js";
 import { migrateSpectrumLayout, spectrumLayout, spectrumWorkspaceKey } from "./spectrum-workspace.js";
 import { mountWorkspaceControls } from "./workspace/controls.js";
 import { createWorkspace } from "./workspace/dock.js";
@@ -35,11 +36,13 @@ function mountSpectrum(root: HTMLElement): void {
   let session = createSpectrumSession(null);
   const catalogue = JSON.parse(at("spectrum-instructions").textContent!);
   const debug = createSpectrumDebugger(() => session.machine, catalogue);
+  const sound = createSampledMachineSound(root, spectrumSampleRate);
+  const advance = () => session.step(sound.observer);
   const recent: CpuZ80Instruction[] = [];
   const execution = createExecutionController({
     pauseBeforeStep: debug.beforeStep,
     step() {
-      const record = debug.capture(session.step);
+      const record = debug.capture(advance);
       if (!("source" in record) && record.instruction) {
         recent.push(record.instruction);
         if (recent.length > 3) recent.shift();
@@ -51,12 +54,13 @@ function mountSpectrum(root: HTMLElement): void {
       const id = window.setTimeout(callback, delay);
       return () => window.clearTimeout(id);
     },
-    batchSize: 10_000, batchTimeMs: 8, onChange: () => refresh(),
+    batchSize: 10_000, batchTimeMs: 8, scheduleAhead: true,
+    onChange() { sound.flush(); refresh(); },
   });
   execution.setDelay(1);
   const clock = () => session.machine.clock;
   const speed = createExecutionSpeedControls(root, {
-    clock, unit: "T-states", setPacing: execution.setPacing, changed: () => refresh(),
+    clock, unit: "T-states", setPacing: execution.setPacing, changed: () => refresh("execution"),
   });
   const intervals = createExecutionIntervalView(root, clock, "T-states", clock().hertz);
   const display = createSpectrumDisplay(screen);
@@ -144,6 +148,7 @@ function mountSpectrum(root: HTMLElement): void {
     points.refresh();
     walkthrough.refresh(runnable, running, message);
     speed.refresh(busy);
+    sound.refresh({ running, normal: speed.normal, unavailable });
     intervals.refresh({ running, unavailable, stop: error ? "error" : debug.stop?.kind ?? "step" });
     checkpoints.refresh(!unavailable && !running, !busy && !running);
     const last = error ? undefined : execution.records.at(-1);

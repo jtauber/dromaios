@@ -2,6 +2,12 @@ import type { SpectrumKey } from "../../src/machines/z80/spectrum/keyboard.js";
 
 export type SpectrumChord = readonly SpectrumKey[];
 
+// BASIC keywords are entered through the matrix like any other keystroke.
+export const spectrumExamples = {
+  PRINT: [["P"], ["6"], ["Symbol Shift", "B"], ["7"], ["Enter"]],
+  BEEP: [["Caps Shift", "Symbol Shift"], ["Symbol Shift", "Z"], ["1"], ["Symbol Shift", "N"], ["0"], ["Enter"]],
+} as const satisfies Record<string, readonly SpectrumChord[]>;
+
 // Keycaps in physical order. The ROM interprets a switch according to the current editor mode.
 export const spectrumRows = [
   ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"],

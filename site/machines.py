@@ -30,16 +30,17 @@ def _chapter_table(source, header):
     return rows[2:]
 
 
-def spectrum_lab_stops(source):
-    """The PRINT walkthrough names instruction boundaries and observed byte transfers."""
+def spectrum_lab_stops(source, command):
+    """Each BASIC walkthrough names instruction boundaries and observed byte transfers."""
     stops, labels = [], set()
-    for row in _chapter_table(source, "| Stop | ROM PC | Test | Byte | What to look for |"):
-        match = re.fullmatch(r"\| ([^|]+) \| `\$([0-3][0-9A-F]{3})` \| (RAM|A|IN|Read|Write)"
-                             r"(?: `\$([0-9A-F]{4})`)? \| `\$([0-9A-F]{2})` \| ([^|]+) \|", row)
+    for row in _chapter_table(source, f"| {command} stop | ROM PC | Test | Value | What to look for |"):
+        match = re.fullmatch(r"\| ([^|]+) \| `\$([0-3][0-9A-F]{3})` \| (RAM|A|DE|IN|Read|Write)"
+                             r"(?: `\$([0-9A-F]{4})`)? \| `\$([0-9A-F]+)` \| ([^|]+) \|", row)
         if not match:
             raise ValueError(f"Invalid Spectrum stop: {row}")
         label, pc, test, address, value, note = match.groups()
-        if (label in labels or (test != "A") != bool(address)
+        if (label in labels or (test not in ("A", "DE")) != bool(address)
+                or len(value) != (4 if test == "DE" else 2)
                 or test == "IN" and int(address, 16) % 2
                 or test in ("Write", "RAM") and int(address, 16) < 0x4000):
             raise ValueError(f"Invalid Spectrum stop: {row}")
