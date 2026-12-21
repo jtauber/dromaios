@@ -6,8 +6,9 @@ stored program that survives a trip through the cassette sockets.
 
 **Native result.** The [executable Spectrum chapter](../../src/machines/z80/spectrum-48k.md)
 now runs Sinclair BASIC headlessly and in the browser on its own clock.
-At the reference stop, all 48 KiB of RAM match [SkoolKit][skoolkit] with
-nominal timing. The [cassette round trip](#4-save-export-and-load-through-the-cassette-sockets)
+At the reference stop, all 48 KiB of RAM match [SkoolKit][skoolkit] under
+both nominal timing and [RAM contention](#ram-contention). The
+[cassette round trip](#4-save-export-and-load-through-the-cassette-sockets)
 also reproduces the independent recording byte for byte. In the laboratory,
 [The Hobbit](#5-save-and-restore-the-hobbit) loads from tape and restores
 a saved adventure after a cold boot. [Jet Set Willy](#6-replay-a-jump-in-jet-set-willy)
@@ -212,11 +213,62 @@ Restore the checkpoint at IRQ 20 before pressing P. Replaying all five
 keystrokes reproduced the entire machine snapshot at IRQ 65. Leaving every
 switch open through IRQ 65 kept the copyright screen unchanged.
 
-Contention in `$4000–$7FFF` and I/O remains a separate check, starting with
-the six-clock delay at frame position 14,335. Floating bus reads and
-mid-line border effects need separate evidence.
+#### RAM contention
+
+The [ULA timing rules](../../src/machines/z80/spectrum-48k.md#when-the-ula-needs-ram-first)
+select the 48K machine whose first delay falls at frame T-state 14,335.
+The [board](../../src/machines/z80/spectrum/contention.ts) places the
+Z80's recorded transfers and internal address holds in time. Each wait
+changes the start of the next cycle. An internal hold does not add a
+memory access to the debugger.
+
+To isolate memory, run SkoolKit 10.0's `CMIOSimulator` with
+`sim.io_contention = lambda port: ((0, 4),)`. This leaves all four port
+clocks in place with no wait, including in block instructions. Keep
+SkoolKit's memory contention and interrupt timing intact.
+
+The [cycle tests](../../tests/machines/z80/spectrum-contention.test.ts)
+check the delay for a lower-bank fetch at all 69,888 frame positions and
+individual delays within instructions. A separate comparison exercised
+all 790 supported forms at the eight starting positions from 14,335 to
+14,342 with four sets of registers and addresses. All 25,280 steps
+matched, including 27,816 waits. The cases put the program counter in
+shared RAM, at its last byte, and in the upper bank, with both taken
+and untaken paths.
+
+Cold-boot both machines with the same five key chords as above. Use
+`stepSpectrum(machine, true)` to enable RAM contention. Dromaios schedules
+INT from its own clock. Each column below is an observation at entry to
+`$0038`.
+
+| Accepted IRQ | Instructions | T-states since reset | Observation |
+| ---: | ---: | ---: | --- |
+| 1 | 640,776 | 5,800,724 | First interrupt accepted |
+| 20 | 762,613 | 7,128,603 | Copyright line |
+| 26 | 804,152 | 7,547,920 | PRINT and the L cursor |
+| 65 | 1,072,733 | 10,273,560 | 42 and `0 OK, 0:1` |
+
+Across 41,249 delayed steps the ULA imposed **70,387 waits** totalling
+269,171 T-states. Each wait matched by step, address, frame position
+and length. The [ROM test](../../tests/machines/z80/spectrum-48k.test.ts)
+checks the SHA-256 of that sequence. For each nonzero delay append the
+zero-based step number (four bytes), address (two), frame T-state before
+the delay (two) and delay (one), all little-endian. Count HALT refresh
+periods as steps and omit interrupt entries.
+
+All instruction addresses and costs, 9,765 HALT refresh periods, 65
+interrupt entries, 513 reads and 11 writes on the ports agreed. At IRQ
+65, R was `$04` and the full 48 KiB of RAM matched. I/O contention,
+floating bus reads and mid-line border effects remain outside this check.
 
 ### 3. Use the laboratory
+
+For the [RAM wait experiment](../../src/machines/z80/spectrum-48k.md#catching-the-first-ram-wait),
+enable **RAM contention** in **ULA** before starting. The first **Next wait**
+stops after the write to `$7E4A` at 1,062,672 T-states. Save a checkpoint.
+The second stops after `DEC (HL)` at 1,573,025. Reloading the page and
+restoring the checkpoint must reproduce both waits in that instruction
+and the final clock. The remaining examples use nominal timing.
 
 Open the [laboratory](../../src/machines/z80/spectrum-48k.md#using-the-laboratory)
 and verify the original ROM. In Chromium, Normal execution reached the

@@ -15,6 +15,7 @@ export interface SpectrumCheckpoint {
   readonly machine: ReturnType<Spectrum["snapshot"]>;
   readonly keyboard: KeyboardTransportState<SpectrumKey>;
   readonly speakerHigh?: number;
+  readonly ramContention?: boolean;
   readonly cassette?: ReturnType<SpectrumCassette["snapshot"]>;
 }
 
@@ -36,6 +37,10 @@ export function createSpectrumSession(firmware: RomImage | null, saved?: Spectru
     const fields = ["machine", "keyboard"];
     if (saved?.speakerHigh !== undefined) fields.push("speakerHigh");
     if (saved?.cassette !== undefined) fields.push("cassette");
+    if (saved?.ramContention !== undefined) {
+      if (typeof saved.ramContention !== "boolean") throw new TypeError("Invalid Spectrum RAM contention setting.");
+      fields.push("ramContention");
+    }
     checkMachineSnapshot(saved, fields);
     if (!firmware) throw new Error("Load the Spectrum ROM before restoring a checkpoint.");
   }
@@ -61,6 +66,8 @@ export function createSpectrumSession(firmware: RomImage | null, saved?: Spectru
   const speaker = createOneBitSpeaker(machine.clock.hertz!, spectrumSampleRate, machine.clock.ticks,
     machine.ula.speaker(), saved?.speakerHigh);
   const frame = machine.ula.frameClocks();
+  // Earlier checkpoints and the original tape walkthroughs use nominal timing.
+  let ramContention = saved?.ramContention ?? false;
   // Host key codes and pointer IDs are independent, even when two chords share a switch.
   const sources = new Map<string | number, readonly SpectrumKey[]>();
   let live: SpectrumKey[] = [];
@@ -90,12 +97,14 @@ export function createSpectrumSession(firmware: RomImage | null, saved?: Spectru
   return {
     machine, keyboard, holds, cassette,
     get ready() { return machine.firmware.loaded; },
+    get ramContention() { return ramContention; },
+    set ramContention(enabled: boolean) { ramContention = enabled; },
     step(onSample?: (sample: number) => void) {
       if (!machine.firmware.loaded) throw new Error("Load the 16 KiB Spectrum ROM first.");
       keyboard.beforeStep();
       // An OUT takes effect at the end of its instruction in this model.
       const held = machine.ula.speaker();
-      const record = stepSpectrum(machine);
+      const record = stepSpectrum(machine, ramContention);
       cassette.advance(record.clocks);
       speaker.advance(record.clocks, held, onSample);
       keyboard.afterStep(record.clocks);
@@ -107,7 +116,7 @@ export function createSpectrumSession(firmware: RomImage | null, saved?: Spectru
       const state = machine.snapshot();
       const ula = live.length ? { ...state.ula, keys: spectrumKeyRows(keyboard.held) } : state.ula;
       return { machine: { ...state, ula }, keyboard: keyboard.snapshot(), speakerHigh: speaker.highTime,
-        cassette: cassette.snapshot() };
+        cassette: cassette.snapshot(), ramContention };
     },
   };
 }

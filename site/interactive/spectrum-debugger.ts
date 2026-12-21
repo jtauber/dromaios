@@ -1,4 +1,5 @@
 import type { CpuZ80Snapshot } from "../../src/components/cpus/generated/z80-cpu.js";
+import type { SpectrumWait } from "../../src/machines/z80/spectrum/contention.js";
 import { inspectSpectrumPixel } from "../../src/machines/z80/spectrum/display.js";
 import type { Spectrum, stepSpectrum } from "../../src/machines/z80/spectrum/runtime.js";
 import { hex } from "./hex.js";
@@ -14,7 +15,7 @@ export type SpectrumStop = { label: string; pc: number; note: string; value: num
   | { kind: "a" | "de" }
   | { kind: "ram" | "in" | "read" | "write"; address: number }
 );
-export type SpectrumTarget = SpectrumStop | { kind: "irq" } | { kind: "pixel"; x: number; y: number };
+export type SpectrumTarget = SpectrumStop | { kind: "irq" | "contention" } | { kind: "pixel"; x: number; y: number };
 
 const address = (n: number) => `$${hex(n, 4)}`;
 const byte = (n: number) => `$${hex(n, 2)}`;
@@ -37,6 +38,7 @@ export function createSpectrumDebugger(current: () => Spectrum, catalogue: Z80Ca
   const stores = createRamWriteCapture(() => current().ram);
   let cpu: CpuZ80Snapshot | undefined, target: SpectrumTarget | undefined, pixel: Pixel | undefined;
   let input: Transfer | undefined, output: Transfer | undefined, interrupt: Interrupt | undefined;
+  let contention: { pc: number; clocks: number; waits: readonly SpectrumWait[] } | undefined;
   let reads = new Set<number>(), writes = new Set<number>();
   const state = () => cpu ??= current().cpu.snapshot();
 
@@ -78,6 +80,13 @@ export function createSpectrumDebugger(current: () => Spectrum, catalogue: Z80Ca
     if ("source" in record) {
       interrupt = { pc, destination: cpu.pc, ticks: current().clock.ticks - record.clocks, clocks: record.clocks };
       if (target?.kind === "irq") policy.event(location(cpu.pc), `${caller()} · ${record.clocks} T-states`);
+    }
+    if ("waits" in record) {
+      contention = { pc, clocks: record.clocks, waits: record.waits };
+      if (target?.kind === "contention") {
+        const { clocks, nominalClocks } = record;
+        policy.event(location(cpu.pc), `${caller()} · ${nominalClocks} + ${clocks - nominalClocks} = ${clocks} T-states`);
+      }
     }
 
     // Ordinary Z80 instructions fetch their complete encoding before transferring data.
@@ -122,6 +131,7 @@ export function createSpectrumDebugger(current: () => Spectrum, catalogue: Z80Ca
   }
   return {
     get input() { return input; }, get output() { return output; }, get interrupt() { return interrupt; },
+    get contention() { return contention; },
     get stop() { return policy.stop; },
     get target() { return target; },
     setBreakpoints(points: readonly InstructionBreakpoint[]) {
@@ -132,7 +142,7 @@ export function createSpectrumDebugger(current: () => Spectrum, catalogue: Z80Ca
     run, capture,
     beforeStep: () => policy.beforeStep(nextLocation),
     reset() {
-      policy.reset(); cpu = target = pixel = input = output = interrupt = undefined;
+      policy.reset(); cpu = target = pixel = input = output = interrupt = contention = undefined;
       armStores(); stores.reconnect();
     },
   };

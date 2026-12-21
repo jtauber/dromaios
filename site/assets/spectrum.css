@@ -42,6 +42,9 @@
 .spectrum-laboratory .lab-registers { grid-template-columns: repeat(3, 1fr); font-size: 16px; gap: 4px 12px; }
 .spectrum-laboratory .lab-flags { grid-template-columns: repeat(8, minmax(0, 1fr)); margin-top: 9px; max-width: 270px; }
 .spectrum-laboratory .lab-flags .lab-cpu-flag { font-size: 13px; height: 24px; }
+.spectrum-laboratory .spectrum-contention { display: inline-flex; align-items: center; gap: 5px; }
+.spectrum-laboratory .spectrum-contention input { width: auto; margin: 0; accent-color: var(--accent); }
+.spectrum-laboratory [data-ula-waits] { white-space: pre-line; color: #ffcf66; }
 .spectrum-laboratory .lab-state-form { margin-bottom: 6px; }
 .spectrum-laboratory [data-checkpoint-choice] { width: 100%; margin-bottom: 6px; }
 .spectrum-laboratory [data-workspace-panel="states"] h2 { display: none; }

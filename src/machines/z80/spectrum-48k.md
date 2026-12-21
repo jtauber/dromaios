@@ -288,6 +288,54 @@ switches in order from D0 to D4.
 | `$BFFE` | Enter | L | K | J | H |
 | `$7FFE` | Space | Symbol Shift | M | N | B |
 
+## When the ULA needs RAM first
+
+The Z80 and the ULA share the **whole** lower bank of RAM. A program
+writing to `$7000` competes with the display just as a program writing
+to `$4000` does. The ULA has to deliver the next dots on time. If the
+Z80 asks for this bank while the ULA needs it, the ULA holds up the
+processor clock.
+
+Count from zero at the start of the frame. The first request comes
+one T-state before line 64, at `64 × 224 − 1 = 14,335`. Take that as
+the origin for the following 192 display rows. On each row, the first
+128 T-states contain sixteen groups of eight. For the other 96 T-states
+the processor has the bank to itself.
+
+| Frame T-state | 14,335 | 14,336 | 14,337 | 14,338 | 14,339 | 14,340 | 14,341 | 14,342 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Extra T-states | 6 | 5 | 4 | 3 | 2 | 1 | 0 | 0 |
+
+```device
+source contentionStart "One clock before the first display line" : 32 {
+  line = source lineClocks()
+  return subtract(multiply(u16(64), line), u32(1))
+}
+
+source memoryDelay "Wait for the ULA to release the lower RAM bank" (address: 16, row: 16, column: 16): 8 {
+  shared: flag = equal(and(address, u16($C000)), u16($4000))
+  active: flag = and(lessThan(row, u16(192), unsigned), lessThan(column, u16(128), unsigned))
+  slot = truncate(and(column, u16(7)), 8)
+  busy: flag = and(shared, and(active, lessThan(slot, u8(6), unsigned)))
+  return select(busy, subtract(u8(6), slot), u8(0))
+}
+```
+
+Look at the address lines at the **start of each cycle**. For example,
+let `LD A,(HL)` start at `$6000` with HL pointing to `$4000` at T-state
+14,335. The opcode fetch waits six clocks, then takes four. The data
+read therefore starts at 14,345, in slot 2 of the next group. It waits
+four more clocks, then takes three. The instruction takes **17 T-states**
+instead of seven.
+
+The address lines also matter during [internal cycles][contention].
+For example, `INC (HL)` holds HL on the bus for one clock between its
+read and write. The ULA can delay that clock too. The machine follows
+the Z80's recorded transfers and accounts for these holds without
+reading memory again. Port transfers still take their nominal four
+clocks. The ULA issues interrupts during the top border, outside the
+contention window.
+
 ## Finding a row of dots
 
 The picture has 192 scan lines of 256 dots each. The ULA reads 32 bytes
@@ -365,6 +413,8 @@ interface SpectrumUla {
   view frameClocks
   view interruptActive
   view interruptByte
+  view contentionStart
+  view memoryDelay
   view bitmapRow
   view attributeRow
   view colour
@@ -392,9 +442,9 @@ line at the bottom reads `0 OK, 0:1`. Look at dot (4,1) of the 4.
 Bit 3 of the byte at `$4100` is set and the attribute at `$5800` is
 `$38`, giving black ink on white paper.
 
-This is nominal Z80 timing. RAM contention and I/O delays, floating
-bus reads, keyboard ghosting and mid-line video changes remain outside
-the model. The display reads the current RAM and reports the border
+The model offers nominal Z80 timing and timing with RAM contention.
+I/O contention, floating bus reads, keyboard ghosting and mid-line video
+changes remain outside the model. The display reads the current RAM and reports the border
 colour separately.
 
 ## Using the laboratory
@@ -444,6 +494,30 @@ it executes. **Watch reads** in Memory catches data reads, including reads
 from ROM. It ignores instruction fetches. **Watch writes** catches RAM
 stores even when the value stays the same. Both pause after the instruction.
 Manage all three lists in **Debugger**. They survive a checkpoint restore.
+
+### Catching the first RAM wait
+
+The laboratory starts with nominal timing, as do the tape examples
+below. To try [shared RAM timing](#when-the-ula-needs-ram-first), choose
+**Fresh power-on**, open the **ULA** panel and enable **RAM contention**.
+You can change this setting while paused. It survives a fresh power-on,
+and restoring a checkpoint restores the timing used to save it.
+Earlier checkpoints use nominal timing.
+
+1. Choose **Next wait**. The ROM has been testing memory downwards.
+   At `$11DC`, `LD (HL),$02` writes to `$7E4A`. The write starts at
+   T-state 14,345 of its frame. Four clocks of waiting bring the
+   instruction from 10 to 14 T-states.
+2. Save **First wait**. Choose **Next wait** again. At `$11E9`,
+   `DEC (HL)` reads `$4000`, holds that address for one internal clock
+   and writes the result. The panel lists two delays of five T-states
+   each, at 35,472 and 35,480. The write gets through without waiting.
+3. Restore **First wait** and repeat. The same instruction should take
+   21 T-states again, including both waits.
+
+The stop comes after the instruction. Each entry gives the frame
+position just before a delay, the address on the bus and the number of
+extra clocks. A **hold** transfers no data and triggers no memory watch.
 
 ## Following PRINT from the keyboard to the screen
 
@@ -739,6 +813,7 @@ Bit 3 of the result had travelled all the way from D into RAM.
 
 [interrupt]: https://skoolkit.ca/disassemblies/rom/hex/asm/0038.html
 [service]: https://oldcrap.org/wp-content/uploads/2023/04/sinclair-zx-spectrum-service-manual.pdf
+[contention]: https://sinclair.wiki.zxnet.co.uk/wiki/Contended_memory
 [hardware]: https://worldofspectrum.org/faq/reference/48kreference.htm
 [tape]: https://sinclair.wiki.zxnet.co.uk/wiki/Spectrum_tape_interface
 [tap]: https://worldofspectrum.org/faq/reference/formats.htm

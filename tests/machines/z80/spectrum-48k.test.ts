@@ -202,15 +202,33 @@ const chords: Readonly<Record<number, readonly SpectrumKey[]>> = {
   41: ["7"], 44: [], 48: ["Enter"], 51: [],
 };
 
-test("the clocked Sinclair ROM scans PRINT 6*7 and displays 42 on its own interrupt schedule", original, async () => {
+// SkoolKit 10.0 Simulator and CMIOSimulator with RAM waits only.
+// The counts are observations. Neither run schedules interrupts from this table.
+const nominal = {
+  first: [641_030, 5_730_833], boot: [771_607, 7_058_703], print: [814_644, 7_478_030],
+  result: [1_092_562, 11_522, 10_203_667, 0x12],
+  ram: "9b08d5d7dd007ddf4fc1901598014c107c1269ca6263f73d4b92e25f3cc7ca52",
+};
+const contended = {
+  first: [640_776, 5_800_724], boot: [762_613, 7_128_603], print: [804_152, 7_547_920],
+  result: [1_072_733, 9_765, 10_273_560, 0x04],
+  ram: "4f08192041c70d3fd79cfecd8b48daec50efbe9742d4db2441599a3cfe6cd28e",
+};
+
+test("the clocked Sinclair ROM scans PRINT 6*7 and displays 42 on its own interrupt schedule", original, () => printProduct(false));
+test("PRINT 6*7 matches every SkoolKit memory wait through IRQ 65", original, () => printProduct(true));
+
+async function printProduct(ramContention: boolean) {
+  const expected = ramContention ? contended : nominal;
+  const trace = createHash("sha256");
   const bytes = readFileSync(romPath!);
   const firmware = await verify(bytes);
   const machine = createZ80Spectrum48k({ firmware });
   machine.reset();
-  let interrupts = 0, instructions = 0, waits = 0, reads = 0, writes = 0;
+  let interrupts = 0, instructions = 0, idle = 0, reads = 0, writes = 0;
   const firstScan: number[] = [], pressed: number[][] = [];
   while (interrupts < 65 && machine.clock.ticks < 10_300_000) {
-    const record = stepSpectrum(machine);
+    const record = stepSpectrum(machine, ramContention);
     if ("source" in record) {
       interrupts++;
       assert.equal(record.outcome, "accepted");
@@ -220,21 +238,29 @@ test("the clocked Sinclair ROM scans PRINT 6*7 and displays 42 on its own interr
       assert.equal(machine.memory.read(0x5c78), interrupts - 1);
       const keys = chords[interrupts];
       if (keys) setSpectrumKeys(machine, ...keys);
-      // SkoolKit 10.0 Simulator, nominal clocks. The counts are observations, never scheduling inputs.
-      if (interrupts === 1) assert.deepEqual([instructions, machine.clock.ticks], [641_030, 5_730_833]);
+      if (interrupts === 1) assert.deepEqual([instructions, machine.clock.ticks], expected.first);
       if (interrupts === 20) {
-        assert.deepEqual([instructions, machine.clock.ticks], [771_607, 7_058_703]);
+        assert.deepEqual([instructions, machine.clock.ticks], expected.boot);
         checkLine(renderSpectrumScreen(machine), bytes, 23, "\x7f 1982 Sinclair Research Ltd");
       }
       if (interrupts === 26) {
-        assert.deepEqual([instructions, machine.clock.ticks], [814_644, 7_478_030]);
+        assert.deepEqual([instructions, machine.clock.ticks], expected.print);
         assert.equal(sha256(Uint8Array.from(machine.snapshot().ram.slice(0, 6912))),
           "dda3c7cedd7348e8ae9b9087d2c5fc99768c8913a0175da1e8fdedb812e02701");
       }
       continue;
     }
+    if ("waits" in record) for (const wait of record.waits) {
+      // Zero-based step number (including HALT periods), address, frame phase and delay.
+      const event = Buffer.alloc(9);
+      event.writeUInt32LE(instructions + idle);
+      event.writeUInt16LE(wait.address, 4);
+      event.writeUInt16LE(wait.phase, 6);
+      event[8] = wait.delay;
+      trace.update(event);
+    }
     if (record.instruction) instructions++;
-    else waits++;
+    else idle++;
     for (const access of record.accesses) {
       if (access.kind === "output") writes++;
       if (access.kind !== "input") continue;
@@ -248,11 +274,11 @@ test("the clocked Sinclair ROM scans PRINT 6*7 and displays 42 on its own interr
   assert.deepEqual(pressed, [
     [20, 0xdffe, 0xbe], [27, 0xeffe, 0xaf], [34, 0x7ffe, 0xad], [41, 0xeffe, 0xb7], [48, 0xbffe, 0xbe],
   ].flatMap(([start, port, value]) => [0, 1, 2].map(n => [start! + n, port, value])));
-  assert.deepEqual([interrupts, instructions, waits, reads, writes], [65, 1_092_562, 11_522, 513, 11]);
-  assert.equal(machine.clock.ticks, 10_203_667);
-  assert.equal(machine.cpu.snapshot().r, 0x12);
+  assert.deepEqual([interrupts, reads, writes], [65, 513, 11]);
+  assert.deepEqual([instructions, idle, machine.clock.ticks, machine.cpu.snapshot().r], expected.result);
+  if (ramContention) assert.equal(trace.digest("hex"), "e9fb9b6482e1717aad5f5adb63107c280e30e5651237588b60358834b4c83a6e");
   const ram = Uint8Array.from(machine.snapshot().ram);
-  assert.equal(sha256(ram), "9b08d5d7dd007ddf4fc1901598014c107c1269ca6263f73d4b92e25f3cc7ca52");
+  assert.equal(sha256(ram), expected.ram);
   assert.equal(sha256(ram.subarray(0, 6912)), "00d98b1173d10f2b5ff4d09b2b5f5677e87d376159a4cce5536370474520a111");
   const pixels = renderSpectrumScreen(machine);
   checkLine(pixels, bytes, 0, "42");
@@ -260,4 +286,4 @@ test("the clocked Sinclair ROM scans PRINT 6*7 and displays 42 on its own interr
   assert.equal(machine.memory.read(0x4100), 0x08);
   assert.equal(machine.memory.read(0x5800), 0x38);
   assert.equal(pixels[256 + 4], 0);
-});
+}

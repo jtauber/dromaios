@@ -128,6 +128,43 @@ async function firmware() {
   return image;
 }
 
+test("Next wait follows the ROM RAM test and restores the timing choice and phase", { skip: needsRom }, async () => {
+  const image = await firmware();
+  let session = createSpectrumSession(image);
+  const debug = createSpectrumDebugger(() => session.machine, catalogue);
+  const storage = memoryStorage(), store = spectrumCheckpoints(() => storage);
+  function nextWait() {
+    debug.run({ kind: "contention" });
+    while (!debug.beforeStep()) debug.capture(session.step);
+    assert.equal(debug.stop?.kind, "event");
+    return debug.contention;
+  }
+  session.ramContention = true;
+  assert.deepEqual(nextWait(), { pc: 0x11dc, clocks: 14, waits: [
+    { kind: "write", address: 0x7e4a, phase: 14_345, delay: 4 },
+  ] });
+  assert.match(debug.stop!.detail!, /11DC.*10 \+ 4 = 14/);
+  await store.save("First wait", session.snapshot());
+  const second = nextWait();
+  assert.deepEqual(second, { pc: 0x11e9, clocks: 21, waits: [
+    { kind: "read", address: 0x4000, phase: 35_472, delay: 5 },
+    { kind: "hold", address: 0x4000, phase: 35_480, delay: 5 },
+  ] });
+  const after = session.snapshot();
+  const saved = await store.restore("First wait");
+  session = createSpectrumSession(image, saved);
+  debug.reset();
+  assert.equal(debug.contention, undefined);
+  assert.equal(session.ramContention, true);
+  assert.deepEqual(nextWait(), second);
+  assert.deepEqual(session.snapshot(), after);
+  const legacy = JSON.parse(JSON.stringify(saved));
+  delete legacy.ramContention;
+  assert.equal(createSpectrumSession(image, legacy).ramContention, false);
+  legacy.ramContention = 1;
+  assert.throws(() => createSpectrumSession(image, legacy), /contention/);
+});
+
 test("one queued PRINT follows the ULA, editor, calculator and glyph, then replays as a pixel stop",
   { skip: needsRom }, async () => {
     const image = await firmware();

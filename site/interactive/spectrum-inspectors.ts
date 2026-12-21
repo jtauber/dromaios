@@ -60,6 +60,7 @@ export function createSpectrumUlaView(panel: HTMLElement, debug: SpectrumDebugge
   const table = panel.querySelector<HTMLTableSectionElement>("[data-ula-rows]")!;
   const button = panel.querySelector<HTMLButtonElement>("[data-next-irq]")!;
   button.onclick = () => run({ kind: "irq" });
+  panel.querySelector<HTMLButtonElement>("[data-next-wait]")!.onclick = () => run({ kind: "contention" });
   const matrix = spectrumHalfRows.map((keys, index) => {
     const row = table.insertRow();
     row.insertCell().textContent = `A${index + 8}`;
@@ -75,12 +76,16 @@ export function createSpectrumUlaView(panel: HTMLElement, debug: SpectrumDebugge
   }
   return (machine: Spectrum) => {
     const { ula, clock, ram } = machine;
-    const { output, keys } = ula.snapshot(), { input, interrupt } = debug;
+    const { output, keys } = ula.snapshot(), { input, interrupt, contention } = debug;
     const phase = clock.ticks % ula.frameClocks();
     const counter = 0x5c78 - 0x4000;
     const frames = ram.read(counter) | ram.read(counter + 1) << 8 | ram.read(counter + 2) << 16;
     at("phase").textContent = `Line ${Math.floor(phase / ula.lineClocks())} · T ${phase % ula.lineClocks()} · INT ${ula.interruptActive(phase) ? "low" : "high"}`;
     at("frames").textContent = `FRAMES ${frames.toLocaleString()}`;
+    at("waits").textContent = contention
+      ? [`Last wait · ${address(contention.pc)} · ${contention.clocks} T total`,
+        ...contention.waits.map(wait => `T ${wait.phase} · ${wait.kind} ${address(wait.address)} · +${wait.delay} T`)].join("\n")
+      : "No RAM wait observed";
     at("irq").textContent = interrupt ? `INT ${address(interrupt.pc)} → ${address(interrupt.destination)} · frame ${Math.floor(interrupt.ticks / ula.frameClocks())} +${interrupt.ticks % ula.frameClocks()} · ${interrupt.clocks} T` : "No INT observed";
     at("output").textContent = `OUT ${transfer(debug.output)} · latch ${byte(output)} · ${spectrumColour(ula.border())} · MIC ${+ula.mic()} · SPK ${+ula.speaker()}`;
     at("input").textContent = `IN ${transfer(input)} · EAR ${+ula.ear()}` + (input ? ` · D4…D0 ${(input.value & 31).toString(2).padStart(5, "0")}` : "");
