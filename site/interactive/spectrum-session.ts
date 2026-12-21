@@ -2,6 +2,7 @@ import { createZ80Spectrum48k } from "../../src/machines/generated/z80/spectrum-
 import type { RomImage } from "../../src/machines/rom-image.js";
 import { checkMachineSnapshot } from "../../src/machines/snapshot.js";
 import { SpectrumCassette, spectrumTapeLimit } from "../../src/machines/z80/spectrum/cassette.js";
+import type { SpectrumTiming } from "../../src/machines/z80/spectrum/contention.js";
 import { setSpectrumKeys, spectrumKeyRows, type SpectrumKey } from "../../src/machines/z80/spectrum/keyboard.js";
 import { stepSpectrum, type Spectrum } from "../../src/machines/z80/spectrum/runtime.js";
 import { createKeyboardTransport, type KeyboardTransportState } from "./keyboard-transport.js";
@@ -15,6 +16,8 @@ export interface SpectrumCheckpoint {
   readonly machine: ReturnType<Spectrum["snapshot"]>;
   readonly keyboard: KeyboardTransportState<SpectrumKey>;
   readonly speakerHigh?: number;
+  readonly timing?: SpectrumTiming;
+  /** Older checkpoints offered RAM contention alone. */
   readonly ramContention?: boolean;
   readonly cassette?: ReturnType<SpectrumCassette["snapshot"]>;
 }
@@ -37,7 +40,12 @@ export function createSpectrumSession(firmware: RomImage | null, saved?: Spectru
     const fields = ["machine", "keyboard"];
     if (saved?.speakerHigh !== undefined) fields.push("speakerHigh");
     if (saved?.cassette !== undefined) fields.push("cassette");
-    if (saved?.ramContention !== undefined) {
+    if (saved?.timing !== undefined) {
+      if (saved.timing !== "nominal" && saved.timing !== "ram" && saved.timing !== "ram+io") {
+        throw new TypeError("Invalid Spectrum timing setting.");
+      }
+      fields.push("timing");
+    } else if (saved?.ramContention !== undefined) {
       if (typeof saved.ramContention !== "boolean") throw new TypeError("Invalid Spectrum RAM contention setting.");
       fields.push("ramContention");
     }
@@ -66,8 +74,7 @@ export function createSpectrumSession(firmware: RomImage | null, saved?: Spectru
   const speaker = createOneBitSpeaker(machine.clock.hertz!, spectrumSampleRate, machine.clock.ticks,
     machine.ula.speaker(), saved?.speakerHigh);
   const frame = machine.ula.frameClocks();
-  // Earlier checkpoints and the original tape walkthroughs use nominal timing.
-  let ramContention = saved?.ramContention ?? false;
+  let timing = saved?.timing ?? (saved?.ramContention ? "ram" : "nominal");
   // Host key codes and pointer IDs are independent, even when two chords share a switch.
   const sources = new Map<string | number, readonly SpectrumKey[]>();
   let live: SpectrumKey[] = [];
@@ -97,14 +104,14 @@ export function createSpectrumSession(firmware: RomImage | null, saved?: Spectru
   return {
     machine, keyboard, holds, cassette,
     get ready() { return machine.firmware.loaded; },
-    get ramContention() { return ramContention; },
-    set ramContention(enabled: boolean) { ramContention = enabled; },
+    get timing() { return timing; },
+    set timing(value: SpectrumTiming) { timing = value; },
     step(onSample?: (sample: number) => void) {
       if (!machine.firmware.loaded) throw new Error("Load the 16 KiB Spectrum ROM first.");
       keyboard.beforeStep();
       // An OUT takes effect at the end of its instruction in this model.
       const held = machine.ula.speaker();
-      const record = stepSpectrum(machine, ramContention);
+      const record = stepSpectrum(machine, timing);
       cassette.advance(record.clocks);
       speaker.advance(record.clocks, held, onSample);
       keyboard.afterStep(record.clocks);
@@ -116,7 +123,7 @@ export function createSpectrumSession(firmware: RomImage | null, saved?: Spectru
       const state = machine.snapshot();
       const ula = live.length ? { ...state.ula, keys: spectrumKeyRows(keyboard.held) } : state.ula;
       return { machine: { ...state, ula }, keyboard: keyboard.snapshot(), speakerHigh: speaker.highTime,
-        cassette: cassette.snapshot(), ramContention };
+        cassette: cassette.snapshot(), timing };
     },
   };
 }

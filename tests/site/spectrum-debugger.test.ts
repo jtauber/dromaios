@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { compileCpuChapter } from "../../src/components/cpus/semantics/literate/compile.js";
@@ -87,6 +88,21 @@ test("ULA inspection reports the actual even input and output ports and ignores 
   assert.equal(debug.output, undefined);
 });
 
+test("Next I/O wait skips a delayed RAM read and catches the next delayed output", () => {
+  const { machine, debug } = program([0x3a, 0x00, 0x40, 0xd3, 0xfe], 14_325);
+  const step = () => debug.capture(() => stepSpectrum(machine, "ram+io"));
+  debug.run({ kind: "io-wait" });
+  step();
+  assert.equal(debug.contention?.pc, 0x8000);
+  assert.equal(debug.beforeStep(), false);
+  step();
+  assert.equal(debug.beforeStep(), true);
+  assert.match(debug.stop!.detail!, /8003 OUT.*11 \+ 5 = 16/);
+  assert.deepEqual(debug.contention?.waits, [
+    { kind: "output", address: 0x00fe, portClock: 2, phase: 14_352, delay: 5 },
+  ]);
+});
+
 test("all active dots agree with rendering across the interleaved bitmap, attributes and FLASH", () => {
   const { machine } = program([], 16 * frame);
   for (let i = 0; i < 6912; i++) machine.ram.write(i, i * 73 & 255);
@@ -139,7 +155,7 @@ test("Next wait follows the ROM RAM test and restores the timing choice and phas
     assert.equal(debug.stop?.kind, "event");
     return debug.contention;
   }
-  session.ramContention = true;
+  session.timing = "ram";
   assert.deepEqual(nextWait(), { pc: 0x11dc, clocks: 14, waits: [
     { kind: "write", address: 0x7e4a, phase: 14_345, delay: 4 },
   ] });
@@ -155,15 +171,78 @@ test("Next wait follows the ROM RAM test and restores the timing choice and phas
   session = createSpectrumSession(image, saved);
   debug.reset();
   assert.equal(debug.contention, undefined);
-  assert.equal(session.ramContention, true);
+  assert.equal(session.timing, "ram");
   assert.deepEqual(nextWait(), second);
   assert.deepEqual(session.snapshot(), after);
   const legacy = JSON.parse(JSON.stringify(saved));
-  delete legacy.ramContention;
-  assert.equal(createSpectrumSession(image, legacy).ramContention, false);
+  legacy.timing = "invalid";
+  assert.throws(() => createSpectrumSession(image, legacy), /timing/);
+  delete legacy.timing;
+  assert.equal(createSpectrumSession(image, legacy).timing, "nominal");
+  legacy.ramContention = true;
+  assert.equal(createSpectrumSession(image, legacy).timing, "ram");
   legacy.ramContention = 1;
   assert.throws(() => createSpectrumSession(image, legacy), /contention/);
 });
+
+test("RAM + I/O replays both PRINT port waits and every contended BEEP edge from the copyright screen",
+  { skip: needsRom }, async () => {
+    const image = await firmware();
+    let session = createSpectrumSession(image);
+    const debug = createSpectrumDebugger(() => session.machine, catalogue);
+    function run(target: SpectrumTarget) {
+      debug.run(target);
+      while (!debug.beforeStep()) debug.capture(session.step);
+      assert.equal(debug.stop?.kind, target.kind === "io-wait" ? "event" : "target");
+    }
+    session.timing = "ram+io";
+    run({ kind: "ram", pc: 0x15d4, address: 0x4101, value: 0, label: "", note: "" });
+    const editor = session.snapshot();
+    session.keyboard.send(spectrumExamples.PRINT);
+    run({ kind: "io-wait" });
+    assert.deepEqual(debug.contention, { pc: 0x03e1, clocks: 16, waits: [
+      { kind: "output", address: 0x1ffe, portClock: 2, phase: 17_576, delay: 5 },
+    ] });
+    const click = session.snapshot();
+    run({ kind: "io-wait" });
+    assert.deepEqual(debug.contention, { pc: 0x1f56, clocks: 12, waits: [
+      { kind: "input", address: 0x7ffe, portClock: 1, phase: 30_556, delay: 1 },
+    ] });
+    const input = session.snapshot();
+    session = createSpectrumSession(image, click);
+    debug.reset();
+    assert.equal(session.timing, "ram+io");
+    run({ kind: "io-wait" });
+    assert.deepEqual(session.snapshot(), input);
+
+    session = createSpectrumSession(image, editor);
+    debug.reset();
+    session.keyboard.send(spectrumExamples.BEEP);
+    run({ kind: "de", pc: 0x03b5, value: 0x105, label: "", note: "" });
+    const { machine } = session;
+    assert.equal(machine.clock.ticks, 8_298_017);
+    // SkoolKit 10.0, one little-endian 32-bit instruction end time per speaker transition.
+    const edges = createHash("sha256");
+    let count = 0, waits = 0, extra = 0;
+    while (machine.clock.ticks < 12_000_000) {
+      const step = session.step();
+      if (step.after.pc === 0x1b76) break;
+      if (step.before.pc !== 0x03e1) continue;
+      assert.equal(machine.ula.speaker(), count % 2 === 0);
+      count++;
+      const edge = Buffer.alloc(4);
+      edge.writeUInt32LE(machine.clock.ticks);
+      edges.update(edge);
+      if ("waits" in step) for (const wait of step.waits) {
+        assert.ok(wait.kind === "output");
+        assert.equal(wait.portClock, 2);
+        waits++;
+        extra += wait.delay;
+      }
+    }
+    assert.deepEqual([count, waits, extra, machine.clock.ticks], [524, 163, 429, 11_795_481]);
+    assert.equal(edges.digest("hex"), "93bf0941b43fb5c84aaa85858298dc851b0c89098de57f005dd51879f9be0651");
+  });
 
 test("one queued PRINT follows the ULA, editor, calculator and glyph, then replays as a pixel stop",
   { skip: needsRom }, async () => {

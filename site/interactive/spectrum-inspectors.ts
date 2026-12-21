@@ -1,3 +1,4 @@
+import type { SpectrumWait } from "../../src/machines/z80/spectrum/contention.js";
 import { spectrumHalfRows } from "../../src/machines/z80/spectrum/keyboard.js";
 import type { Spectrum } from "../../src/machines/z80/spectrum/runtime.js";
 import { createBreakpointView } from "./breakpoint-view.js";
@@ -55,12 +56,21 @@ export function createSpectrumPoints(root: HTMLElement, debug: SpectrumDebugger,
   return { breaks, writes, refresh: () => controls.forEach(update => update()) };
 }
 
+function describeWait(wait: SpectrumWait) {
+  const at = address(wait.address);
+  const cycle = "portClock" in wait
+    ? `${wait.kind === "input" ? "IN" : "OUT"} ${at} · clock ${wait.portClock}/4`
+    : `${wait.kind} ${at}`;
+  return `T ${wait.phase} · ${cycle} · +${wait.delay} T`;
+}
+
 export function createSpectrumUlaView(panel: HTMLElement, debug: SpectrumDebugger, run: Run) {
   const at = (name: string) => panel.querySelector<HTMLElement>(`[data-ula-${name}]`)!;
   const table = panel.querySelector<HTMLTableSectionElement>("[data-ula-rows]")!;
   const button = panel.querySelector<HTMLButtonElement>("[data-next-irq]")!;
   button.onclick = () => run({ kind: "irq" });
   panel.querySelector<HTMLButtonElement>("[data-next-wait]")!.onclick = () => run({ kind: "contention" });
+  panel.querySelector<HTMLButtonElement>("[data-next-io-wait]")!.onclick = () => run({ kind: "io-wait" });
   const matrix = spectrumHalfRows.map((keys, index) => {
     const row = table.insertRow();
     row.insertCell().textContent = `A${index + 8}`;
@@ -83,9 +93,8 @@ export function createSpectrumUlaView(panel: HTMLElement, debug: SpectrumDebugge
     at("phase").textContent = `Line ${Math.floor(phase / ula.lineClocks())} · T ${phase % ula.lineClocks()} · INT ${ula.interruptActive(phase) ? "low" : "high"}`;
     at("frames").textContent = `FRAMES ${frames.toLocaleString()}`;
     at("waits").textContent = contention
-      ? [`Last wait · ${address(contention.pc)} · ${contention.clocks} T total`,
-        ...contention.waits.map(wait => `T ${wait.phase} · ${wait.kind} ${address(wait.address)} · +${wait.delay} T`)].join("\n")
-      : "No RAM wait observed";
+      ? [`Last wait · ${address(contention.pc)} · ${contention.clocks} T total`, ...contention.waits.map(describeWait)].join("\n")
+      : "No wait observed";
     at("irq").textContent = interrupt ? `INT ${address(interrupt.pc)} → ${address(interrupt.destination)} · frame ${Math.floor(interrupt.ticks / ula.frameClocks())} +${interrupt.ticks % ula.frameClocks()} · ${interrupt.clocks} T` : "No INT observed";
     at("output").textContent = `OUT ${transfer(debug.output)} · latch ${byte(output)} · ${spectrumColour(ula.border())} · MIC ${+ula.mic()} · SPK ${+ula.speaker()}`;
     at("input").textContent = `IN ${transfer(input)} · EAR ${+ula.ear()}` + (input ? ` · D4…D0 ${(input.value & 31).toString(2).padStart(5, "0")}` : "");

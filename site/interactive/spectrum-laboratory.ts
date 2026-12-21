@@ -5,6 +5,7 @@ import { debuggerStatus } from "./debugger-status.js";
 import { createExecutionController } from "./execution-controller.js";
 import { createExecutionIntervalView } from "./execution-interval-view.js";
 import { createExecutionSpeedControls } from "./execution-speed-controls.js";
+import { createInspectorChoices } from "./inspector-controls.js";
 import { createSampledMachineSound } from "./machine-sound-view.js";
 import { createMemoryInspector } from "./memory-inspector.js";
 import { captureMemory } from "./memory-window.js";
@@ -88,8 +89,13 @@ function mountSpectrum(root: HTMLElement): void {
     { get address() { return memory.address; }, browse }, points.breaks);
   const pixels = createSpectrumPixelView(root, screen, resume, browse, points.writes);
   const ula = createSpectrumUlaView(panel("ula"), debug, resume);
-  const contention = at<HTMLInputElement>("ram-contention");
-  contention.onchange = () => { session.ramContention = contention.checked; refresh("ula"); };
+  const timingControls = at<HTMLFieldSetElement>("ula-timing");
+  const timing = createInspectorChoices<typeof session.timing>("Contention", [
+    { value: "nominal", label: "Nominal", title: "Nominal Z80 timing" },
+    { value: "ram", label: "RAM", title: "RAM contention only" },
+    { value: "ram+io", label: "RAM + I/O", title: "RAM and I/O contention" },
+  ], session.timing, value => { session.timing = value; refresh("ula"); });
+  timingControls.append(timing.element);
   const walkthrough = createSpectrumWalkthrough(root, debug, resume, browse, () => session, () => refresh());
   const cassette = createSpectrumCassetteView(panel("cassette"), () => session.cassette, {
     changed: () => refresh("cassette"),
@@ -150,10 +156,11 @@ function mountSpectrum(root: HTMLElement): void {
     at("debug-status").textContent = at("debug-detail").textContent = message;
     pixels(!running && !busy && ticks ? machine : undefined, runnable);
     button("next-irq").disabled = !runnable;
-    contention.checked = session.ramContention;
-    contention.disabled = busy || running;
-    button("next-wait").disabled = !runnable || !session.ramContention;
-    at("ula-waits").hidden = !session.ramContention;
+    timing.select(session.timing);
+    timingControls.disabled = busy || running;
+    button("next-wait").disabled = !runnable || session.timing === "nominal";
+    button("next-io-wait").disabled = !runnable || session.timing !== "ram+io";
+    at("ula-waits").hidden = session.timing === "nominal";
     if (update("ula")) ula(machine);
     points.refresh();
     cassette.refresh(busy, running);
@@ -180,7 +187,7 @@ function mountSpectrum(root: HTMLElement): void {
   }
   function boot(next: RomFile | undefined) {
     const fresh = createSpectrumSession(next?.image ?? null);
-    fresh.ramContention = session.ramContention;
+    fresh.timing = session.timing;
     const tape = session.cassette;
     const { name, length } = tape.inspect();
     if (name) {

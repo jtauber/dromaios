@@ -15,7 +15,7 @@ export type SpectrumStop = { label: string; pc: number; note: string; value: num
   | { kind: "a" | "de" }
   | { kind: "ram" | "in" | "read" | "write"; address: number }
 );
-export type SpectrumTarget = SpectrumStop | { kind: "irq" | "contention" } | { kind: "pixel"; x: number; y: number };
+export type SpectrumTarget = SpectrumStop | { kind: "irq" | "contention" | "io-wait" } | { kind: "pixel"; x: number; y: number };
 
 const address = (n: number) => `$${hex(n, 4)}`;
 const byte = (n: number) => `$${hex(n, 2)}`;
@@ -83,7 +83,7 @@ export function createSpectrumDebugger(current: () => Spectrum, catalogue: Z80Ca
     }
     if ("waits" in record) {
       contention = { pc, clocks: record.clocks, waits: record.waits };
-      if (target?.kind === "contention") {
+      if (target?.kind === "contention" || target?.kind === "io-wait" && record.waits.some(wait => "portClock" in wait)) {
         const { clocks, nominalClocks } = record;
         policy.event(location(cpu.pc), `${caller()} · ${nominalClocks} + ${clocks - nominalClocks} = ${clocks} T-states`);
       }

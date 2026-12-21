@@ -6,8 +6,9 @@ stored program that survives a trip through the cassette sockets.
 
 **Native result.** The [executable Spectrum chapter](../../src/machines/z80/spectrum-48k.md)
 now runs Sinclair BASIC headlessly and in the browser on its own clock.
-At the reference stop, all 48 KiB of RAM match [SkoolKit][skoolkit] under
-both nominal timing and [RAM contention](#ram-contention). The
+At the reference stop, all 48 KiB of RAM match [SkoolKit][skoolkit] with
+nominal timing, [RAM waits alone](#ram-contention) and
+[RAM and I/O waits together](#port-contention). The
 [cassette round trip](#4-save-export-and-load-through-the-cassette-sockets)
 also reproduces the independent recording byte for byte. In the laboratory,
 [The Hobbit](#5-save-and-restore-the-hobbit) loads from tape and restores
@@ -237,7 +238,7 @@ shared RAM, at its last byte, and in the upper bank, with both taken
 and untaken paths.
 
 Cold-boot both machines with the same five key chords as above. Use
-`stepSpectrum(machine, true)` to enable RAM contention. Dromaios schedules
+`stepSpectrum(machine, "ram")` to enable RAM contention. Dromaios schedules
 INT from its own clock. Each column below is an observation at entry to
 `$0038`.
 
@@ -258,17 +259,63 @@ periods as steps and omit interrupt entries.
 
 All instruction addresses and costs, 9,765 HALT refresh periods, 65
 interrupt entries, 513 reads and 11 writes on the ports agreed. At IRQ
-65, R was `$04` and the full 48 KiB of RAM matched. I/O contention,
-floating bus reads and mid-line border effects remain outside this check.
+65, R was `$04` and the full 48 KiB of RAM matched.
+
+#### Port contention
+
+Use `stepSpectrum(machine, "ram+io")` and an unmodified SkoolKit 10.0
+`CMIOSimulator`. Observe its calls to `io_contention_48k` and
+`contend_48k` with Python's profiler. Keep the actual port address for
+the trace. SkoolKit uses `$4000` internally to request a contention
+check even for ports such as `$1FFE`. For each group of clocks, ask
+`contend_48k` for the delay at the current time, then advance by that
+delay and the length of the group. Check the sum against the delay
+SkoolKit applied to the instruction.
+
+The [four port patterns](../../src/machines/z80/spectrum-48k.md#when-a-port-has-to-wait)
+are represented by `$1FFE`, `$7FFE`, `$FFFD` and `$40FF`. For each port,
+the cycle tests check all 69,888 starting positions. Hash four bytes per
+position, one delay before each port clock, including zeroes. Repeating
+the 25,280 instruction cases above with I/O contention enabled matched
+all 28,176 waits, including the port clock within each transfer.
+
+With the same five chords scheduled by IRQ, the ROM reaches the four
+stops in the RAM-only table at exactly the same times. The individual
+waits show the difference. At `$1F56`, clock 1 of `IN A,($FE)` on port
+`$7FFE` waits one T-state at frame position 30,532. The next RAM wait,
+at `$5C44`, starts at 30,580 instead of 30,579 and takes one clock
+instead of two. Both runs spend 269,171 T-states waiting.
+
+All **70,388 waits** across 41,250 delayed steps matched. The ROM test
+uses the same trace format as the RAM check. All instruction addresses,
+clock costs, interrupts, port transfers and the final 48 KiB of RAM
+agreed. Floating bus data and mid-line border changes remain separate
+from the timing of the port transfer.
 
 ### 3. Use the laboratory
 
 For the [RAM wait experiment](../../src/machines/z80/spectrum-48k.md#catching-the-first-ram-wait),
-enable **RAM contention** in **ULA** before starting. The first **Next wait**
+choose **RAM** in **ULA** before starting. The first **Next wait**
 stops after the write to `$7E4A` at 1,062,672 T-states. Save a checkpoint.
 The second stops after `DEC (HL)` at 1,573,025. Reloading the page and
 restoring the checkpoint must reproduce both waits in that instruction
-and the final clock. The remaining examples use nominal timing.
+and the final clock.
+
+For the [port experiment](../../src/machines/z80/spectrum-48k.md#catching-a-port-wait),
+start afresh with **RAM + I/O**. Save the first copyright stop at
+6,050,448 T-states. The lab queues taps from this point, earlier than
+the IRQ 20 schedule above. Choose **Queue PRINT 6*7** and use
+**Next I/O wait** twice.
+
+| Instruction | Port | Port clock | Frame T-state | Wait | End of instruction |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `$03E1 OUT ($FE),A` | `$1FFE` | 2 | 17,576 | 5 | 6,097,840 |
+| `$1F56 IN A,($FE)` | `$7FFE` | 1 | 30,556 | 1 | 7,858,017 |
+
+Chromium reproduced both stops after a reload and restore. All 49,152
+dots matched on both visits to the result screen. The same queued taps
+in SkoolKit matched all 47,402 waits and the final RAM at 7,935,133
+T-states. Use **Nominal** for the following examples unless specified.
 
 Open the [laboratory](../../src/machines/z80/spectrum-48k.md#using-the-laboratory)
 and verify the original ROM. In Chromium, Normal execution reached the
@@ -320,6 +367,15 @@ uninterrupted suffix byte for byte, including the first partially filled
 sample. With Sound off or Unlimited selected the same return occurred at
 11,647,671 T-states without scheduling audio. The [replay test](../../tests/site/spectrum-debugger.test.ts)
 also compares every remaining edge and the entire saved state.
+
+Restore the **RAM + I/O** copyright stop and queue the same BEEP command.
+All 51,730 waits and all 534 speaker transitions, including the five
+key clicks, matched SkoolKit. The note starts at 8,298,017 T-states.
+**Next I/O wait** catches its eighth transition at `$03E1` after a
+five-clock wait on `$0FFE`. Of the 524 writes in the note, 163 wait
+on port clock 2, adding 429 T-states in total. The replay test hashes
+the 524 transition times as little-endian 32-bit clocks since power-on.
+Both the browser and SkoolKit returned to `$1B76` at 11,795,481 T-states.
 
 ### 4. Save, export and load through the cassette sockets
 
@@ -520,6 +576,26 @@ T-states. The challenge depends on when Enter is pressed. For the RAM
 check the test waits 31 frame periods after **Flight** before firing.
 This puts the interrupt at the same point in the drawing loop as in
 the browser capture. Each run uses its own starting RAM for the comparison.
+
+#### Switching on contention during the laser shot
+
+Restore the same nominal **Midshot** checkpoint, then select **RAM + I/O**
+in **ULA**. This changes timing from `$963A` onwards. **Next I/O wait**
+catches `$9632 OUT ($FE),A` writing `$30` to `$30FE`. Clock 2 waits one
+T-state at frame position 16,452.
+
+From that starting state, Chromium and SkoolKit's `CMIOSimulator` reached
+`$9610` after 17,704 instructions, one interrupt and 233,094 T-states.
+All 1,254 waits matched, including 19 port waits totalling 67 T-states.
+All 58 speaker transitions and every RAM byte agreed. Two uninterrupted
+browser replays reproduced the same image, checkpoint and 3,197 samples.
+
+One CPU difference survives for four instruction boundaries. At `$FCA9`,
+`BIT 6,(HL)` reads zero at `$FC08`. Dromaios takes X and Y from the byte
+as described in the [Z80 chapter](../../src/components/cpus/specifications/z80.md#the-two-other-bits-in-f),
+giving F = `$54`. SkoolKit's contended simulator takes them from the high
+byte of WZ (`$FCA1`), giving F = `$7C`. Both take the return at `$FCAB`.
+The flags agree again after `CP` at `$FE04`.
 
 [elite]: https://worldofspectrum.net/item/0001601/
 [jsw]: https://worldofspectrum.net/item/0002589/

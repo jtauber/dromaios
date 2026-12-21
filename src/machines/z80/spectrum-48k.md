@@ -312,12 +312,21 @@ source contentionStart "One clock before the first display line" : 32 {
   return subtract(multiply(u16(64), line), u32(1))
 }
 
-source memoryDelay "Wait for the ULA to release the lower RAM bank" (address: 16, row: 16, column: 16): 8 {
-  shared: flag = equal(and(address, u16($C000)), u16($4000))
+source sharedBank "A15 low and A14 high select the lower RAM bank" (address: 16): flag {
+  return equal(and(address, u16($C000)), u16($4000))
+}
+
+source displayDelay "Clocks until the ULA finishes fetching display data" (row: 16, column: 16): 8 {
   active: flag = and(lessThan(row, u16(192), unsigned), lessThan(column, u16(128), unsigned))
   slot = truncate(and(column, u16(7)), 8)
-  busy: flag = and(shared, and(active, lessThan(slot, u8(6), unsigned)))
+  busy: flag = and(active, lessThan(slot, u8(6), unsigned))
   return select(busy, subtract(u8(6), slot), u8(0))
+}
+
+source memoryDelay "Wait for the ULA to release the lower RAM bank" (address: 16, row: 16, column: 16): 8 {
+  shared = source sharedBank(address)
+  delay = source displayDelay(row, column)
+  return select(shared, delay, u8(0))
 }
 ```
 
@@ -332,9 +341,43 @@ The address lines also matter during [internal cycles][contention].
 For example, `INC (HL)` holds HL on the bus for one clock between its
 read and write. The ULA can delay that clock too. The machine follows
 the Z80's recorded transfers and accounts for these holds without
-reading memory again. Port transfers still take their nominal four
-clocks. The ULA issues interrupts during the top border, outside the
-contention window.
+reading memory again. The ULA issues interrupts during the top border,
+outside the contention window.
+
+## When a port has to wait
+
+The Z80 spends four clocks on a port transfer. Two parts of the
+[port address][io-contention] determine which of those clocks can wait.
+On the first clock, the ULA sees the same high address lines as it
+would for a memory access. On an even port, A0 selects the ULA itself.
+It can delay the second clock, then lets the last two through. On an
+odd port, the high address lines matter on all four clocks.
+
+| Port | Example | Clocks that check for a delay |
+| --- | --- | --- |
+| Even, outside `$4000–$7FFF` | `$1FFE` | 2 |
+| Even, inside | `$7FFE` | 1, 2 |
+| Odd, outside | `$FFFD` | None |
+| Odd, inside | `$40FF` | 1, 2, 3, 4 |
+
+```device
+source portDelay "Check the display before this clock of an IN or OUT" (port: 16, clock: 3, row: 16, column: 16): 8 {
+  shared = source sharedBank(port)
+  first: flag = equal(clock, u3(1))
+  second: flag = equal(clock, u3(2))
+  odd: flag = bit(port, 0)
+  bankCheck: flag = and(shared, or(first, odd))
+  ulaCheck: flag = and(not(odd), second)
+  delay = source displayDelay(row, column)
+  return select(or(bankCheck, ulaCheck), delay, u8(0))
+}
+```
+
+For example, start a read of `$40FF` at frame T-state 14,335. Clock 1
+waits six T-states. Clock 2 starts at 14,342 and goes straight through.
+Clock 3 now falls at 14,343 and waits another six. Clock 4 completes
+the transfer in a total of 16 T-states. Even though the ULA never
+supplies data on that odd port, it has delayed the read twice.
 
 ## Finding a row of dots
 
@@ -415,6 +458,7 @@ interface SpectrumUla {
   view interruptByte
   view contentionStart
   view memoryDelay
+  view portDelay
   view bitmapRow
   view attributeRow
   view colour
@@ -442,10 +486,10 @@ line at the bottom reads `0 OK, 0:1`. Look at dot (4,1) of the 4.
 Bit 3 of the byte at `$4100` is set and the attribute at `$5800` is
 `$38`, giving black ink on white paper.
 
-The model offers nominal Z80 timing and timing with RAM contention.
-I/O contention, floating bus reads, keyboard ghosting and mid-line video
-changes remain outside the model. The display reads the current RAM and reports the border
-colour separately.
+The model offers nominal Z80 timing, RAM contention alone, or RAM and
+I/O contention together. Floating bus reads, keyboard ghosting and
+mid-line video changes remain outside the model. The display reads
+the current RAM and reports the border colour separately.
 
 ## Using the laboratory
 
@@ -499,10 +543,10 @@ Manage all three lists in **Debugger**. They survive a checkpoint restore.
 
 The laboratory starts with nominal timing, as do the tape examples
 below. To try [shared RAM timing](#when-the-ula-needs-ram-first), choose
-**Fresh power-on**, open the **ULA** panel and enable **RAM contention**.
+**Fresh power-on**, open the **ULA** panel and choose **RAM**.
 You can change this setting while paused. It survives a fresh power-on,
 and restoring a checkpoint restores the timing used to save it.
-Earlier checkpoints use nominal timing.
+Earlier checkpoints retain their original nominal or RAM-only timing.
 
 1. Choose **Next wait**. The ROM has been testing memory downwards.
    At `$11DC`, `LD (HL),$02` writes to `$7E4A`. The write starts at
@@ -518,6 +562,21 @@ Earlier checkpoints use nominal timing.
 The stop comes after the instruction. Each entry gives the frame
 position just before a delay, the address on the bus and the number of
 extra clocks. A **hold** transfers no data and triggers no memory watch.
+
+### Catching a port wait
+
+1. Choose **RAM + I/O** in **ULA**, then **Fresh power-on**. In
+   **Walkthrough**, run to **Copyright screen** and save a checkpoint.
+2. Choose **Queue PRINT 6*7**. In **ULA**, choose **Next I/O wait**.
+   This skips RAM waits. At `$03E1`, the ROM clicks the speaker for P.
+   Clock 2 of the write to `$1FFE` starts at frame T-state 17,576.
+   Five extra clocks bring the instruction from 11 to 16 T-states.
+3. Choose **Next I/O wait** again. At `$1F56`, the ROM reads `$7FFE`.
+   Clock 1 waits one T-state at 30,556. Clock 2 goes straight through.
+   The instruction takes 12 T-states.
+4. Run to the final **PRINT** stop to see **42**. Restore the checkpoint
+   and repeat the two stops. This time watch how the high byte of the
+   port changes which clocks can wait.
 
 ## Following PRINT from the keyboard to the screen
 
@@ -594,23 +653,30 @@ writes the new level to the ULA. With the white border, A alternates
 between `$1F` and `$0F`. Watch the latch in **ULA**. Both values leave the
 border white and MIC high.
 
-For the note, the ROM starts with HL = `$066A` and DE = `$0105`. The loop
-spends 6,686 T-states between changes of level. Two changes make one
-period, so the frequency is 3,500,000 ÷ 13,372, about 261.74 Hz. DE
-counts down through zero for 262 periods. The clicks start with DE = 0
-and use a much shorter delay.
+For the note, the ROM starts with HL = `$066A` and DE = `$0105`. With
+nominal timing it spends 6,686 T-states between changes of level. Two
+changes make one period, so the frequency is 3,500,000 ÷ 13,372, about
+261.74 Hz. DE counts down through zero for 262 periods. The clicks
+start with DE = 0 and use a much shorter delay.
 
-Restore the copyright checkpoint, queue the command and use **Run to stop**
-and **Next stop** to follow the four stops below. Save a checkpoint at
-**Halfway through BEEP**. Run to **Return from BEEP**, restore, then
-choose that same return stop and run to it again.
+Restore a **Nominal** copyright checkpoint, queue the command and use
+**Run to stop** and **Next stop** to follow the four stops below. Save a
+checkpoint at **Halfway through BEEP**. Run to **Return from BEEP**,
+restore, then choose that same return stop and run to it again.
 
 | BEEP stop | ROM PC | Test | Value | What to look for |
 | --- | --- | --- | --- | --- |
 | Decode BEEP | `$0308` | Write `$5C08` | `$D7` | Extended mode and Symbol Shift + Z give the BEEP token in LAST_K. |
 | Start the tone | `$03B5` | DE | `$0105` | The key clicks have finished. Set Normal speed and turn on Sound before continuing. |
 | Halfway through BEEP | `$03E3` | DE | `$0082` | The speaker has just gone high. Save a checkpoint here and mark the clock. |
-| Return from BEEP | `$1B76` | DE | `$0000` | The speaker is low again. The last part took 1,745,103 T-states. Run to see the BASIC report. |
+| Return from BEEP | `$1B76` | DE | `$0000` | The speaker is low again. At nominal timing the last part takes 1,745,103 T-states. Run to see the BASIC report. |
+
+Now restore the **RAM + I/O** copyright checkpoint from the
+[port experiment](#catching-a-port-wait). Choose **Queue BEEP 1,0**
+and **Next I/O wait**. The first delay comes eight transitions into
+the note, when `$03E1` writes `$0F` to `$0FFE`. The ULA holds up clock 2
+for five T-states. Over the whole note, 163 of the 524 writes have to
+wait, adding 429 T-states to the tone routine.
 
 The laboratory treats the level as held until an instruction completes.
 Each of the 48,000 samples per second measures the fraction of that
@@ -814,6 +880,7 @@ Bit 3 of the result had travelled all the way from D into RAM.
 [interrupt]: https://skoolkit.ca/disassemblies/rom/hex/asm/0038.html
 [service]: https://oldcrap.org/wp-content/uploads/2023/04/sinclair-zx-spectrum-service-manual.pdf
 [contention]: https://sinclair.wiki.zxnet.co.uk/wiki/Contended_memory
+[io-contention]: https://sinclair.wiki.zxnet.co.uk/wiki/Contended_I/O
 [hardware]: https://worldofspectrum.org/faq/reference/48kreference.htm
 [tape]: https://sinclair.wiki.zxnet.co.uk/wiki/Spectrum_tape_interface
 [tap]: https://worldofspectrum.org/faq/reference/formats.htm

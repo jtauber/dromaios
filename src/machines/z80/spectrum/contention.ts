@@ -1,16 +1,18 @@
 import type { CpuZ80TimedStepRecord } from "../../../components/cpus/generated/z80-cpu.js";
 import type { SpectrumUla } from "../../../components/devices/generated/spectrum-ula.js";
 
+export type SpectrumTiming = "nominal" | "ram" | "ram+io";
 type MemoryCycle = "fetch" | "read" | "write" | "hold" | "halt";
-export interface SpectrumWait {
-  readonly kind: MemoryCycle;
+type PortCycle = "input" | "output";
+export type SpectrumWait = {
+  /** The actual 16-bit memory or port address on the bus. */
   readonly address: number;
-  /** Frame T-state at which the CPU first asked for this cycle. */
+  /** Frame T-state just before this wait. */
   readonly phase: number;
   readonly delay: number;
-}
+} & ({ readonly kind: MemoryCycle } | { readonly kind: PortCycle; readonly portClock: number });
 
-type Visit = (kind: MemoryCycle | "input" | "output", address: number, clocks: number) => void;
+type Visit = (kind: MemoryCycle | PortCycle, address: number, clocks: number) => void;
 
 /**
  * Place the recorded transfers on the Z80 bus. During some internal clocks
@@ -121,17 +123,25 @@ export function visitSpectrumCycles(record: CpuZ80TimedStepRecord, visit: Visit)
 }
 
 /** Apply each wait before measuring the phase of the next cycle. */
-export function spectrumMemoryWaits(ula: SpectrumUla, phase: number, record: CpuZ80TimedStepRecord) {
+export function spectrumWaits(ula: SpectrumUla, phase: number, record: CpuZ80TimedStepRecord,
+  timing: Exclude<SpectrumTiming, "nominal">) {
   const start = ula.contentionStart(), line = ula.lineClocks();
   const waits: SpectrumWait[] = [];
   visitSpectrumCycles(record, (kind, address, clocks) => {
-    const elapsed = phase - start;
-    if (elapsed >= 0 && kind !== "input" && kind !== "output") {
-      const delay = ula.memoryDelay(address, Math.floor(elapsed / line), elapsed % line);
-      if (delay) {
-        waits.push({ kind, address, phase, delay });
-        phase += delay;
-      }
+    // Memory tests once per cycle. A port can wait before any of its
+    // four clocks, even when no device responds to the transfer.
+    const port = kind === "input" || kind === "output";
+    const checks = port ? (timing === "ram+io" ? clocks : 0) : 1;
+    for (let offset = 0; offset < checks; offset++) {
+      const request = phase + offset;
+      const elapsed = request - start;
+      if (elapsed < 0) continue;
+      const row = Math.floor(elapsed / line), column = elapsed % line;
+      const delay = port ? ula.portDelay(address, offset + 1, row, column) : ula.memoryDelay(address, row, column);
+      if (!delay) continue;
+      waits.push(port ? { kind, address, phase: request, delay, portClock: offset + 1 }
+        : { kind, address, phase: request, delay });
+      phase += delay;
     }
     phase += clocks;
   });

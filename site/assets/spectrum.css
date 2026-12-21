@@ -25,7 +25,7 @@
 .spectrum-key-row button.is-held { transform: translateY(1px); }
 .spectrum-keyboard.is-hold button { touch-action: none; user-select: none; }
 .spectrum-keyboard.is-hold + .spectrum-try .spectrum-sequence { display: none; }
-.spectrum-laboratory .spectrum-try button[aria-pressed=false] { background: #101c30; color: var(--ink); }
+.spectrum-laboratory :is(.spectrum-try, [data-ula-timing]) button[aria-pressed=false] { background: #101c30; color: var(--ink); }
 .spectrum-laboratory .spectrum-try button[aria-pressed=true] { background: #304e73; color: #eff6ff; }
 .spectrum-try { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin-top: 12px; }
 .spectrum-try code { color: var(--ink); font: 600 12px var(--mono); }
@@ -42,8 +42,8 @@
 .spectrum-laboratory .lab-registers { grid-template-columns: repeat(3, 1fr); font-size: 16px; gap: 4px 12px; }
 .spectrum-laboratory .lab-flags { grid-template-columns: repeat(8, minmax(0, 1fr)); margin-top: 9px; max-width: 270px; }
 .spectrum-laboratory .lab-flags .lab-cpu-flag { font-size: 13px; height: 24px; }
-.spectrum-laboratory .spectrum-contention { display: inline-flex; align-items: center; gap: 5px; }
-.spectrum-laboratory .spectrum-contention input { width: auto; margin: 0; accent-color: var(--accent); }
+.spectrum-laboratory [data-ula-timing] { border: 0; padding: 0; margin: 0; }
+.spectrum-laboratory [data-ula-timing] button { font-size: 11px; padding: 3px 6px; }
 .spectrum-laboratory [data-ula-waits] { white-space: pre-line; color: #ffcf66; }
 .spectrum-laboratory .lab-state-form { margin-bottom: 6px; }
 .spectrum-laboratory [data-checkpoint-choice] { width: 100%; margin-bottom: 6px; }

@@ -2,17 +2,17 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
 import { createZ80Spectrum48k } from "../../../src/machines/generated/z80/spectrum-48k.js";
-import { spectrumMemoryWaits, visitSpectrumCycles } from "../../../src/machines/z80/spectrum/contention.js";
+import { spectrumWaits, visitSpectrumCycles } from "../../../src/machines/z80/spectrum/contention.js";
 import { stepSpectrum } from "../../../src/machines/z80/spectrum/runtime.js";
 
 const empty = { firmware: null };
 const initial = createZ80Spectrum48k(empty).snapshot();
 const first = 14_335;
 
-function program(bytes: readonly number[], ticks = first, pc = 0x6000) {
+function program(bytes: readonly number[], ticks = first, pc = 0x6000, a = 0) {
   const machine = createZ80Spectrum48k(empty, {
     ...initial, clock: { ticks },
-    cpu: { ...initial.cpu, pc, h: 0x45, l: 0x77, d: 0x78, e: 0x54, b: 0x41, c: 2,
+    cpu: { ...initial.cpu, pc, a, h: 0x45, l: 0x77, d: 0x78, e: 0x54, b: 0x41, c: 2,
       ix: 0x4871, sp: 0x7fff, i: 0x40, r: 0x60 },
   });
   bytes.forEach((value, i) => machine.memory.write(pc + i, value));
@@ -24,7 +24,7 @@ test("all 69,888 phases of a lower-bank fetch agree with SkoolKit's 48K ULA", ()
   const { ula } = machine;
   const fetch = machine.cpu.stepTimed();
   const delays = Uint8Array.from({ length: 69_888 }, (_, phase) =>
-    spectrumMemoryWaits(ula, phase, fetch)[0]?.delay ?? 0);
+    spectrumWaits(ula, phase, fetch, "ram")[0]?.delay ?? 0);
   assert.equal(ula.contentionStart(), first);
   const pattern = [6, 5, 4, 3, 2, 1, 0, 0];
   for (const row of [0, 1, 191]) {
@@ -50,7 +50,7 @@ test("a delayed fetch shifts the data cycle without changing the CPU record or r
   const nominal = createZ80Spectrum48k(empty, machine.snapshot());
   const reads: number[] = [], read = machine.memory.read.bind(machine.memory);
   machine.memory.read = address => { reads.push(address); return read(address); };
-  const result = stepSpectrum(machine, true);
+  const result = stepSpectrum(machine, "ram");
   assert.ok("waits" in result);
   const { waits, clocks, nominalClocks, ...record } = result;
   assert.deepEqual(waits, [
@@ -66,18 +66,18 @@ test("a delayed fetch shifts the data cycle without changing the CPU record or r
 
 test("crossing into the display window, leaving shared RAM and waiting in HALT", () => {
   const machine = program([0x7e], first - 4, 0x8000);
-  assert.equal(stepSpectrum(machine, true).clocks, 13); // Only the data read waits.
-  assert.equal(stepSpectrum(program([0x3e, 0x42], first, 0x7fff), true).clocks, 13); // LD A,n
-  assert.equal(stepSpectrum(program([0xdb, 0xfe], first, 0x8000), true).clocks, 11); // IN A,($FE)
+  assert.equal(stepSpectrum(machine, "ram").clocks, 13); // Only the data read waits.
+  assert.equal(stepSpectrum(program([0x3e, 0x42], first, 0x7fff), "ram").clocks, 13); // LD A,n
+  assert.equal(stepSpectrum(program([0xdb, 0xfe], first, 0x8000), "ram").clocks, 11); // IN A,($FE)
   const halted = program([0x76], first - 4);
-  assert.equal(stepSpectrum(halted, true).clocks, 4);
+  assert.equal(stepSpectrum(halted, "ram").clocks, 4);
   const saved = halted.snapshot();
-  const idle = stepSpectrum(halted, true);
+  const idle = stepSpectrum(halted, "ram");
   assert.ok("waits" in idle);
   assert.deepEqual(idle.waits, [{ kind: "halt", address: 0x6001, phase: first, delay: 6 }]);
   assert.deepEqual(idle.accesses, []);
   assert.equal(idle.clocks, 10);
-  assert.deepEqual(stepSpectrum(createZ80Spectrum48k(empty, saved), true), idle);
+  assert.deepEqual(stepSpectrum(createZ80Spectrum48k(empty, saved), "ram"), idle);
 });
 
 // Independent SkoolKit 10.0 CMIOSimulator captures. T-state offsets start
@@ -94,7 +94,7 @@ test("individual address holds use the phase left by earlier waits", () => {
     [[0xed, 0xb2], 55, [0, 10, 18, 27, 33, 40, 48], [6, 4, 4, 3, 5, 6, 6]], // INIR
     [[0xed, 0xb3], 47, [0, 10, 18, 32, 40], [6, 4, 4, 6, 6]], // OTIR
   ] as const) {
-    const result = stepSpectrum(program(bytes), true);
+    const result = stepSpectrum(program(bytes), "ram");
     assert.ok("waits" in result);
     assert.equal(result.clocks, total);
     assert.deepEqual(result.waits.map(wait => wait.phase - first), offsets);
@@ -110,4 +110,63 @@ test("the final indexed CB selector is a read, with two internal clocks before t
     ["fetch", 0x6000, 4], ["fetch", 0x6001, 4], ["read", 0x6002, 3], ["read", 0x6003, 3],
     ["hold", 0x6003, 1], ["hold", 0x6003, 1], ["read", 0x4870, 3], ["hold", 0x4870, 1],
   ]);
+});
+
+test("every port clock matches SkoolKit across the entire frame for all four address classes", () => {
+  // For each starting phase, four bytes give the delay before clocks 1–4.
+  // SkoolKit 10.0 groups consecutive unchecked clocks in io_contention_48k.
+  for (const [port, digest] of [
+    [0x1ffe, "ef8f576b9cb53e194bad82b9382686f00b0f8bd72ed876c61954f961916568d1"],
+    [0x7ffe, "64a8427a62d3ee80f774f6656fb4424814b2084895d39574b42f218e42ed17e5"],
+    [0xfffd, "c96f19df4e66abf3f1afe585edc63f88c483ab518b455b87cc5fdfbeed9d8698"],
+    [0x40ff, "7f3480387271f2fda1c5da3db24c89687f12d6114a28932fb47a224364ddc6ed"],
+  ] as const) {
+    const { cpu, ula } = program([0xdb, port & 0xff], 0, 0x8000, port >>> 8);
+    const input = cpu.stepTimed();
+    const delays = new Uint8Array(69_888 * 4);
+    for (let phase = 0; phase < 69_888; phase++) {
+      // IN A,(n) spends seven clocks fetching from uncontended memory.
+      const start = (phase + 69_888 - 7) % 69_888;
+      for (const wait of spectrumWaits(ula, start, input, "ram+io")) {
+        assert.ok(wait.kind === "input");
+        assert.equal(wait.address, port);
+        delays[4 * phase + wait.portClock - 1] = wait.delay;
+      }
+    }
+    assert.equal(createHash("sha256").update(delays).digest("hex"), digest);
+  }
+});
+
+test("an odd port can wait twice, even though no peripheral supplies the byte", t => {
+  for (const [phase, clock] of [[first, 1], [first - 1, 2]] as const) {
+    const machine = program([0xdb, 0xff], phase - 7, 0x8000, 0x40);
+    const read = t.mock.method(machine.ports, "readPort");
+    const result = stepSpectrum(machine, "ram+io");
+    assert.ok("waits" in result);
+    assert.deepEqual(result.waits, [
+      { kind: "input", address: 0x40ff, portClock: clock, phase: first, delay: 6 },
+      { kind: "input", address: 0x40ff, portClock: clock + 2, phase: first + 8, delay: 6 },
+    ]);
+    assert.equal(result.clocks, 23);
+    assert.equal(result.after.a, 0xff);
+    assert.deepEqual(read.mock.calls.map(call => call.arguments), [[0x40ff]]);
+  }
+});
+
+test("INIR and OTIR interleave port waits with RAM, I:R and repeat holds", t => {
+  const input = stepSpectrum(program([0xed, 0xb2]), "ram+io");
+  assert.ok("waits" in input);
+  assert.equal(input.clocks, 63);
+  assert.deepEqual(input.waits[3], { kind: "input", address: 0x4102, portClock: 2, phase: 14_359, delay: 6 });
+  assert.deepEqual(input.waits[4], { kind: "write", address: 0x4577, phase: 14_368, delay: 5 });
+
+  // OTIR decrements B before the output, then holds the original BC.
+  const machine = program([0xed, 0xb3]);
+  const write = t.mock.method(machine.ports, "writePort");
+  const output = stepSpectrum(machine, "ram+io");
+  assert.ok("waits" in output);
+  assert.equal(output.clocks, 55);
+  assert.deepEqual(write.mock.calls.map(call => call.arguments), [[0x4002, 0]]);
+  assert.deepEqual(output.waits[3], { kind: "output", address: 0x4002, portClock: 1, phase: 14_361, delay: 4 });
+  assert.deepEqual(output.waits[4], { kind: "hold", address: 0x4102, phase: 14_369, delay: 4 });
 });

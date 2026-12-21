@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { createZ80Spectrum48k, romImages } from "../../../src/machines/generated/z80/spectrum-48k.js";
 import { RomImage } from "../../../src/machines/rom-image.js";
+import type { SpectrumTiming } from "../../../src/machines/z80/spectrum/contention.js";
 import { setSpectrumKeys } from "../../../src/machines/z80/spectrum/keyboard.js";
 import type { SpectrumKey } from "../../../src/machines/z80/spectrum/keyboard.js";
 import { stepSpectrum } from "../../../src/machines/z80/spectrum/runtime.js";
@@ -202,7 +203,8 @@ const chords: Readonly<Record<number, readonly SpectrumKey[]>> = {
   41: ["7"], 44: [], 48: ["Enter"], 51: [],
 };
 
-// SkoolKit 10.0 Simulator and CMIOSimulator with RAM waits only.
+// SkoolKit 10.0 Simulator and CMIOSimulator. Both contended runs reach
+// the same IRQ boundaries, but differ in the individual waits en route.
 // The counts are observations. Neither run schedules interrupts from this table.
 const nominal = {
   first: [641_030, 5_730_833], boot: [771_607, 7_058_703], print: [814_644, 7_478_030],
@@ -215,12 +217,14 @@ const contended = {
   ram: "4f08192041c70d3fd79cfecd8b48daec50efbe9742d4db2441599a3cfe6cd28e",
 };
 
-test("the clocked Sinclair ROM scans PRINT 6*7 and displays 42 on its own interrupt schedule", original, () => printProduct(false));
-test("PRINT 6*7 matches every SkoolKit memory wait through IRQ 65", original, () => printProduct(true));
+test("the clocked Sinclair ROM scans PRINT 6*7 and displays 42 on its own interrupt schedule", original, () => printProduct("nominal"));
+test("PRINT 6*7 matches every SkoolKit memory wait with port delays disabled", original, () => printProduct("ram"));
+test("PRINT 6*7 matches every wait in unmodified SkoolKit through IRQ 65", original, () => printProduct("ram+io"));
 
-async function printProduct(ramContention: boolean) {
-  const expected = ramContention ? contended : nominal;
+async function printProduct(timing: SpectrumTiming) {
+  const expected = timing === "nominal" ? nominal : contended;
   const trace = createHash("sha256");
+  const portWaits = [];
   const bytes = readFileSync(romPath!);
   const firmware = await verify(bytes);
   const machine = createZ80Spectrum48k({ firmware });
@@ -228,7 +232,7 @@ async function printProduct(ramContention: boolean) {
   let interrupts = 0, instructions = 0, idle = 0, reads = 0, writes = 0;
   const firstScan: number[] = [], pressed: number[][] = [];
   while (interrupts < 65 && machine.clock.ticks < 10_300_000) {
-    const record = stepSpectrum(machine, ramContention);
+    const record = stepSpectrum(machine, timing);
     if ("source" in record) {
       interrupts++;
       assert.equal(record.outcome, "accepted");
@@ -251,6 +255,7 @@ async function printProduct(ramContention: boolean) {
       continue;
     }
     if ("waits" in record) for (const wait of record.waits) {
+      if ("portClock" in wait) portWaits.push({ pc: record.before.pc, ...wait });
       // Zero-based step number (including HALT periods), address, frame phase and delay.
       const event = Buffer.alloc(9);
       event.writeUInt32LE(instructions + idle);
@@ -276,7 +281,11 @@ async function printProduct(ramContention: boolean) {
   ].flatMap(([start, port, value]) => [0, 1, 2].map(n => [start! + n, port, value])));
   assert.deepEqual([interrupts, reads, writes], [65, 513, 11]);
   assert.deepEqual([instructions, idle, machine.clock.ticks, machine.cpu.snapshot().r], expected.result);
-  if (ramContention) assert.equal(trace.digest("hex"), "e9fb9b6482e1717aad5f5adb63107c280e30e5651237588b60358834b4c83a6e");
+  assert.deepEqual(portWaits, timing === "ram+io" ? [
+    { pc: 0x1f56, kind: "input", address: 0x7ffe, portClock: 1, phase: 30_532, delay: 1 },
+  ] : []);
+  if (timing === "ram") assert.equal(trace.digest("hex"), "e9fb9b6482e1717aad5f5adb63107c280e30e5651237588b60358834b4c83a6e");
+  if (timing === "ram+io") assert.equal(trace.digest("hex"), "8e71ce3fc68bcc1f9cc6c2565c3440c63c10f361c89d182ac0b8a18066eaf6ac");
   const ram = Uint8Array.from(machine.snapshot().ram);
   assert.equal(sha256(ram), expected.ram);
   assert.equal(sha256(ram.subarray(0, 6912)), "00d98b1173d10f2b5ff4d09b2b5f5677e87d376159a4cce5536370474520a111");
