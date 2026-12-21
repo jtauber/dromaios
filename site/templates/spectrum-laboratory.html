@@ -55,10 +55,14 @@
     <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="keyboard" data-panel-title="Keyboard">
       <div class="spectrum-keyboard" data-keyboard role="group" aria-label="Spectrum keys"></div>
       <div class="spectrum-try" id="spectrum-keys">
-        <code>PRINT 6*7</code>
-        <div class="spectrum-sequence"><kbd>P</kbd> <kbd>6</kbd> <kbd>Symbol Shift</kbd> + <kbd>B</kbd> <kbd>7</kbd> <kbd>Enter</kbd></div>
+        <div class="basic-controls" role="group" aria-label="Keyboard mode">
+          <button type="button" data-key-tap aria-pressed="true">Tap</button>
+          <button type="button" data-key-hold aria-pressed="false">Hold</button>
+        </div>
+        <div class="spectrum-sequence"><code>PRINT 6*7</code> <kbd>P</kbd> <kbd>6</kbd> <kbd>Symbol Shift</kbd> + <kbd>B</kbd> <kbd>7</kbd> <kbd>Enter</kbd></div>
       </div>
-      <p class="lab-hint">Wait for the copyright line. Click the display to type. P enters PRINT. Use * or tap Symbol Shift then B.</p>
+      <p class="lab-hint" data-tap-hint>Wait for the copyright line. Click the display to type. P enters PRINT. Use * or tap Symbol Shift then B.</p>
+      <p class="lab-hint" data-hold-hint hidden>Run and click the display. Hold keys together on your keyboard or touchscreen. Pausing releases them.</p>
       <p class="basic-message" data-key-message role="status"></p>
     </section>
     <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="walkthrough" data-panel-title="Walkthrough">
@@ -173,6 +177,7 @@
       <nav aria-label="Cassette guides">
         <div><a href="{{ calc_url(spectrum_url) }}#saving-a-program" target="_blank" rel="noopener">Save and reload a BASIC program ↗</a></div>
         <div><a href="{{ calc_url(spectrum_url) }}#saving-an-adventure-in-the-hobbit" target="_blank" rel="noopener">Save an adventure in The Hobbit ↗</a></div>
+        <div><a href="{{ calc_url(spectrum_url) }}#playing-jet-set-willy" target="_blank" rel="noopener">Play Jet Set Willy ↗</a></div>
       </nav>
     </section>
     <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="states" data-panel-title="Checkpoints">

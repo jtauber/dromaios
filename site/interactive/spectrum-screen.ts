@@ -2,6 +2,7 @@ import { inspectSpectrumPixel, renderSpectrumScreen } from "../../src/machines/z
 import type { Spectrum } from "../../src/machines/z80/spectrum/runtime.js";
 import type { SpectrumKey } from "../../src/machines/z80/spectrum/keyboard.js";
 import { keywords, spectrumRows, spectrumScreenKey, symbols, type SpectrumChord } from "./spectrum-input.js";
+import type { createSpectrumSession } from "./spectrum-session.js";
 import { hex } from "./hex.js";
 import { rasterPixelAt } from "./raster-pixel.js";
 import { spectrumColour, type SpectrumTarget } from "./spectrum-debugger.js";
@@ -83,12 +84,15 @@ export function createSpectrumPixelView(root: HTMLElement, screen: HTMLCanvasEle
   return (machine: Spectrum | undefined, ready: boolean) => { paused = machine; runnable = ready; draw(); };
 }
 
-/** Select a shift key for one tap. The ULA receives the pair together. */
-export function createSpectrumKeyboard(root: HTMLElement, screen: HTMLCanvasElement, send: (keys: SpectrumChord) => void) {
+/** Timed taps can be queued while paused. Live holds belong to the running display. */
+export function createSpectrumKeyboard(root: HTMLElement, screen: HTMLCanvasElement,
+  current: () => ReturnType<typeof createSpectrumSession>, changed: () => void) {
   const keyboard = root.querySelector<HTMLElement>("[data-keyboard]")!;
   const message = root.querySelector<HTMLElement>("[data-key-message]")!;
+  const tap = root.querySelector<HTMLButtonElement>("[data-key-tap]")!;
+  const hold = root.querySelector<HTMLButtonElement>("[data-key-hold]")!;
   const buttons = new Map<SpectrumKey, HTMLButtonElement>();
-  let shift: SpectrumKey | undefined, enabled = false;
+  let shift: SpectrumKey | undefined, enabled = false, live = false, running = false;
 
   function select(key?: SpectrumKey) {
     shift = key;
@@ -100,9 +104,22 @@ export function createSpectrumKeyboard(root: HTMLElement, screen: HTMLCanvasElem
   function type(chord: SpectrumChord) {
     const keys = shift && chord.length === 1 ? [shift, chord[0]!] : chord;
     select();
-    try { send(keys); }
+    try { current().keyboard.send([keys]); changed(); }
     catch (error) { message.textContent = (error as Error).message; }
   }
+  function clear() { select(); current().holds.clear(); }
+  function mode(value: boolean) {
+    clear();
+    live = value;
+    tap.setAttribute("aria-pressed", String(!live));
+    hold.setAttribute("aria-pressed", String(live));
+    keyboard.classList.toggle("is-hold", live);
+    root.querySelector<HTMLElement>("[data-tap-hint]")!.hidden = live;
+    root.querySelector<HTMLElement>("[data-hold-hint]")!.hidden = !live;
+    screen.focus({ preventScroll: true });
+  }
+  tap.onclick = () => mode(false);
+  hold.onclick = () => mode(true);
   for (const keys of spectrumRows) {
     const row = document.createElement("div"); row.className = "spectrum-key-row";
     for (const key of keys) {
@@ -120,7 +137,16 @@ export function createSpectrumKeyboard(root: HTMLElement, screen: HTMLCanvasElem
           const label = document.createElement("span"); label.textContent = symbol; button.append(label);
         }
       }
+      button.onpointerdown = event => {
+        if (!live || !running || !enabled || event.button !== 0) return;
+        event.preventDefault();
+        screen.focus({ preventScroll: true });
+        button.setPointerCapture(event.pointerId);
+        current().holds.down(event.pointerId, [key]);
+      };
+      button.onlostpointercapture = event => current().holds.up(event.pointerId);
       button.onclick = event => {
+        if (live && event.detail) return;
         if (shift === key) select();
         else if (!shift && (key === "Caps Shift" || key === "Symbol Shift")) select(key);
         else type([key]);
@@ -136,16 +162,23 @@ export function createSpectrumKeyboard(root: HTMLElement, screen: HTMLCanvasElem
     const chord = spectrumScreenKey(event);
     if (!chord) return;
     event.preventDefault();
-    if (!event.repeat) type(chord);
+    if (event.repeat) return;
+    if (!live) type(chord);
+    else if (running) current().holds.down(event.code, chord);
   });
+  screen.addEventListener("keyup", event => current().holds.up(event.code));
+  screen.addEventListener("blur", () => current().holds.clear());
   return {
-    clear() { select(); },
-    refresh(available: boolean, held: SpectrumChord) {
+    clear,
+    refresh(available: boolean, isRunning: boolean) {
+      running = isRunning;
+      const { keyboard, holds } = current();
+      if (!running || !available) holds.clear();
       if (enabled !== available) {
         enabled = available;
         for (const button of buttons.values()) button.disabled = !available;
       }
-      for (const [key, button] of buttons) button.classList.toggle("is-held", held.includes(key));
+      for (const [key, button] of buttons) button.classList.toggle("is-held", keyboard.held.includes(key) || holds.keys.includes(key));
     },
   };
 }

@@ -80,6 +80,45 @@ test("Spectrum input holds for three frames and allows an extra released frame b
   assert.equal(machine.ports.readPort(0x7ffe), 0xbf);
 });
 
+test("held keys share switches across host keys and pointers until the last release", () => {
+  const { machine, holds, reset } = createSpectrumSession(null);
+  const read = () => machine.ports.readPort(0x5ffe); // P–Y and Space–B together
+  holds.down("KeyO", hostKey("o"));
+  holds.down(1, ["Space"]);
+  assert.equal(machine.ports.readPort(0xdffe), 0xbd);
+  assert.equal(machine.ports.readPort(0x7ffe), 0xbe);
+  assert.equal(read(), 0xbc);
+  holds.down(2, ["O"]);
+  holds.up("KeyO");
+  assert.equal(read(), 0xbc);
+  holds.up(2);
+  assert.equal(read(), 0xbe);
+  holds.clear();
+  assert.equal(read(), 0xbf);
+  holds.down("KeyP", hostKey("p"));
+  reset();
+  assert.deepEqual(holds.keys, []);
+  assert.equal(read(), 0xbf);
+});
+
+test("live holds coexist with timed taps but only the taps travel with a checkpoint", () => {
+  const session = createSpectrumSession(null);
+  const { machine, keyboard, holds } = session;
+  const read = () => machine.ports.readPort(0x7ffe);
+  holds.down("Space", ["Space"]);
+  keyboard.send([hostKey("*")]);
+  keyboard.beforeStep();
+  assert.equal(read(), 0xac);
+  const saved = session.snapshot();
+  assert.deepEqual(saved.machine.ula.keys, spectrumKeyRows(["Symbol Shift", "B"]));
+  assert.equal(read(), 0xac);
+  keyboard.afterStep(3 * machine.ula.frameClocks());
+  keyboard.beforeStep();
+  assert.equal(read(), 0xbe);
+  holds.clear();
+  assert.equal(read(), 0xbf);
+});
+
 const romPath = process.env.SPECTRUM_ROM;
 test("Sinclair BASIC prints 42 after reloading a browser checkpoint midway through Symbol Shift + B",
   { skip: !romPath && "Set SPECTRUM_ROM to the original 16 KiB 48.rom" }, async () => {

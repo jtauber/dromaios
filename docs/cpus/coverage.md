@@ -21,7 +21,7 @@ emulators do not count toward implementation here.
 | [Intel 8080](#8080) | 1974 | [6,000][intel-transistors] | [0](../../src/components/cpus/specifications/8080.md) | [1,616](../../src/components/cpus/specifications/8080.md) | 510 | 244 / 244 | 100% |
 | [Motorola 6800](#6800) | 1974 | [4,100][6800-transistors] | [0](../../src/components/cpus/specifications/6800.md) | [1,784](../../src/components/cpus/specifications/6800.md) | 745 | 197 / 197 | 100% |
 | [MOS 6502](#6502) | 1975 | [3,510][6502-transistors] | [0](../../src/components/cpus/specifications/6502.md) | [1,951](../../src/components/cpus/specifications/6502.md) | 696 | 151 / 151 | 100% |
-| [Zilog Z80](#z80) | 1976 | [8,500][z80-transistors] | [0](../../src/components/cpus/specifications/z80.md) | [3,103](../../src/components/cpus/specifications/z80.md) | 1,656 | 698 / 698 | 100% |
+| [Zilog Z80](#z80) | 1976 | [8,500][z80-transistors] | [0](../../src/components/cpus/specifications/z80.md) | [3,201](../../src/components/cpus/specifications/z80.md) | 1,724 | 698 / 698 | 100% |
 | [Motorola 6809](#6809) | 1978 | [9,000][6809-transistors] | [0](../../src/components/cpus/specifications/6809.md) | [2,806](../../src/components/cpus/specifications/6809.md) | 1,453 | 268 / 268 | 100% |
 | [Intel 8088](#8088) | 1979 | [29,000][intel-transistors] | [0](../../src/components/cpus/specifications/8088.md) | [4,581](../../src/components/cpus/specifications/8088.md) | 2,944 | 291 / 291 | 100% |
 | [Motorola 68000](#68000) | 1979 | [68,000][68000-transistors] | [0](../../src/components/cpus/specifications/68000.md) | [7,822](../../src/components/cpus/specifications/68000.md) | 4,370 | 36,029 / 36,029 | 100% |
@@ -87,10 +87,10 @@ judging source reduction; all counts include comments and blank lines.
 | Other authored CPU source: shared helpers, state schemas, semantic model, builders, validation, generator, reporter, and literate front end | 7,184 |
 | **All authored TypeScript under `src/components/cpus`, excluding both generated directories** | **7,184** |
 | Shared CPU/machine Markdown reader (`src/literate.ts`, outside the CPU directory) | 30 |
-| Authored CPU chapters (Markdown, including prose and formal blocks) | 25,102 |
+| Authored CPU chapters (Markdown, including prose and formal blocks) | 25,200 |
 | CPU compilation and generation scripts (`compile-cpu-chapters.ts`, `generate-cpu-chapters.ts`, and `generate-cpu-semantics.ts`) | 166 |
-| Generated executable CPU output, counted separately | 608,359 |
-| Generated chapter data, catalogues, and entry-point metadata, counted separately | 1,012,286 |
+| Generated executable CPU output, counted separately | 608,995 |
+| Generated chapter data, catalogues, and entry-point metadata, counted separately | 1,014,680 |
 | Generated state schemas/types, counted separately | 213 |
 
 Chapter-data generation reuses an existing reference when it encounters the same
@@ -934,8 +934,9 @@ and [program specifications](../README.md#cpu-examples) for acceptance evidence.
 58 ED, 39 DD, 39 FD, 31 DD CB, and 31 FD CB forms.** This includes all port
 families, DI/EI, three IM forms, RETI, and RETN, with explicit IRQ/NMI delivery.
 [Nominal T-states](../../src/components/cpus/specifications/z80.md#instruction-clocks)
-cover all 698 forms, conditional paths, repeating blocks, interrupt entry and
-HALT refresh. The [timing tests](../../tests/components/cpus/z80/timing.test.ts)
+cover all 698 documented forms plus 52 index-byte loads, conditional paths,
+repeating blocks, interrupt entry and HALT refresh.
+The [timing tests](../../tests/components/cpus/z80/timing.test.ts)
 also compare bus accesses with untimed execution.
 
 | Opcode | Instruction | Addressing form | Length | Scope |
@@ -1044,7 +1045,7 @@ defines these policies and the ordered memory accesses.
 
 ### Indexed and ED forms
 
-DD and FD implement the same 39 forms with IX and IY respectively. In this
+DD and FD implement the same 39 documented forms with IX and IY respectively. In this
 table `index` means the selected register, and `ss` selects BC/DE/index/SP.
 
 | Opcode after DD/FD | Family | Forms per prefix | Length including prefix |
@@ -1057,6 +1058,11 @@ table `index` means the selected register, and `ss` selects BC/DE/index/SP.
 | `70/71/72/73/74/75/77` | LD (index+d),r | 7 | 3 |
 | `86/8E/96/9E/A6/AE/B6/BE` | Byte ALU (index+d) | 8 | 3 |
 | `E1/E5`, `E3`, `E9`, `F9` | POP/PUSH index; EX (SP),index; JP (index); LD SP,index | 5 | 2 |
+
+Each prefix also implements 26 undocumented
+[index-byte loads](../../src/components/cpus/specifications/z80.md#loading-the-halves-of-ix-and-iy)
+outside the coverage count. The 24 register transfers take eight T-states
+each and the two immediate loads take eleven.
 
 Each indexed-CB page adds **31** four-byte forms, `DD/FD CB d op`: the seven
 shifts/rotates and eight each of BIT/RES/SET from the CB table, with final

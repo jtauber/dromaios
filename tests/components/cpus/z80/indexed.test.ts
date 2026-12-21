@@ -3,6 +3,29 @@ import { ObservedRam } from "../../../helpers/observed-ram.js";
 import { initialState, flagPattern, aluForms, expectedAlu, cbRows, expectedCb, indexes, readAccess, writeAccess, checkPrefixedStep } from "./helpers.js";
 
 for (const { prefix, index } of indexes) {
+  test(`Z80 ${index.toUpperCase()} half loads preserve the other byte, H/L and flags without fetching a displacement`, () => {
+    const ram = new ObservedRam();
+    const registers = [
+      ["b", 0x44, 0x60], ["c", 0x4c, 0x61], ["d", 0x54, 0x62], ["e", 0x5c, 0x63], ["a", 0x7c, 0x67],
+    ] as const;
+    for (let high = 0; high < 256; high++) {
+      const low = high ^ 0xff;
+      const before = initialState({ pc: 0xffff, [index]: high * 256 + low, flags: flagPattern(high % 64) });
+      for (const [reg, load, store] of registers) {
+        checkPrefixedStep(ram, before, [prefix, load], { [reg]: high });
+        checkPrefixedStep(ram, before, [prefix, load + 1], { [reg]: low });
+        checkPrefixedStep(ram, before, [prefix, store], { [index]: before[reg] * 256 + low });
+        checkPrefixedStep(ram, before, [prefix, store + 8], { [index]: high * 256 + before[reg] });
+      }
+      checkPrefixedStep(ram, before, [prefix, 0x64]);
+      checkPrefixedStep(ram, before, [prefix, 0x6d]);
+      checkPrefixedStep(ram, before, [prefix, 0x65], { [index]: low * 257 });
+      checkPrefixedStep(ram, before, [prefix, 0x6c], { [index]: high * 257 });
+      checkPrefixedStep(ram, before, [prefix, 0x26, low], { [index]: low * 257 });
+      checkPrefixedStep(ram, before, [prefix, 0x2e, high], { [index]: high * 257 });
+    }
+  });
+
   test(`Z80 ${index.toUpperCase()} byte transfers use signed displacement, real H/L, and captured immediate bytes`, () => {
     const ram = new ObservedRam();
     const transfers = [

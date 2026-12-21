@@ -10,7 +10,8 @@ At the reference stop, all 48 KiB of RAM match [SkoolKit][skoolkit] with
 nominal timing. The [cassette round trip](#4-save-export-and-load-through-the-cassette-sockets)
 also reproduces the independent recording byte for byte. In the laboratory,
 [The Hobbit](#5-save-and-restore-the-hobbit) loads from tape and restores
-a saved adventure after a cold boot. The earlier audit below used a
+a saved adventure after a cold boot. [Jet Set Willy](#6-replay-a-jump-in-jet-set-willy)
+exercises simultaneous keys, room changes and music. The earlier audit below used a
 reference interrupt schedule to check the CPU in isolation.
 
 ## Selected hardware and references
@@ -176,8 +177,9 @@ interleave and [colour attributes][colour]. FLASH follows the board clock.
 
 The [Z80 chapter](../../src/components/cpus/specifications/z80.md#instruction-clocks)
 supplies nominal T-states. The [CPU tests](../../tests/components/cpus/z80/timing.test.ts)
-cover all 698 forms, both paths through conditional instructions, block
-iterations, interrupt entry and HALT refresh. At each boundary
+cover all 698 documented forms and 52 index-byte loads, both paths through
+conditional instructions, block iterations, interrupt entry and HALT refresh.
+At each boundary
 [`stepSpectrum`](../../src/machines/z80/spectrum/runtime.ts) samples the
 [ULA pulse](../../src/machines/z80/spectrum-48k.md#when-the-keyboard-gets-read).
 The [board tests](../../tests/machines/z80/spectrum-clock.test.ts) check
@@ -229,7 +231,7 @@ The [session tests](../../tests/site/spectrum-laboratory.test.ts) also
 restore during the multiplication chord. Check that the entire final
 machine and input queue match uninterrupted execution. The
 [disassembly checks](../../tests/site/z80-disassembly.test.ts) compare all
-698 instruction lengths with CPU fetches. In Memory, select `$0296` and
+750 instruction lengths with CPU fetches. In Memory, select `$0296` and
 switch Disassembly to MEM to see `IN A,(C)`.
 
 The [PRINT walkthrough](../../src/machines/z80/spectrum-48k.md#following-print-from-the-keyboard-to-the-screen)
@@ -343,6 +345,55 @@ the whole game tape once, then reuses the untouched hall checkpoint for
 the restore. Run it with
 `SPECTRUM_ROM=media/spectrum/48.rom SPECTRUM_HOBBIT=media/spectrum/HOBBIT12.TAP npm test`.
 
+### 6. Replay a jump in Jet Set Willy
+
+Use the [original Software Projects tape][jsw] and its colour sheet.
+The 33,154-byte `JETSET.TAP` has SHA-256
+`e931c1d6019b3283e6778c5219ac804b875482a53b79571abad3e11632511a94`.
+The four blocks have lengths 19, 338, 19 and 32,770 including flags
+and checksums. Each XORs to zero. The 336-byte BASIC loader starts at
+line 10 and loads 32 KiB at `$8000`. During the colour check the Z80
+executes `DD 7D` at `$8734`. This [undocumented load](../../src/components/cpus/specifications/z80.md#loading-the-halves-of-ix-and-iy)
+copies IXL to A in eight T-states.
+
+Follow [Playing Jet Set Willy](../../src/machines/z80/spectrum-48k.md#playing-jet-set-willy).
+Use the [game state][jsw-state] and [routine addresses][jsw-routines]
+to check the display independently.
+
+- Chromium played both tunes through Web Audio. Holding O took Willy
+  from The Bathroom to Top Landing and P brought him back. The room
+  number at `$8420` went from 33 to 34 to 33. All seven lives at
+  `$85CC` remained. Check that H stops the speaker transitions and
+  a second press restarts them.
+- Save after releasing O and Space with `$85D5` (jump counter) at 3.
+  At each visit to `$89AD`, capture the checkpoint and displayed pixels.
+  Restore and compare every visit through landing. All 15 pairs matched,
+  including the full machine state. The vertical coordinate at `$85CF`
+  went from 186 at the save to 168 at the apex and 208 on landing.
+- Hold O and Space with two touches. Cancelling the touches, pausing
+  execution or moving focus away must leave no switches stuck. Return to
+  Tap and repeat the BASIC check after power-on.
+
+For an independent replay, start [SkoolKit 10.0][skoolkit]'s nominal
+Z80 simulator from the same browser checkpoint at PC `$89C4`, partway
+through an LDIR. Supply the ROM, RAM, both register banks, elapsed
+T-states and ULA output latch. Leave every key up and feed speaker
+bit 4 back to EAR on bit 6. At all 15 visits to `$89AD`, the T-state
+count, documented register values, output latch and all 49,152 bytes
+of RAM matched the browser. The two simulators also agreed on all
+532 speaker transitions through landing, comparing the address and
+start time of each OUT instruction and the level it wrote.
+
+The [opt-in test](../../tests/site/spectrum-jet-set-willy.test.ts) runs
+from reset with the ROM tape routines. It saves one update later at
+jump counter 4, then compares movement and pixels for 14 updates, all
+audio samples and the final checkpoint. Set `SPECTRUM_ROM` to the ROM
+path, `SPECTRUM_JSW` to the TAP path and `SPECTRUM_JSW_COLOURS` to
+the four digits for I4 on the sheet before running `npm test`.
+
+[jsw]: https://worldofspectrum.net/item/0002589/
+[jsw-state]: https://skoolkit.ca/disassemblies/jet_set_willy/buffers/gbuffer.html
+[jsw-routines]: https://skoolkit.ca/disassemblies/jet_set_willy/maps/routines.html
 [service]: https://oldcrap.org/wp-content/uploads/2023/04/sinclair-zx-spectrum-service-manual.pdf
 [memory]: https://worldofspectrum.org/ZXBasicManual/zxmanchap24.html
 [variables]: https://worldofspectrum.org/ZXBasicManual/zxmanchap25.html

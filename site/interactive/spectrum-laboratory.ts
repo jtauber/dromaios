@@ -65,8 +65,7 @@ function mountSpectrum(root: HTMLElement): void {
   });
   const intervals = createExecutionIntervalView(root, clock, "T-states", clock().hertz);
   const display = createSpectrumDisplay(screen);
-  const keyboard = createSpectrumKeyboard(root, screen, chord => {
-    session.keyboard.send([chord]);
+  const keyboard = createSpectrumKeyboard(root, screen, () => session, () => {
     if (!execution.running) refresh();
   });
   const panels = [...root.querySelectorAll<HTMLElement>("[data-workspace-panel]")];
@@ -124,8 +123,8 @@ function mountSpectrum(root: HTMLElement): void {
     const update = (id: string) => requested === id || (id === "screen" ? screenDue : inspectorsDue)
       && updates.shouldUpdate(id, running) && panel(id).getClientRects().length > 0;
     if (update("screen")) display(machine);
-    if (screenDue || requested === "keyboard") {
-      keyboard.refresh(!unavailable && !error, session.keyboard.held);
+    if (screenDue || requested === "keyboard" || (running && pause.disabled)) {
+      keyboard.refresh(!unavailable && !error, running);
       const pending = session.keyboard.pending;
       at("screen-status").textContent = session.ready
         ? `256 × 192 · Border ${machine.ula.border()}` + (pending ? ` · ${pending} queued` : "")

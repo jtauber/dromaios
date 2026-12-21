@@ -884528,6 +884528,26 @@ write IX:u16 := addWrap(original, 0001:u16)
 
 Flags preserved throughout: S, Z, H, PV, N, C.
 
+### z80 LD IXH,n
+
+In `00 10d 110`, bit d selects the high or low byte of IX or IY. The next byte supplies the new value. The other half stays unchanged.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+result:u8 := source "immediate byte" {
+  additional instruction timing: 0003:u16 CPU clocks
+  byte:u8 := fetch byte
+  yield byte
+}
+perform "replace the high byte of IX" {
+  byte:u8 := result
+  word:u16 := read IX
+  write IX:u16 := concatHighLow(byte, lowByte(word))
+}
+```
+
+Flags preserved throughout: S, Z, H, PV, N, C.
+
 ### z80 ADD IX,IX
 
 The word forms use the index register directly, without a displacement. For ADD index,rr (`00 pp 1 001`), pp=10 selects the same index as the destination; the other choices remain BC, DE, and SP. Read the source before the destination, write the result, then update H/N/C while preserving S/Z/PV.
@@ -884574,6 +884594,26 @@ INC/DEC index (`00 10 q 011`) wrap at 16 bits without accessing flags or memory.
 instruction timing: 000A:u16 CPU clocks
 original:u16 := read IX
 write IX:u16 := subtract(original, 0001:u16)
+```
+
+Flags preserved throughout: S, Z, H, PV, N, C.
+
+### z80 LD IXL,n
+
+In `00 10d 110`, bit d selects the high or low byte of IX or IY. The next byte supplies the new value. The other half stays unchanged.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+result:u8 := source "immediate byte" {
+  additional instruction timing: 0003:u16 CPU clocks
+  byte:u8 := fetch byte
+  yield byte
+}
+perform "replace the low byte of IX" {
+  byte:u8 := result
+  word:u16 := read IX
+  write IX:u16 := concatHighLow(highByte(word), byte)
+}
 ```
 
 Flags preserved throughout: S, Z, H, PV, N, C.
@@ -884670,6 +884710,36 @@ flags "Z80 ADD word flags (H at bit 11)" simultaneously {
 
 Flags preserved throughout: S, Z, PV.
 
+### z80 LD B,IXH
+
+In `01 ddd sss`, either field or both can be `10x`. Bit x selects high or low. The other register can be B, C, D, E or A. If either field is `110`, the instruction uses displaced memory instead and H and L keep their ordinary meanings.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+result:u8 := source "high byte of IX" {
+  word:u16 := read IX
+  yield highByte(word)
+}
+write B:u8 := result
+```
+
+Flags preserved throughout: S, Z, H, PV, N, C.
+
+### z80 LD B,IXL
+
+In `01 ddd sss`, either field or both can be `10x`. Bit x selects high or low. The other register can be B, C, D, E or A. If either field is `110`, the instruction uses displaced memory instead and H and L keep their ordinary meanings.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+result:u8 := source "low byte of IX" {
+  word:u16 := read IX
+  yield lowByte(word)
+}
+write B:u8 := result
+```
+
+Flags preserved throughout: S, Z, H, PV, N, C.
+
 ### z80 LD B,(IX+d)
 
 LD r,(index+d) and LD (index+d),r encode the real byte register in rrr. Exclude rrr=110: these pages have no memory-to-memory transfer or prefixed HALT. Stores do not read the destination; transfers preserve every flag.
@@ -884683,6 +884753,36 @@ address:u16 := source "IX plus fetched signed displacement" {
 }
 byte:u8 := read memory[address]
 write B:u8 := byte
+```
+
+Flags preserved throughout: S, Z, H, PV, N, C.
+
+### z80 LD C,IXH
+
+In `01 ddd sss`, either field or both can be `10x`. Bit x selects high or low. The other register can be B, C, D, E or A. If either field is `110`, the instruction uses displaced memory instead and H and L keep their ordinary meanings.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+result:u8 := source "high byte of IX" {
+  word:u16 := read IX
+  yield highByte(word)
+}
+write C:u8 := result
+```
+
+Flags preserved throughout: S, Z, H, PV, N, C.
+
+### z80 LD C,IXL
+
+In `01 ddd sss`, either field or both can be `10x`. Bit x selects high or low. The other register can be B, C, D, E or A. If either field is `110`, the instruction uses displaced memory instead and H and L keep their ordinary meanings.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+result:u8 := source "low byte of IX" {
+  word:u16 := read IX
+  yield lowByte(word)
+}
+write C:u8 := result
 ```
 
 Flags preserved throughout: S, Z, H, PV, N, C.
@@ -884704,6 +884804,36 @@ write C:u8 := byte
 
 Flags preserved throughout: S, Z, H, PV, N, C.
 
+### z80 LD D,IXH
+
+In `01 ddd sss`, either field or both can be `10x`. Bit x selects high or low. The other register can be B, C, D, E or A. If either field is `110`, the instruction uses displaced memory instead and H and L keep their ordinary meanings.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+result:u8 := source "high byte of IX" {
+  word:u16 := read IX
+  yield highByte(word)
+}
+write D:u8 := result
+```
+
+Flags preserved throughout: S, Z, H, PV, N, C.
+
+### z80 LD D,IXL
+
+In `01 ddd sss`, either field or both can be `10x`. Bit x selects high or low. The other register can be B, C, D, E or A. If either field is `110`, the instruction uses displaced memory instead and H and L keep their ordinary meanings.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+result:u8 := source "low byte of IX" {
+  word:u16 := read IX
+  yield lowByte(word)
+}
+write D:u8 := result
+```
+
+Flags preserved throughout: S, Z, H, PV, N, C.
+
 ### z80 LD D,(IX+d)
 
 LD r,(index+d) and LD (index+d),r encode the real byte register in rrr. Exclude rrr=110: these pages have no memory-to-memory transfer or prefixed HALT. Stores do not read the destination; transfers preserve every flag.
@@ -884717,6 +884847,36 @@ address:u16 := source "IX plus fetched signed displacement" {
 }
 byte:u8 := read memory[address]
 write D:u8 := byte
+```
+
+Flags preserved throughout: S, Z, H, PV, N, C.
+
+### z80 LD E,IXH
+
+In `01 ddd sss`, either field or both can be `10x`. Bit x selects high or low. The other register can be B, C, D, E or A. If either field is `110`, the instruction uses displaced memory instead and H and L keep their ordinary meanings.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+result:u8 := source "high byte of IX" {
+  word:u16 := read IX
+  yield highByte(word)
+}
+write E:u8 := result
+```
+
+Flags preserved throughout: S, Z, H, PV, N, C.
+
+### z80 LD E,IXL
+
+In `01 ddd sss`, either field or both can be `10x`. Bit x selects high or low. The other register can be B, C, D, E or A. If either field is `110`, the instruction uses displaced memory instead and H and L keep their ordinary meanings.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+result:u8 := source "low byte of IX" {
+  word:u16 := read IX
+  yield lowByte(word)
+}
+write E:u8 := result
 ```
 
 Flags preserved throughout: S, Z, H, PV, N, C.
@@ -884738,6 +884898,108 @@ write E:u8 := byte
 
 Flags preserved throughout: S, Z, H, PV, N, C.
 
+### z80 LD IXH,B
+
+In `01 ddd sss`, either field or both can be `10x`. Bit x selects high or low. The other register can be B, C, D, E or A. If either field is `110`, the instruction uses displaced memory instead and H and L keep their ordinary meanings.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+result:u8 := read B
+perform "replace the high byte of IX" {
+  byte:u8 := result
+  word:u16 := read IX
+  write IX:u16 := concatHighLow(byte, lowByte(word))
+}
+```
+
+Flags preserved throughout: S, Z, H, PV, N, C.
+
+### z80 LD IXH,C
+
+In `01 ddd sss`, either field or both can be `10x`. Bit x selects high or low. The other register can be B, C, D, E or A. If either field is `110`, the instruction uses displaced memory instead and H and L keep their ordinary meanings.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+result:u8 := read C
+perform "replace the high byte of IX" {
+  byte:u8 := result
+  word:u16 := read IX
+  write IX:u16 := concatHighLow(byte, lowByte(word))
+}
+```
+
+Flags preserved throughout: S, Z, H, PV, N, C.
+
+### z80 LD IXH,D
+
+In `01 ddd sss`, either field or both can be `10x`. Bit x selects high or low. The other register can be B, C, D, E or A. If either field is `110`, the instruction uses displaced memory instead and H and L keep their ordinary meanings.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+result:u8 := read D
+perform "replace the high byte of IX" {
+  byte:u8 := result
+  word:u16 := read IX
+  write IX:u16 := concatHighLow(byte, lowByte(word))
+}
+```
+
+Flags preserved throughout: S, Z, H, PV, N, C.
+
+### z80 LD IXH,E
+
+In `01 ddd sss`, either field or both can be `10x`. Bit x selects high or low. The other register can be B, C, D, E or A. If either field is `110`, the instruction uses displaced memory instead and H and L keep their ordinary meanings.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+result:u8 := read E
+perform "replace the high byte of IX" {
+  byte:u8 := result
+  word:u16 := read IX
+  write IX:u16 := concatHighLow(byte, lowByte(word))
+}
+```
+
+Flags preserved throughout: S, Z, H, PV, N, C.
+
+### z80 LD IXH,IXH
+
+In `01 ddd sss`, either field or both can be `10x`. Bit x selects high or low. The other register can be B, C, D, E or A. If either field is `110`, the instruction uses displaced memory instead and H and L keep their ordinary meanings.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+result:u8 := source "high byte of IX" {
+  word:u16 := read IX
+  yield highByte(word)
+}
+perform "replace the high byte of IX" {
+  byte:u8 := result
+  word:u16 := read IX
+  write IX:u16 := concatHighLow(byte, lowByte(word))
+}
+```
+
+Flags preserved throughout: S, Z, H, PV, N, C.
+
+### z80 LD IXH,IXL
+
+In `01 ddd sss`, either field or both can be `10x`. Bit x selects high or low. The other register can be B, C, D, E or A. If either field is `110`, the instruction uses displaced memory instead and H and L keep their ordinary meanings.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+result:u8 := source "low byte of IX" {
+  word:u16 := read IX
+  yield lowByte(word)
+}
+perform "replace the high byte of IX" {
+  byte:u8 := result
+  word:u16 := read IX
+  write IX:u16 := concatHighLow(byte, lowByte(word))
+}
+```
+
+Flags preserved throughout: S, Z, H, PV, N, C.
+
 ### z80 LD H,(IX+d)
 
 LD r,(index+d) and LD (index+d),r encode the real byte register in rrr. Exclude rrr=110: these pages have no memory-to-memory transfer or prefixed HALT. Stores do not read the destination; transfers preserve every flag.
@@ -884755,6 +885017,124 @@ write H:u8 := byte
 
 Flags preserved throughout: S, Z, H, PV, N, C.
 
+### z80 LD IXH,A
+
+In `01 ddd sss`, either field or both can be `10x`. Bit x selects high or low. The other register can be B, C, D, E or A. If either field is `110`, the instruction uses displaced memory instead and H and L keep their ordinary meanings.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+result:u8 := read A
+perform "replace the high byte of IX" {
+  byte:u8 := result
+  word:u16 := read IX
+  write IX:u16 := concatHighLow(byte, lowByte(word))
+}
+```
+
+Flags preserved throughout: S, Z, H, PV, N, C.
+
+### z80 LD IXL,B
+
+In `01 ddd sss`, either field or both can be `10x`. Bit x selects high or low. The other register can be B, C, D, E or A. If either field is `110`, the instruction uses displaced memory instead and H and L keep their ordinary meanings.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+result:u8 := read B
+perform "replace the low byte of IX" {
+  byte:u8 := result
+  word:u16 := read IX
+  write IX:u16 := concatHighLow(highByte(word), byte)
+}
+```
+
+Flags preserved throughout: S, Z, H, PV, N, C.
+
+### z80 LD IXL,C
+
+In `01 ddd sss`, either field or both can be `10x`. Bit x selects high or low. The other register can be B, C, D, E or A. If either field is `110`, the instruction uses displaced memory instead and H and L keep their ordinary meanings.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+result:u8 := read C
+perform "replace the low byte of IX" {
+  byte:u8 := result
+  word:u16 := read IX
+  write IX:u16 := concatHighLow(highByte(word), byte)
+}
+```
+
+Flags preserved throughout: S, Z, H, PV, N, C.
+
+### z80 LD IXL,D
+
+In `01 ddd sss`, either field or both can be `10x`. Bit x selects high or low. The other register can be B, C, D, E or A. If either field is `110`, the instruction uses displaced memory instead and H and L keep their ordinary meanings.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+result:u8 := read D
+perform "replace the low byte of IX" {
+  byte:u8 := result
+  word:u16 := read IX
+  write IX:u16 := concatHighLow(highByte(word), byte)
+}
+```
+
+Flags preserved throughout: S, Z, H, PV, N, C.
+
+### z80 LD IXL,E
+
+In `01 ddd sss`, either field or both can be `10x`. Bit x selects high or low. The other register can be B, C, D, E or A. If either field is `110`, the instruction uses displaced memory instead and H and L keep their ordinary meanings.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+result:u8 := read E
+perform "replace the low byte of IX" {
+  byte:u8 := result
+  word:u16 := read IX
+  write IX:u16 := concatHighLow(highByte(word), byte)
+}
+```
+
+Flags preserved throughout: S, Z, H, PV, N, C.
+
+### z80 LD IXL,IXH
+
+In `01 ddd sss`, either field or both can be `10x`. Bit x selects high or low. The other register can be B, C, D, E or A. If either field is `110`, the instruction uses displaced memory instead and H and L keep their ordinary meanings.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+result:u8 := source "high byte of IX" {
+  word:u16 := read IX
+  yield highByte(word)
+}
+perform "replace the low byte of IX" {
+  byte:u8 := result
+  word:u16 := read IX
+  write IX:u16 := concatHighLow(highByte(word), byte)
+}
+```
+
+Flags preserved throughout: S, Z, H, PV, N, C.
+
+### z80 LD IXL,IXL
+
+In `01 ddd sss`, either field or both can be `10x`. Bit x selects high or low. The other register can be B, C, D, E or A. If either field is `110`, the instruction uses displaced memory instead and H and L keep their ordinary meanings.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+result:u8 := source "low byte of IX" {
+  word:u16 := read IX
+  yield lowByte(word)
+}
+perform "replace the low byte of IX" {
+  byte:u8 := result
+  word:u16 := read IX
+  write IX:u16 := concatHighLow(highByte(word), byte)
+}
+```
+
+Flags preserved throughout: S, Z, H, PV, N, C.
+
 ### z80 LD L,(IX+d)
 
 LD r,(index+d) and LD (index+d),r encode the real byte register in rrr. Exclude rrr=110: these pages have no memory-to-memory transfer or prefixed HALT. Stores do not read the destination; transfers preserve every flag.
@@ -884768,6 +885148,22 @@ address:u16 := source "IX plus fetched signed displacement" {
 }
 byte:u8 := read memory[address]
 write L:u8 := byte
+```
+
+Flags preserved throughout: S, Z, H, PV, N, C.
+
+### z80 LD IXL,A
+
+In `01 ddd sss`, either field or both can be `10x`. Bit x selects high or low. The other register can be B, C, D, E or A. If either field is `110`, the instruction uses displaced memory instead and H and L keep their ordinary meanings.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+result:u8 := read A
+perform "replace the low byte of IX" {
+  byte:u8 := result
+  word:u16 := read IX
+  write IX:u16 := concatHighLow(highByte(word), byte)
+}
 ```
 
 Flags preserved throughout: S, Z, H, PV, N, C.
@@ -884887,6 +885283,36 @@ address:u16 := source "IX plus fetched signed displacement" {
 }
 byte:u8 := read A
 write memory[address] := byte
+```
+
+Flags preserved throughout: S, Z, H, PV, N, C.
+
+### z80 LD A,IXH
+
+In `01 ddd sss`, either field or both can be `10x`. Bit x selects high or low. The other register can be B, C, D, E or A. If either field is `110`, the instruction uses displaced memory instead and H and L keep their ordinary meanings.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+result:u8 := source "high byte of IX" {
+  word:u16 := read IX
+  yield highByte(word)
+}
+write A:u8 := result
+```
+
+Flags preserved throughout: S, Z, H, PV, N, C.
+
+### z80 LD A,IXL
+
+In `01 ddd sss`, either field or both can be `10x`. Bit x selects high or low. The other register can be B, C, D, E or A. If either field is `110`, the instruction uses displaced memory instead and H and L keep their ordinary meanings.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+result:u8 := source "low byte of IX" {
+  word:u16 := read IX
+  yield lowByte(word)
+}
+write A:u8 := result
 ```
 
 Flags preserved throughout: S, Z, H, PV, N, C.
@@ -887572,6 +887998,26 @@ write IY:u16 := addWrap(original, 0001:u16)
 
 Flags preserved throughout: S, Z, H, PV, N, C.
 
+### z80 LD IYH,n
+
+In `00 10d 110`, bit d selects the high or low byte of IX or IY. The next byte supplies the new value. The other half stays unchanged.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+result:u8 := source "immediate byte" {
+  additional instruction timing: 0003:u16 CPU clocks
+  byte:u8 := fetch byte
+  yield byte
+}
+perform "replace the high byte of IY" {
+  byte:u8 := result
+  word:u16 := read IY
+  write IY:u16 := concatHighLow(byte, lowByte(word))
+}
+```
+
+Flags preserved throughout: S, Z, H, PV, N, C.
+
 ### z80 ADD IY,IY
 
 The word forms use the index register directly, without a displacement. For ADD index,rr (`00 pp 1 001`), pp=10 selects the same index as the destination; the other choices remain BC, DE, and SP. Read the source before the destination, write the result, then update H/N/C while preserving S/Z/PV.
@@ -887618,6 +888064,26 @@ INC/DEC index (`00 10 q 011`) wrap at 16 bits without accessing flags or memory.
 instruction timing: 000A:u16 CPU clocks
 original:u16 := read IY
 write IY:u16 := subtract(original, 0001:u16)
+```
+
+Flags preserved throughout: S, Z, H, PV, N, C.
+
+### z80 LD IYL,n
+
+In `00 10d 110`, bit d selects the high or low byte of IX or IY. The next byte supplies the new value. The other half stays unchanged.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+result:u8 := source "immediate byte" {
+  additional instruction timing: 0003:u16 CPU clocks
+  byte:u8 := fetch byte
+  yield byte
+}
+perform "replace the low byte of IY" {
+  byte:u8 := result
+  word:u16 := read IY
+  write IY:u16 := concatHighLow(highByte(word), byte)
+}
 ```
 
 Flags preserved throughout: S, Z, H, PV, N, C.
@@ -887714,6 +888180,36 @@ flags "Z80 ADD word flags (H at bit 11)" simultaneously {
 
 Flags preserved throughout: S, Z, PV.
 
+### z80 LD B,IYH
+
+In `01 ddd sss`, either field or both can be `10x`. Bit x selects high or low. The other register can be B, C, D, E or A. If either field is `110`, the instruction uses displaced memory instead and H and L keep their ordinary meanings.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+result:u8 := source "high byte of IY" {
+  word:u16 := read IY
+  yield highByte(word)
+}
+write B:u8 := result
+```
+
+Flags preserved throughout: S, Z, H, PV, N, C.
+
+### z80 LD B,IYL
+
+In `01 ddd sss`, either field or both can be `10x`. Bit x selects high or low. The other register can be B, C, D, E or A. If either field is `110`, the instruction uses displaced memory instead and H and L keep their ordinary meanings.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+result:u8 := source "low byte of IY" {
+  word:u16 := read IY
+  yield lowByte(word)
+}
+write B:u8 := result
+```
+
+Flags preserved throughout: S, Z, H, PV, N, C.
+
 ### z80 LD B,(IY+d)
 
 LD r,(index+d) and LD (index+d),r encode the real byte register in rrr. Exclude rrr=110: these pages have no memory-to-memory transfer or prefixed HALT. Stores do not read the destination; transfers preserve every flag.
@@ -887727,6 +888223,36 @@ address:u16 := source "IY plus fetched signed displacement" {
 }
 byte:u8 := read memory[address]
 write B:u8 := byte
+```
+
+Flags preserved throughout: S, Z, H, PV, N, C.
+
+### z80 LD C,IYH
+
+In `01 ddd sss`, either field or both can be `10x`. Bit x selects high or low. The other register can be B, C, D, E or A. If either field is `110`, the instruction uses displaced memory instead and H and L keep their ordinary meanings.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+result:u8 := source "high byte of IY" {
+  word:u16 := read IY
+  yield highByte(word)
+}
+write C:u8 := result
+```
+
+Flags preserved throughout: S, Z, H, PV, N, C.
+
+### z80 LD C,IYL
+
+In `01 ddd sss`, either field or both can be `10x`. Bit x selects high or low. The other register can be B, C, D, E or A. If either field is `110`, the instruction uses displaced memory instead and H and L keep their ordinary meanings.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+result:u8 := source "low byte of IY" {
+  word:u16 := read IY
+  yield lowByte(word)
+}
+write C:u8 := result
 ```
 
 Flags preserved throughout: S, Z, H, PV, N, C.
@@ -887748,6 +888274,36 @@ write C:u8 := byte
 
 Flags preserved throughout: S, Z, H, PV, N, C.
 
+### z80 LD D,IYH
+
+In `01 ddd sss`, either field or both can be `10x`. Bit x selects high or low. The other register can be B, C, D, E or A. If either field is `110`, the instruction uses displaced memory instead and H and L keep their ordinary meanings.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+result:u8 := source "high byte of IY" {
+  word:u16 := read IY
+  yield highByte(word)
+}
+write D:u8 := result
+```
+
+Flags preserved throughout: S, Z, H, PV, N, C.
+
+### z80 LD D,IYL
+
+In `01 ddd sss`, either field or both can be `10x`. Bit x selects high or low. The other register can be B, C, D, E or A. If either field is `110`, the instruction uses displaced memory instead and H and L keep their ordinary meanings.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+result:u8 := source "low byte of IY" {
+  word:u16 := read IY
+  yield lowByte(word)
+}
+write D:u8 := result
+```
+
+Flags preserved throughout: S, Z, H, PV, N, C.
+
 ### z80 LD D,(IY+d)
 
 LD r,(index+d) and LD (index+d),r encode the real byte register in rrr. Exclude rrr=110: these pages have no memory-to-memory transfer or prefixed HALT. Stores do not read the destination; transfers preserve every flag.
@@ -887761,6 +888317,36 @@ address:u16 := source "IY plus fetched signed displacement" {
 }
 byte:u8 := read memory[address]
 write D:u8 := byte
+```
+
+Flags preserved throughout: S, Z, H, PV, N, C.
+
+### z80 LD E,IYH
+
+In `01 ddd sss`, either field or both can be `10x`. Bit x selects high or low. The other register can be B, C, D, E or A. If either field is `110`, the instruction uses displaced memory instead and H and L keep their ordinary meanings.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+result:u8 := source "high byte of IY" {
+  word:u16 := read IY
+  yield highByte(word)
+}
+write E:u8 := result
+```
+
+Flags preserved throughout: S, Z, H, PV, N, C.
+
+### z80 LD E,IYL
+
+In `01 ddd sss`, either field or both can be `10x`. Bit x selects high or low. The other register can be B, C, D, E or A. If either field is `110`, the instruction uses displaced memory instead and H and L keep their ordinary meanings.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+result:u8 := source "low byte of IY" {
+  word:u16 := read IY
+  yield lowByte(word)
+}
+write E:u8 := result
 ```
 
 Flags preserved throughout: S, Z, H, PV, N, C.
@@ -887782,6 +888368,108 @@ write E:u8 := byte
 
 Flags preserved throughout: S, Z, H, PV, N, C.
 
+### z80 LD IYH,B
+
+In `01 ddd sss`, either field or both can be `10x`. Bit x selects high or low. The other register can be B, C, D, E or A. If either field is `110`, the instruction uses displaced memory instead and H and L keep their ordinary meanings.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+result:u8 := read B
+perform "replace the high byte of IY" {
+  byte:u8 := result
+  word:u16 := read IY
+  write IY:u16 := concatHighLow(byte, lowByte(word))
+}
+```
+
+Flags preserved throughout: S, Z, H, PV, N, C.
+
+### z80 LD IYH,C
+
+In `01 ddd sss`, either field or both can be `10x`. Bit x selects high or low. The other register can be B, C, D, E or A. If either field is `110`, the instruction uses displaced memory instead and H and L keep their ordinary meanings.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+result:u8 := read C
+perform "replace the high byte of IY" {
+  byte:u8 := result
+  word:u16 := read IY
+  write IY:u16 := concatHighLow(byte, lowByte(word))
+}
+```
+
+Flags preserved throughout: S, Z, H, PV, N, C.
+
+### z80 LD IYH,D
+
+In `01 ddd sss`, either field or both can be `10x`. Bit x selects high or low. The other register can be B, C, D, E or A. If either field is `110`, the instruction uses displaced memory instead and H and L keep their ordinary meanings.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+result:u8 := read D
+perform "replace the high byte of IY" {
+  byte:u8 := result
+  word:u16 := read IY
+  write IY:u16 := concatHighLow(byte, lowByte(word))
+}
+```
+
+Flags preserved throughout: S, Z, H, PV, N, C.
+
+### z80 LD IYH,E
+
+In `01 ddd sss`, either field or both can be `10x`. Bit x selects high or low. The other register can be B, C, D, E or A. If either field is `110`, the instruction uses displaced memory instead and H and L keep their ordinary meanings.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+result:u8 := read E
+perform "replace the high byte of IY" {
+  byte:u8 := result
+  word:u16 := read IY
+  write IY:u16 := concatHighLow(byte, lowByte(word))
+}
+```
+
+Flags preserved throughout: S, Z, H, PV, N, C.
+
+### z80 LD IYH,IYH
+
+In `01 ddd sss`, either field or both can be `10x`. Bit x selects high or low. The other register can be B, C, D, E or A. If either field is `110`, the instruction uses displaced memory instead and H and L keep their ordinary meanings.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+result:u8 := source "high byte of IY" {
+  word:u16 := read IY
+  yield highByte(word)
+}
+perform "replace the high byte of IY" {
+  byte:u8 := result
+  word:u16 := read IY
+  write IY:u16 := concatHighLow(byte, lowByte(word))
+}
+```
+
+Flags preserved throughout: S, Z, H, PV, N, C.
+
+### z80 LD IYH,IYL
+
+In `01 ddd sss`, either field or both can be `10x`. Bit x selects high or low. The other register can be B, C, D, E or A. If either field is `110`, the instruction uses displaced memory instead and H and L keep their ordinary meanings.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+result:u8 := source "low byte of IY" {
+  word:u16 := read IY
+  yield lowByte(word)
+}
+perform "replace the high byte of IY" {
+  byte:u8 := result
+  word:u16 := read IY
+  write IY:u16 := concatHighLow(byte, lowByte(word))
+}
+```
+
+Flags preserved throughout: S, Z, H, PV, N, C.
+
 ### z80 LD H,(IY+d)
 
 LD r,(index+d) and LD (index+d),r encode the real byte register in rrr. Exclude rrr=110: these pages have no memory-to-memory transfer or prefixed HALT. Stores do not read the destination; transfers preserve every flag.
@@ -887799,6 +888487,124 @@ write H:u8 := byte
 
 Flags preserved throughout: S, Z, H, PV, N, C.
 
+### z80 LD IYH,A
+
+In `01 ddd sss`, either field or both can be `10x`. Bit x selects high or low. The other register can be B, C, D, E or A. If either field is `110`, the instruction uses displaced memory instead and H and L keep their ordinary meanings.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+result:u8 := read A
+perform "replace the high byte of IY" {
+  byte:u8 := result
+  word:u16 := read IY
+  write IY:u16 := concatHighLow(byte, lowByte(word))
+}
+```
+
+Flags preserved throughout: S, Z, H, PV, N, C.
+
+### z80 LD IYL,B
+
+In `01 ddd sss`, either field or both can be `10x`. Bit x selects high or low. The other register can be B, C, D, E or A. If either field is `110`, the instruction uses displaced memory instead and H and L keep their ordinary meanings.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+result:u8 := read B
+perform "replace the low byte of IY" {
+  byte:u8 := result
+  word:u16 := read IY
+  write IY:u16 := concatHighLow(highByte(word), byte)
+}
+```
+
+Flags preserved throughout: S, Z, H, PV, N, C.
+
+### z80 LD IYL,C
+
+In `01 ddd sss`, either field or both can be `10x`. Bit x selects high or low. The other register can be B, C, D, E or A. If either field is `110`, the instruction uses displaced memory instead and H and L keep their ordinary meanings.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+result:u8 := read C
+perform "replace the low byte of IY" {
+  byte:u8 := result
+  word:u16 := read IY
+  write IY:u16 := concatHighLow(highByte(word), byte)
+}
+```
+
+Flags preserved throughout: S, Z, H, PV, N, C.
+
+### z80 LD IYL,D
+
+In `01 ddd sss`, either field or both can be `10x`. Bit x selects high or low. The other register can be B, C, D, E or A. If either field is `110`, the instruction uses displaced memory instead and H and L keep their ordinary meanings.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+result:u8 := read D
+perform "replace the low byte of IY" {
+  byte:u8 := result
+  word:u16 := read IY
+  write IY:u16 := concatHighLow(highByte(word), byte)
+}
+```
+
+Flags preserved throughout: S, Z, H, PV, N, C.
+
+### z80 LD IYL,E
+
+In `01 ddd sss`, either field or both can be `10x`. Bit x selects high or low. The other register can be B, C, D, E or A. If either field is `110`, the instruction uses displaced memory instead and H and L keep their ordinary meanings.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+result:u8 := read E
+perform "replace the low byte of IY" {
+  byte:u8 := result
+  word:u16 := read IY
+  write IY:u16 := concatHighLow(highByte(word), byte)
+}
+```
+
+Flags preserved throughout: S, Z, H, PV, N, C.
+
+### z80 LD IYL,IYH
+
+In `01 ddd sss`, either field or both can be `10x`. Bit x selects high or low. The other register can be B, C, D, E or A. If either field is `110`, the instruction uses displaced memory instead and H and L keep their ordinary meanings.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+result:u8 := source "high byte of IY" {
+  word:u16 := read IY
+  yield highByte(word)
+}
+perform "replace the low byte of IY" {
+  byte:u8 := result
+  word:u16 := read IY
+  write IY:u16 := concatHighLow(highByte(word), byte)
+}
+```
+
+Flags preserved throughout: S, Z, H, PV, N, C.
+
+### z80 LD IYL,IYL
+
+In `01 ddd sss`, either field or both can be `10x`. Bit x selects high or low. The other register can be B, C, D, E or A. If either field is `110`, the instruction uses displaced memory instead and H and L keep their ordinary meanings.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+result:u8 := source "low byte of IY" {
+  word:u16 := read IY
+  yield lowByte(word)
+}
+perform "replace the low byte of IY" {
+  byte:u8 := result
+  word:u16 := read IY
+  write IY:u16 := concatHighLow(highByte(word), byte)
+}
+```
+
+Flags preserved throughout: S, Z, H, PV, N, C.
+
 ### z80 LD L,(IY+d)
 
 LD r,(index+d) and LD (index+d),r encode the real byte register in rrr. Exclude rrr=110: these pages have no memory-to-memory transfer or prefixed HALT. Stores do not read the destination; transfers preserve every flag.
@@ -887812,6 +888618,22 @@ address:u16 := source "IY plus fetched signed displacement" {
 }
 byte:u8 := read memory[address]
 write L:u8 := byte
+```
+
+Flags preserved throughout: S, Z, H, PV, N, C.
+
+### z80 LD IYL,A
+
+In `01 ddd sss`, either field or both can be `10x`. Bit x selects high or low. The other register can be B, C, D, E or A. If either field is `110`, the instruction uses displaced memory instead and H and L keep their ordinary meanings.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+result:u8 := read A
+perform "replace the low byte of IY" {
+  byte:u8 := result
+  word:u16 := read IY
+  write IY:u16 := concatHighLow(highByte(word), byte)
+}
 ```
 
 Flags preserved throughout: S, Z, H, PV, N, C.
@@ -887931,6 +888753,36 @@ address:u16 := source "IY plus fetched signed displacement" {
 }
 byte:u8 := read A
 write memory[address] := byte
+```
+
+Flags preserved throughout: S, Z, H, PV, N, C.
+
+### z80 LD A,IYH
+
+In `01 ddd sss`, either field or both can be `10x`. Bit x selects high or low. The other register can be B, C, D, E or A. If either field is `110`, the instruction uses displaced memory instead and H and L keep their ordinary meanings.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+result:u8 := source "high byte of IY" {
+  word:u16 := read IY
+  yield highByte(word)
+}
+write A:u8 := result
+```
+
+Flags preserved throughout: S, Z, H, PV, N, C.
+
+### z80 LD A,IYL
+
+In `01 ddd sss`, either field or both can be `10x`. Bit x selects high or low. The other register can be B, C, D, E or A. If either field is `110`, the instruction uses displaced memory instead and H and L keep their ordinary meanings.
+
+```text
+instruction timing: 0008:u16 CPU clocks
+result:u8 := source "low byte of IY" {
+  word:u16 := read IY
+  yield lowByte(word)
+}
+write A:u8 := result
 ```
 
 Flags preserved throughout: S, Z, H, PV, N, C.
@@ -890652,6 +891504,54 @@ when not(carry) {
 ```
 
 Flags preserved throughout: S, Z, N, C.
+
+### z80 replace the high byte of IX
+
+These are views of one word. Read the source before replacing either half, even when both operands refer to the same word. Neither operation changes the flags.
+
+```text
+byte:u8 := input
+word:u16 := read IX
+write IX:u16 := concatHighLow(byte, lowByte(word))
+```
+
+Flags preserved throughout: S, Z, H, PV, N, C.
+
+### z80 replace the low byte of IX
+
+These are views of one word. Read the source before replacing either half, even when both operands refer to the same word. Neither operation changes the flags.
+
+```text
+byte:u8 := input
+word:u16 := read IX
+write IX:u16 := concatHighLow(highByte(word), byte)
+```
+
+Flags preserved throughout: S, Z, H, PV, N, C.
+
+### z80 replace the high byte of IY
+
+These are views of one word. Read the source before replacing either half, even when both operands refer to the same word. Neither operation changes the flags.
+
+```text
+byte:u8 := input
+word:u16 := read IY
+write IY:u16 := concatHighLow(byte, lowByte(word))
+```
+
+Flags preserved throughout: S, Z, H, PV, N, C.
+
+### z80 replace the low byte of IY
+
+These are views of one word. Read the source before replacing either half, even when both operands refer to the same word. Neither operation changes the flags.
+
+```text
+byte:u8 := input
+word:u16 := read IY
+write IY:u16 := concatHighLow(highByte(word), byte)
+```
+
+Flags preserved throughout: S, Z, H, PV, N, C.
 
 ### 8088 write AL, preserving its other half
 

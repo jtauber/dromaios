@@ -50,14 +50,34 @@ export function createSpectrumSession(firmware: RomImage | null, saved?: Spectru
   const speaker = createOneBitSpeaker(machine.clock.hertz!, spectrumSampleRate, machine.clock.ticks,
     machine.ula.speaker(), saved?.speakerHigh);
   const frame = machine.ula.frameClocks();
+  // Host key codes and pointer IDs are independent, even when two chords share a switch.
+  const sources = new Map<string | number, readonly SpectrumKey[]>();
+  let live: SpectrumKey[] = [];
   const keyboard = createKeyboardTransport<SpectrumKey>(3 * frame, {
     // Let the ROM forget the first quote before the second one in LOAD "".
     repeatGapClocks: 4 * frame,
     current: machine.ula.snapshot().keys, rows: spectrumKeyRows,
-    apply: keys => setSpectrumKeys(machine, ...keys),
+    apply: keys => setSpectrumKeys(machine, ...keys, ...live),
   }, saved?.keyboard);
+  function updateHolds() {
+    live = [...new Set([...sources.values()].flat())];
+    setSpectrumKeys(machine, ...keyboard.held, ...live);
+  }
+  const holds = {
+    get keys(): readonly SpectrumKey[] { return live; },
+    down(source: string | number, keys: readonly SpectrumKey[]) {
+      sources.set(source, keys);
+      updateHolds();
+    },
+    up(source: string | number) {
+      if (sources.delete(source)) updateHolds();
+    },
+    clear() {
+      if (sources.size) { sources.clear(); updateHolds(); }
+    },
+  };
   return {
-    machine, keyboard, cassette,
+    machine, keyboard, holds, cassette,
     get ready() { return machine.firmware.loaded; },
     step(onSample?: (sample: number) => void) {
       if (!machine.firmware.loaded) throw new Error("Load the 16 KiB Spectrum ROM first.");
@@ -70,9 +90,12 @@ export function createSpectrumSession(firmware: RomImage | null, saved?: Spectru
       keyboard.afterStep(record.clocks);
       return record;
     },
-    reset() { keyboard.release(); machine.reset(); },
+    reset() { holds.clear(); keyboard.release(); machine.reset(); },
     snapshot(): SpectrumCheckpoint {
-      return { machine: machine.snapshot(), keyboard: keyboard.snapshot(), speakerHigh: speaker.highTime,
+      // Only queued taps can finish on another host. Its keyboard has no matching key-up for a live hold.
+      const state = machine.snapshot();
+      const ula = live.length ? { ...state.ula, keys: spectrumKeyRows(keyboard.held) } : state.ula;
+      return { machine: { ...state, ula }, keyboard: keyboard.snapshot(), speakerHigh: speaker.highTime,
         cassette: cassette.snapshot() };
     },
   };

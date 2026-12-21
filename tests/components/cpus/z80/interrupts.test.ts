@@ -183,7 +183,7 @@ test("Z80 interrupt NMI preserves IFF2, bypasses EI inhibition, and requires an 
   }
 });
 
-test("Z80 interrupt mode 0 runs all 698 documented forms through the same decoder using external instruction bytes", () => {
+test("Z80 interrupt mode 0 runs all supported forms through the same decoder using external instruction bytes", () => {
   const prefixes = [0xcb, 0xdd, 0xed, 0xfd];
   const encodings = [
     ...Array.from({ length: 256 }, (_, opcode) => opcode).filter(opcode => !prefixes.includes(opcode)).map(opcode => [opcode]),
@@ -193,7 +193,7 @@ test("Z80 interrupt mode 0 runs all 698 documented forms through the same decode
       ...indexOpcodes.map(opcode => [prefix, opcode]), ...cbRows.map(row => [prefix, 0xcb, 0, row.base + 6]),
     ]),
   ];
-  assert.equal(encodings.length, 698);
+  assert.equal(encodings.length, 698 + 52);
   for (const encoding of encodings) {
     const ram = new ObservedRam();
     const state = initialState({ im: 0, iff1: true, iff2: true });

@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { CpuZ80 } from "../../../../src/components/cpus/generated/z80-cpu.js";
 import type { CpuZ80State } from "../../../../src/components/cpus/generated/z80-cpu.js";
 import { InstructionTimingUnavailable } from "../../../../src/components/cpus/instruction-timing.js";
-import { cbRows, edOpcodes, indexes, indexOpcodes, initialState, IoRam } from "./helpers.js";
+import { cbRows, edOpcodes, indexes, indexByteLoads, indexOpcodes, initialState, IoRam } from "./helpers.js";
 
 // Zilog UM0080 timing tables, with the shorter path for each conditional instruction.
 // Prefix selectors are zero here and checked on their own pages.
@@ -40,6 +40,7 @@ function edCost(opcode: number) {
 }
 
 function indexCost(opcode: number) {
+  if (indexByteLoads.includes(opcode)) return opcode === 0x26 || opcode === 0x2e ? 11 : 8;
   switch (opcode) {
     case 0x09: case 0x19: case 0x29: case 0x39: case 0xe5: return 15;
     case 0x21: case 0xe1: return 14;
@@ -73,7 +74,7 @@ function condition(opcode: number, taken: boolean) {
   return { flags: { ...initialState().flags, [flag]: taken === Boolean(opcode & 8) } };
 }
 
-test("all 698 documented Z80 forms have nominal T-states and unchanged bus effects", () => {
+test("all supported Z80 forms have nominal T-states and unchanged bus effects", () => {
   let total = 0;
   for (let opcode = 0; opcode <= 0xff; opcode++) {
     const clocks = baseCost(opcode);
@@ -99,7 +100,7 @@ test("all 698 documented Z80 forms have nominal T-states and unchanged bus effec
     check([prefix, opcode], indexCost(opcode));
     total++;
   }
-  assert.equal(total, 698);
+  assert.equal(total, 698 + 52);
 });
 
 test("taken Z80 control paths cost extra even when the target equals fall-through", () => {

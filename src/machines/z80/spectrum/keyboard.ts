@@ -17,8 +17,8 @@ const positions = new Map<SpectrumKey, { row: number; mask: number }>();
 spectrumHalfRows.forEach((keys, row) => keys.forEach((key, column) => positions.set(key, { row, mask: 1 << column })));
 
 /** Convert a set of switches to ULA half-row masks without touching the machine. */
-export function spectrumKeyRows(keys: readonly SpectrumKey[]): Uint8Array {
-  const masks = new Uint8Array(spectrumHalfRows.length);
+export function spectrumKeyRows(keys: readonly SpectrumKey[]) {
+  const masks: [...ReturnType<Spectrum["ula"]["snapshot"]>["keys"]] = [0, 0, 0, 0, 0, 0, 0, 0];
   for (const key of keys) {
     const position = positions.get(key);
     if (!position) throw new RangeError(`Unknown Spectrum key: ${key}`);

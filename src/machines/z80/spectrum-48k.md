@@ -394,7 +394,8 @@ it. Both keyboards operate switches. Sinclair BASIC decides when P means
 The host arrows press Caps Shift with 5, 6, 7 or 8. Escape presses Caps
 Shift with Space for BREAK.
 
-Each tap closes the switches for three frames and releases them for
+In **Keyboard**, **Tap** is the default. Each tap closes the switches
+for three frames and releases them for
 at least three, measured at CPU boundaries. Allow four frames when the
 same key could come next so the ROM recognises a second press. Try the
 two quotes in `LOAD ""`. Host key repeat is ignored.
@@ -402,6 +403,12 @@ Pause freezes delivery. Switching away from the browser window pauses the
 machine and releases queued input. **Normal** limits execution to the board
 clock. **Unlimited** removes that limit. Neither setting advances the
 machine while paused.
+
+For games, choose **Hold** and run the machine. Click the screen to use
+your keyboard, or press several pictured keys at once on a touchscreen.
+Watch the gold switches in **ULA**. Each stays closed until you let go.
+Pausing, leaving the display or switching modes releases live keys.
+Only timed taps travel with a checkpoint.
 
 Pause at the copyright line and save a named checkpoint. Run the example,
 then pause and restore. The clock, RAM, CPU, ULA and any unfinished taps
@@ -626,6 +633,37 @@ sends a flag byte, the data and a checksum. The recorder adds a two-byte
 length. That is how 3,274 bytes of adventure state become 3,290 bytes
 in the file. On the way back, the carry flag tells `$0556` whether to
 compare the bytes with RAM (clear) or load them into RAM (set).
+
+## Playing Jet Set Willy
+
+The ROM scans for new keypresses so you can type a line of BASIC. A
+game can read the switches directly. Try keeping a direction pressed
+while you start a jump.
+
+1. Use **Fresh power-on** with the ROM loaded. In **Cassette**, choose
+   **Load TAP…** and select the original 48K `JETSET.TAP`. Run to
+   **Copyright screen** in **Walkthrough**, choose **Queue LOAD ""**
+   and **Run to stop**. At **Listen for the header**, choose **Play**
+   in Cassette and **Run** in Execution. Allow about three minutes at
+   Normal speed for all four blocks.
+2. Leave **Tap** selected. Look up the requested square on the game's
+   colour sheet. Click the screen and enter the four digits using the
+   on-screen colour key, then press Enter. Choose **Normal** and enable
+   **Sound** to hear the title tune.
+3. Choose **Hold**, then hold Enter until **The Bathroom** appears.
+   Release Enter. Hold **O** to walk left into **Top Landing**.
+   Hold **P** to walk back. **H** switches the in-game music off and on.
+4. Back in the middle of The Bathroom, start walking left and press
+   **Space** as well. Release both keys once Willy leaves the floor.
+   Pause while he is still rising and save a checkpoint called **Jump**.
+
+To follow the arc, add `89AD` to **Breakpoints** in **Debugger**. Choose
+**Run** once per game update. Look in **Memory** at `$85CF`, twice
+Willy's distance in pixels from the top of the playfield. It falls to
+`$A8` (168) at the top of this jump and returns to `$D0` (208) on the
+floor. The byte at `$85D1` returns to zero when he lands. Restore **Jump** and run to
+the same stops. The game remembers the direction of the jump, even
+though you have let go of both keys.
 
 [interrupt]: https://skoolkit.ca/disassemblies/rom/hex/asm/0038.html
 [service]: https://oldcrap.org/wp-content/uploads/2023/04/sinclair-zx-spectrum-service-manual.pdf
