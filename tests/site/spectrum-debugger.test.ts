@@ -419,6 +419,25 @@ test("Sinclair BASIC saves both TAP blocks, reloads after cold boot and replays 
     run({ kind: "write", pc: 0x05ae, address: 0x5ce3, value: 0x61, label: "", note: "" });
     const playing = session.snapshot();
     assert.deepEqual([playing.cassette!.pulse, playing.cassette!.elapsed], [8114, 235]);
+    // Reconstructing the last sweep from SkoolKit's OUT times gives four colours,
+    // even though the ROM has already switched the latch to blue.
+    function loadingStripes() {
+      const dots = session.border.frame(renderSpectrumScreen(session.machine));
+      const margin = dots.filter((_, i) => {
+        const x = i % 320, y = Math.floor(i / 320);
+        return x < 32 || x >= 288 || y < 24 || y >= 216;
+      });
+      assert.equal(session.machine.clock.ticks, 25_181_081);
+      assert.equal(session.machine.ula.border(), 1);
+      assert.equal(dots[320 + 231], 1);
+      assert.equal(dots[320 + 232], 6);
+      assert.equal(createHash("sha256").update(margin).digest("hex"),
+        "24a8ff35c8f9b4fc266c53a9b3114743306edebdbe38422046d2b50d6d18a596");
+    }
+    loadingStripes();
+    const { border: _, ...withoutBorder } = playing;
+    const legacy = createSpectrumSession(image, withoutBorder);
+    assert.ok(legacy.border.snapshot().every(colour => colour === 1));
     await spectrumCheckpoints(() => storage).save("Playing", playing);
     function finishLoad() {
       run(enter(0x0556, 21));
@@ -435,6 +454,7 @@ test("Sinclair BASIC saves both TAP blocks, reloads after cold boot and replays 
     }
     const result = finishLoad();
     await restore("Playing");
+    loadingStripes();
     assert.deepEqual(finishLoad(), result);
 
     // Flip the data checksum only. The ROM has already stored all 21 bytes when it reports the error.

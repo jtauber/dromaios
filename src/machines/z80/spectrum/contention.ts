@@ -122,16 +122,19 @@ export function visitSpectrumCycles(record: CpuZ80TimedStepRecord, visit: Visit)
   remaining();
 }
 
-/** Apply each wait before measuring the phase of the next cycle. */
-export function spectrumWaits(ula: SpectrumUla, phase: number, record: CpuZ80TimedStepRecord,
-  timing: Exclude<SpectrumTiming, "nominal">) {
+/** Apply each wait before measuring the next cycle. OUT can finish before the instruction does. */
+export function timeSpectrumCycles(ula: SpectrumUla, phase: number, record: CpuZ80TimedStepRecord,
+  timing: SpectrumTiming) {
+  const initial = phase;
   const start = ula.contentionStart(), line = ula.lineClocks();
+  const memoryChecks = timing === "nominal" ? 0 : 1;
   const waits: SpectrumWait[] = [];
+  let outputEnd: number | undefined;
   visitSpectrumCycles(record, (kind, address, clocks) => {
     // Memory tests once per cycle. A port can wait before any of its
     // four clocks, even when no device responds to the transfer.
     const port = kind === "input" || kind === "output";
-    const checks = port ? (timing === "ram+io" ? clocks : 0) : 1;
+    const checks = port ? (timing === "ram+io" ? clocks : 0) : memoryChecks;
     for (let offset = 0; offset < checks; offset++) {
       const request = phase + offset;
       const elapsed = request - start;
@@ -144,6 +147,7 @@ export function spectrumWaits(ula: SpectrumUla, phase: number, record: CpuZ80Tim
       phase += delay;
     }
     phase += clocks;
+    if (kind === "output") outputEnd = phase - initial;
   });
-  return waits;
+  return { waits, outputEnd, clocks: phase - initial };
 }

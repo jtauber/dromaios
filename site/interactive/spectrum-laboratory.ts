@@ -130,12 +130,12 @@ function mountSpectrum(root: HTMLElement): void {
     const now = performance.now(), screenDue = screenCadence.due(now, running), inspectorsDue = inspectorCadence.due(now, running);
     const update = (id: string) => requested === id || (id === "screen" ? screenDue : inspectorsDue)
       && updates.shouldUpdate(id, running) && panel(id).getClientRects().length > 0;
-    if (update("screen")) display(machine);
+    if (update("screen")) display(session);
     if (screenDue || requested === "keyboard" || (running && pause.disabled)) {
       keyboard.refresh(!unavailable && !error, running);
       const pending = session.keyboard.pending;
       at("screen-status").textContent = session.ready
-        ? `256 × 192 · Border ${machine.ula.border()}` + (pending ? ` · ${pending} queued` : "")
+        ? `256 × 192 · Border latch ${machine.ula.border()}` + (pending ? ` · ${pending} queued` : "")
         : "48 KiB RAM · no ROM loaded";
     }
     if (!inspectorsDue && !requested && running && !pause.disabled) return;

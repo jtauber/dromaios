@@ -1,6 +1,7 @@
 import { createZ80Spectrum48k } from "../../src/machines/generated/z80/spectrum-48k.js";
 import type { RomImage } from "../../src/machines/rom-image.js";
 import { checkMachineSnapshot } from "../../src/machines/snapshot.js";
+import { SpectrumBorder } from "../../src/machines/z80/spectrum/border.js";
 import { SpectrumCassette, spectrumTapeLimit } from "../../src/machines/z80/spectrum/cassette.js";
 import type { SpectrumTiming } from "../../src/machines/z80/spectrum/contention.js";
 import { setSpectrumKeys, spectrumKeyRows, type SpectrumKey } from "../../src/machines/z80/spectrum/keyboard.js";
@@ -16,6 +17,7 @@ export interface SpectrumCheckpoint {
   readonly machine: ReturnType<Spectrum["snapshot"]>;
   readonly keyboard: KeyboardTransportState<SpectrumKey>;
   readonly speakerHigh?: number;
+  readonly border?: readonly number[];
   readonly timing?: SpectrumTiming;
   /** Older checkpoints offered RAM contention alone. */
   readonly ramContention?: boolean;
@@ -34,11 +36,12 @@ export function spectrumCheckpoints(storage: () => StateStorage) {
     });
 }
 
-/** Restore the board, tape pulse, unfinished keystroke and partial audio sample together. */
+/** Restore the board, partial raster, tape pulse, keystroke and audio sample together. */
 export function createSpectrumSession(firmware: RomImage | null, saved?: SpectrumCheckpoint) {
   if (saved !== undefined) {
     const fields = ["machine", "keyboard"];
     if (saved?.speakerHigh !== undefined) fields.push("speakerHigh");
+    if (saved?.border !== undefined) fields.push("border");
     if (saved?.cassette !== undefined) fields.push("cassette");
     if (saved?.timing !== undefined) {
       if (saved.timing !== "nominal" && saved.timing !== "ram" && saved.timing !== "ram+io") {
@@ -74,6 +77,7 @@ export function createSpectrumSession(firmware: RomImage | null, saved?: Spectru
   }
   const machine = createZ80Spectrum48k({ firmware }, state);
   if (!saved) machine.reset();
+  const border = new SpectrumBorder(machine, saved?.border);
   const cassette = new SpectrumCassette(machine, saved?.cassette);
   const speaker = createOneBitSpeaker(machine.clock.hertz!, spectrumSampleRate, machine.clock.ticks,
     machine.ula.speaker(), saved?.speakerHigh);
@@ -106,16 +110,16 @@ export function createSpectrumSession(firmware: RomImage | null, saved?: Spectru
     },
   };
   return {
-    machine, keyboard, holds, cassette,
+    machine, keyboard, holds, cassette, border,
     get ready() { return machine.firmware.loaded; },
     get timing() { return timing; },
     set timing(value: SpectrumTiming) { timing = value; },
     step(onSample?: (sample: number) => void) {
       if (!machine.firmware.loaded) throw new Error("Load the 16 KiB Spectrum ROM first.");
       keyboard.beforeStep();
-      // An OUT takes effect at the end of its instruction in this model.
+      // Audio and tape still sample the output at instruction boundaries.
       const held = machine.ula.speaker();
-      const record = stepSpectrum(machine, timing);
+      const record = stepSpectrum(machine, timing, border);
       cassette.advance(record.clocks);
       speaker.advance(record.clocks, held, onSample);
       keyboard.afterStep(record.clocks);
@@ -127,7 +131,7 @@ export function createSpectrumSession(firmware: RomImage | null, saved?: Spectru
       const state = machine.snapshot();
       const ula = live.length ? { ...state.ula, keys: spectrumKeyRows(keyboard.held) } : state.ula;
       return { machine: { ...state, ula }, keyboard: keyboard.snapshot(), speakerHigh: speaker.highTime,
-        cassette: cassette.snapshot(), timing };
+        border: border.snapshot(), cassette: cassette.snapshot(), timing };
     },
   };
 }

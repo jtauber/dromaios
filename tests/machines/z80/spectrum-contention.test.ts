@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
 import { createZ80Spectrum48k } from "../../../src/machines/generated/z80/spectrum-48k.js";
-import { spectrumWaits, visitSpectrumCycles } from "../../../src/machines/z80/spectrum/contention.js";
+import { timeSpectrumCycles, visitSpectrumCycles } from "../../../src/machines/z80/spectrum/contention.js";
 import { stepSpectrum } from "../../../src/machines/z80/spectrum/runtime.js";
 
 const empty = { firmware: null };
@@ -24,7 +24,7 @@ test("all 69,888 phases of a lower-bank fetch agree with SkoolKit's 48K ULA", ()
   const { ula } = machine;
   const fetch = machine.cpu.stepTimed();
   const delays = Uint8Array.from({ length: 69_888 }, (_, phase) =>
-    spectrumWaits(ula, phase, fetch, "ram")[0]?.delay ?? 0);
+    timeSpectrumCycles(ula, phase, fetch, "ram").waits[0]?.delay ?? 0);
   assert.equal(ula.contentionStart(), first);
   const pattern = [6, 5, 4, 3, 2, 1, 0, 0];
   for (const row of [0, 1, 191]) {
@@ -127,7 +127,7 @@ test("every port clock matches SkoolKit across the entire frame for all four add
     for (let phase = 0; phase < 69_888; phase++) {
       // IN A,(n) spends seven clocks fetching from uncontended memory.
       const start = (phase + 69_888 - 7) % 69_888;
-      for (const wait of spectrumWaits(ula, start, input, "ram+io")) {
+      for (const wait of timeSpectrumCycles(ula, start, input, "ram+io").waits) {
         assert.ok(wait.kind === "input");
         assert.equal(wait.address, port);
         delays[4 * phase + wait.portClock - 1] = wait.delay;
@@ -162,6 +162,10 @@ test("INIR and OTIR interleave port waits with RAM, I:R and repeat holds", t => 
 
   // OTIR decrements B before the output, then holds the original BC.
   const machine = program([0xed, 0xb3]);
+  const repeat = program([0xed, 0xb3]).cpu.stepTimed();
+  const cycles = timeSpectrumCycles(machine.ula, first, repeat, "ram+io");
+  assert.equal(first + cycles.outputEnd!, 14_369);
+  assert.equal(cycles.clocks, 55);
   const write = t.mock.method(machine.ports, "writePort");
   const output = stepSpectrum(machine, "ram+io");
   assert.ok("waits" in output);

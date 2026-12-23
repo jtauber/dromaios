@@ -20,7 +20,7 @@ const lensColumns = [null, 102, 93, 81, 133, 110, 116, null, null, 153, 121, 140
 
 export function createSpectrumDisplay(canvas: HTMLCanvasElement, lens: HTMLDetailsElement) {
   const context = canvas.getContext("2d", { alpha: false })!;
-  const image = context.createImageData(256, 192);
+  const image = context.createImageData(canvas.width, canvas.height);
   const viewer = lens.querySelector("canvas")!.getContext("2d", { alpha: false })!;
   const left = (canvas.width - 256) / 2, top = (canvas.height - 192) / 2;
   function showLens() {
@@ -30,8 +30,8 @@ export function createSpectrumDisplay(canvas: HTMLCanvasElement, lens: HTMLDetai
     });
   }
   lens.ontoggle = showLens;
-  return (machine: Spectrum) => {
-    const pixels = renderSpectrumScreen(machine);
+  return ({ machine, border }: ReturnType<typeof createSpectrumSession>) => {
+    const pixels = border.frame(renderSpectrumScreen(machine));
     for (let i = 0; i < pixels.length; i++) {
       const [red, green, blue] = colours[pixels[i]!]!;
       image.data[i * 4] = red;
@@ -39,9 +39,7 @@ export function createSpectrumDisplay(canvas: HTMLCanvasElement, lens: HTMLDetai
       image.data[i * 4 + 2] = blue;
       image.data[i * 4 + 3] = 255;
     }
-    context.fillStyle = `rgb(${colours[machine.ula.border()]!.join(",")})`;
-    context.fillRect(0, 0, canvas.width, canvas.height);
-    context.putImageData(image, left, top);
+    context.putImageData(image, 0, 0);
     showLens();
   };
 }

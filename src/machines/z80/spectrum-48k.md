@@ -110,7 +110,7 @@ source writeOutput "Latch border, MIC and speaker together" (value: 8): flag {
   return 1
 }
 
-source border "The steady border colour" : 8 {
+source border "The colour currently in the border latch" : 8 {
   value = register OUTPUT
   return and(value, u8(7))
 }
@@ -307,9 +307,14 @@ the processor has the bank to itself.
 | Extra T-states | 6 | 5 | 4 | 3 | 2 | 1 | 0 | 0 |
 
 ```device
-source contentionStart "One clock before the first display line" : 32 {
+source pictureStart "Top left of the picture, 64 lines after INT" : 32 {
   line = source lineClocks()
-  return subtract(multiply(u16(64), line), u32(1))
+  return multiply(u16(64), line)
+}
+
+source contentionStart "One clock before the first display line" : 32 {
+  first = source pictureStart()
+  return subtract(first, u32(1))
 }
 
 source sharedBank "A15 low and A14 high select the lower RAM bank" (address: 16): flag {
@@ -378,6 +383,43 @@ waits six T-states. Clock 2 starts at 14,342 and goes straight through.
 Clock 3 now falls at 14,343 and waits another six. Clock 4 completes
 the transfer in a total of 16 T-states. Even though the ULA never
 supplies data on that odd port, it has delayed the read twice.
+
+## Painting the border
+
+The ULA sends two dots to the television per T-state. Each line starts
+with 128 T-states of picture, followed by 24 of right border, 48 for
+retrace and 24 of left border for the **next** line. Above and below
+the picture, the border colour fills the picture interval too.
+
+The latch can change partway along a line. The [48K measurements][hardware]
+place an `OUT` ending at T-state 14,339 through 14,342 in the first
+eight-dot group of the picture. The next group starts at 14,343.
+This gives us a four-clock step and a phase of three relative to
+the picture origin at 14,336. Ink and paper hide the border here,
+but we can see the same timing one line higher.
+
+```device
+source borderGroupClocks "Eight border dots at two dots per T-state" : 16 {
+  return u16(4)
+}
+
+source borderPhase "First OUT completion in group zero, relative to INT" : 16 {
+  return u16(3)
+}
+```
+
+For example, start `OUT ($FE),A` at 14,104 with A set to 2. It finishes
+11 clocks later at 14,115, exactly one line before 14,339. The first
+red group begins above the left edge of the picture. Start four clocks
+later and the red begins eight dots further right. Count any memory
+or port waits up to the end of the output cycle. The extra clocks
+that let `OTIR` repeat come **after** the colour change.
+
+The laboratory keeps the last colour scanned at each position. Pause
+mid-frame and the beam has replaced only the groups it has reached.
+A checkpoint preserves the rest from the previous sweep. The visible
+crop includes 32 border dots on either side and 24 lines above and
+below the picture, giving 320 × 240 dots.
 
 ## Finding a row of dots
 
@@ -454,6 +496,9 @@ interface SpectrumUla {
   view speaker
   view lineClocks
   view frameClocks
+  view pictureStart
+  view borderGroupClocks
+  view borderPhase
   view interruptActive
   view interruptByte
   view contentionStart
@@ -487,17 +532,19 @@ Bit 3 of the byte at `$4100` is set and the attribute at `$5800` is
 `$38`, giving black ink on white paper.
 
 The model offers nominal Z80 timing, RAM contention alone, or RAM and
-I/O contention together. Floating bus reads, keyboard ghosting and
-mid-line video changes remain outside the model. The display reads
-the current RAM and reports the border colour separately.
+I/O contention together. The border follows the beam. The active
+picture still reads the current RAM at refresh time. Mid-frame changes
+to bitmap and attribute RAM, floating bus reads and keyboard ghosting
+remain outside the model.
 
 ## Using the laboratory
 
 Choose **Load ROM** and select the original 16 KiB UK Spectrum ROM
 (`48.rom`). The laboratory verifies the image and remembers it in this
 browser. Choose **Run** and wait for the copyright line. The first few
-seconds are the ROM testing RAM. The coloured margin around the picture
-shows the current border latch.
+seconds are the ROM testing RAM. The number beside **Border latch**
+gives the current colour. The [border](#painting-the-border) itself
+shows where the ULA used each colour.
 
 Click the screen and type **P**, **6**, **\***, **7**, **Enter**.
 You can also use the pictured keyboard. Select **Symbol Shift** once,
@@ -732,15 +779,20 @@ first program it finds. To type it yourself, press J, Symbol Shift + P
 twice and Enter.
 
 At **Listen for the header** choose **Play** in Cassette, then **Next
-stop** in Walkthrough. The border changes as the ROM measures the pulses.
-Save a checkpoint at **Midway through LOAD**. Continue to **LOAD complete**,
+stop** in Walkthrough. Watch the red and cyan stripes of the pilot tone
+give way to blue and yellow as the ROM reads the data. At **Midway
+through LOAD**, look at the top and sides of the border. Why are all
+four colours visible when the latch holds only one? The beam has yet
+to replace some of the [previous sweep](#painting-the-border).
+
+Save a checkpoint here. Continue to **LOAD complete**,
 choose **Queue RUN** and **Run to stop**. Try the same steps after restoring
 the checkpoint. Playback resumes on its own when the CPU runs.
 
 | LOAD stop | ROM PC | Test | Value | What to look for |
 | --- | --- | --- | --- | --- |
 | Listen for the header | `$0556` | DE | `$0011` | Choose Play in Cassette. The ROM is waiting for a header. |
-| Midway through LOAD | `$05AE` | Write `$5CE3` | `$61` | The first letter of the filename is in RAM. Save a checkpoint during this pulse. |
+| Midway through LOAD | `$05AE` | Write `$5CE3` | `$61` | The first letter of the filename is in RAM. Save a checkpoint and compare the stripes with the border latch. |
 | Listen for the program | `$0556` | DE | `$0015` | The header told the ROM to expect 21 bytes. Look at IX for their destination. |
 | Restore the six | `$05AE` | Write `$5CD4` | `$06` | Compare the six with the byte read by SAVE at the same address. |
 | LOAD complete | `$15D4` | RAM `$5CDF` | `$0D` | Check the report for 0 OK before queuing RUN. A bad checksum can still leave all the program bytes in RAM. |
@@ -882,7 +934,7 @@ Bit 3 of the result had travelled all the way from D into RAM.
 [service]: https://oldcrap.org/wp-content/uploads/2023/04/sinclair-zx-spectrum-service-manual.pdf
 [contention]: https://sinclair.wiki.zxnet.co.uk/wiki/Contended_memory
 [io-contention]: https://sinclair.wiki.zxnet.co.uk/wiki/Contended_I/O
-[hardware]: https://worldofspectrum.org/faq/reference/48kreference.htm
+[hardware]: https://worldofspectrum.net/faq/reference/48kreference.htm
 [tape]: https://sinclair.wiki.zxnet.co.uk/wiki/Spectrum_tape_interface
 [tap]: https://worldofspectrum.org/faq/reference/formats.htm
 [tzx]: https://k1.spdns.de/Develop/Projects/zasm/Info/TZX%20format.html

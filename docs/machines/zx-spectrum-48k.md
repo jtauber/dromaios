@@ -289,8 +289,18 @@ instead of two. Both runs spend 269,171 T-states waiting.
 All **70,388 waits** across 41,250 delayed steps matched. The ROM test
 uses the same trace format as the RAM check. All instruction addresses,
 clock costs, interrupts, port transfers and the final 48 KiB of RAM
-agreed. Floating bus data and mid-line border changes remain separate
-from the timing of the port transfer.
+agreed. Floating bus reads remain outside the model.
+
+#### Border timing
+
+Use the [border timing](../../src/machines/z80/spectrum-48k.md#painting-the-border)
+to place the output at the end of its port cycle. The
+[raster tests](../../tests/machines/z80/spectrum-border.test.ts) run
+`OUT ($FE),A` with A = 2 above the picture. End the instruction at
+14,115, 14,116, 14,117 or 14,118 T-states. Each must turn dots 32–39
+red on row 23 of the 320 × 240 crop. One clock earlier selects dots
+24–31 and one clock later selects dots 40–47. Also check the right
+border with a delayed fetch and the output before an `OTIR` repeat.
 
 ### 3. Use the laboratory
 
@@ -395,6 +405,22 @@ On the next call to `$0556`, IX is `$5CCB` and DE is 21. Check all 21 bytes
 there against file offsets 24–44. Run line 10 and check the rendered **42**
 and `0 OK, 10:1`. After a page reload and restore, both the LOAD and RUN
 stops reproduced the full saved state, including the clock and display.
+
+Check the border at **Midway through LOAD** before and after restore.
+From power-on to this stop, the PCs, completion clocks and colours of
+all 6,512 outputs matched SkoolKit in each timing mode below. For each
+visible group of eight dots, take its most recent four-clock window,
+ending early if paused inside it. Look up the last colour written by
+the end of that window. All 27,648 border dots agreed in each run.
+
+| Timing from power-on | Reference | Elapsed T-states | First mid-line change from blue to yellow in the 320 × 240 crop |
+| --- | --- | ---: | --- |
+| Nominal | `Simulator` | 25,181,081 | (232,1) |
+| RAM + I/O | `CMIOSimulator` | 25,326,904 | (104,13) |
+
+Both runs stop with a blue latch and four colours still visible.
+With nominal timing expect 9,600 blue, 11,040 yellow, 3,528 red and
+3,480 cyan dots.
 
 Removing the last byte prevented mounting. Changing it to `$37` instead
 let the ROM read the program and report `R Tape loading error, 0:1`.
@@ -611,7 +637,7 @@ Compare each run with SkoolKit starting from its own saved state.
 [memory]: https://worldofspectrum.org/ZXBasicManual/zxmanchap24.html
 [variables]: https://worldofspectrum.org/ZXBasicManual/zxmanchap25.html
 [colour]: https://worldofspectrum.org/ZXBasicManual/zxmanchap16.html
-[hardware]: https://worldofspectrum.org/faq/reference/48kreference.htm
+[hardware]: https://worldofspectrum.net/faq/reference/48kreference.htm
 [skoolkit]: https://pypi.org/project/skoolkit/10.0/
 [commands]: https://skoolkit.ca/docs/skoolkit/commands.html#tap2sna-py
 [rom]: https://skoolkit.ca/disassemblies/rom/
