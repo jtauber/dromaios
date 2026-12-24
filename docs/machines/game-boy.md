@@ -23,8 +23,9 @@ or cartridge RAM.
 Real hardware [starts at `$0000`][power]. The reference skips the internal
 boot ROM. Call its starting point **cartridge entry** in the laboratory.
 A later boot-ROM configuration can test the overlay and its removal at
-`$FF50` against the same entry point. Leave link transfers, banked
-cartridges, battery saves and Game Boy Color for subsequent milestones.
+`$FF50` against the same entry point. The [banked cartridge checks](#6-switch-banks-and-keep-a-game-save)
+extend this first configuration. Link transfers and Game Boy Color remain
+outside the model.
 
 ## What the reference does
 
@@ -215,8 +216,7 @@ set `GAME_BOY_MOONEYE` to the extracted `acceptance` directory from
 [31510e1](https://github.com/Gekkio/mooneye-test-suite/tree/31510e1).
 They include [interrupt selection during stack writes][ie-push], all the
 timer cases, DMA startup and restart, LCD transitions and sprite fetch
-delays. Only use cartridges matching the ROM-only profile. In particular
-the separate DMA source test requires a mapper and cartridge RAM.
+delays. The separate DMA source test (`sources-GS`) requires MBC5.
 
 ```sh
 GAME_BOY_MOONEYE=/path/to/acceptance GAME_BOY_TETRIS=/path/to/tetris.gb npm test -- sm83
@@ -330,8 +330,8 @@ The first asks what the CPU sees. All twelve of
 report success. They cover register masks, power, length, triggers,
 sweep timing and overflow, and wave RAM reads, writes and retrigger
 collisions. The [fixture](../../tests/machines/sm83/blargg-sound.test.ts)
-runs the individual 32 KiB ROMs unchanged with a test-only result
-mailbox at `$A000`. The laboratory continues to require ROM-only images.
+runs all twelve individual ROMs unchanged. Each reports its result in
+the cartridge RAM beginning at `$A000` through the normal MBC1 mapping.
 
 ```sh
 GAME_BOY_DMG_SOUND=/path/to/dmg_sound/rom_singles npm test -- sm83
@@ -374,6 +374,44 @@ Checkpoints saved by the earlier laboratory contain no sound registers.
 They restore with fresh audio state aligned to the saved divider and
 sample clock. Exact audio replay begins with checkpoints saved by the
 sound-capable laboratory.
+
+### 6. Switch banks and keep a game save
+
+Run the [banking checks](../../tests/machines/sm83/mbc1.test.ts) on every
+build. The [independent diagnostics](../../tests/machines/sm83/mooneye.test.ts)
+use the unmodified [Mooneye MBC1 set](https://github.com/Gekkio/mooneye-test-suite/tree/31510e1/emulator-only/mbc1).
+All thirteen report `03 05 08 0D 15 22` in B through L. Four exercise
+register decoding, two cover 8 and 32 KiB RAM, six cover 64 KiB through
+2 MiB ROM and one checks the different bank wiring of a 1 MiB multicart.
+
+For the [battery replay](../../tests/site/game-boy-cartridge.test.ts)
+use [Sanqui’s 2048-gb](https://github.com/Sanqui/2048-gb).
+The [author’s cartridge](https://sanqui.rustedlogic.net/etc/2048.gb)
+has SHA-256 `3ea2376b15b34bd26b10e6b31d2753bf8b086098dbdb5ee84d9c0f03d66d3d7f`.
+It uses only two ROM banks. Its `03 00 01` header selects MBC1 with
+a battery and the older 2 KiB RAM convention. The game tests persistence
+independently of the large-ROM diagnostics.
+
+```sh
+GAME_BOY_MBC1=/path/to/emulator-only/mbc1 GAME_BOY_2048=/path/to/2048.gb npm test
+```
+
+Start with empty battery RAM. Count VBlanks from cartridge entry. Wait
+30, press Start for three and release for 18. Press Left, Up, Right
+and Down in order, holding each for three and releasing for ten.
+Wait 20 more for the score to finish drawing.
+
+| Observation | Expected result |
+| --- | --- |
+| Watch writes at `$A004` | `$0473` stores `$04` at frame 77 and `$08` at frame 90 |
+| Export at frame 123 | 2,048 bytes starting `20 48 00 00 08 00 00`, the signature followed by the high score and win count |
+| Power on, watch reads at `$A004` | `$0453` reads `$08` at frame 1 with fresh controller state |
+| Wait until frame 30, hold Start for three, release for 31 | At frame 64 the current score is zero and the high score is eight. The digit at (152,136) matches all 64 dots before power-off |
+
+In the [laboratory](../../src/machines/sm83/game-boy.md#keeping-a-game-save),
+repeat after reloading the page. Compare all 2,048 bytes to the export.
+Restore a checkpoint from frame 30 of the first run. The older RAM
+appears with autosave off. Power on again to check that the eight survived.
 
 [reference]: https://github.com/jtauber/dromaios-gameboy/tree/1de1b072de773bc866a25dfa8289ab73d8c72ede
 [controller]: https://github.com/jtauber/dromaios-gameboy/blob/1de1b072de773bc866a25dfa8289ab73d8c72ede/js/main_dmg.js

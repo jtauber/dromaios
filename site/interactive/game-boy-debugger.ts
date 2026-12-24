@@ -10,7 +10,7 @@ export type GameBoyTarget = GameBoyStop | { kind: "frame"; frame: number };
 const address = (n: number) => "$" + hex(n, 4);
 function location(pc: number) {
   const space = pc < 0x8000 ? "ROM" : pc >= 0xff80 && pc < 0xffff ? "HRAM"
-    : pc >= 0xff00 ? "I/O" : pc >= 0xfe00 ? "OAM" : pc < 0xa000 ? "VRAM" : "RAM";
+    : pc >= 0xff00 ? "I/O" : pc >= 0xfe00 ? "OAM" : pc < 0xa000 ? "VRAM" : pc < 0xc000 ? "Cartridge RAM" : "RAM";
   return { address: pc, space };
 }
 

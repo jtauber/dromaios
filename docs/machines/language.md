@@ -210,11 +210,15 @@ later installation, and binds snapshots to the installed identity or absence.
 
 For interchangeable cartridges, `image name external match offset { bytes }`
 checks the declared size and a nonempty sequence at a ROM-relative offset.
-The sequence must fit inside the ROM. The [Game Boy](../../src/machines/sm83/game-boy.md)
-uses `image cartridge external match 0147 { 00 00 00 }` to select ROM-only
-cartridges with 32 KiB of ROM and no cartridge RAM. Each installed cartridge
-still has its own SHA-256 identity. A header match alone cannot restore a
-checkpoint made with a different cartridge.
+The sequence must fit inside the ROM. For example, `match 0147 { 00 00 00 }`
+selects a fixed 32 KiB Game Boy ROM with no cartridge RAM. The full digest
+still identifies the image in a checkpoint.
+
+The [Game Boy](../../src/machines/sm83/game-boy.md) uses
+`cartridge = dmg-cartridge` to support multiple board layouts in one
+socket. Its [factory binding](definitions.md#external-rom-images) accepts
+a verified cartridge. Map reads and writes to the same device so stores
+in the ROM windows can select banks.
 
 `memory = name` connects a full-sized RAM directly to any supported CPU, using
 the same CPU-specific sizes as the flat shorthand. The 68000 additionally accepts

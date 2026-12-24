@@ -31,7 +31,10 @@ their individual templates. The index works without JavaScript.
 ## Game Boy laboratory
 
 `/machines/game-boy/laboratory/` runs the [original Game Boy](../src/machines/sm83/game-boy.md#using-the-laboratory)
-from cartridge entry. Load a local 32 KiB ROM-only image. The
+from cartridge entry. Load a local ROM-only or MBC1 image.
+[Cartridge storage](interactive/game-boy-cartridge.ts) keeps battery RAM
+by image digest. [Inspect bank changes and export saves](../src/machines/sm83/game-boy.md#following-a-bank-switch)
+in the Cartridge panel. The
 [session](interactive/game-boy-session.ts) schedules button presses at
 VBlank and keeps them separate from keyboard and pointer holds. The
 [debugger](interactive/game-boy-debugger.ts) matches the observed PC,

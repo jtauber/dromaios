@@ -6,7 +6,7 @@ import { createSm83GameBoy } from "../../../src/machines/generated/sm83/game-boy
 import { stepGameBoy } from "../../../src/machines/sm83/runtime.js";
 import { verifyCartridge } from "./cartridge.js";
 
-// Original DMG, ROM-only cartridges. The separate sources-GS test requires a mapper and cartridge RAM.
+// Original DMG, ROM-only cartridges. The separate sources-GS test requires MBC5.
 const cartridges = [
   "boot_regs-dmgABC", "bits/mem_oam", "bits/reg_f", "instr/daa",
   "add_sp_e_timing", "ld_hl_sp_e_timing", "call_cc_timing", "call_cc_timing2", "call_timing", "call_timing2",
@@ -24,23 +24,33 @@ const cartridges = [
   "ppu/vblank_stat_intr-GS",
 ];
 
-const directory = process.env.GAME_BOY_MOONEYE;
-test("Game Boy passes the DMG timing cartridges from Mooneye", { skip: !directory }, async t => {
-  for (const name of cartridges) {
-    await t.test(name, async () => {
-      const bytes = readFileSync(join(directory!, name + ".gb"));
-      const cartridge = await verifyCartridge(bytes);
-      const machine = createSm83GameBoy({ cartridge });
-      while (machine.clock.ticks < 20_000_000) {
-        const step = stepGameBoy(machine);
-        // Mooneye reports pass or failure in six registers at LD B,B.
-        if (step.instruction?.bytes[0] !== 0x40) continue;
-        const { bc, de, hl } = step.after;
-        if (bc !== 0x0305 && bc !== 0x4242) continue;
-        assert.deepEqual([bc, de, hl], [0x0305, 0x080d, 0x1522]);
-        return;
-      }
-      assert.fail(`Missing result at PC $${machine.cpu.snapshot().pc.toString(16)}`);
-    });
-  }
-});
+const mbc1 = [
+  "bits_bank1", "bits_bank2", "bits_mode", "bits_ramg", "ram_64kb", "ram_256kb", "rom_512kb",
+  "rom_1Mb", "rom_2Mb", "rom_4Mb", "rom_8Mb", "rom_16Mb", "multicart_rom_8Mb",
+];
+
+function diagnostics(label: string, directory: string | undefined, names: readonly string[]) {
+  test(label, { skip: !directory }, async t => {
+    for (const name of names) {
+      await t.test(name, async () => {
+        const bytes = readFileSync(join(directory!, name + ".gb"));
+        const cartridge = await verifyCartridge(bytes);
+        const machine = createSm83GameBoy({ cartridge });
+        // bits_ramg checks the entire 8 KiB register window and runs past 20 million clocks.
+        while (machine.clock.ticks < 30_000_000) {
+          const step = stepGameBoy(machine);
+          // Mooneye reports pass or failure in six registers at LD B,B.
+          if (step.instruction?.bytes[0] !== 0x40) continue;
+          const { bc, de, hl } = step.after;
+          if (bc !== 0x0305 && bc !== 0x4242) continue;
+          assert.deepEqual([bc, de, hl], [0x0305, 0x080d, 0x1522]);
+          return;
+        }
+        assert.fail(`Missing result at PC $${machine.cpu.snapshot().pc.toString(16)}`);
+      });
+    }
+  });
+}
+
+diagnostics("Game Boy passes the DMG timing cartridges from Mooneye", process.env.GAME_BOY_MOONEYE, cartridges);
+diagnostics("MBC1 passes the Mooneye bank and wiring diagnostics", process.env.GAME_BOY_MBC1, mbc1);

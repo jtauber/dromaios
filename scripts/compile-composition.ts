@@ -20,12 +20,14 @@ export function compileComposition(machine: ComposedMachineDefinition | Componen
   }
 
   const outputs = machine.components.filter(component => isDeviceKind(component.kind) && deviceModels[component.kind].output);
+  const sockets = machine.components.filter(component => isDeviceKind(component.kind) && "imageInput" in deviceModels[component.kind]);
   const identities: string[] = [];
   if (externalImages.size) imports.push(
     `import { ExternalRom } from "${posix.relative(from, "rom-image.js")}";`,
     `import type { RomImage } from "${posix.relative(from, "rom-image.js")}";`);
   const bindings = [
     ...outputs.map(component => `readonly ${component.name}: (value: number) => void`),
+    ...sockets.map(({ name, kind }) => `readonly ${name}: ConstructorParameters<typeof ${deviceType(kind)}>[0]`),
     ...[...externalImages.keys()].map(component => `readonly ${component}: RomImage | null`),
   ];
   const argument = bindings.length ? `bindings: { ${bindings.join("; ")} }, ` : "";
@@ -61,7 +63,7 @@ export function compileComposition(machine: ComposedMachineDefinition | Componen
         const device = deviceModels[component.kind];
         fields.push(`readonly ${component.name}: ReturnType<${deviceType(component.kind)}["snapshot"]>`);
         snapshots.push(`${component.name}: ${local}.snapshot()`);
-        body.push(`const ${local} = new ${deviceType(component.kind)}(${device.output ? `bindings.${component.name}, ` : ""}initialState?.${component.name});`);
+        body.push(`const ${local} = new ${deviceType(component.kind)}(${device.output || "imageInput" in device ? `bindings.${component.name}, ` : ""}initialState?.${component.name});`);
       }
     }
   }

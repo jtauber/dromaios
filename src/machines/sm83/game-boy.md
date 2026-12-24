@@ -16,17 +16,31 @@ DMG chip sees 65,536 byte addresses. The first half of that space
 belongs to the cartridge. The console supplies the processor and work
 RAM even when the cartridge has no RAM of its own.
 
-This first configuration takes a [ROM-only cartridge][header]. The
-two 16 KiB regions at `$0000` and `$4000` present consecutive halves
-of the same 32 KiB chip. There is no bank switch to operate.
-Three consecutive bytes in the header specify the cartridge type,
-ROM size and external RAM size. All three are zero here. Check those
-fields when inserting a cartridge and retain the digest of the entire
-image for checkpoint restoration.
+The [cartridge header][header] at `$0147–$0149` tells us what is
+plugged into the socket. Read the three bytes as controller type, ROM
+size and RAM size. *Tetris* has three zeroes. Its two 16 KiB windows
+at `$0000` and `$4000` always show consecutive halves of a 32 KiB ROM.
+
+How can a 2 MiB game fit through the same connector? On an
+[MBC1 board](../../components/devices/specifications/mbc1.md) the CPU
+can change which **bank** of 16 KiB it sees. The read and write wires
+do different jobs even at the same address.
+
+| CPU address | Read | Write on MBC1 |
+| --- | --- | --- |
+| `$0000–$3FFF` | Lower ROM window | Enable RAM or select the primary bank |
+| `$4000–$7FFF` | Upper ROM window | Select the secondary bank or mode |
+| `$A000–$BFFF` | Selected cartridge RAM, or `$FF` with the gate closed | Store in RAM if fitted and enabled |
+
+Type `$01` has the controller alone. Type `$02` adds RAM and `$03`
+keeps it powered by a battery when the console switches off. The
+[socket](cartridge.ts) checks these combinations and the image length
+at insertion. Both windows and the RAM share one controller. The
+`A000` offset below passes the original address to that same board.
 
 ```machine
 components {
-    cartridge = rom 8000
+    cartridge = dmg-cartridge
     video = ram 2000
     work = ram 2000
     objects = ram A0
@@ -35,7 +49,6 @@ components {
     chip = dmg
     sound = dmg-sound
 }
-image cartridge external match 0147 { 00 00 00 }
 ```
 
 The last RAM, `pixels`, belongs to the emulator. It holds the 160 × 144
@@ -64,6 +77,12 @@ map 10000 {
         read = video
         write = discard when chip.videoBlocked
         write = video
+    }
+    A000 = window 2000 {
+        read = unmapped when chip.mainBlocked
+        read = cartridge offset A000
+        write = discard when chip.mainBlocked
+        write = cartridge offset A000
     }
     C000 = window 2000 {
         read = unmapped when chip.mainBlocked
@@ -1234,7 +1253,7 @@ the beginning of that pair.
 
 ## Using the laboratory
 
-Load a local 32 KiB ROM-only cartridge. The laboratory remembers the
+Load a local ROM-only or MBC1 cartridge. The laboratory remembers the
 file in this browser and starts with the CPU at `$0100`. **Power on**
 returns to that state. **Run** gives the screen keyboard focus. Use
 the arrow keys, X for A, Z for B, Enter for Start and Shift for Select.
@@ -1270,6 +1289,46 @@ display, chip registers, sound counters, partial stereo pair, filter
 charges, clock and scheduled button presses. The cartridge
 must still match after a reload. Live host keys have no matching release
 on another computer, so only scheduled presses travel with a checkpoint.
+
+### Following a bank switch
+
+In **Cartridge**, compare the four register values with the bank
+numbers below them. All are hexadecimal. At power-on BANK1 reads
+`00` in the inspector but the upper ROM window shows bank `01`.
+The controller substitutes one before it drives the address lines.
+
+Select **BANK1** to open Memory at `$2000`. Choose **Watch writes**
+and run a program that stores there. A write of `$02` selects bank
+`02` on a sufficiently large board. Select **$4000** and the first
+byte now comes from file offset `$8000`. Hover over the window to
+see that offset. A watch covers a single CPU address. A program can
+also set BANK1 by writing anywhere else through `$3FFF`.
+
+Try combining BANK1 = `02` and BANK2 = `1` on a standard 1 MiB board.
+The upper window shows bank `22`. Switch MODE from `0` to `1` and
+the lower window changes from `00` to `20`. Even the next instruction
+fetch can come from a different bank. Sprite DMA sees the same mapping.
+
+### Keeping a game save
+
+On a battery board the laboratory remembers the RAM by the digest of
+the entire ROM. **Power on** resets the controller and starts at `$0100`
+with the saved bytes in place. Select **$A000** to see physical RAM in
+Memory even when its gate is closed. **Forget** removes the remembered
+cartridge file and leaves the battery save behind.
+
+Changed RAM is saved locally during play and on pause. Use **Export .sav**
+to keep a separate copy of the raw bytes in bank order, especially if
+the browser reports that storage is unavailable or full.
+
+A checkpoint captures the bank selections, gate and RAM at that instant.
+Restoring different RAM suspends autosaving so you can explore the past
+without losing a later score. **Use this save** replaces the battery
+save with the current RAM and resumes autosaving. **Power on** instead
+returns to the existing battery save.
+
+For a short example, [follow the high score in *2048-gb*](../../../docs/machines/game-boy.md#6-switch-banks-and-keep-a-game-save)
+from a write at `$0473` to a read at `$0453` on the next boot.
 
 ## From Left to four moving blocks
 
@@ -1328,6 +1387,12 @@ the cartridge chooses.
 
 ## What this machine models
 
+Verify the local image with `const cartridge = await GameBoyImage.verify(bytes, sha256)`
+and pass it to `createSm83GameBoy({ cartridge })`. On a type `$03`
+board use `machine.cartridge.batteryBytes()` to copy the RAM and
+`machine.cartridge.loadBattery(bytes)` to install it before the first
+step of a fresh machine. Volatile RAM starts at zero.
+
 Use `stepGameBoy(machine)` to run one instruction, interrupt entry or
 idle step with peripherals. The generated machine's bare `step()` advances
 the CPU and its clock alone. The [runtime](runtime.ts) connects physical
@@ -1354,8 +1419,9 @@ after LCD startup, OAM corruption or conflicts between DMA and sprite
 search. The window uses the ordinary WX offset, without special edge
 glitches. Joypad lines settle immediately. Interrupts are sampled at
 instruction boundaries, with the stack write exception described above.
-There is no link cable. Unmapped reads give `$FF`, and
-writes to ROM or unmapped addresses have no effect.
+There is no link cable. Unmapped reads give `$FF`. Writes to unmapped
+addresses and to ROM-only cartridges have no effect. The socket supports
+the monochrome console with types `$00–$03`.
 
 [joy]: https://gbdev.io/pandocs/Joypad_Input.html
 [maps]: https://gbdev.io/pandocs/Tile_Maps.html

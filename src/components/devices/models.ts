@@ -24,6 +24,8 @@ export const deviceModels = {
     reads: Array.from({ length: 0x40 }, (_, i) => i), writes: Array.from({ length: 0x40 }, (_, i) => i), output: false, selectors: [] },
   "coco-disk-controller": { name: "CocoDiskController", module: "../machines/6809/coco/disk-controller", size: 0x20,
     reads: Array.from({ length: 0x20 }, (_, i) => i), writes: Array.from({ length: 0x20 }, (_, i) => i), output: false, selectors: [] },
+  "dmg-cartridge": { name: "DmgCartridge", module: "../machines/sm83/cartridge", size: 0xc000,
+    reads: [], writes: [], output: false, imageInput: true, selectors: [] },
   "coco-cartridge": { name: "CocoCartridge", module: "../machines/6809/coco/cartridge", size: 0x4000,
     reads: Array.from({ length: 0x4000 }, (_, i) => i), writes: [], output: false, selectors: ["inserted", "empty"] },
   "byte-input": { name: "ByteInput", module: "devices/byte-input", size: 2, reads: [0, 1], writes: [], output: false, selectors: [] },

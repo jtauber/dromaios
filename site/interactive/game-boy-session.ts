@@ -1,6 +1,6 @@
 import { createSm83GameBoy } from "../../src/machines/generated/sm83/game-boy.js";
 import { DmgSound } from "../../src/components/devices/generated/dmg-sound.js";
-import type { RomImage } from "../../src/machines/rom-image.js";
+import type { GameBoyImage } from "../../src/machines/sm83/cartridge.js";
 import {
   gameBoyButtons, gameBoySampleClocks, setGameBoyButtons, stepGameBoy, type GameBoy, type GameBoyAudio, type GameBoyButton,
 } from "../../src/machines/sm83/runtime.js";
@@ -20,14 +20,14 @@ export interface GameBoyWalkthrough {
 }
 type Sequence = "prepare" | "move";
 interface Checkpoint {
-  version: 2;
+  version: 3;
   machine: ReturnType<GameBoy["snapshot"]>;
   sequence: Sequence | null;
 }
 
 export function gameBoyCheckpoints(storage: () => StateStorage) {
-  // 39 KiB of mutable memory and screen shades, at most four JSON characters per byte.
-  const maximum = 180_000;
+  // Up to 71 KiB of mutable memory and screen shades, at most four JSON characters per byte.
+  const maximum = 315_000;
   return namedCheckpoints<Checkpoint>(storage, "dromaios:game-boy:checkpoint:1",
     state => compressCheckpoint(JSON.stringify(state)), async text => {
       const json = await expandCheckpoint(text, maximum);
@@ -44,16 +44,21 @@ export function gameBoyCheckpoints(storage: () => StateStorage) {
         };
         saved.version = 2;
       }
+      if (saved?.version === 2 && saved.machine && typeof saved.machine.cartridge === "string") {
+        // Only ROM-only images fitted the old socket.
+        saved.machine.cartridge = { sha256: saved.machine.cartridge, controller: null, ram: [] };
+        saved.version = 3;
+      }
       return saved;
     });
 }
 
 /** Scheduled presses follow VBlank, including across pauses, host speed changes and restores. */
-export function createGameBoySession(cartridge: RomImage | null, guide: GameBoyWalkthrough, saved?: Checkpoint) {
+export function createGameBoySession(cartridge: GameBoyImage | null, guide: GameBoyWalkthrough, saved?: Checkpoint) {
   if (saved !== undefined) {
     checkMachineSnapshot(saved, ["version", "machine", "sequence"]);
-    if (saved.version !== 2) throw new Error("Unknown Game Boy checkpoint version.");
-    if (!cartridge || cartridge.sha256 !== saved.machine?.cartridge) {
+    if (saved.version !== 3) throw new Error("Unknown Game Boy checkpoint version.");
+    if (!cartridge || cartridge.sha256 !== saved.machine?.cartridge?.sha256) {
       throw new Error("Load the same cartridge that was used to save this checkpoint.");
     }
   }
@@ -126,7 +131,7 @@ export function createGameBoySession(cartridge: RomImage | null, guide: GameBoyW
     snapshot(): Checkpoint {
       // Only a scheduled press has a future release on a different host.
       const state = machine.snapshot();
-      return { version: 2, machine: live.size ? { ...state, chip: { ...state.chip, keys: 0 } } : state, sequence };
+      return { version: 3, machine: live.size ? { ...state, chip: { ...state.chip, keys: 0 } } : state, sequence };
     },
   };
 }
@@ -135,12 +140,8 @@ export type GameBoySession = ReturnType<typeof createGameBoySession>;
 
 /** Inspect physical storage without imposing CPU lockouts or inventing bytes for empty sockets. */
 export function readGameBoyStorage(machine: GameBoy, address: number): number | undefined {
-  if (address < 0x8000) {
-    const byte = machine.cartridge.read(address);
-    return byte === "bus-error" ? undefined : byte;
-  }
+  if (address < 0x8000 || (address >= 0xa000 && address < 0xc000)) return machine.cartridge.inspect(address);
   if (address < 0xa000) return machine.video.read(address - 0x8000);
-  if (address < 0xc000) return undefined;
   if (address < 0xfe00) return machine.work.read(address & 0x1fff);
   if (address < 0xfea0) return machine.objects.read(address - 0xfe00);
   if (address < 0xff00) return undefined;

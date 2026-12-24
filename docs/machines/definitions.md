@@ -235,8 +235,13 @@ explicit `null` (not installed) under that component name, alongside any output
 callbacks. Omitting the binding is an error. The generated module
 exports `romImages`, with each external component's declared `size` and
 either `sha256` for fixed firmware or `offset` and `match` for a cartridge
-header. The [Game Boy](../../src/machines/sm83/game-boy.md) accepts different
-images in one slot. Both forms use the full image digest for restoration.
+header. Both forms use the full image digest for restoration.
+
+An image-backed device can also take a verified image as its first
+constructor argument. The [Game Boy](../../src/machines/sm83/game-boy.md#what-this-machine-models)
+uses `GameBoyImage.verify(bytes, sha256)` to check the board type and
+sizes together. Bind the result or `null` as `cartridge`. The device
+owns its controller registers and RAM, which travel with its snapshot.
 
 ```typescript
 const machine = create6502Apple2({ firmware: null }); // Allocate hardware without firmware.

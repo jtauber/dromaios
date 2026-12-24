@@ -252,7 +252,10 @@ can [replay a move](docs/machines/game-boy.md#4-replay-the-movement-in-the-labor
 across a page reload, stopping on the joypad read, RAM store and sprite
 transfer. Its [four sound channels](src/components/devices/specifications/dmg-sound.md)
 share the divider with the timer. A [mid-sound checkpoint](docs/machines/game-boy.md#5-restore-sound-between-samples)
-reproduces the remaining stereo samples exactly.
+reproduces the remaining stereo samples exactly. The
+[MBC1 controller](src/components/devices/specifications/mbc1.md) switches
+ROM and RAM banks. [A fresh boot](docs/machines/game-boy.md#6-switch-banks-and-keep-a-game-save)
+recovers the high score from battery-backed RAM.
 
 The [Sinclair ZX Spectrum 48K laboratory](src/machines/z80/spectrum-48k.md#using-the-laboratory)
 boots the original ROM and runs `PRINT 6*7` through interrupt-driven keyboard

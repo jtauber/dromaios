@@ -1,0 +1,150 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { test } from "node:test";
+import { gameBoyBatteries } from "../../site/interactive/game-boy-cartridge.js";
+import {
+  createGameBoySession, gameBoyCheckpoints, readGameBoyStorage, type GameBoySession,
+} from "../../site/interactive/game-boy-session.js";
+import { DmgCartridge } from "../../src/machines/sm83/cartridge.js";
+import { renderGameBoyScreen } from "../../src/machines/sm83/display.js";
+import type { GameBoyButton } from "../../src/machines/sm83/runtime.js";
+import { memoryStorage } from "../helpers/browser-storage.js";
+import { bankedImage, verifyCartridge } from "../machines/sm83/cartridge.js";
+
+const guide = { digest: "", prepare: [], move: { button: "Left", start: 0, end: 1 }, stops: [] } as const;
+
+test("power restores only the battery, while a checkpoint selects the old bank without rolling back a save", async () => {
+  const storage = memoryStorage(), connect = gameBoyBatteries(() => storage);
+  const saves = gameBoyCheckpoints(() => storage);
+  const image = await verifyCartridge(bankedImage(4, 3));
+  const session = createGameBoySession(image, guide);
+  const board = session.machine.cartridge;
+  const battery = connect(board)!;
+  board.write(0x0000, 0x0a);
+  board.write(0x6000, 1);
+  board.write(0x4000, 3);
+  board.write(0xa001, 42);
+  await saves.save("Earlier", session.snapshot());
+  board.write(0xa001, 99);
+  battery.flush();
+
+  function coldBoot() {
+    const fresh = new DmgCartridge(image);
+    gameBoyBatteries(() => storage)(fresh);
+    assert.equal(fresh.ramEnabled, false);
+    assert.equal(fresh.inspect(0xa001), 0);
+    return fresh.batteryBytes()[0x6001];
+  }
+  assert.equal(coldBoot(), 99);
+  const restored = createGameBoySession(image, guide, await saves.restore("Earlier"));
+  const cart = restored.machine.cartridge;
+  const earlier = connect(cart, true)!;
+  assert.equal(earlier.detached, true);
+  assert.equal(cart.read(0xa001), 42);
+  cart.write(0xa001, 43);
+  cart.write(0, 0);
+  assert.equal(readGameBoyStorage(restored.machine, 0xa001), 43);
+  assert.equal(restored.machine.memory.read(0xa001), 0xff);
+  earlier.flush();
+  assert.equal(coldBoot(), 99);
+  earlier.useCheckpoint();
+  assert.equal(earlier.detached, false);
+  assert.equal(coldBoot(), 43);
+});
+
+test("battery saves are per image, exclude volatile RAM and protect other tabs and malformed saves", async () => {
+  const storage = memoryStorage(), connect = gameBoyBatteries(() => storage);
+  const bytes = bankedImage(1, 1);
+  const image = await verifyCartridge(bytes);
+  const first = new DmgCartridge(image), other = new DmgCartridge(image);
+  const a = connect(first)!, b = connect(other)!;
+  first.write(0, 10);
+  first.write(0xa800, 1);
+  a.flush();
+  assert.equal(first.inspect(0xa000), 1);
+  other.write(0, 10);
+  other.write(0xa000, 2);
+  b.flush();
+  assert.match(b.status, /another tab/);
+  const fresh = new DmgCartridge(image);
+  connect(fresh);
+  assert.equal(fresh.inspect(0xa000), 1);
+  bytes[0x4000] = 2;
+  const different = new DmgCartridge(await verifyCartridge(bytes));
+  connect(different);
+  assert.equal(different.inspect(0xa000), 0);
+  assert.equal(connect(new DmgCartridge(await verifyCartridge(bankedImage(1, 2, 2)))), undefined);
+
+  const [key] = storage.values.keys();
+  storage.setItem(key!, "truncated");
+  const broken = connect(other)!;
+  assert.match(broken.status, /Invalid/);
+  other.write(0xa000, 3);
+  broken.flush();
+  assert.equal(storage.getItem(key!), "truncated");
+});
+
+test("a full browser store keeps an exportable in-session copy through power-on", async () => {
+  const connect = gameBoyBatteries(() => ({ getItem: () => null, setItem() { throw new Error("Quota exceeded"); } }));
+  const image = await verifyCartridge(bankedImage(1, 2)), board = new DmgCartridge(image);
+  const battery = connect(board)!;
+  board.write(0, 10);
+  board.write(0xbfff, 123);
+  battery.flush();
+  assert.match(battery.status, /Session only/);
+  const fresh = new DmgCartridge(image);
+  connect(fresh);
+  assert.deepEqual(fresh.batteryBytes(), board.batteryBytes());
+});
+
+const game = process.env.GAME_BOY_2048;
+
+test("2048-gb reloads its high score from $A004 on a fresh boot with a zero current score", { skip: !game }, async () => {
+  const image = await verifyCartridge(await readFile(game!));
+  assert.equal(image.sha256, "3ea2376b15b34bd26b10e6b31d2753bf8b086098dbdb5ee84d9c0f03d66d3d7f");
+  const storage = memoryStorage();
+  const accesses: [number, string, number][] = [];
+  function advance(session: GameBoySession, count: number, button?: GameBoyButton) {
+    const end = session.frame + count;
+    if (button) session.hold("key", button);
+    while (session.frame < end) {
+      if (session.machine.clock.ticks > 12_000_000) assert.fail("Missed VBlank");
+      const record = session.step();
+      for (const access of record.accesses) {
+        if ("address" in access && access.address === 0xa004) accesses.push([record.before.pc, access.kind, access.value]);
+      }
+    }
+    session.release();
+  }
+  function start() {
+    const session = createGameBoySession(image, guide);
+    const battery = gameBoyBatteries(() => storage)(session.machine.cartridge)!;
+    advance(session, 30);
+    advance(session, 3, "Start");
+    advance(session, 18);
+    return { session, battery };
+  }
+  function digit(session: GameBoySession, x: number) {
+    return renderGameBoyScreen(session.machine).slice(136 * 160).filter((_, i) => i % 160 >= x && i % 160 < x + 8);
+  }
+
+  const { session, battery } = start();
+  for (const key of ["Left", "Up", "Right", "Down"] as const) {
+    advance(session, 3, key);
+    advance(session, 10);
+  }
+  advance(session, 20);
+  assert.ok(accesses.some(([pc, kind, value]) => pc === 0x0473 && kind === "write" && value === 8));
+  const bytes = session.machine.cartridge.batteryBytes();
+  assert.deepEqual([...bytes.slice(0, 7)], [0x20, 0x48, 0, 0, 8, 0, 0]);
+  battery.flush();
+  accesses.length = 0;
+  const fresh = start().session;
+  advance(fresh, 13);
+  assert.ok(accesses.some(([pc, kind, value]) => pc === 0x0453 && kind === "read" && value === 8));
+  assert.deepEqual(fresh.machine.cartridge.batteryBytes(), bytes);
+  assert.equal(fresh.machine.high.read(0x35), 8);
+  assert.equal(fresh.machine.high.read(0x32), 0);
+  assert.deepEqual(digit(fresh, 152), digit(session, 152));
+  assert.notDeepEqual(digit(fresh, 152), digit(fresh, 64));
+});

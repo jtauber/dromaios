@@ -48,15 +48,6 @@ test("Game Boy maps both cartridge halves, the partial work RAM echo and the lim
   assert.throws(() => createSm83GameBoy({ cartridge: null }, checkpoint), /Snapshot ROM identity/);
 });
 
-test("Game Boy accepts only 32 KiB ROM-only cartridges without external RAM", async () => {
-  await assert.rejects(verifyCartridge(new Uint8Array(0x10000)), /32768 bytes/);
-  for (const field of [0x147, 0x148, 0x149]) {
-    const bytes = new Uint8Array(0x8000);
-    bytes[field] = 1;
-    await assert.rejects(verifyCartridge(bytes), /declared header/);
-  }
-});
-
 const tetris = process.env.GAME_BOY_TETRIS;
 test("Tetris (World) (Rev 1) clears $DFFF down to $D000 and reaches $021B at clock 98,560", { skip: !tetris }, async () => {
   const cartridge = await verifyCartridge(readFileSync(tetris!));

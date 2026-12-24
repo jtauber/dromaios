@@ -4,10 +4,10 @@ import { test } from "node:test";
 import { CpuSm83 } from "../../src/components/cpus/generated/sm83-cpu.js";
 import { compileCpuChapter } from "../../src/components/cpus/semantics/literate/compile.js";
 import { Ram } from "../../src/components/memory/ram.js";
-import { createSm83GameBoy, romImages } from "../../src/machines/generated/sm83/game-boy.js";
+import { createSm83GameBoy } from "../../src/machines/generated/sm83/game-boy.js";
 import { createGameBoyDebugger, type GameBoyTarget } from "../../site/interactive/game-boy-debugger.js";
 import { createGameBoySession, gameBoyCheckpoints, readGameBoyStorage, type GameBoyWalkthrough } from "../../site/interactive/game-boy-session.js";
-import { readRomFile } from "../../site/interactive/rom-file.js";
+import { gameBoyFiles } from "../../site/interactive/game-boy-cartridge.js";
 import { decodeZ80 } from "../../site/interactive/z80-disassembly.js";
 import { z80Catalogue } from "../../site/z80-instruction-catalogue.js";
 import { memoryStorage } from "../helpers/browser-storage.js";
@@ -152,10 +152,11 @@ test("multiple input sources share switches, but live holds never leak into a ch
 test("the browser cartridge reader checks the Game Boy header and records the actual digest", async () => {
   const bytes = new Uint8Array(32768);
   const file = { name: "test.gb", size: bytes.length, arrayBuffer: async () => bytes.buffer };
-  const { image } = await readRomFile(file, romImages.cartridge);
+  const files = gameBoyFiles(() => memoryStorage());
+  const { media: { image } } = await files.prepare(file);
   assert.equal(image.sha256, sha256(bytes));
-  bytes[0x147] = 1;
-  await assert.rejects(readRomFile(file, romImages.cartridge), /header/);
+  bytes[0x149] = 1;
+  await assert.rejects(files.prepare(file), /header/);
 });
 
 test("an accepted interrupt preempts the breakpoint at the suspended PC", async () => {
@@ -224,7 +225,7 @@ test("older Game Boy checkpoints gain a synchronized sound clock without conceal
   while (session.machine.clock.ticks < 1300) session.step();
   const { sound, ...machine } = session.snapshot().machine;
   const storage = memoryStorage();
-  storage.setItem("dromaios:game-boy:checkpoint:1", JSON.stringify({ machine, sequence: null }));
+  storage.setItem("dromaios:game-boy:checkpoint:1", JSON.stringify({ machine: { ...machine, cartridge: image.sha256 }, sequence: null }));
   const saved = await gameBoyCheckpoints(() => storage).restore("Previous checkpoint");
   const restored = createGameBoySession(image, route, saved);
   assert.equal(restored.machine.sound.snapshot().div_high, true);

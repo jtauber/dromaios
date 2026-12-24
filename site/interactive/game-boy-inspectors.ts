@@ -166,3 +166,39 @@ export function createGameBoySound(panel: HTMLElement, browse: (address: number)
     });
   };
 }
+export function createCartridgeInspector(panel: HTMLElement, browse: (address: number) => void) {
+  const info = panel.querySelector<HTMLElement>("[data-cartridge-info]")!;
+  const header = panel.querySelector<HTMLElement>("[data-cart-header]")!;
+  const registers = panel.querySelector<HTMLElement>("[data-cart-registers]")!;
+  const fields = [...registers.querySelectorAll("button")];
+  const windows = [...panel.querySelectorAll<HTMLButtonElement>("[data-window]")];
+  for (const button of windows) button.onclick = () => browse(parseInt(button.dataset.window!, 16));
+  for (const button of fields) {
+    button.title = `Show $${button.dataset.address} in Memory to watch writes to ${button.dataset.cartRegister}`;
+  }
+  return ({ cartridge }: GameBoy) => {
+    const { image, controller } = cartridge;
+    info.hidden = !image;
+    if (!image) return;
+    const ram = image.ramBytes ? `${image.ramBytes / 1024} KiB RAM` : "No RAM";
+    header.textContent = [image.title, `${image.controller} $${hex(image.type, 2)}`,
+      `${image.rom.size / 1024} KiB ROM`, ram].filter(Boolean).join(" · ");
+    header.title = `Header $0147–$0149 · ${[0x147, 0x148, 0x149].map(at => hex(image.rom.read(at), 2)).join(" ")} · SHA-256 ${image.sha256}`;
+    registers.hidden = !controller;
+    if (controller) {
+      const { ramg, bank1, bank2, mode } = controller.snapshot();
+      const values = [hex(ramg, 1), hex(bank1, 2), hex(bank2, 1), String(+mode)];
+      fields.forEach((button, index) => { button.querySelector("span")!.textContent = values[index]!; });
+    }
+    for (const button of windows) {
+      const at = parseInt(button.dataset.window!, 16), external = at === 0xa000;
+      button.hidden = external && !image.ramBytes;
+      if (button.hidden) continue;
+      const offset = external ? cartridge.ramOffset(at) : cartridge.romOffset(at);
+      const bank = hex(offset / (external ? 0x2000 : 0x4000), 2);
+      const gate = external ? (cartridge.ramEnabled ? " open" : " closed") : "";
+      button.querySelector("span")!.textContent = `→ ${external ? "RAM" : "ROM"} ${bank}${gate}`;
+      button.title = `Show $${button.dataset.window} in Memory · ${external ? "RAM" : "File"} offset $${hex(offset, external ? 4 : 6)}`;
+    }
+  };
+}

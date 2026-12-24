@@ -72,3 +72,12 @@
   background: linear-gradient(to top, currentColor var(--height), transparent var(--height));
 }
 .gb-wave [data-wave-samples] button:is(:hover, .gb-current) { color: #ffcf66; outline: 1px solid currentColor; }
+.gb-lab [data-workspace-panel=rom] .basic-controls { margin: 0 0 4px; }
+.gb-lab [data-workspace-panel=rom] .basic-readout { margin: 2px 0; }
+.gb-cart, .gb-battery { font: 11px/1.65 var(--mono); }
+.gb-cart [data-cart-header] { color: var(--ink); overflow-wrap: anywhere; }
+.gb-cart button { margin-right: 10px; white-space: nowrap; }
+.gb-cart button span { color: #c4f297; }
+.gb-battery:not([hidden]) { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+.gb-battery span::before { content: "Battery · "; color: var(--muted); }
+.gb-lab .gb-battery button { font-size: 11px; padding: 3px 6px; }

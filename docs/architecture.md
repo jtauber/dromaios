@@ -121,7 +121,10 @@ The 8080, Z80 and 8088 have directional byte-port connections. A
 aliases. The [Spectrum](../src/machines/z80/spectrum-48k.md) selects the ULA
 on every even port and passes the upper address lines to its keyboard inputs.
 The [Game Boy](../src/machines/sm83/game-boy.md) selects compatible cartridges
-by size and header. Each snapshot identifies the installed image by its full
+by size and header. Its cartridge device receives a verified image at
+construction. The [MBC1](../src/components/devices/specifications/mbc1.md)
+directs both CPU and DMA reads to the selected banks.
+Each snapshot identifies the installed image by its full
 digest, just as it does for [fixed firmware](machines/definitions.md#external-rom-images).
 The language also supports explicit machine reset and 68000 device-reset lists. Host output
 callbacks are named factory arguments; input offers and execution remain host

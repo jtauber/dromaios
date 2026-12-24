@@ -31,12 +31,11 @@ const sources: Readonly<Record<number, CpuSm83InterruptSource>> = {
 
 // DMA owns the bus. CPU window restrictions do not apply to the controller.
 function dmaByte(machine: GameBoy, address: number): number {
-  if (address < 0x8000) {
+  if (address < 0x8000 || (address >= 0xa000 && address < 0xc000)) {
     const value = machine.cartridge.read(address);
     return value === "bus-error" ? 0xff : value;
   }
   if (address < 0xa000) return machine.video.read(address - 0x8000);
-  if (address < 0xc000) return 0xff; // No cartridge RAM in this profile.
   return machine.work.read(address - 0xc000);
 }
 
