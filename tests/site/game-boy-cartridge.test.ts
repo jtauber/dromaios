@@ -180,3 +180,65 @@ test("raw saves must fit the board and only replace the local battery on explici
   assert.deepEqual(cold.batteryBytes(), data);
   assert.equal(cold.ramEnabled, false);
 });
+
+test("timer saves advance only on power-up and a checkpoint retains its clock without overwriting the battery", async () => {
+  const storage = memoryStorage();
+  let now = 1_800_000_000;
+  const connect = gameBoyBatteries(() => storage, () => now);
+  const image = await verifyCartridge(bankedImage(1, 3, 0x10));
+  const board = new DmgCartridge(image);
+  const battery = connect(board)!;
+  board.write(0, 10);
+  board.write(0x4000, 8);
+  board.write(0xa000, 55);
+  board.write(0x6000, 0);
+  board.write(0x6000, 1);
+  board.tick();
+  const checkpoint = board.snapshot();
+  battery.flush();
+  now += 10;
+  const cold = new DmgCartridge(image);
+  const running = connect(cold)!;
+  assert.deepEqual(cold.clock!.live, [5, 1, 0, 0, 0]);
+  assert.deepEqual(cold.clock!.capture, [55, 0, 0, 0, 0]);
+
+  // A second of emulation changes only the clock. Autosave still needs to see it.
+  for (let cycle = 0; cycle < 1_048_576; cycle++) cold.tick();
+  running.flush();
+  const earlier = new DmgCartridge(image, checkpoint);
+  const preview = connect(earlier, "checkpoint")!;
+  assert.ok(preview.detached);
+  assert.deepEqual(earlier.clock, checkpoint.clock);
+  preview.flush();
+  const later = new DmgCartridge(image);
+  connect(later);
+  assert.deepEqual(later.clock!.live, [6, 1, 0, 0, 0]);
+  preview.useSave();
+  const reverted = new DmgCartridge(image);
+  connect(reverted);
+  assert.deepEqual(reverted.clock!.live, [55, 0, 0, 0, 0]);
+});
+
+test("timer saves validate the complete clock trailer before changing battery RAM", async () => {
+  const image = await verifyCartridge(bankedImage(2, 3, 0x10));
+  const board = new DmgCartridge(image);
+  const bytes = board.batteryBytes(123);
+  const file = { size: bytes.length, arrayBuffer: async () => bytes.slice().buffer };
+  await assert.rejects(readGameBoySave({ ...file, size: image.ramBytes }, image), /32816-byte/);
+  const before = board.snapshot();
+  bytes[0] = 42;
+  bytes[image.ramBytes + 8] = 32; // Invalid high bit in the hour field.
+  assert.throws(() => board.loadBattery(bytes, 130), /Invalid mbc3-rtc/);
+  assert.deepEqual(board.snapshot(), before);
+
+  const storage = memoryStorage(), connect = gameBoyBatteries(() => storage);
+  const key = "dromaios:game-boy:battery:1:" + image.sha256;
+  const damaged = btoa(String.fromCharCode(...bytes));
+  storage.setItem(key, damaged);
+  const local = connect(board)!;
+  assert.match(local.status, /Invalid/);
+  board.write(0, 10);
+  board.write(0xa000, 55);
+  local.flush();
+  assert.equal(storage.getItem(key), damaged);
+});

@@ -125,7 +125,7 @@ and run it after a cold boot. Named checkpoints can resume midway through
 a keystroke, a tone or a tape transfer.
 
 The [Nintendo Game Boy laboratory](src/machines/sm83/game-boy.md#using-the-laboratory)
-starts at cartridge entry with a local ROM-only, MBC1 or clockless MBC3 image. Inspect
+starts at cartridge entry with a local ROM-only, MBC1 or MBC3 image. Inspect
 [bank switches and battery saves](src/machines/sm83/game-boy.md#following-a-bank-switch)
 or follow the
 [Sharp SM83](src/components/cpus/specifications/sm83.md) through the first

@@ -1,4 +1,6 @@
 import type { CpuSm83Snapshot } from "../../src/components/cpus/generated/sm83-cpu.js";
+import type { Mbc3RtcSnapshot } from "../../src/components/devices/generated/mbc3-rtc.js";
+import type { CartridgeBanks } from "../../src/machines/sm83/cartridge.js";
 import { renderGameBoyScreen } from "../../src/machines/sm83/display.js";
 import { gameBoyButtons, type GameBoy, type GameBoyButton } from "../../src/machines/sm83/runtime.js";
 import type { BankSwitch } from "./game-boy-banks.js";
@@ -167,11 +169,30 @@ export function createGameBoySound(panel: HTMLElement, browse: (address: number)
     });
   };
 }
+
+function clockTime([s, m, h, low, control]: Mbc3RtcSnapshot["live"]) {
+  const day = low + ((control & 1) << 8);
+  const time = [h, m, s].map(value => String(value).padStart(2, "0")).join(":");
+  return `Day ${day} · ${time}` + (control & 64 ? " · halted" : "") + (control & 128 ? " · carry" : "");
+}
+
+function externalWindow(banks: CartridgeBanks) {
+  if (banks.rtc !== undefined) {
+    const name = ["seconds", "minutes", "hours", "day low", "day high"][banks.rtc - 8];
+    return `RTC ${hex(banks.rtc, 2)} · ${name}`;
+  }
+  return banks.ram === undefined ? "Unmapped" : `RAM ${hex(banks.ram, 2)}`;
+}
+
 export function createCartridgeInspector(panel: HTMLElement, browse: (address: number) => void) {
   const info = panel.querySelector<HTMLElement>("[data-cartridge-info]")!;
   const header = panel.querySelector<HTMLElement>("[data-cart-header]")!;
   const registers = panel.querySelector<HTMLElement>("[data-cart-registers]")!;
   const fields = [...registers.querySelectorAll("button")];
+  const clockInfo = panel.querySelector<HTMLElement>("[data-cart-clock]")!;
+  const live = panel.querySelector<HTMLElement>("[data-clock-live]")!;
+  const latched = panel.querySelector<HTMLElement>("[data-clock-latched]")!;
+  panel.querySelector<HTMLButtonElement>("[data-clock-command]")!.onclick = () => browse(0x6000);
   const windows = [...panel.querySelectorAll<HTMLButtonElement>("[data-window]")];
   for (const button of windows) button.onclick = () => browse(parseInt(button.dataset.window!, 16));
   for (const button of fields) {
@@ -185,6 +206,12 @@ export function createCartridgeInspector(panel: HTMLElement, browse: (address: n
     header.textContent = [image.title, `${image.controller} $${hex(image.type, 2)}`,
       `${image.rom.size / 1024} KiB ROM`, ram].filter(Boolean).join(" · ");
     header.title = `Header $0147–$0149 · ${[0x147, 0x148, 0x149].map(at => hex(image.rom.read(at), 2)).join(" ")} · SHA-256 ${image.sha256}`;
+    const clock = cartridge.clock;
+    clockInfo.hidden = !clock;
+    if (clock) {
+      live.textContent = "Live · " + clockTime(clock.live);
+      latched.textContent = "Latched · " + clockTime(clock.capture);
+    }
     registers.hidden = !controller;
     if (controller) {
       const values: Record<string, number | boolean> = { ...controller.snapshot() };
@@ -200,8 +227,14 @@ export function createCartridgeInspector(panel: HTMLElement, browse: (address: n
     }
     for (const button of windows) {
       const at = parseInt(button.dataset.window!, 16), external = at === 0xa000;
-      button.hidden = external && !image.ramBytes;
+      button.hidden = external && !image.ramBytes && !clock;
       if (button.hidden) continue;
+      if (external && cartridge.banks?.ram === undefined) {
+        const label = externalWindow(cartridge.banks!);
+        button.querySelector("span")!.textContent = "→ " + label + (cartridge.ramEnabled ? " open" : " closed");
+        button.title = "Show $A000 in Memory · " + label;
+        continue;
+      }
       const offset = external ? cartridge.ramOffset(at) : cartridge.romOffset(at);
       const bank = hex(offset / (external ? 0x2000 : 0x4000), 2);
       const gate = external ? (cartridge.ramEnabled ? " open" : " closed") : "";
@@ -241,11 +274,12 @@ export function createBankHistory(panel: HTMLElement, browse: (address: number) 
     heading.append(link(address, pc), " " + instruction, when);
     item.append(heading);
     for (const write of writes) item.append(link(`$${hex(write.address, 4)} ← $${hex(write.value, 2)}`, write.address));
-    for (const [field, at] of [["lower", 0], ["upper", 0x4000], ["ram", 0xa000]] as const) {
+    for (const [field, at] of [["lower", 0], ["upper", 0x4000]] as const) {
       const old = before[field], next = after[field];
-      if (old === next || old === undefined || next === undefined) continue;
-      const label = field === "ram" ? "RAM" : "ROM";
-      item.append(link(`$${hex(at, 4)} · ${label} ${hex(old, 2)} → ${hex(next, 2)}`, at));
+      if (old !== next) item.append(link(`$${hex(at, 4)} · ROM ${hex(old, 2)} → ${hex(next, 2)}`, at));
+    }
+    if (before.ram !== after.ram || before.rtc !== after.rtc) {
+      item.append(link(`$A000 · ${externalWindow(before)} → ${externalWindow(after)}`, 0xa000));
     }
     return item;
   }

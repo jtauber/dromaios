@@ -7,7 +7,7 @@ import { createExecutionController } from "./execution-controller.js";
 import { createExecutionIntervalView } from "./execution-interval-view.js";
 import { createExecutionSpeedControls } from "./execution-speed-controls.js";
 import { gameBoyBank, gameBoyBreakpoints, gameBoyLocation } from "./game-boy-banks.js";
-import { gameBoyBatteries, gameBoyFiles, readGameBoySave, type BatterySource, type GameBoyFile } from "./game-boy-cartridge.js";
+import { gameBoyBatteries, gameBoyFiles, readGameBoySave, unixSeconds, type BatterySource, type GameBoyFile } from "./game-boy-cartridge.js";
 import { createGameBoyDebugger, type GameBoyTarget } from "./game-boy-debugger.js";
 import { createBankHistory, createCartridgeInspector, createGameBoyHardware, createGameBoyJoypad, createGameBoyScreen, createGameBoySound, createSm83Registers } from "./game-boy-inspectors.js";
 import { createGameBoySession, gameBoyCheckpoints, readGameBoyStorage, type GameBoyWalkthrough } from "./game-boy-session.js";
@@ -139,7 +139,7 @@ function mountGameBoy(root: HTMLElement): void {
     at("start").hidden = running || ticks !== 0 || !!error;
     start.disabled = busy;
     start.textContent = rom ? "Run cartridge" : "Choose cartridge…";
-    at("start-hint").textContent = selecting ? "Checking cartridge…" : rom?.name ?? "ROM-only, MBC1 or clockless MBC3 cartridge";
+    at("start-hint").textContent = selecting ? "Checking cartridge…" : rom?.name ?? "ROM-only, MBC1 or MBC3 cartridge";
     at("rom-name").textContent = rom?.name ?? "Empty";
     at("machine-status").textContent = `${running ? "Running" : "Paused"} · ${ticks.toLocaleString()} T-cycles · Frame ${session.frame.toLocaleString()}`;
     at("machine-error").textContent = error ?? "";
@@ -200,7 +200,7 @@ function mountGameBoy(root: HTMLElement): void {
     try {
       const bytes = await readGameBoySave(chosen, rom.image);
       const next = createGameBoySession(rom.image, guide);
-      next.machine.cartridge.loadBattery(bytes);
+      next.machine.cartridge.loadBattery(bytes, unixSeconds());
       replace(next, "import");
       romStatus.textContent = battery?.detached
         ? "Use this save to keep it. Power on discards the preview." : "Imported save matches local RAM.";
@@ -208,7 +208,7 @@ function mountGameBoy(root: HTMLElement): void {
     finally { selecting = false; saveFile.value = ""; refresh(); }
   };
   exportSave.onclick = () => {
-    if (rom && battery) downloadImage(rom.name.replace(/\.[^.]*$/, "") + ".sav", session.machine.cartridge.batteryBytes());
+    if (rom && battery) downloadImage(rom.name.replace(/\.[^.]*$/, "") + ".sav", session.machine.cartridge.batteryBytes(unixSeconds()));
   };
   start.onclick = () => rom ? run.click() : load.click();
   load.onclick = () => file.click();

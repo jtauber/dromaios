@@ -542,6 +542,77 @@ Choose **Continue** and confirm the trainer. Compare all 404 party
 bytes and the three location bytes with the export. Confirm a single
 level 6 Charmander at full health, then walk left to (11,12).
 
+### 9. Keep time in Pokémon Gold
+
+How does a game know that midnight passed while it was switched off?
+There are two clocks to inspect. The [cartridge](../../src/components/devices/specifications/mbc3-rtc.md)
+counts elapsed time. The game adds the day and time the player set.
+The [laboratory](../../src/machines/sm83/game-boy.md#reading-the-cartridge-clock)
+shows the live counters and the last five bytes the game latched.
+
+**Independent checks.** Point `GAME_BOY_RTC` at an unpacked
+[c-sp v7.0 collection](https://github.com/c-sp/game-boy-test-roms/releases/tag/v7.0).
+The [tests](../../tests/machines/sm83/mbc3-rtc.test.ts) verify both
+cartridge digests and run the unmodified ROMs from `$0100`.
+
+- Run [rtc3test](https://github.com/aaaaaa123456789/rtc3test) three
+  times. Wait 70 frames, press Down zero, one or two times, then A.
+  Each press lasts six frames with six released between presses.
+  After releasing A, wait 800, 500 or 1,600 frames respectively.
+  Compare all 23,040 shades with the corresponding DMG reference for
+  basic operation, out-of-range values and sub-second writes.
+- Run Mealybug’s `mbc/mbc3_rtc.gb` for 100 frames. The first six
+  characters of tile row 14 spell `Passed`.
+
+**Save at noon.** The [button replay](../../tests/site/game-boy-pokemon-gold.test.ts)
+uses a local English Gold image with header `10 06 03`, 2 MiB of
+ROM and 32 KiB of RAM. Its SHA-256 is
+`fb0016d27b1e5374e1ec9fcad60e6628d8646103b5313ca683417f52b97e7e4e`.
+
+```sh
+GAME_BOY_RTC=/path/to/test-roms GAME_BOY_POKEMON_GOLD=/path/to/gold.gbc npm test
+```
+
+Start with empty battery RAM. Choose 11:57 a.m., GOLD, Sunday and no
+daylight saving. Walk to Professor Elm’s lab in New Bark Town. Take
+the leftmost ball, accept Cyndaquil and decline a nickname. Save
+at (5,3) using **Start → Save → Yes**. At frame 14,425 the game
+shows Sunday 12:00:41. Export the battery file.
+
+| Check | Expected in the 32,816-byte export |
+| --- | --- |
+| Map group, map number, Y, X | `18 05 03 05` at `$2868` |
+| Party and names | `$288A–$2A35` matches `$DA22–$DBCD`, all 428 bytes |
+| Main checksum | Sum `$2009–$2D68` modulo 65,536, stored low byte first at `$2D69` |
+| Live and captured clocks | Both show day 0, 00:04:01 in the [trailer](https://bgb.bircd.org/rtcsave.html) at `$8000` |
+
+**Boot twice.** Use the same export and the same inputs each time.
+Inject the saved timestamp for the control run, then a timestamp
+43,500 seconds later to simulate 12 hours and 5 minutes switched off.
+Neither run uses a checkpoint. The game’s start offset at `$D1DC–$D1DF`
+is day 0, 11:56:40, reflecting the 20 seconds the cartridge had already
+counted when the player confirmed the time.
+
+| Stop | Immediate boot | Overnight boot |
+| --- | --- | --- |
+| Before the first instruction | RTC 00:04:01 | RTC 12:09:01 |
+| Continue menu, frame 422 | Sunday 12:00:48 | Monday 00:05:48 |
+| Back in Elm’s lab, frame 703 | Sunday 12:00:53 | Monday 00:05:53 |
+
+At frame 1 watch the writes of `00` and `01` to `$6000` at `00:045E`
+and `00:0463`. The next time the game reads the full clock, the
+instructions at `00:0487`, `00:048E` and `00:0495` all read `$A000`.
+On the overnight boot the bytes are `01 09 0C` as RAMB selects
+seconds, minutes and hours. Inspect `$D1F2` for the day and `$FF96`,
+`$FF98` and `$FF9A` for the game’s hour, minute and second.
+
+Choose **Continue** and confirm the trainer. At frame 437 the copy
+at `00:311E–311F` reads the party count from `01:A88A` and writes
+it to `$DA22`. Compare the entire party with the save on both boots.
+Each must restore a single level 5 Cyndaquil with 19/19 HP in the
+same spot. See the [Gold and Silver disassembly](https://github.com/pret/pokegold)
+for the RAM labels.
+
 [reference]: https://github.com/jtauber/dromaios-gameboy/tree/1de1b072de773bc866a25dfa8289ab73d8c72ede
 [controller]: https://github.com/jtauber/dromaios-gameboy/blob/1de1b072de773bc866a25dfa8289ab73d8c72ede/js/main_dmg.js
 [tests]: https://github.com/jtauber/dromaios-gameboy/blob/1de1b072de773bc866a25dfa8289ab73d8c72ede/test.js

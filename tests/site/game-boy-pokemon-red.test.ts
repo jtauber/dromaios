@@ -2,13 +2,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { compileCpuChapter } from "../../src/components/cpus/semantics/literate/compile.js";
-import type { GameBoyButton } from "../../src/machines/sm83/runtime.js";
 import { gameBoyBatteries, readGameBoySave } from "../../site/interactive/game-boy-cartridge.js";
 import { createGameBoyDebugger } from "../../site/interactive/game-boy-debugger.js";
-import { createGameBoySession } from "../../site/interactive/game-boy-session.js";
 import { z80Catalogue } from "../../site/z80-instruction-catalogue.js";
 import { memoryStorage } from "../helpers/browser-storage.js";
 import { verifyCartridge } from "../machines/sm83/cartridge.js";
+import { gameBoyInput, startGameBoy } from "./game-boy-replay.js";
 
 const game = process.env.GAME_BOY_POKEMON_RED;
 
@@ -19,30 +18,13 @@ test("Pokémon Red switches into the rival battle and continues in Pallet Town f
   const image = await verifyCartridge(bytes);
   assert.equal(image.sha256, "5ca7ba01642a3b27b0cc0b5349b52792795b62d3ed977e98a09390659af96b7b");
   assert.deepEqual([image.controller, image.type, image.ramBytes], ["MBC3", 0x13, 32768]);
-  const guide = { digest: "", prepare: [], move: { button: "Left", start: 0, end: 1 }, stops: [] } as const;
-  const fresh = () => createGameBoySession(image, guide);
+  const fresh = () => startGameBoy(image);
   let session = fresh();
   const read = (address: number) => session.machine.memory.read(address);
   const party = () => Uint8Array.from({ length: 0x194 }, (_, i) => read(0xd163 + i));
   const location = () => [read(0xd35e), read(0xd362), read(0xd361)]; // Map, X, Y.
 
-  // All durations count VBlanks. Only the joypad changes the course of the game.
-  function advance(frames: number) {
-    const end = session.frame + frames;
-    const deadline = session.machine.clock.ticks + 80_000 * frames + 4_000_000;
-    while (session.frame < end) {
-      if (session.machine.clock.ticks > deadline) assert.fail(`Missed VBlank at frame ${session.frame}`);
-      session.step();
-    }
-  }
-  function press(key: GameBoyButton, held: number, released: number, count = 1) {
-    for (let i = 0; i < count; i++) {
-      session.hold("test", key);
-      advance(held);
-      session.release();
-      advance(released);
-    }
-  }
+  const { advance, press } = gameBoyInput(() => session);
   function title() {
     advance(80);
     for (const wait of [80, 80, 60, 50, 50, 50, 50]) press("Start", 8, wait);

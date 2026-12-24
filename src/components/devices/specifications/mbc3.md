@@ -20,10 +20,16 @@ decodes A14 and A13. All addresses in a row select the same function.
 
 | CPU writes | Field | Connected data lines in this model |
 | --- | --- | --- |
-| `$0000–$1FFF` | RAMG | D3–D0, `$A` enables the RAM chip |
+| `$0000–$1FFF` | RAMG | D3–D0, `$A` opens the RAM and timer gate |
 | `$2000–$3FFF` | ROMB | D6–D0 select the upper ROM bank |
-| `$4000–$5FFF` | RAMB | D1–D0 select the RAM bank |
-| `$6000–$7FFF` | Clock latch | No clock fitted |
+| `$4000–$5FFF` | RAMB | D1–D0 select RAM on clockless boards, D3–D0 select RAM or a timer register on timer boards |
+| `$6000–$7FFF` | Clock latch | Timer boards capture the time on `00` followed by `01` |
+
+The [cartridge socket](../../../machines/sm83/cartridge.ts) routes the
+last two rows according to the board. On a clockless cartridge `selectRam`
+keeps just the two bank lines and `ignoreLatch` accepts the unused write.
+A cartridge with a timer uses `selectWindow` instead, and routes the
+last row directly to the [clock](mbc3-rtc.md).
 
 ```device
 device "mbc3"
@@ -42,7 +48,7 @@ source validState "Only connected bank and gate bits survive a write" : flag {
   gate = register RAMG
   rom = register ROMB
   ram = register RAMB
-  banks: flag = and(lessThan(rom, u8(128), unsigned), lessThan(ram, u8(4), unsigned))
+  banks: flag = and(lessThan(rom, u8(128), unsigned), lessThan(ram, u8(16), unsigned))
   return and(lessThan(gate, u8(16), unsigned), banks)
 }
 source enableRam "Latch the four RAM protection bits" (byte: 8): flag {
@@ -56,6 +62,13 @@ source selectRom "Latch all seven ROM bank bits together" (byte: 8): flag {
 source selectRam "Only two RAM bank lines reach the chip" (byte: 8): flag {
   RAMB <- and(byte, u8(3))
   return 1
+}
+action selectWindow "Timer boards decode four selector bits" (byte: 8) {
+  RAMB <- and(byte, u8(15))
+}
+source window "The selected RAM bank or clock register" : 8 {
+  selected = register RAMB
+  return selected
 }
 source ignoreLatch "No real-time clock is fitted" (byte: 8): flag {
   return 1
@@ -101,6 +114,8 @@ interface Mbc3 {
   write 1 selectRom
   write 2 selectRam
   write 3 ignoreLatch
+  input selectWindow
+  view window
   view romOffset
   view ramEnabled
   view ramOffset
@@ -114,9 +129,14 @@ identifies a controller alone (`$11`), a controller with RAM (`$12`)
 or a board that also powers RAM from a battery (`$13`). On power-up
 the registers reset even when the RAM survives. A checkpoint keeps both.
 
-On clock-equipped boards, values `$08–$0C` select time registers
-and a zero followed by a one latches the clock. Those types (`$0F`
-and `$10`) and the larger MBC30 are outside this model. For the
-clockless wiring we follow [SameBoy’s memory decoder](https://github.com/LIJI32/SameBoy/blob/master/Core/memory.c)
+Type `$0F` powers a timer without a RAM chip. Type `$10` powers both.
+On these boards the low nibble selects `00–03` for RAM or `08–0C`
+for the five clock registers. The other selections leave the window
+unmapped. With a time register selected, every address in `$A000–$BFFF`
+reaches that one register. The gate controls access to the register,
+while the oscillator runs independently.
+
+The larger MBC30 remains outside this model. For clockless boards
+we follow [SameBoy’s memory decoder](https://github.com/LIJI32/SameBoy/blob/master/Core/memory.c)
 in ignoring the upper RAM selector bits. See also the
 [MBC3 chapter in Pan Docs](https://gbdev.io/pandocs/MBC3.html).

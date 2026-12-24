@@ -31,7 +31,7 @@
             <div class="gb-start" data-start>
               <div class="gb-shades" aria-hidden="true"></div>
               <strong>Game Boy</strong>
-              <span data-start-hint>ROM-only, MBC1 or clockless MBC3 cartridge</span>
+              <span data-start-hint>ROM-only, MBC1 or MBC3 cartridge</span>
               <button type="button" data-start-action disabled>Choose cartridge…</button>
             </div>
           </div>
@@ -98,7 +98,7 @@
     </section>
     <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="rom" data-panel-title="Cartridge" data-panel-live="true">
       <div class="basic-controls">
-        <input type="file" accept=".gb,.rom,.bin" data-rom-file hidden>
+        <input type="file" accept=".gb,.gbc,.rom,.bin" data-rom-file hidden>
         <button type="button" data-rom-load disabled>Load cartridge…</button>
         <button type="button" data-rom-forget disabled>Forget</button>
         <button type="button" data-show-banks hidden>Bank history</button>
@@ -114,6 +114,11 @@
           <button type="button" class="lab-memory-link" data-cart-register="{{ field }}" data-address="{{ address }}">{{ field }} <span></span></button>
           {% endfor %}
         </div>
+        <div data-cart-clock hidden>
+          <div data-clock-live></div>
+          <div data-clock-latched></div>
+          <button type="button" class="lab-memory-link" data-clock-command title="Show the latch command address in Memory">Latch · $6000</button>
+        </div>
         <div data-cart-banks>
           <button type="button" class="lab-memory-link" data-window="0000">$0000 <span></span></button>
           <button type="button" class="lab-memory-link" data-window="4000">$4000 <span></span></button>
@@ -122,12 +127,12 @@
       </div>
       <div class="gb-battery" data-battery hidden>
         <span data-battery-status role="status"></span>
-        <button type="button" data-battery-keep hidden title="Replace this cartridge’s battery save with the current RAM and resume autosaving">Use this save</button>
+        <button type="button" data-battery-keep hidden title="Replace this cartridge’s battery save with the current RAM and any clock data, then resume autosaving">Use this save</button>
         <input type="file" accept=".sav" data-battery-file hidden>
-        <button type="button" data-battery-load disabled title="Start fresh with a raw save for this cartridge">Import .sav…</button>
+        <button type="button" data-battery-load disabled title="Start fresh with a battery save for this cartridge">Import .sav…</button>
         <button type="button" data-battery-export disabled>Export .sav</button>
       </div>
-      <p class="basic-readout" data-rom-status role="status">Local .gb · ROM only, MBC1 or clockless MBC3</p>
+      <p class="basic-readout" data-rom-status role="status">Local .gb or .gbc · ROM only, MBC1 or MBC3</p>
     </section>
     <section class="lab-tool lab-tool-memory" data-workspace-panel="memory" data-panel-title="Memory" data-panel-live="true">
       <div class="lab-panel-body"><div class="lab-memory-scroll" data-memory-scroll><div class="lab-memory-space" data-memory-space><pre data-memory-output aria-label="Physical memory"></pre></div></div>

@@ -67,7 +67,7 @@ export function createGameBoyDebugger(current: () => GameBoySession, catalogue: 
     // A single instruction can write two adjacent registers. Group its bus
     // writes and show the mapping a fetch would see on either side of it.
     if (before && after && before !== after
-      && (before.lower !== after.lower || before.upper !== after.upper || before.ram !== after.ram)) {
+      && (before.lower !== after.lower || before.upper !== after.upper || before.ram !== after.ram || before.rtc !== after.rtc)) {
       const writes = record.accesses.flatMap(access => access.kind === "write" && access.address < 0x8000
         ? [{ address: access.address, value: access.value }] : []);
       switches.unshift({ frame, pc, bank, instruction: describe(instruction), writes, before, after });

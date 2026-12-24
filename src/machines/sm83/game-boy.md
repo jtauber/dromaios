@@ -40,7 +40,12 @@ has the same three options at `$11–$13`. Its lower ROM window always
 shows bank zero. A write to `$2000–$3FFF` replaces the whole seven-bit
 ROM selection, and `$4000–$5FFF` selects one of four RAM banks.
 A game can keep its save data in view as it calls into a different
-part of the ROM. Clock-equipped cartridges are outside this model.
+part of the ROM.
+
+On types `$0F` and `$10` a [real-time clock](../../components/devices/specifications/mbc3-rtc.md)
+also runs on the cartridge. Select one of its five registers with
+`$08–$0C` in place of a RAM bank. Type `$0F` has only the clock behind
+the gate. Type `$10`, used in *Pokémon Gold*, has both RAM and a clock.
 
 The [socket](cartridge.ts) checks these combinations and the image length
 at insertion. Both windows and the RAM share one controller. The
@@ -1261,8 +1266,8 @@ the beginning of that pair.
 
 ## Using the laboratory
 
-Load a local ROM-only, MBC1 or clockless MBC3 cartridge. The laboratory remembers the
-file in this browser and starts with the CPU at `$0100`. **Power on**
+Load a local ROM-only, MBC1 or MBC3 cartridge. The laboratory remembers
+the file in this browser and starts with the CPU at `$0100`. **Power on**
 returns to that state. **Run** gives the screen keyboard focus. Use
 the arrow keys, X for A, Z for B, Enter for Start and Shift for Select.
 The controls below the LCD work with a mouse or touch. Pausing or
@@ -1346,6 +1351,28 @@ and keep your breakpoints. When the machine stops, inspect the window, **Step**
 once and compare the bytes. [Nineline switches from level data to hints](../../../docs/machines/game-boy.md#7-follow-nineline-into-the-next-puzzle)
 this way even though the instruction itself stays in bank zero.
 
+### Reading the cartridge clock
+
+In **Cartridge**, **Live** follows the counters inside the chip.
+**Latched** holds the last reading the game requested. Select
+**Latch · $6000** to open Memory and watch writes. On a write of
+`$00` followed by `$01` the second row catches up with the first.
+Inspect **Bank history** as the game moves between RAM and the clock.
+When RAMB is `08`, select **$A000** to see the captured seconds.
+
+Why does *Pokémon Gold* show a different hour? The chip counts elapsed
+time. The game adds the starting day and time you chose. In the
+[overnight replay](../../../docs/machines/game-boy.md#9-keep-time-in-pokémon-gold)
+the live clock reads 12:09:01 when the machine powers on again. The
+game adds 11:56:40, carrying into Monday just after midnight.
+
+A running machine counts emulated cycles. Unlimited speed advances
+the clock along with the game. Pausing freezes both. On power-up the
+laboratory adds the wall time since the battery save, in whole seconds,
+unless software halted the timer. Restoring a checkpoint takes you
+back to the exact clock state at that instruction, even if a day
+has passed in the meantime.
+
 ### Keeping a game save
 
 On a battery board the laboratory remembers the RAM by the digest of
@@ -1359,20 +1386,21 @@ to keep a separate copy of the raw bytes in bank order, especially if
 the browser reports that storage is unavailable or full.
 
 To move a save to a new browser, load the same cartridge, pause and
-choose **Import .sav…**. The file must contain exactly the fitted RAM
-size. There is no game identifier in a raw save, so check which game
+choose **Import .sav…**. The file contains the fitted RAM and, on
+timer boards only, a [48-byte clock trailer](https://bgb.bircd.org/rtcsave.html).
+For Gold this is 32,816 bytes. A file with just 32 KiB of RAM lacks
+the clock. There is no game identifier in the file, so check which game
 the file belongs to. A valid import starts the game at cartridge entry
 with those bytes. A file of the wrong size leaves the session untouched.
 
-If the imported bytes differ from your local save, play with autosave
-off until you decide. **Use this save** keeps the current RAM, including
+Timer imports and restored timer checkpoints always start with autosave
+off. Other boards do this when the RAM differs from the battery save.
+**Use this save** keeps the current RAM and clock, including
 any play since import. **Power on** discards the preview.
 
-A checkpoint captures the bank selections, gate and RAM at that instant.
-Restoring different RAM suspends autosaving so you can explore the past
-without losing a later score. **Use this save** replaces the battery
-save with the current RAM and resumes autosaving. **Power on** instead
-returns to the existing battery save.
+A checkpoint also captures the bank selections, gate and any partially
+completed latch command. You can explore an earlier point in play,
+then return to the existing battery save with **Power on**.
 
 For a short example, [follow the high score in *2048-gb*](../../../docs/machines/game-boy.md#6-switch-banks-and-keep-a-game-save)
 from a write at `$0473` to a read at `$0453` on the next boot.
@@ -1441,10 +1469,11 @@ the cartridge chooses.
 ## What this machine models
 
 Verify the local image with `const cartridge = await GameBoyImage.verify(bytes, sha256)`
-and pass it to `createSm83GameBoy({ cartridge })`. On a type `$03`
-board use `machine.cartridge.batteryBytes()` to copy the RAM and
-`machine.cartridge.loadBattery(bytes)` to install it before the first
-step of a fresh machine. Volatile RAM starts at zero.
+and pass it to `createSm83GameBoy({ cartridge })`. Use
+`machine.cartridge.batteryBytes(savedAt)` to export a battery save and
+`machine.cartridge.loadBattery(bytes, now)` before the first step of a
+fresh machine. Both timestamps are Unix seconds. Omit them to transfer
+the saved counters without advancing time. Volatile RAM starts at zero.
 
 Use `stepGameBoy(machine)` to run one instruction, interrupt entry or
 idle step with peripherals. The generated machine's bare `step()` advances
@@ -1474,7 +1503,8 @@ glitches. Joypad lines settle immediately. Interrupts are sampled at
 instruction boundaries, with the stack write exception described above.
 There is no link cable. Unmapped reads give `$FF`. Writes to unmapped
 addresses and to ROM-only cartridges have no effect. The socket supports
-the monochrome console with types `$00–$03`.
+the monochrome console with types `$00–$03` and `$0F–$13`. A `.gbc` file
+works when its cartridge also supports the original Game Boy.
 
 [joy]: https://gbdev.io/pandocs/Joypad_Input.html
 [maps]: https://gbdev.io/pandocs/Tile_Maps.html

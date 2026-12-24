@@ -1,4 +1,4 @@
-import { GameBoyImage, maximumCartridgeBytes, type DmgCartridge } from "../../src/machines/sm83/cartridge.js";
+import { DmgCartridge, GameBoyImage, maximumCartridgeBytes } from "../../src/machines/sm83/cartridge.js";
 import type { StateStorage } from "./named-state-storage.js";
 import { sha256 } from "./rom-file.js";
 import { localMediaStorage } from "./rom-storage.js";
@@ -14,17 +14,17 @@ export function gameBoyFiles(storage: () => StateStorage) {
   });
 }
 
-/** Raw .sav files have no ROM identity. Validate the entire file before replacing the running session. */
+/** Save files have no ROM identity. Check the board size before reading the optional clock trailer. */
 export async function readGameBoySave(file: { readonly size: number; arrayBuffer(): Promise<ArrayBuffer> }, image: GameBoyImage) {
   if (!image.battery) throw new Error("This cartridge has no battery.");
-  if (file.size !== image.ramBytes) throw new RangeError(`This cartridge needs a ${image.ramBytes}-byte .sav file.`);
+  if (file.size !== image.saveBytes) throw new RangeError(`This cartridge needs a ${image.saveBytes}-byte .sav file.`);
   const bytes = new Uint8Array(await file.arrayBuffer());
   if (bytes.length !== file.size) throw new Error("The save size changed while reading.");
   return bytes;
 }
 
-// The largest chip is 32 KiB. Store its bytes in physical order, independently
-// of the selected file name, controller registers and named checkpoints.
+// Store RAM and the optional 48-byte clock trailer as a single value.
+// Power-on never sees a timestamp from a different revision of RAM.
 function encode(bytes: Uint8Array): string {
   return btoa(String.fromCharCode(...bytes));
 }
@@ -38,7 +38,9 @@ function decode(text: string, size: number): Uint8Array {
 
 export type BatterySource = "power" | "checkpoint" | "import";
 
-export function gameBoyBatteries(storage: () => Pick<StateStorage, "getItem" | "setItem">) {
+export function unixSeconds(): number { return Math.floor(Date.now() / 1000); }
+
+export function gameBoyBatteries(storage: () => Pick<StateStorage, "getItem" | "setItem">, now = unixSeconds) {
   // A full or disabled store must not erase the game on the next power cycle.
   const temporary = new Map<string, Uint8Array>();
   return function connect(cartridge: DmgCartridge, source: BatterySource = "power") {
@@ -48,24 +50,31 @@ export function gameBoyBatteries(storage: () => Pick<StateStorage, "getItem" | "
     const key = "dromaios:game-boy:battery:1:" + image.sha256;
     let previous: string | null = null, status = "No save yet", detached = false;
     let revision = cartridge.revision;
+    let valid = false;
     try {
       previous = storage().getItem(key);
       const local = temporary.get(key);
-      const bytes = local ?? (previous === null ? undefined : decode(previous, image.ramBytes));
+      const stored = previous === null ? undefined : decode(previous, image.saveBytes);
+      // A detached preview must also protect a damaged save it didn't load.
+      if (stored && image.timer && (restoring || local)) new DmgCartridge(image).loadBattery(stored);
+      const bytes = local ?? stored;
       if (bytes) status = local ? "Session only · export to keep" : "Loaded";
       if (restoring) {
-        const restored = cartridge.batteryBytes();
-        detached = restored.some((value, i) => value !== (bytes?.[i] ?? 0));
-      } else if (bytes) cartridge.loadBattery(bytes);
+        // A restored clock has its own timeline, even if all RAM bytes match.
+        detached = image.timer || cartridge.batteryBytes().some((value, i) => value !== (bytes?.[i] ?? 0));
+      } else if (bytes) cartridge.loadBattery(bytes, now());
+      valid = true;
     } catch {
       const local = temporary.get(key);
-      if (local && !restoring) cartridge.loadBattery(local);
+      if (local && !restoring) cartridge.loadBattery(local, now());
       status = previous === null ? "Session only · export to keep" : "Invalid local save · export to keep";
       detached = restoring;
     }
 
+    let savedTime = cartridge.clock?.live;
     function save() {
-      const bytes = cartridge.batteryBytes();
+      const bytes = cartridge.batteryBytes(now());
+      savedTime = cartridge.clock?.live;
       revision = cartridge.revision;
       detached = false;
       try {
@@ -73,7 +82,7 @@ export function gameBoyBatteries(storage: () => Pick<StateStorage, "getItem" | "
           status = "Save changed in another tab · export to keep";
           return;
         }
-        if (previous !== null) decode(previous, bytes.length);
+        if (!valid && previous !== null) throw new Error("Keep the damaged local save intact.");
         const text = encode(bytes);
         storage().setItem(key, text);
         previous = text;
@@ -89,7 +98,9 @@ export function gameBoyBatteries(storage: () => Pick<StateStorage, "getItem" | "
       get status() { return detached ? preview + " · autosave off" : status; },
       get detached() { return detached; },
       flush() {
-        if (!detached && revision !== cartridge.revision) save();
+        if (detached) return;
+        const ticked = cartridge.clock?.live.some((value, i) => value !== savedTime?.[i]);
+        if (ticked || revision !== cartridge.revision) save();
       },
       useSave() {
         if (detached) save();

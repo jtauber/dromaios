@@ -73,6 +73,7 @@ export function stepGameBoy(machine: GameBoy, onTransfer?: (byte: SpriteTransfer
       objects.write(index, value);
       onTransfer?.({ clock: start + elapsed, source, destination: 0xfe00 + index, value });
     }
+    machine.cartridge.tick();
     chip.tick();
     machine.sound.tick((chip.divider() & 0x10) !== 0);
     if (onSample && (start + elapsed) % gameBoySampleClocks === 0) {

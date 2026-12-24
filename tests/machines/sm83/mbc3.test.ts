@@ -65,9 +65,8 @@ test("MBC3 checkpoints retain both selectors and the gate, battery files retain 
   }
 });
 
-test("only clockless MBC3 boards with matching RAM fit the socket", async () => {
-  for (const type of [0x0f, 0x10]) await assert.rejects(verifyCartridge(bankedImage(5, 3, type)), /clock/);
-  for (const [type, ram] of [[0x11, 3], [0x12, 0], [0x13, 0], [0x13, 5]] as const) {
+test("MBC3 types require matching RAM, with or without a timer", async () => {
+  for (const [type, ram] of [[0x0f, 3], [0x10, 0], [0x11, 3], [0x12, 0], [0x13, 0], [0x13, 5]] as const) {
     await assert.rejects(verifyCartridge(bankedImage(5, ram, type)), /RAM size/);
   }
 });
