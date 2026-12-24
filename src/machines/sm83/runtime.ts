@@ -1,7 +1,22 @@
+import { drawGameBoyLine } from "./display.js";
 import type { createSm83GameBoy } from "../generated/sm83/game-boy.js";
 import type { CpuSm83InterruptSource } from "../../components/cpus/generated/sm83-cpu.js";
 
 export type GameBoy = ReturnType<typeof createSm83GameBoy>;
+
+export const gameBoyButtons = ["Right", "Left", "Up", "Down", "A", "B", "Select", "Start"] as const;
+export type GameBoyButton = typeof gameBoyButtons[number];
+
+/** Supply the complete set of held buttons. An empty set releases them all. */
+export function setGameBoyButtons({ chip }: GameBoy, held: Iterable<GameBoyButton>): void {
+  let mask = 0;
+  for (const button of held) {
+    const bit = gameBoyButtons.indexOf(button);
+    if (bit < 0) throw new RangeError(`Unknown Game Boy button ${button}.`);
+    mask |= 1 << bit;
+  }
+  chip.buttons(mask);
+}
 
 export interface SpriteTransfer {
   readonly clock: number;
@@ -47,8 +62,8 @@ export function stepGameBoy(machine: GameBoy, onTransfer?: (byte: SpriteTransfer
     elapsed += 4;
     const pair = chip.searchOffset();
     if (pair !== 0xff) {
-      chip.examine(objects.read(pair), objects.read(pair + 1));
-      chip.examine(objects.read(pair + 4), objects.read(pair + 5));
+      chip.examine(pair, objects.read(pair), objects.read(pair + 1));
+      chip.examine(pair + 4, objects.read(pair + 4), objects.read(pair + 5));
     }
     if (chip.copying()) {
       const source = chip.dmaAddress(), index = source & 0xff;
@@ -57,6 +72,8 @@ export function stepGameBoy(machine: GameBoy, onTransfer?: (byte: SpriteTransfer
       onTransfer?.({ clock: start + elapsed, source, destination: 0xfe00 + index, value });
     }
     chip.tick();
+    const line = chip.outputLine();
+    if (line !== 0xff) drawGameBoyLine(machine, line);
   }
 
   const pending = chip.pending();

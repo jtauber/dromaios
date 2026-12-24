@@ -3,13 +3,14 @@
 A player presses Left. The cartridge sees one bit change, rewrites four
 sprite positions in work RAM and starts a transfer to the display hardware.
 The next picture shows the piece one square to the left. That short path
-through *Tetris* is the first interactive target for the original Game Boy.
+through *Tetris* is the first interactive check for the original Game Boy.
 
 The reference measurements come from the DMG version of
 [dromaios-gameboy][reference] at `1de1b072`. The [native Game Boy](../../src/machines/sm83/game-boy.md)
-now reproduces the cartridge trace through the first interrupt and sprite
-transfer on its own [Sharp SM83](../../src/components/cpus/specifications/sm83.md).
-Rendered pictures and input observations remain reference targets.
+now runs the game on its own [Sharp SM83](../../src/components/cpus/specifications/sm83.md)
+from cartridge entry through [moving the first piece](#3-draw-and-move).
+The measurements below distinguish the original reference from the native
+run, including the effect of LCD restart timing on piece selection.
 
 ## A small first machine
 
@@ -223,18 +224,72 @@ GAME_BOY_MOONEYE=/path/to/acceptance GAME_BOY_TETRIS=/path/to/tetris.gb npm test
 
 ### 3. Draw and move
 
-With the LCD enabled, test [456 dots per line, 144 visible lines and
-10 lines of VBlank][rendering]. Check LCD disable and restart, line
-comparison, tile addressing and sprite priority. Match the complete
-dmg-acid2 image, then reach the title and first piece using only
-cartridge execution and joypad inputs. Keep any approximation to pixel
-transfer timing explicit.
+The [display tests](../../tests/machines/sm83/display.test.ts) exercise
+map wrapping, signed tile numbers, flipped 8 × 16 sprites, the ten-object
+limit, priority and the window line counter. A checkpoint preserves
+earlier lines even after the program rewrites a tile. The
+[joypad tests](../../tests/machines/sm83/joypad.test.ts) cover both rows,
+shared columns, selection changes, interrupt entry and restoring a held key.
 
-Use the reference clock counts to locate differences. Require the button
-read, work RAM change, transfer and visible displacement in order. If a
-more accurate timer or display phase changes the piece, establish why
-before adopting a different baseline. Never patch the cartridge or seed
-its work RAM to obtain the target picture.
+Run the [cartridge tests](../../tests/machines/sm83/picture.test.ts) with
+either or both local files. They check the digests given above.
+
+```sh
+GAME_BOY_DMG_ACID2=/path/to/dmg-acid2.gb GAME_BOY_TETRIS=/path/to/tetris.gb npm test -- sm83
+```
+
+**dmg-acid2.** All 23,040 shades in the third picture matched the decoded
+[DMG reference PNG][expected] byte for byte. The test compares the full
+picture digest on every frame from 3 through 40. The cartridge reached
+its `LD B,B` marker at `$02D7` after 11 VBlanks. The
+[scanline renderer](../../src/machines/sm83/game-boy.md#from-tile-numbers-to-shades)
+samples video RAM at the end of pixel transfer, so this check does
+not establish how the display would respond to a mid-line palette write.
+
+**Tetris.** From cartridge entry, use the same three Start presses as
+the reference. Save after VBlank 600, then run once without input and
+twice with Left held. Both Left runs produced identical machine snapshots
+at frame 602, including the screen. The idle run kept the frame 600
+picture. The [movement walkthrough](../../src/machines/sm83/game-boy.md#from-left-to-four-moving-blocks)
+follows the four X bytes through work RAM and OAM.
+
+| Event | Native T-cycles | Observation |
+| --- | ---: | --- |
+| Title, frame 506 | 36,382,676 | Same title and cursor as the original reference |
+| Before input, frame 600 | 43,320,552 | X positions on screen are 40, 48, 48 and 56 |
+| Read at `$29AA` | 43,322,988 | `$ED` with Left held, `$EF` at rest |
+| First store at `$2B4B` | 43,326,212 | `$C011` receives `$28` |
+| Frame 601 | 43,390,780 | All four X bytes in OAM still have their old values |
+| DMA instruction at `$FFB8` | 43,392,220 | Page `$C0` selected |
+| First X byte arrives | 43,392,308 | `$FE11` receives `$28` |
+| Frame 602 | 43,461,004 | X positions are 32, 40, 40 and 48 with Left held |
+
+Instruction times identify the start of the instruction. The DMA byte
+time records completion. All four 8 × 8 patterns moved left by eight
+dots without changing Y. In total 256 screen dots changed.
+
+#### Why the first piece differs
+
+The unmodified [reference display controller][ppu] restarts in mode 0
+and counts just 204 dots before advancing to line 1. The native LCD
+also reports mode 0 at first, but still spends 456 dots on line 0.
+By frame 582 the difference across several LCD restarts affects the
+cartridge's reads of DIV at `$2043`. The reference saw `0E 23 3D 4B 5B`
+and dealt a T. The native run saw `13 29 45` and dealt a Z.
+
+Two control runs isolated the cause. In the reference harness, extend
+the first line by 252 dots each time the LCD changes from off to on.
+This alone reproduces the native piece and both picture digests below.
+Then allow another eight clocks before starting the LCD, since the
+SM83 fetches the opcode and operand before writing LCDC. The reference
+then also agrees on the DIV read times and the clocks at frames 506,
+600 and 602. These controls changed only the reference timing. Both
+emulators used the original cartridge, zeroed RAM and the same inputs.
+
+| Native picture | SHA-256 of shade bytes |
+| --- | --- |
+| Frame 600, both 601s and idle 602 | `1a8bee47509bb4de3175374063c0bae0615f256d8dac90c1b477ba0d45f4446b` |
+| Frame 602 after Left | `5206e20b2ad5fcd74ab9628bab65cc858b061dec752031c364539f1bd132e2ba` |
 
 ### 4. Replay the movement in the laboratory
 

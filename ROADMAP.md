@@ -245,12 +245,12 @@ loading, interaction, and repeatable use. Agree those acceptance criteria before
 implementation, using existing emulators and hardware documentation as references.
 
 The original [Nintendo Game Boy](src/machines/sm83/game-boy.md) now runs
-*Tetris* from cartridge entry through its first VBlank service and sprite
-transfer. The [Sharp SM83](src/components/cpus/specifications/sm83.md),
-timer, scanlines and DMA share one clock. Next, render the background,
-window and sprites. Check the display against dmg-acid2 before
-replaying the [reference movement](docs/machines/game-boy.md#one-press-of-left)
-from a joypad read to four moving sprites in a new laboratory.
+*Tetris* from cartridge entry through [moving the first piece](src/machines/sm83/game-boy.md#from-left-to-four-moving-blocks).
+Its four-shade display matches [dmg-acid2](docs/machines/game-boy.md#3-draw-and-move).
+Next, bring the [Sharp SM83](src/components/cpus/specifications/sm83.md),
+display and joypad into a [browser laboratory](docs/machines/game-boy.md#4-replay-the-movement-in-the-laboratory)
+with named checkpoints and stops on the joypad read, RAM store and sprite
+transfer.
 
 The [Sinclair ZX Spectrum 48K laboratory](src/machines/z80/spectrum-48k.md#using-the-laboratory)
 boots the original ROM and runs `PRINT 6*7` through interrupt-driven keyboard

@@ -5,7 +5,8 @@ where the internal boot ROM hands control to the cartridge. Before
 *Tetris* draws anything it writes thousands of zeros to RAM. We can
 follow every one of those writes and predict the time they take.
 Then we can follow the first interrupt into a routine that moves
-a sprite table while the CPU continues to run.
+a sprite table while the CPU continues to run. Finally, hold Left and
+watch four changes to that table reach the screen.
 
 ## Inside the original Game Boy
 
@@ -30,10 +31,16 @@ components {
     work = ram 2000
     objects = ram A0
     high = ram 7F
+    pixels = ram 5A00
     chip = dmg
 }
 image cartridge external match 0147 { 00 00 00 }
 ```
+
+The last RAM, `pixels`, belongs to the emulator. It holds the 160 × 144
+shades sent to the LCD, one byte per dot. It has no CPU address.
+Including it in a checkpoint keeps the part of a picture already
+drawn, even if the program has since changed the tiles in video RAM.
 
 ## Two addresses for the same byte
 
@@ -192,6 +199,8 @@ device "dmg"
 state {
   register IE: 8
   register IF: 8
+  register ROWS: 8
+  register KEYS: 8
 
   register DIVIDER: 16
   register TIMA: 8
@@ -209,6 +218,13 @@ state {
   latch RESTART
   register COUNT: 8
   register STALL: 8
+  array SLOT: 8[16]
+  register FRAME: 32
+  register OUTPUT: 8
+  latch DRAWN
+  latch WY_MATCH
+  latch WINDOW_USED
+  register WINDOW_ROW: 8
   array WAIT: 8[32]
   register SCY: 8
   register SCX: 8
@@ -260,6 +276,56 @@ action acknowledge "Clear the selected request" (selected: 8) {
   IF <- and(requested, xor(selected, u8($FF)))
 }
 ```
+
+## Eight buttons on four wires
+
+At `$FF00` the [joypad][joy] presents two rows of four switches.
+Write a zero to select a row. A closed switch pulls its column low.
+
+| Write | Row | D3 | D2 | D1 | D0 |
+| --- | --- | --- | --- | --- | --- |
+| `$20` | Directions | Down | Up | Left | Right |
+| `$10` | Buttons | Start | Select | B | A |
+
+With Left held, reading the direction row gives `$ED`. Select the
+buttons instead and the same four wires read high, giving `$DF`.
+Selecting both rows connects both switches in each column. The
+controller remembers all eight positions even when neither row is
+selected. In the host input byte a one means pressed, with directions
+in the low nibble and buttons in the high nibble.
+
+```device
+source joypad "Read selected rows with active-low columns" : 8 {
+  selectRows = register ROWS
+  keys = register KEYS
+  directions = select(bit(selectRows, 4), u8(0), and(keys, u8(15)))
+  buttons = select(bit(selectRows, 5), u8(0), shiftBits(keys, right, 4))
+  columns = xor(or(directions, buttons), u8(15))
+  return or(u8($C0), or(selectRows, columns))
+}
+action checkJoypad "Request an interrupt on a falling column" (previous: 8) {
+  current = source joypad()
+  falling = and(previous, xor(current, u8($FF)))
+  when not(zero(and(falling, u8(15)))) {
+    perform request(u8($10))
+  }
+}
+source selectRows "Connect either, both or neither row" (value: 8): flag {
+  previous = source joypad()
+  ROWS <- and(value, u8($30))
+  perform checkJoypad(previous)
+  return 1
+}
+action buttons "Set the eight physical switches" (pressed: 8) {
+  previous = source joypad()
+  KEYS <- pressed
+  perform checkJoypad(previous)
+}
+```
+
+The [interrupt][stat] is sensitive to the wires the CPU can see.
+Selecting a row with a key already held can request service. Pressing
+another switch on a column already low leaves that column unchanged.
 
 ## From the divider to a timer interrupt
 
@@ -364,13 +430,14 @@ source setControl "Change the divider tap and enable gate" (value: 8): flag {
 A [scanline][lines] lasts 456 dots, one dot per T-cycle. For each of
 the 144 visible lines, start with 80 dots for sprite search (mode 2),
 172 for pixel transfer (mode 3) and 204 for horizontal blank (mode 0).
-Fine horizontal scrolling and sprite fetches can extend mode 3 at the
-expense of mode 0. Ten more lines in vertical blank (mode 1) bring
+Fine horizontal scrolling, starting the window and fetching sprites
+can extend mode 3 at the expense of mode 0. Ten more lines in vertical blank (mode 1) bring
 the total to 70,224 dots.
 
 We sample these transitions in four-dot steps. The low three bits of
 SCX count discarded background dots. We allow whole machine cycles
-of sprite delay and sample the end of drawing at the next boundary.
+of sprite delay, add six dots when switching to the window and sample
+the end of drawing at the next boundary.
 The [scroll][scroll] and [sprite][sprites] tests exercise these two
 effects independently.
 
@@ -388,16 +455,37 @@ source lcdEnabled "LCDC bit 7 starts the raster" : flag {
   control = register LCDC
   return bit(control, 7)
 }
+source windowStart "WX when the window is visible, FF when hidden" : 8 {
+  control = register LCDC
+  reached = latch WY_MATCH
+  wx = register WX
+  enabled: flag = and(bit(control, 0), bit(control, 5))
+  visible: flag = and(reached, lessThan(wx, u8(167), unsigned))
+  return select(and(enabled, visible), wx, u8($FF))
+}
+source transferEnd "First dot of horizontal blank" : 16 {
+  scroll = register SCX
+  stall = register STALL
+  wx = source windowStart()
+  windowDelay = select(equal(wx, u8($FF)), u8(0), u8(6))
+  extra = add(add(and(scroll, u8(7)), and(stall, u8($FC))), windowDelay)
+  return add(u16(252), extend(extra, 16))
+}
+source outputLine "Completed scanline this cycle, or FF" : 8 {
+  value = register OUTPUT
+  return value
+}
+source frame "Number of VBlanks since cartridge entry" : 32 {
+  value = register FRAME
+  return value
+}
 source mode "LCD bus phase" : 8 {
   enabled = source lcdEnabled()
   line = register LINE
   dot = register DOT
   restart = latch RESTART
-  scroll = register SCX
-  stall = register STALL
-  extra = add(and(scroll, u8(7)), and(stall, u8($FC)))
-  finish = add(u16(252), extend(extra, 16))
-  drawing = select(lessThan(dot, finish, unsigned), u8(3), u8(0))
+  done = latch DRAWN
+  drawing = select(done, u8(0), u8(3))
   search = select(restart, u8(0), u8(2))
   visible = select(lessThan(dot, u16(80), unsigned), search, drawing)
   phase = select(lessThan(line, u8(144), unsigned), visible, u8(1))
@@ -451,6 +539,7 @@ action clearSearch "Start a new line with all ten slots free" {
   COUNT <- u8(0)
   STALL <- u8(0)
   WAIT[] <- u8(0)
+  SLOT[] <- u8(0)
 }
 source searchOffset "First of two OAM entries this cycle, or FF for no search" : 8 {
   control = register LCDC
@@ -461,13 +550,14 @@ source searchOffset "First of two OAM entries this cycle, or FF for no search" :
   needed: flag = and(search, lessThan(count, u8(10), unsigned))
   return select(needed, lowByte(add(dot, dot)), u8($FF))
 }
-action examine "Test one sprite in OAM order" (y: 8, x: 8) {
+action examine "Test one sprite in OAM order" (slot: 8, y: 8, x: 8) {
   count = register COUNT
   line = register LINE
   control = register LCDC
   height = select(bit(control, 2), u8(16), u8(8))
   row = subtract(add(line, u8(16)), y)
   when and(lessThan(count, u8(10), unsigned), lessThan(row, height, unsigned)) {
+    SLOT[and(count, u8(15))] <- slot
     COUNT <- add(count, u8(1))
     when lessThan(x, u8(168), unsigned) {
       scroll = register SCX
@@ -515,21 +605,58 @@ action checkStat "Latch a rising edge of the shared line" (old: flag) {
     perform request(u8(2))
   }
 }
+action startPicture "Restart window matching and the window line counter" {
+  WY_MATCH <- 0
+  WINDOW_ROW <- u8(0)
+  WINDOW_USED <- 0
+  DRAWN <- 0
+  OUTPUT <- u8($FF)
+}
 action tickLcd "Advance the raster by four dots" {
+  OUTPUT <- u8($FF)
   enabled = source lcdEnabled()
   when enabled {
     old = source statLine()
     dot = register DOT
+    line = register LINE
+    when zero(dot) {
+      wy = register WY
+      when equal(line, wy) {
+        WY_MATCH <- 1
+      }
+    }
     next = add(dot, u16(4))
     end: flag = equal(next, u16(456))
     DOT <- select(end, u16(0), next)
+    drawn = latch DRAWN
+    visible: flag = lessThan(line, u8(144), unsigned)
+    when and(visible, and(not(drawn), not(lessThan(next, u16(252), unsigned)))) {
+      finish = source transferEnd()
+      when not(lessThan(next, finish, unsigned)) {
+        DRAWN <- 1
+        OUTPUT <- line
+        wx = source windowStart()
+        WINDOW_USED <- not(equal(wx, u8($FF)))
+      }
+    }
     when end {
+      used = latch WINDOW_USED
+      when used {
+        row = register WINDOW_ROW
+        WINDOW_ROW <- add(row, u8(1))
+      }
+      WINDOW_USED <- 0
+      DRAWN <- 0
       perform clearSearch()
       RESTART <- 0
-      line = register LINE
       following = add(line, u8(1))
       LINE <- select(equal(following, u8(154)), u8(0), following)
+      when equal(following, u8(154)) {
+        perform startPicture()
+      }
       when equal(following, u8(144)) {
+        frame = register FRAME
+        FRAME <- add(frame, u32(1))
         perform request(u8(1))
       }
     }
@@ -546,6 +673,7 @@ source setLcdControl "Stop or restart the raster" (value: 8): flag {
   LCDC <- value
   when not(bit(value, 7)) {
     FROZEN <- same
+    perform startPicture()
     perform clearSearch()
     RESTART <- 1
     DOT <- u16(0)
@@ -569,6 +697,143 @@ source setCompareLine "Write LYC and reevaluate the line" (value: 8): flag {
   LYC <- value
   perform checkStat(old)
   return 1
+}
+```
+
+## From tile numbers to shades
+
+The LCD displays 160 × 144 dots. The [background][maps] is larger,
+a square of 32 × 32 tiles, each eight dots wide and eight tall.
+Adding SCX and SCY to a screen coordinate gives the position on
+this 256 × 256 sheet. Eight-bit arithmetic takes care of wrapping.
+
+The window replaces the background from `WX − 7` to the right edge.
+Once the line number has matched WY, the window has its own vertical
+counter. Only a line that showed the window advances the counter.
+Move WX off screen and bring it back, and the window continues where
+it left off. This is how [dmg-acid2][acid] draws one eye and part
+of the chin from successive rows of the same window.
+
+### Two maps and two ways to count tiles
+
+Each map holds 1,024 one-byte tile numbers. LCDC chooses the maps
+independently. The addresses below are offsets from the start of
+video RAM at `$8000`. For example, the top left tile number of the
+first map lives at offset `$1800`, or CPU address `$9800`.
+
+```device
+source backgroundEnabled "LCDC bit zero enables both layers" : flag {
+  control = register LCDC
+  return bit(control, 0)
+}
+source backgroundY "Scrolled row on the wrapping sheet" : 8 {
+  line = register LINE
+  scroll = register SCY
+  return add(line, scroll)
+}
+source windowY "Number of window rows already displayed" : 8 {
+  row = register WINDOW_ROW
+  return row
+}
+source mapOffset "Tile number at a pixel coordinate in one layer" (x: 8, y: 8, window: flag): 16 {
+  control = register LCDC
+  background = select(bit(control, 3), u16($1C00), u16($1800))
+  foreground = select(bit(control, 6), u16($1C00), u16($1800))
+  base = select(window, foreground, background)
+  row = shiftBits(extend(shiftBits(y, right, 3), 16), left, 5)
+  column = extend(shiftBits(x, right, 3), 16)
+  return add(base, add(row, column))
+}
+```
+
+[Tile data][tiles] uses 16 bytes per tile. LCDC bit 4 chooses
+whether to count upwards from `$8000` or in both directions from
+`$9000`. Tile `$FF` starts at `$8FF0` either way. Tile zero can
+start at `$8000` or `$9000`.
+
+```device
+source tileRow "Offset of the low plane byte for one background or window row" (tile: 8, y: 8): 16 {
+  control = register LCDC
+  positive = shiftBits(extend(tile, 16), left, 4)
+  relative = shiftBits(signExtend(tile, 16), left, 4)
+  base = select(bit(control, 4), positive, add(u16($1000), relative))
+  row = extend(and(y, u8(7)), 16)
+  return add(base, add(row, row))
+}
+source colour "Two adjacent bytes supply the low and high bit of each dot" (low: 8, high: 8, x: 8): 8 {
+  mask = iterate(and(x, u8(7)), u8($80)) {
+    return shiftBits(mask, right, 1)
+  }
+  lowBit = select(zero(and(low, mask)), u8(0), u8(1))
+  highBit = select(zero(and(high, mask)), u8(0), u8(2))
+  return or(highBit, lowBit)
+}
+```
+
+Bit 7 of each byte supplies the leftmost dot. With low byte `$50`
+and high byte `$30` the first four colour numbers are 0, 1, 2 and 3.
+They still have to go through a palette.
+
+### Which sprite wins?
+
+Use the entries selected by sprite search above. [OAM][objects] stores
+Y plus 16, X plus 8, a tile number and an attribute byte. A tall sprite
+uses a pair of tiles starting with an even number. Vertical reversal
+exchanges the halves as well as flipping each one.
+
+```device
+source spriteCount "Number of selected sprites still enabled for display" : 8 {
+  control = register LCDC
+  count = register COUNT
+  return select(bit(control, 1), count, u8(0))
+}
+source spriteOffset "Start of a selected entry in OAM" (index: 8): 8 {
+  slot = array SLOT[and(index, u8(15))]
+  return slot
+}
+source spriteRow "Objects always use unsigned tile numbers" (y: 8, tile: 8, attributes: 8): 16 {
+  control = register LCDC
+  line = register LINE
+  tall: flag = bit(control, 2)
+  first = select(tall, and(tile, u8($FE)), tile)
+  last = select(tall, u8(15), u8(7))
+  row = and(subtract(add(line, u8(16)), y), last)
+  flipped = select(bit(attributes, 6), subtract(last, row), row)
+  base = shiftBits(extend(first, 16), left, 4)
+  return add(base, extend(add(flipped, flipped), 16))
+}
+source spriteColour "Reverse the eight columns when bit five is set" (low: 8, high: 8, column: 8, attributes: 8): 8 {
+  x = select(bit(attributes, 5), xor(column, u8(7)), column)
+  value = source colour(low, high, x)
+  return value
+}
+```
+
+Compare sprites first. The smallest X wins, with ties going to the
+earlier OAM entry. Colour zero is transparent, so keep looking until
+there is an opaque sprite dot. Only then consult its priority bit.
+If the background hides that dot, no other sprite can shine through.
+
+Each [palette][palettes] holds four pairs of bits. For example,
+`$E4` maps colour numbers directly to shades from white (0) to black
+(3). A sprite behind the background shows through **colour number
+zero**, even if the palette makes that colour black.
+
+```device
+source shade "Resolve priority before mapping the winning colour" (background: 8, sprite: 8, attributes: 8): 8 {
+  enabled = source backgroundEnabled()
+  behind: flag = and(bit(attributes, 7), and(enabled, not(zero(background))))
+  show: flag = not(or(zero(sprite), behind))
+  bg = register BGP
+  first = register OBP0
+  second = register OBP1
+  object = select(bit(attributes, 4), second, first)
+  palette = select(show, object, select(enabled, bg, u8(0)))
+  index = select(show, sprite, background)
+  pair = iterate(and(index, u8(3)), palette) {
+    return shiftBits(pair, right, 2)
+  }
+  return and(pair, u8(3))
 }
 ```
 
@@ -678,6 +943,10 @@ and window registers retain their values for the display hardware.
 action initialize "Enter the cartridge with the LCD on and DMA idle" {
   IE <- u8(0)
   IF <- u8(1)
+  ROWS <- u8($30)
+  KEYS <- u8(0)
+  FRAME <- u32(0)
+  perform startPicture()
   DIVIDER <- u16($AB00)
   TIMA <- u8(0)
   TMA <- u8(0)
@@ -710,6 +979,25 @@ action tick "Advance one machine cycle" {
   perform tickLcd()
   perform tickDma()
 }
+source validPicture "Check the output line and captured OAM offsets" : flag {
+  iterate(u8(16)) {
+    index: 8 = u8(0)
+    valid: flag = 1
+    step {
+      slot = array SLOT[and(index, u8(15))]
+      address: flag = and(zero(and(slot, u8(3))), lessThan(slot, u8(160), unsigned))
+      next index = add(index, u8(1))
+      next valid = and(valid, address)
+    }
+  }
+  windowRow = register WINDOW_ROW
+  output = register OUTPUT
+  line = register LINE
+  drawn = latch DRAWN
+  complete: flag = and(drawn, and(equal(output, line), lessThan(line, u8(144), unsigned)))
+  ready: flag = or(equal(output, u8($FF)), complete)
+  return and(valid, and(ready, lessThan(windowRow, u8(145), unsigned)))
+}
 source validState "Check counter ranges and writable bits on restore" : flag {
   requests = register IF
   control = register TAC
@@ -731,7 +1019,10 @@ source validState "Check counter ranges and writable bits on restore" : flag {
   validTimer: flag = or(not(pending), zero(timer))
   registers: flag = and(masks, and(zero(and(stat, u8($87))), lessThan(index, u8(161), unsigned)))
   counters: flag = and(search, and(origin, raster))
-  return and(and(registers, validTimer), and(aligned, counters))
+  picture = source validPicture()
+  rows = register ROWS
+  pins: flag = zero(and(rows, u8($CF)))
+  return and(and(picture, pins), and(and(registers, validTimer), and(aligned, counters)))
 }
 source readSCY "Read SCY" : 8 {
   value = register SCY
@@ -796,8 +1087,25 @@ interface Dmg {
   reset initialize
   validate validState
   input tick
+  view lcdEnabled
+  view frame
+  view outputLine
+  view backgroundEnabled
+  view backgroundY
+  view readSCX
+  view windowStart
+  view windowY
+  view mapOffset
+  view tileRow
+  view colour
+  view spriteCount
+  view spriteOffset
+  view spriteRow
+  view spriteColour
+  view shade
   view searchOffset
   input examine
+  input buttons
   input request
   input acknowledge
   view priority
@@ -812,6 +1120,8 @@ interface Dmg {
   view videoReadBlocked
   view objectReadBlocked
   view objectWriteBlocked
+  read 0 joypad
+  write 0 selectRows
   read 4 divider
   write 4 clearDivider
   read 5 timer
@@ -878,6 +1188,42 @@ from a skipped one, the [board tests](../../../tests/machines/sm83/game-boy.test
 also use a different byte at every position. They restore a checkpoint
 halfway through and compare the last 80 transfers one at a time.
 
+## From Left to four moving blocks
+
+Why does a button press change RAM before it changes the picture?
+*Tetris* prepares a list of sprites in work RAM. The LCD reads a
+different copy in OAM. The VBlank routine copies the old list **before**
+it polls the joypad.
+
+Start at cartridge entry with zeroed RAM. Count a frame each time the
+LCD enters VBlank. Press Start after frames 520, 550 and 580, releasing
+it three frames later each time. This accepts the defaults and brings
+us to the first piece. Save the machine after frame 600. Run once with
+no buttons, then restore and hold Left.
+
+| Instruction | What to compare |
+| --- | --- |
+| `$29A8` | Writing `$20` to `$FF00` selects the directions. |
+| `$29AA` | The read gives `$EF` at rest and `$ED` with Left held. |
+| `$2B4B` | The first store to `$C011` leaves `$30` at rest or writes `$28` with Left held. |
+| `$FFB8` | The **next** transfer copies `$C011` into `$FE11`, along with the other 159 bytes. |
+
+The four X bytes are four positions apart because each sprite takes
+four bytes. Subtract eight from an OAM X value to get its screen
+coordinate. For example, `$30` places the left edge at 40 and `$28`
+places it at 32.
+
+| After VBlank | X bytes in work RAM with Left | X bytes in OAM with Left | What the LCD shows |
+| ---: | --- | --- | --- |
+| 600 | `30 38 38 40` | `30 38 38 40` | Before the press |
+| 601 | `28 30 30 38` | `30 38 38 40` | The same picture |
+| 602 | `28 30 30 38` | `28 30 30 38` | All four blocks eight dots left |
+
+The idle run keeps the same picture throughout. The
+[comparison with the earlier emulator](../../../docs/machines/game-boy.md#3-draw-and-move)
+explains why a change to the timing of the LCD can change which piece
+the cartridge chooses.
+
 ## What this machine models
 
 Use `stepGameBoy(machine)` to run one instruction, interrupt entry or
@@ -887,16 +1233,31 @@ memory to the controller, positions stack accesses and advances one
 machine cycle at a time. An optional observer receives each completed
 DMA byte with its clock and both addresses.
 
-This [headless configuration](../../../docs/machines/game-boy.md) times
-scanlines and memory access. It does not yet draw pixels or implement
-the window fetch delay, a pixel FIFO, OAM corruption or conflicts between
-simultaneous DMA and sprite search. Interrupts are sampled at instruction
-boundaries. The board accounts for the two stack writes to IE but does
-not resample every signal during interrupt entry. Serial and joypad
-requests can be supplied by a host. There is no link cable, joypad or
-sound unit here. Unmapped reads give `$FF`, and writes to ROM or
-unmapped addresses have no effect.
+Pass the complete set of held switches to `setGameBoyButtons(machine,
+["Left"])`. An empty list releases them. `machine.chip.frame()` counts
+VBlanks, including those that arrive while interrupts are disabled.
+[Read the screen](display.ts) with `renderGameBoyScreen(machine)` to
+get a detached array of 23,040 shades in reading order. To save and
+restore, pass `machine.snapshot()` as the second argument to
+`createSm83GameBoy({ cartridge }, snapshot)`.
 
+The [headless model](../../../docs/machines/game-boy.md) draws each
+line at the end of pixel transfer. It uses the tile bytes, palettes
+and selected sprite attributes at that point. It does not simulate
+the pixel FIFO, mid-line register effects, the first blank picture
+after LCD startup, OAM corruption or conflicts between DMA and sprite
+search. The window uses the ordinary WX offset, without special edge
+glitches. Joypad lines settle immediately. Interrupts are sampled at
+instruction boundaries, with the stack write exception described above.
+There is no link cable or sound unit. Unmapped reads give `$FF`, and
+writes to ROM or unmapped addresses have no effect.
+
+[joy]: https://gbdev.io/pandocs/Joypad_Input.html
+[maps]: https://gbdev.io/pandocs/Tile_Maps.html
+[tiles]: https://gbdev.io/pandocs/Tile_Data.html
+[objects]: https://gbdev.io/pandocs/OAM.html
+[palettes]: https://gbdev.io/pandocs/Palettes.html
+[acid]: https://github.com/mattcurrie/dmg-acid2#guide
 [map]: https://gbdev.io/pandocs/Memory_Map.html
 [header]: https://gbdev.io/pandocs/The_Cartridge_Header.html
 [power]: https://gbdev.io/pandocs/Power_Up_Sequence.html

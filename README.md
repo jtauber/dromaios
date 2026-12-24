@@ -128,7 +128,9 @@ The [Nintendo Game Boy](src/machines/sm83/game-boy.md) starts at cartridge
 entry. Follow the [Sharp SM83](src/components/cpus/specifications/sm83.md)
 through the first 4,096 stores in *Tetris*, then follow the
 [first interrupt](src/machines/sm83/game-boy.md#the-first-interrupt-in-tetris)
-into the sprite transfer routine in high RAM. The machine runs headlessly.
+into the sprite transfer routine in high RAM. The headless machine
+also [follows a press of Left](src/machines/sm83/game-boy.md#from-left-to-four-moving-blocks)
+through work RAM and onto the screen.
 
 All nine documented instruction sets use shared definitions that generate
 execution and explanations. [CPU implementation coverage](docs/cpus/coverage.md)

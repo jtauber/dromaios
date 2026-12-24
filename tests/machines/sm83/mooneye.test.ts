@@ -1,11 +1,10 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { createSm83GameBoy, romImages } from "../../../src/machines/generated/sm83/game-boy.js";
-import { RomImage } from "../../../src/machines/rom-image.js";
+import { createSm83GameBoy } from "../../../src/machines/generated/sm83/game-boy.js";
 import { stepGameBoy } from "../../../src/machines/sm83/runtime.js";
+import { verifyCartridge } from "./cartridge.js";
 
 // Original DMG, ROM-only cartridges. The separate sources-GS test requires a mapper and cartridge RAM.
 const cartridges = [
@@ -30,8 +29,7 @@ test("Game Boy passes the DMG timing cartridges from Mooneye", { skip: !director
   for (const name of cartridges) {
     await t.test(name, async () => {
       const bytes = readFileSync(join(directory!, name + ".gb"));
-      const cartridge = await RomImage.verify(bytes, romImages.cartridge, async data =>
-        createHash("sha256").update(data).digest("hex"));
+      const cartridge = await verifyCartridge(bytes);
       const machine = createSm83GameBoy({ cartridge });
       while (machine.clock.ticks < 20_000_000) {
         const step = stepGameBoy(machine);

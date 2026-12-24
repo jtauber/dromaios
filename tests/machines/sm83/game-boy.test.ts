@@ -1,21 +1,16 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { createSm83GameBoy, romImages } from "../../../src/machines/generated/sm83/game-boy.js";
+import { createSm83GameBoy } from "../../../src/machines/generated/sm83/game-boy.js";
 import { stepGameBoy } from "../../../src/machines/sm83/runtime.js";
 import type { GameBoy, SpriteTransfer } from "../../../src/machines/sm83/runtime.js";
-import { RomImage } from "../../../src/machines/rom-image.js";
-
-function verify(bytes: Uint8Array) {
-  return RomImage.verify(bytes, romImages.cartridge, async data => createHash("sha256").update(data).digest("hex"));
-}
+import { program, verifyCartridge } from "./cartridge.js";
 
 test("Game Boy maps both cartridge halves, the partial work RAM echo and the limits of each RAM", async () => {
   const bytes = new Uint8Array(0x8000);
   bytes.set([0x21, 0x23, 0xc1, 0x36, 0x42, 0xfa, 0x23, 0xe1, 0xe0, 0x80, 0x76], 0x100);
   bytes[0x4000] = 0xa5;
-  const cartridge = await verify(bytes);
+  const cartridge = await verifyCartridge(bytes);
   const machine = createSm83GameBoy({ cartridge });
   const { memory, clock, cpu } = machine;
   assert.equal(clock.hertz, 4_194_304);
@@ -32,7 +27,7 @@ test("Game Boy maps both cartridge halves, the partial work RAM echo and the lim
   assert.equal(memory.read(0xddff), 0x56);
   memory.write(0xfe00, 0x78);
   assert.equal(memory.read(0xde00), 0x34);
-  for (const address of [0xa000, 0xbfff, 0xfea0, 0xff00, 0xff7f]) {
+  for (const address of [0xa000, 0xbfff, 0xfea0, 0xff7f]) {
     memory.write(address, 0);
     assert.equal(memory.read(address), 0xff);
   }
@@ -48,23 +43,23 @@ test("Game Boy maps both cartridge halves, the partial work RAM echo and the lim
   assert.equal(restored.high.read(0), 0x42);
   assert.equal(restored.clock.ticks, 12 + 12 + 16 + 12 + 4);
   bytes[0x4000] = 0;
-  const other = await verify(bytes);
+  const other = await verifyCartridge(bytes);
   assert.throws(() => createSm83GameBoy({ cartridge: other }, checkpoint), /Snapshot ROM identity/);
   assert.throws(() => createSm83GameBoy({ cartridge: null }, checkpoint), /Snapshot ROM identity/);
 });
 
 test("Game Boy accepts only 32 KiB ROM-only cartridges without external RAM", async () => {
-  await assert.rejects(verify(new Uint8Array(0x10000)), /32768 bytes/);
+  await assert.rejects(verifyCartridge(new Uint8Array(0x10000)), /32768 bytes/);
   for (const field of [0x147, 0x148, 0x149]) {
     const bytes = new Uint8Array(0x8000);
     bytes[field] = 1;
-    await assert.rejects(verify(bytes), /declared header/);
+    await assert.rejects(verifyCartridge(bytes), /declared header/);
   }
 });
 
 const tetris = process.env.GAME_BOY_TETRIS;
 test("Tetris (World) (Rev 1) clears $DFFF down to $D000 and reaches $021B at clock 98,560", { skip: !tetris }, async () => {
-  const cartridge = await verify(readFileSync(tetris!));
+  const cartridge = await verifyCartridge(readFileSync(tetris!));
   assert.equal(cartridge.sha256, "0d6535aef23969c7e5af2b077acaddb4a445b3d0df7bf34c8acef07b51b015c3");
   for (const fill of [0, 0xa5]) {
     const machine = createSm83GameBoy({ cartridge });
@@ -111,13 +106,6 @@ function checkLoop(machine: GameBoy, fill: number) {
   assert.equal(instructions, 12_327);
   assert.equal(stores, 4096);
   for (let i = 0; i < machine.work.size; i++) assert.equal(machine.work.read(i), i < 4096 ? fill : 0);
-}
-
-async function program(...code: number[]) {
-  const bytes = new Uint8Array(0x8000);
-  bytes.set(code, 0x100);
-  bytes[0x40] = 0xd9; // RETI
-  return verify(bytes);
 }
 
 test("Game Boy services one enabled request at a time, including the clocks used to enter and return", async () => {
@@ -269,7 +257,7 @@ test("Game Boy restores a sprite transfer at byte 80 with the CPU halted in high
 });
 
 test("Tetris accepts its first VBlank at 494,924 and starts the DMA instruction at 496,344", { skip: !tetris }, async () => {
-  const cartridge = await verify(readFileSync(tetris!));
+  const cartridge = await verifyCartridge(readFileSync(tetris!));
   const machine = createSm83GameBoy({ cartridge });
   const { clock, chip, memory } = machine;
   const trace: SpriteTransfer[] = [];
