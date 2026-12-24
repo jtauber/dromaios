@@ -219,13 +219,14 @@ test("masked port decoders must be disjoint within each direction", () => {
   assert.throws(() => ports("in 00=input high"), /requires a 16-bit port/);
 });
 
-test("the Spectrum map keeps the Z80's full port address and routes its high byte only on reads", () => {
+test("the Spectrum routes the high port byte to ULA reads and selects Kempston by the low byte", () => {
   const file = "src/machines/z80/spectrum-48k.md";
   const source = machineChapterSource(readFileSync(file, "utf8"), file);
   const machine = parseMachine(source);
   assert.ok("components" in machine);
   assert.deepEqual(machine.ports, [
     { direction: "in", port: 0, mask: 1, component: "ula", address: "high" },
+    { direction: "in", port: 0x1f, mask: 0xff, component: "joystick", address: 0 },
     { direction: "out", port: 0, mask: 1, component: "ula", address: 0 },
   ]);
   assert.throws(() => parseMachine(source.replace("ula 00", "ula high")), /requires all 256/);

@@ -27,6 +27,7 @@ components {
     firmware = rom 4000
     ram = ram C000
     ula = spectrum-ula
+    joystick = kempston
 }
 
 image firmware external sha256 d55daa439b673b0e3f5897f99ac37ecb45f974d1862b4dadb85dec34af99cb42
@@ -69,9 +70,17 @@ places `$07FE` on its address lines and `$07` on its data lines. The ULA
 only checks that A0 is low. Writing to `$0700` has the same effect. On a
 read, the upper eight address lines also select keyboard switches.
 
+An optional [Kempston interface][kempston] gives a joystick its own
+port. We model the common `IN 31` address, matching the low byte
+`$1F` whatever the high byte. The five switches are active high.
+Right contributes 1, left 2, down 4, up 8 and fire 16. A centred
+stick reads zero. With the interface unplugged, the same instruction
+can pick up a byte on the [floating bus](#reading-the-floating-bus).
+
 ```machine
 ports {
     in  0000 mask 0001 = ula high
+    in  001F mask 00FF = joystick 00
     out 0000 mask 0001 = ula 00
     unmapped = FF
 }
@@ -703,6 +712,13 @@ Watch the gold switches in **ULA**. Each stays closed until you let go.
 Pausing, leaving the display or switching modes releases live keys.
 Only timed taps travel with a checkpoint.
 
+**Kempston** in **Keyboard** plugs in a joystick. While the machine
+is running with the display focused, use the arrows and Space, or a
+standard gamepad's left stick or D-pad and bottom face button. Watch
+**IN 31** change as you press them. The other keys still reach the
+keyboard. A checkpoint remembers the connection and centres the stick
+on restore. Release a held controller before using it again.
+
 Pause at the copyright line and save a named checkpoint. Run the example,
 then pause and restore. The clock, RAM, CPU, ULA and any unfinished taps
 return together. A checkpoint records the ROM identity, so keep the same
@@ -1086,6 +1102,41 @@ shot, (79,176) was still white. The ULA had read `$01` at `$50C9` on
 the previous sweep. The Z80 had cleared that byte, but the next sweep
 had yet to reach the instrument panel.
 
+## Running the 100 metres in Daley Thompson’s Decathlon
+
+How can the same race work with two opposite electrical conventions?
+The [game][decathlon] changes its own instructions when you choose
+the controls. Save a checkpoint before that choice to try both.
+
+1. Load `DECATHLN.TAP` in **Cassette** after a **Fresh power-on** with
+   the 48K ROM. Run to **Copyright screen** in **Walkthrough**, choose
+   **Queue LOAD ""**, then **Run to stop**. At **Listen for the header**,
+   add `5B00` to **Breakpoints** in **Debugger**. Choose **Play** in
+   Cassette and **Run** in Execution. **Unlimited** speeds up the wait.
+2. At `$5B00` choose **Stop** in Cassette. The first five blocks have
+   loaded day one. Leave the second half of the tape for day two.
+   Save **Day one**, disable the breakpoint and run to the menu.
+3. Choose **Normal** speed. In **Keyboard** enable **Kempston** and
+   press **2** in the game. With the display focused, use Space to
+   accept each of the three initials. Wait for the starting gun, then
+   alternate Left and Right quickly. Starting early risks a false start.
+4. Restore **Day one** and try **1** for keyboard instead. Press **N**
+   to keep the original controls. Choose **Hold** and press Right Shift
+   (Symbol Shift) three times, releasing it between initials. Alternate
+   **N** and **M** to run.
+
+Break at `5FB0` while entering initials. With the keyboard, the Z80
+reads `$7FFE` and tests for a **zero** in bit 1. With Kempston, it
+reads `$001F` and tests for a **one** in bit 4. During the race,
+the interrupt handler at `$AB09` and `$AB11` tests the two running
+switches. Holding one direction gives the game no alternation to count.
+
+To compare finishes, break at `5D3E`. Read six characters at `$AC9C`
+in **Memory** for the time, then seven at `$8624` for the points.
+For example, `010:70` and `0002800` mean 10.70 seconds and 2,800 points.
+
+[decathlon]: https://worldofspectrum.net/item/0001217/
+[kempston]: https://worldofspectrum.net/pub/sinclair/hardware-info/k/KempstonJoystickInterface.pdf
 [interrupt]: https://skoolkit.ca/disassemblies/rom/hex/asm/0038.html
 [service]: https://oldcrap.org/wp-content/uploads/2023/04/sinclair-zx-spectrum-service-manual.pdf
 [contention]: https://sinclair.wiki.zxnet.co.uk/wiki/Contended_memory

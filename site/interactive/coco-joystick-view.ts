@@ -1,6 +1,6 @@
 import type { CocoPias } from "../../src/machines/6809/coco/pias.js";
 import { createCocoJoystickInput } from "./coco-joystick-input.js";
-import type { JoystickGamepad } from "./coco-joystick-input.js";
+import type { JoystickGamepad } from "./standard-gamepad.js";
 
 /** Physical input controls; the guest still performs its own joystick conversion. */
 export function createCocoJoystickView(root: HTMLElement, pias: () => CocoPias, options: {

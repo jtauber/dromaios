@@ -60,6 +60,8 @@ export function createSpectrumSession(firmware: RomImage | null, saved?: Spectru
   }
   let state = saved?.machine;
   if (state) {
+    // The original board had no joystick interface.
+    if (!Object.hasOwn(state, "joystick")) state = { ...state, joystick: { connected: false, contacts: 0 } };
     // Older checkpoints packed both undocumented bits as zero in F and F′.
     const { cpu } = state;
     const banks = [cpu.flags, cpu.alternate.flags];
@@ -129,12 +131,17 @@ export function createSpectrumSession(firmware: RomImage | null, saved?: Spectru
       keyboard.afterStep(record.clocks);
       return record;
     },
-    reset() { holds.clear(); keyboard.release(); machine.reset(); },
+    reset() {
+      holds.clear(); keyboard.release();
+      machine.joystick.move(false, false, false, false, false);
+      machine.reset();
+    },
     snapshot(): SpectrumCheckpoint {
       // Only queued taps can finish on another host. Its keyboard has no matching key-up for a live hold.
       const state = machine.snapshot();
       const ula = live.length ? { ...state.ula, keys: spectrumKeyRows(keyboard.held) } : state.ula;
-      return { machine: { ...state, ula }, keyboard: keyboard.snapshot(), speakerHigh: speaker.highTime,
+      const joystick = { ...state.joystick, contacts: 0 };
+      return { machine: { ...state, ula, joystick }, keyboard: keyboard.snapshot(), speakerHigh: speaker.highTime,
         border: border.snapshot(), picture: picture.snapshot(), cassette: cassette.snapshot(), timing };
     },
   };

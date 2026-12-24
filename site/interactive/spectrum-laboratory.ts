@@ -192,6 +192,7 @@ function mountSpectrum(root: HTMLElement): void {
   function boot(next: RomFile | undefined) {
     const fresh = createSpectrumSession(next?.image ?? null);
     fresh.timing = session.timing;
+    if (session.machine.joystick.attached()) fresh.machine.joystick.connect();
     const tape = session.cassette;
     const { name, length } = tape.inspect();
     if (name) {

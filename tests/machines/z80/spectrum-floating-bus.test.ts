@@ -85,3 +85,29 @@ test("block inputs sample before their RAM write and repeat waits", () => {
     assert.equal(result.after.pc, opcode & 0x10 ? 0x8000 : 0x8002);
   }
 });
+
+test("Kempston drives low byte $1F only when connected, even during a ULA fetch", () => {
+  const absent = program([0xdb, 0x1f], 14_328);
+  assert.equal(stepSpectrum(absent).after.a, 0x81);
+  const machine = program([0xdb, 0x1f], 14_328);
+  const { joystick, ports } = machine;
+  joystick.connect();
+  assert.equal(ports.readPort(0x1f), 0);
+  for (let bits = 0; bits < 32; bits++) {
+    joystick.move(!!(bits & 2), !!(bits & 1), !!(bits & 8), !!(bits & 4), !!(bits & 16));
+    assert.equal(ports.readPort(0xe71f), bits);
+  }
+  joystick.move(true, false, false, true, true);
+  ports.writePort(0x1f, 0);
+  assert.equal(ports.readPort(0x3f), 0xff);
+  const result = stepSpectrum(machine, "ram+io");
+  assert.equal(result.after.a, 0x16);
+  assert.equal("bus" in result, false);
+  assert.equal(result.clocks, 11);
+  const saved = machine.snapshot();
+  assert.equal(createZ80Spectrum48k(empty, saved).ports.readPort(31), 0x16);
+  joystick.disconnect();
+  assert.equal(ports.readPort(31), 0xff);
+  assert.throws(() => createZ80Spectrum48k(empty, { ...saved, joystick: { connected: false, contacts: 1 } }), RangeError);
+  assert.throws(() => createZ80Spectrum48k(empty, { ...saved, joystick: { connected: true, contacts: 32 } }), RangeError);
+});

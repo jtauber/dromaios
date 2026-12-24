@@ -24,6 +24,7 @@
 .spectrum-key-row button[aria-pressed=true], .spectrum-key-row button.is-held { background: #394d69; border-color: #ffd18a; color: #ffd18a; }
 .spectrum-key-row button.is-held { transform: translateY(1px); }
 .spectrum-keyboard.is-hold button { touch-action: none; user-select: none; }
+.spectrum-try [data-kempston][aria-pressed=true] ~ .spectrum-sequence,
 .spectrum-keyboard.is-hold + .spectrum-try .spectrum-sequence { display: none; }
 .spectrum-laboratory :is(.spectrum-try, [data-ula-timing]) button[aria-pressed=false] { background: #101c30; color: var(--ink); }
 .spectrum-laboratory .spectrum-try button[aria-pressed=true] { background: #304e73; color: #eff6ff; }

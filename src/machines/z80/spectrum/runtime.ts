@@ -23,7 +23,8 @@ export function stepSpectrum(machine: Spectrum, timing: SpectrumTiming = "nomina
   }
   let bus: SpectrumBusSample | undefined;
   const step = machine.step((port, value, before, bytes) => {
-    if (!(port & 1)) return value; // The ULA drives even ports directly.
+    // A connected Kempston drives only D0–D4 high. An undriven odd port reads $FF in the map.
+    if (!(port & 1) || value !== 0xff) return value;
     const input = timeSpectrumCycles(ula, phase, { port, before, bytes }, timing);
     // Sample on the fourth port clock, after any wait on that clock.
     bus = spectrumBus(machine, start + input.clocks - 1);

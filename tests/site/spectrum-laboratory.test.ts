@@ -133,6 +133,7 @@ test("Sinclair BASIC prints 42 after reloading a browser checkpoint midway throu
     const copyright = session.snapshot();
     const legacy = JSON.parse(JSON.stringify(copyright));
     delete legacy.cassette;
+    delete legacy.machine.joystick;
     delete legacy.machine.ula.playing;
     delete legacy.machine.ula.signal;
     assert.deepEqual(createSpectrumSession(image, legacy).snapshot(), copyright);

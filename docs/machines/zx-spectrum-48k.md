@@ -16,7 +16,9 @@ a saved adventure after a cold boot. [Jet Set Willy](#6-replay-a-jump-in-jet-set
 exercises simultaneous keys, room changes and music. [Elite](#7-launch-from-lave-in-elite)
 loads a mixture of standard and turbo blocks and resumes in the middle
 of a laser shot. All three games exercise [partial frames and checkpoint
-recovery](#checking-the-picture-and-the-cost-of-inspection). The earlier
+recovery](#checking-the-picture-and-the-cost-of-inspection).
+[Daley Thompson’s Decathlon](#8-run-the-100-metres) exercises the same
+race through the keyboard matrix and an optional joystick. The earlier
 audit below used a reference interrupt schedule to check the CPU in isolation.
 
 ## Selected hardware and references
@@ -25,8 +27,10 @@ Use the UK 48K rubber-key machine with Issue 3 keyboard and EAR behaviour,
 a 3.5 MHz Z80A, 16 KiB ROM and 48 KiB RAM. The uncommitted logic array
 (ULA) shares the lower 16 KiB of RAM with the CPU. It reads the display,
 scans the keyboard under CPU control, drives the border and speaker and
-connects the cassette sockets. Keep 128K paging, AY sound, joysticks and
-expansion interfaces out of this first configuration.
+connects the cassette sockets. The only expansion is an optional
+[Kempston joystick](../../src/components/devices/specifications/kempston.md)
+on low port byte `$1F`. Leave it detached by default. Keep 128K paging
+and AY sound outside this configuration.
 
 - Use Sinclair’s [service manual][service], sections 1.3–1.8, for the
   board and [BASIC manual][memory] for the programmer’s memory map.
@@ -693,6 +697,59 @@ reference digest covers four bytes per boundary in order, F, F′, the
 low byte of WZ and the high byte of WZ. The browser checkpoint predates
 X and Y, so F′ at the BIT is `$11` there and `$19` in the fresh flight.
 Compare each run with SkoolKit starting from its own saved state.
+
+### 8. Run the 100 metres
+
+Use the two-day [Daley Thompson’s Decathlon](https://worldofspectrum.net/item/0001217/)
+TAP, 97,700 bytes with SHA-256
+`85263625d53c25841219eb79093a9d8858541083f24fe2eebf23490b88f00ffa`.
+The [laboratory walkthrough](../../src/machines/z80/spectrum-48k.md#running-the-100-metres-in-daley-thompsons-decathlon)
+covers the first event. The remaining events and the day two load are
+outside this check.
+
+1. Use the ROM loader at nominal timing. The 112-byte BASIC program
+   loads the 100-byte `olympics` routine at `$FDE8`. It calls `$0556`
+   to read a headerless 48,616 bytes into `$4000–$FDE7`. Stop at
+   `$5B00` after block five and save. Day two begins at file offset 48,882.
+2. From that save, choose keyboard or connect Kempston and choose joystick.
+   At `$5FB0` accept each initial with Symbol Shift (`$7FFE`, D1 low)
+   or fire (`$001F`, D4 high). Release at `$6069`. Check the actual
+   port access on each visit. Leave the running controls alone until
+   `$A063`, past the false-start test.
+3. Alternate N and M or Left and Right, changing every five 69,888-clock
+   frames relative to that stop. Save after 250 frames, release after
+   600 and run to `$5D3E`. Restore, reapply the remaining inputs and
+   compare the complete session and rendered picture. A live hand on
+   the stick never becomes a stuck key in a saved game.
+
+| Input | Clock at `$A063` | Further T-states to `$5D3E` | Time at `$AC9C` | Points at `$8624` |
+| --- | ---: | ---: | --- | --- |
+| N then M | 1,026,289,813 | 77,870,988 | `010:70` | `0002800` |
+| Left then Right | 1,025,935,541 | 82,767,982 | `012:14` | `0001360` |
+
+The two menus leave the CPU at different phases of the frame. For each
+row, initialise [SkoolKit][skoolkit]'s nominal simulator with the registers,
+clock and RAM at `$A063`. Assert INT for the first 32 clocks of each
+frame. Supply the switches above on the first instruction boundary at
+or after each deadline. Releasing at frame 600 matters even while the
+game shows the score. The [race test](../../tests/site/spectrum-decathlon.test.ts)
+checks each elapsed time and the SHA-256 of all 48 KiB of final RAM
+against that independent replay. Set `SPECTRUM_ROM` and `SPECTRUM_DECATHLON`
+to the local ROM and TAP paths before running `npm test`.
+
+As a separate timing check, restore **Day one** and switch to **RAM + I/O**
+before choosing controls. Repeat each race with the same five-frame
+cadence. Starting at the resulting `$A063` boundaries, SkoolKit's
+`CMIOSimulator` matched the clock and all 48 KiB of RAM after 250 frames
+and at the finish. The keyboard run took another 75,887,867 T-states
+(10.90 seconds on the scoreboard), the joystick run 86,906,968 (12.50).
+
+The [port checks](../../tests/machines/z80/spectrum-floating-bus.test.ts)
+cover plugged and unplugged reads during a ULA fetch. The
+[control tests](../../tests/site/spectrum-joystick.test.ts) exercise live
+keys, neutral gamepad reports and restored input. In Chromium, a page
+reload and restore partway through a Kempston run still gave a qualifying
+11.88 seconds and 1,620 points. Human timing can change the result.
 
 ## Checking the picture and the cost of inspection
 

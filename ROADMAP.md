@@ -256,6 +256,8 @@ from an exported recording after a cold boot. Held keys let you
 [walk between rooms and replay a jump in Jet Set Willy](src/machines/z80/spectrum-48k.md#playing-jet-set-willy).
 The cassette deck also plays the turbo recording of *Elite* so you can
 [launch from Lave and replay a laser shot](src/machines/z80/spectrum-48k.md#launching-from-lave-in-elite).
+An optional Kempston interface lets you compare keyboard and joystick
+input in [Daley Thompson’s Decathlon](docs/machines/zx-spectrum-48k.md#8-run-the-100-metres).
 
 The **Macintosh 128K** has met its [desktop and application milestone](docs/machines/mac-128k.md).
 The ROM boots Finder through the Sony driver. With one or two drives, the

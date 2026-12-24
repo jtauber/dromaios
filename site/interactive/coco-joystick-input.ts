@@ -1,14 +1,7 @@
+import { standardStick, type JoystickGamepad } from "./standard-gamepad.js";
 import type { CocoPias, CocoJoystickPort } from "../../src/machines/6809/coco/pias.js";
 
 export type CocoJoystickSource = "sliders" | "keyboard" | "gamepad";
-export interface JoystickGamepad {
-  readonly index: number;
-  readonly id: string;
-  readonly connected: boolean;
-  readonly mapping: string;
-  readonly axes: readonly number[];
-  readonly buttons: readonly { readonly pressed: boolean }[];
-}
 interface JoystickPosition { readonly x: number; readonly y: number; readonly pressed: boolean }
 interface JoystickKey {
   readonly key: string;
@@ -22,17 +15,9 @@ const centre: JoystickPosition = { x: 32, y: 32, pressed: false };
 const joystickKeys = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", " "]);
 const digitalAxis = (negative: boolean, positive: boolean): number => negative === positive ? 32 : negative ? 0 : 63;
 
-/** Standard gamepad: left stick or D-pad, with the bottom face button as fire. */
 export function cocoGamepadPosition(pad: JoystickGamepad): JoystickPosition {
-  const pressed = (index: number) => pad.buttons[index]?.pressed === true;
-  function axis(index: number, negative: number, positive: number): number {
-    if (pressed(negative) || pressed(positive)) return digitalAxis(pressed(negative), pressed(positive));
-    const value = pad.axes[index] ?? 0, deadZone = 0.15;
-    if (!Number.isFinite(value) || Math.abs(value) <= deadZone) return 32;
-    const scaled = Math.sign(value) * (Math.min(1, Math.abs(value)) - deadZone) / (1 - deadZone);
-    return Math.round((scaled + 1) * 31.5);
-  }
-  return { x: axis(0, 14, 15), y: axis(1, 12, 13), pressed: pressed(0) };
+  const { x, y, pressed } = standardStick(pad, 0.15);
+  return { x: Math.round((x + 1) * 31.5), y: Math.round((y + 1) * 31.5), pressed };
 }
 
 /** Host controls change physical inputs only; they never execute CPU work or enter a checkpoint. */

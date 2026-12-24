@@ -2,6 +2,7 @@ import { inspectSpectrumPixel, renderSpectrumScreen } from "../../src/machines/z
 import type { SpectrumKey } from "../../src/machines/z80/spectrum/keyboard.js";
 import { keywords, spectrumRows, spectrumScreenKey, symbols, type SpectrumChord } from "./spectrum-input.js";
 import type { createSpectrumSession } from "./spectrum-session.js";
+import { createSpectrumJoystick } from "./spectrum-joystick.js";
 import { hex } from "./hex.js";
 import { rasterPixelAt } from "./raster-pixel.js";
 import { spectrumColour, type SpectrumTarget } from "./spectrum-debugger.js";
@@ -106,6 +107,9 @@ export function createSpectrumKeyboard(root: HTMLElement, screen: HTMLCanvasElem
   const message = root.querySelector<HTMLElement>("[data-key-message]")!;
   const tap = root.querySelector<HTMLButtonElement>("[data-key-tap]")!;
   const hold = root.querySelector<HTMLButtonElement>("[data-key-hold]")!;
+  const kempston = root.querySelector<HTMLButtonElement>("[data-kempston]")!;
+  const joystick = createSpectrumJoystick(() => current().machine.joystick);
+  const joystickStatus = root.querySelector<HTMLElement>("[data-joystick-status]")!;
   const buttons = new Map<SpectrumKey, HTMLButtonElement>();
   let shift: SpectrumKey | undefined, enabled = false, live = false, running = false;
 
@@ -122,7 +126,16 @@ export function createSpectrumKeyboard(root: HTMLElement, screen: HTMLCanvasElem
     try { current().keyboard.send([keys]); changed(); }
     catch (error) { message.textContent = (error as Error).message; }
   }
-  function clear() { select(); current().holds.clear(); }
+  function release() { current().holds.clear(); joystick.clear(); }
+  function clear() { select(); release(); }
+  kempston.onclick = () => {
+    clear();
+    const device = current().machine.joystick;
+    if (device.attached()) device.disconnect();
+    else device.connect();
+    changed();
+    screen.focus({ preventScroll: true });
+  };
   function mode(value: boolean) {
     clear();
     live = value;
@@ -174,21 +187,46 @@ export function createSpectrumKeyboard(root: HTMLElement, screen: HTMLCanvasElem
   select();
   screen.addEventListener("keydown", event => {
     if (!enabled || event.defaultPrevented) return;
-    const chord = spectrumScreenKey(event);
+    if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
+    if (joystick.accepts(event.key)) {
+      event.preventDefault();
+      if (running && !event.repeat) joystick.key(event.key, true);
+      return;
+    }
+    const chord = live && event.code === "ShiftRight" ? ["Symbol Shift"] as const : spectrumScreenKey(event);
     if (!chord) return;
     event.preventDefault();
     if (event.repeat) return;
     if (!live) type(chord);
     else if (running) current().holds.down(event.code, chord);
   });
-  screen.addEventListener("keyup", event => current().holds.up(event.code));
-  screen.addEventListener("blur", () => current().holds.clear());
+  screen.addEventListener("keyup", event => {
+    joystick.key(event.key, false);
+    current().holds.up(event.code);
+  });
+  screen.addEventListener("blur", release);
   return {
     clear,
     refresh(available: boolean, isRunning: boolean) {
       running = isRunning;
       const { keyboard, holds } = current();
-      if (!running || !available) holds.clear();
+      if (!running || !available) release();
+      const device = current().machine.joystick;
+      const attached = device.attached();
+      kempston.setAttribute("aria-pressed", String(attached));
+      kempston.disabled = !available;
+      joystickStatus.hidden = !attached;
+      if (attached) {
+        let blocked = false;
+        if (running && document.activeElement === screen && document.hasFocus()) {
+          let pads: (Gamepad | null)[] = [];
+          try { pads = navigator.getGamepads?.() ?? []; }
+          catch { blocked = true; }
+          joystick.poll(pads);
+        }
+        joystickStatus.textContent = `IN 31 = ${device.read(0)} · Arrows and Space`
+          + (blocked ? " · Gamepad access blocked" : " or gamepad");
+      }
       if (enabled !== available) {
         enabled = available;
         for (const button of buttons.values()) button.disabled = !available;
