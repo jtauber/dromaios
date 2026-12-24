@@ -2,7 +2,7 @@
 
 Dromaios aims to describe a processor in a readable, executable guide: its
 history, architecture, model contract, and formal behavior should explain one
-another. The eight initial CPUs are authored this way. The
+another. Every CPU model is authored this way. The
 [language reference](literate-specifications.md) defines implemented notation;
 the [coverage report](coverage.md) records current support and source footprint.
 This document retains design rationale and open work. Proposals below are not
@@ -74,10 +74,12 @@ subclassing generated public CPU classes.
 
 ## Proving specification-only additions
 
-The current eight CPUs helped shape the vocabulary. Their successful generation
-does not establish that a new architecture can be added with the language and
-runtime held fixed. Use the 6507 and
-[4004 probes](boundary-probes.md#4004-independent-widths-and-retained-selection) to test that claim.
+The initial eight CPUs helped shape the vocabulary. The
+[Sharp SM83](../../src/components/cpus/specifications/sm83.md) added a ninth
+without changing the CPU language or execution runtime. The Game Boy needed
+a machine-level rule for interchangeable cartridges. The SM83 shares many
+encoding patterns with the 8080 and Z80, so keep the more demanding 6507 and
+[4004 probes](boundary-probes.md#4004-independent-widths-and-retained-selection) as further tests.
 They are design probes, not implemented CPUs or additions to the initial eight.
 
 For each attempt:

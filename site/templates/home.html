@@ -26,8 +26,8 @@
 
   <section class="processor-section" id="processors" aria-labelledby="processor-heading">
     <div class="section-heading">
-      <div><p class="eyebrow">Processor guides</p><h2 id="processor-heading">A decade on a chip.</h2></div>
-      <p>From the 8008 to the 68000.<br>Choose a processor and explore how it works.</p>
+      <div><p class="eyebrow">Processor guides</p><h2 id="processor-heading">Inside the processor.</h2></div>
+      <p>From the Intel 8008 to the Game Boy’s SM83.<br>Choose a processor and explore how it works.</p>
     </div>
     <div class="processor-grid">
       {% for chapter in chapters %}
@@ -57,6 +57,8 @@
         <h3>Macintosh 128K</h3><p>Follow the Happy Mac into Finder, then double-click System Disk on the monochrome desktop.</p><div class="card-bottom"><span>Explore the Macintosh</span><span aria-hidden="true">↗</span></div></a>
       <a class="processor-card" href="{{ calc_url('machines/zx-spectrum-48k/') }}"><div class="card-top"><span class="card-year">Zilog Z80</span></div>
         <h3>ZX Spectrum 48K</h3><p>Follow five keystrokes through the ULA and see how Sinclair BASIC prints 42.</p><div class="card-bottom"><span>Run Sinclair BASIC</span><span aria-hidden="true">↗</span></div></a>
+      <a class="processor-card" href="{{ calc_url('machines/game-boy/') }}"><div class="card-top"><span class="card-year">Sharp SM83</span></div>
+        <h3>Nintendo Game Boy</h3><p>Count the clocks as Tetris clears 4 KiB of work RAM before drawing its first screen.</p><div class="card-bottom"><span>Follow the loop</span><span aria-hidden="true">↗</span></div></a>
     </div>
   </section>
 

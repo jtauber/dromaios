@@ -314,7 +314,17 @@ test("external images resolve ROM identities and reject ambiguous initialization
     components: [{ name: "firmware", kind: "rom", size: 3 }, { name: "ram", kind: "ram", size: 3 }, { name: "keyboard", kind: "byte-input" }],
     images: [], externalImages: [{ component: "firmware", sha256 }],
   });
+  const header = "image firmware external match 1 { 00 FF }";
+  const matched = parseDefinition(`${header}\n${components}`);
+  assert.ok("externalImages" in matched);
+  assert.deepEqual(matched.externalImages, [
+    { component: "firmware", offset: 1, match: [0, 0xff] },
+  ]);
   for (const [bad, error] of [
+    [header.replace("00 FF", ""), /at least one byte/],
+    [header.replace("match 1", "match 2"), /match exceeds ROM size/],
+    [header + "\n" + image, /Duplicate external image/],
+    [header + "\nimage firmware 0 { AA }", /cannot also contain embedded/],
     [image.replace(sha256, "abc"), /64-digit SHA-256/],
     [image.replace(sha256, "g".repeat(64)), /64-digit SHA-256/],
     [image.replace("firmware", "ram"), /External images require ROM/],

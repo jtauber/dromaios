@@ -17,8 +17,17 @@ test("native CPU generation never imports generated data, bootstraps without it,
   const output = join(directory, "src/components/cpus/generated");
   rmSync(output, { recursive: true, force: true });
   const chapters = join(directory, "src/components/cpus/semantics/generated");
-  const chapterNames = ["6502.ts", "6800.ts", "68000.ts", "6809.ts", "8008.ts", "8080.ts", "8088.ts", "catalogue.ts", "interfaces.ts", "z80.ts"];
-  const chapterFiles = [...chapterNames, "state/6502.ts", "state/6800.ts", "state/68000.ts", "state/6809.ts", "state/8008.ts", "state/8080.ts", "state/8088.ts", "state/z80.ts"];
+  const cpus = readdirSync(join(directory, "src/components/cpus/specifications"))
+    .filter(file => file.endsWith(".md")).map(file => file.slice(0, -3));
+  const schemas = cpus.map(cpu => `${cpu}.ts`).sort();
+  const chapterNames = [...schemas, "catalogue.ts", "interfaces.ts"];
+  const chapterFiles = [...chapterNames, ...schemas.map(name => `state/${name}`)];
+  const modules = [
+    ...cpus.flatMap(cpu => [cpu, `${cpu}-cpu`, `${cpu}-execution`, `${cpu}-state`]),
+    "8088-operands", "8088-strings",
+    "68000-events", "68000-reset", "68000-immediate", "68000-mode-code", "68000-mode-code-displacement",
+    "68000-mode-code-upper-code", "68000-source-mode-source-code-destination-mode-destination-code",
+  ].map(name => `${name}.ts`).sort();
   rmSync(chapters, { recursive: true, force: true });
   const guard = join(directory, "no-generated-imports.mjs");
   writeFileSync(guard, `import { registerHooks } from "node:module";
@@ -32,12 +41,12 @@ test("native CPU generation never imports generated data, bootstraps without it,
     const result = spawnSync(process.execPath, ["--import", guard, join(directory, "scripts/generate-cpu-semantics.ts")], { cwd: tmpdir(), encoding: "utf8" });
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(readdirSync(chapters).sort(), [...chapterNames, "state"].sort());
-    assert.deepEqual(readdirSync(join(chapters, "state")).sort(), ["6502.ts", "6800.ts", "68000.ts", "6809.ts", "8008.ts", "8080.ts", "8088.ts", "z80.ts"]);
+    assert.deepEqual(readdirSync(join(chapters, "state")).sort(), schemas);
     for (const name of chapterFiles) assert.equal(readFileSync(join(chapters, name), "utf8"),
       readFileSync(`src/components/cpus/semantics/generated/${name}`, "utf8"));
-    assert.deepEqual(readdirSync(output).sort(), ["6502-cpu.ts", "6502-execution.ts", "6502-state.ts", "6502.ts", "6800-cpu.ts", "6800-execution.ts", "6800-state.ts", "6800.ts", "68000-cpu.ts", "68000-immediate.ts", "68000-mode-code.ts", "68000-mode-code-displacement.ts", "68000-mode-code-upper-code.ts", "68000-source-mode-source-code-destination-mode-destination-code.ts", "68000-events.ts", "68000-execution.ts", "68000-reset.ts", "68000-state.ts", "68000.ts", "6809-cpu.ts", "6809-execution.ts", "6809-state.ts", "6809.ts", "8008-cpu.ts", "8008-execution.ts", "8008-state.ts", "8008.ts", "8080-cpu.ts", "8080-execution.ts", "8080-state.ts", "8080.ts", "8088-cpu.ts", "8088-execution.ts", "8088-operands.ts", "8088-state.ts", "8088-strings.ts", "8088.ts", "z80-cpu.ts", "z80-execution.ts", "z80-state.ts", "z80.ts"].sort());
-    for (const cpu of ["6502-cpu", "6502-execution", "6502-state", "6502", "6800-cpu", "6800-execution", "6800-state", "6800", "68000-cpu", "68000-immediate", "68000-mode-code", "68000-mode-code-displacement", "68000-mode-code-upper-code", "68000-source-mode-source-code-destination-mode-destination-code", "68000-events", "68000-execution", "68000-reset", "68000-state", "68000", "6809-cpu", "6809-execution", "6809-state", "6809", "8008-cpu", "8008-execution", "8008-state", "8008", "8080-cpu", "8080-execution", "8080-state", "8080", "8088-cpu", "8088-execution", "8088-operands", "8088-state", "8088-strings", "8088", "z80-cpu", "z80-execution", "z80-state", "z80"]) {
-      assert.equal(readFileSync(join(output, `${cpu}.ts`), "utf8"), readFileSync(`src/components/cpus/generated/${cpu}.ts`, "utf8"));
+    assert.deepEqual(readdirSync(output).sort(), modules);
+    for (const name of modules) {
+      assert.equal(readFileSync(join(output, name), "utf8"), readFileSync(`src/components/cpus/generated/${name}`, "utf8"));
     }
   };
   run();

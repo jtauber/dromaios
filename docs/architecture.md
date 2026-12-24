@@ -18,13 +18,13 @@ independently against hardware documentation.
 
 The CPU language implements **literate programming**: each
 [executable chapter](cpus/literate-specifications.md) combines explanations with
-formal definitions in Markdown `cpu` fences. All eight current models are
+formal definitions in Markdown `cpu` fences. All nine current models are
 authored entirely in these chapters at their declared instruction-level fidelity,
 including state, instruction behavior, lifecycle policies, and public APIs.
 The chapters are both readable documentation and the sole processor-specific
 implementation sources. Validation reports diagnostics against the document;
 generation binds the definitions to shared TypeScript runtimes. Refining the
-language and its explanations through these eight architectures remains active
+language and its explanations through these architectures remains active
 work, as does expanding the hardware behavior that the models represent.
 
 This approach also defines the working
@@ -50,7 +50,7 @@ snapshot views and actions on stored state, using the same ordered representatio
 and generator as instructions. Runtime boundaries invoke those operations and
 assemble public snapshots and records.
 
-The [instruction definitions](cpus/instruction-semantics.md) cover all eight
+The [instruction definitions](cpus/instruction-semantics.md) cover all nine
 documented instruction sets, pairing formal behavior with prose. Validation
 and generation produce both expanded explanations and
 typed TypeScript bodies. Generated tables bind those bodies to stored state and
@@ -64,7 +64,7 @@ Schema generation precedes instruction generation and machine parsing, while
 runtime consumers load small schema modules separately from expanded instruction data.
 
 The rule of three applies to these generalizations too. The 8080, 6502, and
-6809 examples established the first comparisons; all eight CPUs now exercise
+6809 examples established the first comparisons; all nine CPUs now exercise
 the shared definitions. Further language and component descriptions should
 likewise develop through concrete examples that preserve hardware distinctions.
 
@@ -120,6 +120,9 @@ The 8080, Z80 and 8088 have directional byte-port connections. A
 [port mask](machines/language.md#ports-and-reset) lets a device respond to
 aliases. The [Spectrum](../src/machines/z80/spectrum-48k.md) selects the ULA
 on every even port and passes the upper address lines to its keyboard inputs.
+The [Game Boy](../src/machines/sm83/game-boy.md) selects compatible cartridges
+by size and header. Each snapshot identifies the installed image by its full
+digest, just as it does for [fixed firmware](machines/definitions.md#external-rom-images).
 The language also supports explicit machine reset and 68000 device-reset lists. Host output
 callbacks are named factory arguments; input offers and execution remain host
 operations. More elaborate devices and interrupt wiring should follow the same
@@ -360,7 +363,7 @@ automatically provide a complete cycle-by-cycle bus trace.
 
 The concrete CPU models take explicit initial state and memory. `Cpu8008`
 requires a 16 KiB address space; `Cpu8088` requires 1 MiB; `Cpu8080`, `Cpu6502`, `Cpu6800`,
-`Cpu6809`, and `CpuZ80` require 64 KiB. `Cpu68000` takes a 16 MiB
+`Cpu6809`, `CpuZ80` and `CpuSm83` require 64 KiB. `Cpu68000` takes a 16 MiB
 [MemoryConnection](../src/components/memory/connection.ts), which plain `Ram`
 also satisfies. A connection can return an explicit `"bus-error"` result; thrown
 host errors propagate. Other cores accept `ByteMemoryConnection`, with successful

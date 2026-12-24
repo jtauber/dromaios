@@ -45,7 +45,7 @@ execution conventions.
 
 ## Authored and generated sources
 
-The eight CPU models are authored in executable Markdown chapters under
+CPU models are authored in executable Markdown chapters under
 `src/components/cpus/specifications/`. Shared representations, builders, and
 generation live in `src/components/cpus/semantics/`. Follow the
 [literate specification guide](docs/cpus/literate-specifications.md) for chapters and the

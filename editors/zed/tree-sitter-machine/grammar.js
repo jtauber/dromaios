@@ -72,7 +72,9 @@ module.exports = grammar({
     ), optional(seq('when', $.device_view, repeat(seq('and', $.device_view))))),
     device_view: $ => seq($.component_name, '.', $.field_name),
     image_block: $ => seq('image', $.component_name, field('address', $.number), $.byte_block),
-    external_image: $ => seq('image', $.component_name, 'external', 'sha256', $.digest),
+    external_image: $ => seq('image', $.component_name, 'external', choice(
+      seq('sha256', $.digest), seq('match', field('address', $.number), $.byte_block),
+    )),
     digest: _ => /[0-9a-fA-F]{64}/,
     ports_block: $ => seq('ports', '{', repeat(choice($.port_binding, $.unmapped_value)), '}'),
     port_binding: $ => seq(

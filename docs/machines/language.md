@@ -74,7 +74,7 @@ state and memory connection, as described below.
   The declared size must match the model.
   RAM starts at address zero and is filled with zero before loading images.
 - `cpu` selects the model by name: `8008`, `8080`, `6502`, `6800`, `6809`, `z80`,
-  `8088`, or `68000`. Its block contains the initial state. Stored registers
+  `8088`, `68000`, or `sm83`. Its block contains the initial state. Stored registers
   and control latches use `name = value`;
   `flags { ... }` groups assignments to the flags. The Z80's `alternate { ... }`
   block contains another register bank and its own `flags` block. CPU model
@@ -208,6 +208,14 @@ download, or asynchronous constructor. The [factory API](definitions.md#external
 accepts verified images or an explicit uninstalled binding (`null`), supports
 later installation, and binds snapshots to the installed identity or absence.
 
+For interchangeable cartridges, `image name external match offset { bytes }`
+checks the declared size and a nonempty sequence at a ROM-relative offset.
+The sequence must fit inside the ROM. The [Game Boy](../../src/machines/sm83/game-boy.md)
+uses `image cartridge external match 0147 { 00 00 00 }` to select ROM-only
+cartridges with 32 KiB of ROM and no cartridge RAM. Each installed cartridge
+still has its own SHA-256 identity. A header match alone cannot restore a
+checkpoint made with a different cartridge.
+
 `memory = name` connects a full-sized RAM directly to any supported CPU, using
 the same CPU-specific sizes as the flat shorthand. The 68000 additionally accepts
 a fixed map, as in the [echo definition](../../src/machines/68000/echo-example.machine):
@@ -230,7 +238,7 @@ component at two disjoint addresses explicitly aliases the same instance.
 Unmapped accesses and ROM writes follow the [memory-map contract](memory-map.md).
 Mapping a device preserves its read/write side effects.
 
-The 8080, 6502, 6809, Z80 and 8088 also accept maps and require an explicit unanswered-bus value.
+The 8080, 6502, 6809, Z80, 8088 and SM83 also accept maps and require an explicit unanswered-bus value.
 
 ```text
 map 10000 {
@@ -350,7 +358,7 @@ see [generated factories](definitions.md#generated-factories) for the binding AP
 ### CPU clock
 
 `clock cpu` opts a composed machine into clocked execution. It requires a CPU
-with declared instruction and interrupt timing, currently the 6502, 6809 and Z80.
+with declared instruction and interrupt timing, currently the 6502, 6809, Z80 and SM83.
 It adds `machine.clock`, `machine.step()` and `machine.interrupt(...)`. The
 interrupt arguments follow the CPU contract. For example, the Z80 takes
 `machine.interrupt("nmi")` or `machine.interrupt("irq", acknowledge)`.
@@ -407,6 +415,7 @@ All fields listed for the selected CPU are required, including every flag.
 | 6800 | A, B | X, SP, PC | H, I, N, Z, V, C | waiting |
 | 6809 | A, B, DP | X, Y, S, U, PC | E, F, H, I, N, Z, V, C | waitMode (none/sync/cwai), nmiArmed |
 | z80 | A, B, C, D, E, H, L in both banks; I, R | IX, IY, PC, SP | S, Z, Y, H, X, PV, N, C in both banks | iff1, iff2, interruptDeferred, nmiDeferred, halted |
+| sm83 | A, B, C, D, E, H, L | PC, SP | Z, N, H, C | ime, imePending, halted, stopped |
 | 8088 | — | AX, BX, CX, DX, SP, BP, SI, DI, CS, DS, SS, ES, IP | CF, PF, AF, ZF, SF, TF, IF, DF, OF | `halted`, `waiting`, `interruptDeferred`, `recognitionDeferred`, `trapPending` |
 
 The 8008 also requires its complete address stack and selector. There is no
@@ -451,7 +460,7 @@ from the CPU's state description; field names follow the usual case-insensitive
 rule. Wait and NMI state are explicit even when a program does not use interrupts.
 See the [6809 control-state contract](../../src/components/cpus/specifications/6809.md#nmi-arming).
 
-Derived views such as 8080/Z80 `BC`, `DE`, and `HL`, and 6809 `D`, cannot be assigned,
+Derived views such as 8080/Z80/SM83 `BC`, `DE`, and `HL`, and 6809 `D`, cannot be assigned,
 including inside the Z80's alternate bank.
 Supply their stored byte registers instead. The parser resolves names to the
 CPU's existing TypeScript fields, for example `PC` to `pc` and `CY` to `cy`,
@@ -492,7 +501,7 @@ lesson.machine:3:6: Memory block extends beyond address FFFF
 ## Scope and future extensions
 
 This version describes named components with an optional CPU, RAM/ROM images,
-6502/6809/8080/Z80/8088/68000 memory maps with conditional windows, 8080/Z80/8088 byte ports,
+6502/6809/8080/Z80/8088/68000/SM83 memory maps with conditional windows, 8080/Z80/8088 byte ports,
 chapter-defined devices, explicit reset wiring, and a CPU instruction clock with
 explicit device recipients. Interrupt wiring, independent device clocks, event
 scheduling, and scripted host input are not currently expressed. The

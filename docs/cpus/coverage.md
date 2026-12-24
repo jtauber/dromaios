@@ -1,6 +1,6 @@
 # CPU implementation coverage
 
-All eight initial CPU models now implement **100% of their documented opcode
+All nine CPU models implement **100% of their documented opcode
 forms through [shared, inspectable instruction definitions](instruction-semantics.md)**
 that generate executable code and explanations. Their whole declared models
 are authored in literate chapters. The table records current support and source
@@ -25,6 +25,10 @@ emulators do not count toward implementation here.
 | [Motorola 6809](#6809) | 1978 | [9,000][6809-transistors] | [0](../../src/components/cpus/specifications/6809.md) | [2,806](../../src/components/cpus/specifications/6809.md) | 1,453 | 268 / 268 | 100% |
 | [Intel 8088](#8088) | 1979 | [29,000][intel-transistors] | [0](../../src/components/cpus/specifications/8088.md) | [4,581](../../src/components/cpus/specifications/8088.md) | 2,944 | 291 / 291 | 100% |
 | [Motorola 68000](#68000) | 1979 | [68,000][68000-transistors] | [0](../../src/components/cpus/specifications/68000.md) | [7,822](../../src/components/cpus/specifications/68000.md) | 4,370 | 36,029 / 36,029 | 100% |
+| [Sharp SM83](#sm83) | 1989 | — | [0](../../src/components/cpus/specifications/sm83.md) | [1,025](../../src/components/cpus/specifications/sm83.md) | 740 | 500 / 500 | 100% |
+
+The SM83 year refers to the original Game Boy. The dash indicates that
+we have no separate transistor count for the CPU core inside the DMG chip.
 
 **Literate instruction coverage** measures documented opcode forms authored in
 executable chapters. This percentage alone does not measure the wider CPU
@@ -44,7 +48,7 @@ current lines.
 including comments and blank lines, using `wc -l`. State schemas, instruction
 definitions, chapters, shared helpers, generated code, tests, and machine
 definitions are excluded. A fully generated core counts as zero.
-All eight CPUs have **zero CPU-specific handwritten implementation lines**, including their
+All nine CPUs have **zero CPU-specific handwritten implementation lines**, including their
 former state and definition adapters. Each chapter generates its public class and types,
 snapshot assembly, instruction catalogue, execution bindings, and machine
 integration metadata. Model discovery and test selection also use the generated
@@ -56,7 +60,7 @@ for the roles of its generated files.
 
 ## Model ownership and validation
 
-All eight executable chapters own instruction definitions and encodings, stored
+All nine executable chapters own instruction definitions and encodings, stored
 state, derived register views and writes, reset, normal execution, and external
 events. They also generate their public classes, snapshots, and integration
 metadata. Shared validation, access recording, guarding, and execution runtimes
@@ -82,16 +86,16 @@ judging source reduction; all counts include comments and blank lines.
 
 | Scope | Lines |
 | --- | ---: |
-| Handwritten CPU cores (all eight) | 0 |
+| Handwritten CPU cores (all nine) | 0 |
 | CPU-specific instruction definition files | 0 |
 | Other authored CPU source: shared helpers, state schemas, semantic model, builders, validation, generator, reporter, and literate front end | 7,200 |
 | **All authored TypeScript under `src/components/cpus`, excluding both generated directories** | **7,200** |
 | Shared CPU/machine Markdown reader (`src/literate.ts`, outside the CPU directory) | 30 |
-| Authored CPU chapters (Markdown, including prose and formal blocks) | 25,454 |
+| Authored CPU chapters (Markdown, including prose and formal blocks) | 26,479 |
 | CPU compilation and generation scripts (`compile-cpu-chapters.ts`, `generate-cpu-chapters.ts`, and `generate-cpu-semantics.ts`) | 166 |
-| Generated executable CPU output, counted separately | 612,945 |
-| Generated chapter data, catalogues, and entry-point metadata, counted separately | 1,019,287 |
-| Generated state schemas/types, counted separately | 214 |
+| Generated executable CPU output, counted separately | 621,848 |
+| Generated chapter data, catalogues, and entry-point metadata, counted separately | 1,052,990 |
+| Generated state schemas/types, counted separately | 240 |
 
 Chapter-data generation reuses an existing reference when it encounters the same
 object with the same semantic type. Distinct objects still compare ordered plain
@@ -104,7 +108,7 @@ opcode, and different encoding declarations retain independent bindings.
 
 The family cache is now consulted before source, operand, and condition maps are
 constructed. Supported aliases reuse their existing body; unsupported selections
-are remembered without claiming opcodes. Across all eight chapters this reduces
+are remembered without claiming opcodes. Across the original eight chapters this reduced
 binding construction from **56,047 to 11,688 calls**; the 68000 accounts for
 **54,008 to 9,671** of those calls. Cache keys retain complete selection data,
 including register identity and condition polarity even when labels match.
@@ -123,7 +127,7 @@ so loading instructions preserves their shared dependencies.
 
 Family expansion, match branches, and width specialization now reuse each
 line's tokens with independent parsing positions and width bindings. Across
-the eight chapters, this reduces tokenizations from **97,429 to 12,036**.
+the original eight chapters, this reduced tokenizations from **97,429 to 12,036**.
 
 Statement parsing retains the captured-value scope after completed outer
 statements, while checking pending blocks against a copy. This reduces statement
@@ -163,7 +167,7 @@ using medians from five paired runs with a fresh process for each version:
 
 | CPU generation stage | Before (`7c59246`) | After binding reuse |
 | --- | ---: | ---: |
-| Compile all eight chapters | 1.119 s | 1.037 s |
+| Compile the original eight chapters | 1.119 s | 1.037 s |
 | 68000 chapter compilation (included above) | 0.693 s | 0.609 s |
 | **Complete CPU generation, including startup and file writes** | **2.114 s** | **2.038 s** |
 
@@ -216,6 +220,7 @@ encodings and instructions belonging to other CPU variants are excluded.
 | Zilog Z80 | 698 | [Zilog Z80 CPU User Manual, UM008011-0816](https://www.zilog.com/docs/z80/um0080.pdf): 252 unprefixed + 248 CB + 58 ED + 39 DD + 39 FD + 31 DD CB + 31 FD CB forms |
 | Intel 8088 | 291 | [Intel 8086 Family User's Manual, October 1979, table 4-13](https://www.ardent-tool.com/CPU/docs/Intel/808x/manuals/9800722-03_alt.pdf): 226 documented non-prefix first bytes + 65 additional ModR/M opcode-extension forms; audit below |
 | Motorola 68000 | 36,029 | [Motorola M68000 Family Programmer's Reference Manual](https://www.nxp.com/docs/en/reference-manual/M68000PRM.pdf): original-68000 operation words with register/addressing selectors expanded and literal operand values collapsed; [family audit](68000/opcode-count.md) |
+| Sharp SM83 | 500 | [Game Boy opcode tables](https://gbdev.io/gb-opcodes/optables/) give 244 base instructions (excluding the CB prefix and eleven unused bytes) and 256 CB instructions |
 
 For the 8008, the six absent encodings are `22`, `2A`, `32`, `38`, `39`,
 and `3A`. The documented opcode don't-care bits are expanded: JMP, CAL,
@@ -313,8 +318,10 @@ for all 151 documented forms; the 6809 has optional
 for all 268 forms, including indexed penalties, stack masks, branch paths, and
 waiting/entry accounting. The 8088 has optional
 [nominal instruction clocks](../../src/components/cpus/specifications/8088.md#instruction-clocks)
-with its declared coverage and limitations. The other five omit clock counts.
-All eight omit complete electrical/bus-cycle modeling.
+with its declared coverage and limitations. The [Z80](../../src/components/cpus/specifications/z80.md#instruction-clocks)
+and [SM83](../../src/components/cpus/specifications/sm83.md#what-a-step-tells-us)
+count instruction and interrupt clocks. The other four omit clock counts.
+None models every electrical bus cycle.
 External interrupt delivery follows each chapter's policies. Memory-mapped
 devices can be connected through [machine memory maps](../machines/memory-map.md);
 those surrounding components are separate from CPU opcode coverage. Detailed
@@ -1389,6 +1396,17 @@ intermediate overflow, register aliases, and memory updates.
 See the [model checks and limitations](../../src/components/cpus/specifications/68000.md#checks-and-limits)
 and [program specifications](../README.md#cpu-examples) for acceptance evidence.
 
+## SM83
+
+The [Sharp SM83 chapter](../../src/components/cpus/specifications/sm83.md)
+defines the full base and CB pages. The [instruction tests](../../tests/components/cpus/sm83.test.ts)
+check conditional timings, stack order, decimal adjustment, sleep and all five
+vectors. [SingleStepTests](../../tests/components/cpus/sm83/vectors.test.ts)
+checks 498,000 individual cases. The [sleep and timing limits](../../src/components/cpus/specifications/sm83.md#limits)
+include wake-up with IME clear and the HALT bug. The
+[Game Boy checks](../machines/game-boy.md#1-start-the-sm83-at-cartridge-entry)
+cover cartridge entry and the first work RAM clear.
+
 ## CPUs and variants not started
 
 These targets have no implementation in this repository. The existing MOS
@@ -1404,7 +1422,6 @@ its counting rules when implementation starts.
 | MOS 6507 | 0% | Not started |
 | MOS 6510 | 0% | Not started |
 | Ricoh 2A03 | 0% | Not started |
-| Sharp SM83 | 0% | Not started |
 | Intel 8086 | 0% | Not started as a separate model |
 | Intel 80286 | 0% | Not started |
 | Intel 80386 | 0% | Not started |
@@ -1419,7 +1436,7 @@ When chapter ownership changes, update the literate instruction counts and
 [model ownership](#model-ownership-and-validation), linking to the definitions
 and checks that establish the supported behavior.
 Refresh chapter, fence, and shared-source counts whenever their authored files
-change. All eight public CPU modules are generated, so handwritten core lines
+change. All nine public CPU modules are generated, so handwritten core lines
 remain zero unless a new CPU introduces a handwritten implementation.
 
 Keep each denominator tied to its stated CPU variant and counting rules.

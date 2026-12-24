@@ -61,10 +61,10 @@ will be organized for learning, exploration, and reference as support develops.
   user/supervisor state. Its [arithmetic example](68000/examples/arithmetic.md)
   uses word encodings and big-endian long operands. The
   [reference comparisons](../../src/components/cpus/specifications/68000.md#reference-comparisons) retain findings from `dromaios-mac`.
-- The **Sharp SM83** is the next CPU target. The original
-  [Game Boy reference audit](../machines/game-boy.md) sets the first
-  acceptance checks for cartridge entry, interrupt timing and a visible
-  response to the joypad.
+- The **Sharp SM83 is the ninth CPU**. Its [chapter](../../src/components/cpus/specifications/sm83.md)
+  uses the existing CPU language to define both opcode pages and interrupt
+  entry. The [Game Boy](../../src/machines/sm83/game-boy.md) checks cartridge
+  startup against the [reference audit](../machines/game-boy.md).
 - Choose implementation order independently of the microcomputer tutorial's
   historical teaching order.
 
@@ -133,7 +133,7 @@ established RAM, stepping, and exact execution records; the equivalent
 [6502](6502/examples/arithmetic.md) and [6809](6809/examples/arithmetic.md)
 programs tested the first assumptions against distinct architectures.
 Focused examples then exercised register relationships, stacks, addressing,
-and memory access across all eight CPUs. Three versions of the same arithmetic
+and memory access across the initial eight CPUs. Three versions of the same arithmetic
 program alone would have left important differences untested.
 
 Continue using those examples when consolidating execution, memory, and

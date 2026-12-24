@@ -233,7 +233,10 @@ The [Apple II chapter](../../src/machines/6502/apple2.md) declares an external
 image for its `firmware` ROM. Its factory accepts a verified `RomImage` or
 explicit `null` (not installed) under that component name, alongside any output
 callbacks. Omitting the binding is an error. The generated module
-exports `romImages`, with each external component's declared `size` and `sha256`.
+exports `romImages`, with each external component's declared `size` and
+either `sha256` for fixed firmware or `offset` and `match` for a cartridge
+header. The [Game Boy](../../src/machines/sm83/game-boy.md) accepts different
+images in one slot. Both forms use the full image digest for restoration.
 
 ```typescript
 const machine = create6502Apple2({ firmware: null }); // Allocate hardware without firmware.
@@ -247,10 +250,11 @@ Here `bytes` is a `Uint8Array` and `sha256` is a trusted host function taking a
 byte array and returning a promise for its lowercase hexadecimal digest. The
 [verification helper](../../src/machines/rom-image.ts) has no file, network, or
 cryptography dependency: the host supplies hashing, for example Web Crypto in
-a browser. It checks size before hashing and copies bytes before yielding.
+a browser. It checks size and any required header before hashing, and copies
+bytes before yielding.
 Neither the caller nor the hashing function retains access to verified storage.
 Each external component is an `ExternalRom` connection with a fixed size and
-declared identity. Its `loaded` getter distinguishes installed firmware from
+declared image requirements. Its `loaded` getter distinguishes installed firmware from
 absence. `install(image)` validates and copies the verified image before
 replacing its private ROM, without changing RAM, CPU state, device state, or
 connections. Supplying an image in the factory argument installs it during

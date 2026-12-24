@@ -89,7 +89,7 @@ interpret banking rules. There is no device scheduler or cycle timing here.
 
 ## Byte buses
 
-The other seven CPU constructors accept `ByteMemoryConnection`: the same
+The other eight CPU constructors accept `ByteMemoryConnection`: the same
 `size`, `read(address)`, and `write(address, byte)` API, but reads return a byte
 and writes return nothing. RAM already satisfies it. Its size is the CPU's
 address space, not necessarily the amount of writable storage. These CPU
@@ -104,7 +104,7 @@ change the wrapped connection's host-argument validation.
 
 The [Altair chapter](../../src/machines/8080/altair-basic.md) uses FF for unused
 addresses around 4 KiB of RAM. The machine language requires an explicit
-`unmapped = byte` declaration on the 8080, 6502, 6809 and 8088. On the
+`unmapped = byte` declaration on the 8080, 6502, 6809, Z80, 8088 and SM83. On the
 68000 omitting the declaration preserves bus errors. The
 [Macintosh chapter](../../src/machines/68000/mac-128k.md) selects a fixed zero. The [Apple II chapter](../../src/machines/6502/apple2.md) chooses 00 for
 its initial ROM/keyboard composition. The adapter models a chosen constant undriven value, not a bus latch,

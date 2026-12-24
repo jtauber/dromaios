@@ -25,7 +25,7 @@ path from individual calculations to understanding substantial programs.
 
 ## Processor guides
 
-[microcomputer.world](site/README.md) presents guides to all eight processors,
+[microcomputer.world](site/README.md) presents guides to all nine processors,
 drawn directly from their executable specifications. Ryland builds the pages;
 Sauvignon renders architecture diagrams and state maps derived from the
 specifications. Build and preview it locally with the separate site toolchain.
@@ -75,7 +75,7 @@ agents follow this rule in [AGENTS.md](AGENTS.md).
 ## Status
 
 The platform has instruction-level models with complete documented opcode coverage
-for the 8008, 8080, 6800, 6502, Z80, 6809, 8088, and 68000. Small examples cover
+for the 8008, 8080, 6800, 6502, Z80, 6809, 8088, 68000 and SM83. Small examples cover
 CPU-and-RAM programs, ROM boot, mapped memory, and shared byte-input and
 byte-output devices. They run through a shared CPU runner and are tested
 independently of the browser. The [example catalog](docs/README.md#cpu-examples)
@@ -124,11 +124,16 @@ Inspect the ULA, set Z80 breakpoints and watch memory accesses.
 and run it after a cold boot. Named checkpoints can resume midway through
 a keystroke, a tone or a tape transfer.
 
-All eight documented instruction sets now use shared definitions that generate
+The [Nintendo Game Boy](src/machines/sm83/game-boy.md) starts at cartridge
+entry. Follow the [Sharp SM83](src/components/cpus/specifications/sm83.md)
+through the first 4,096 stores in *Tetris* and predict the clock count.
+This first machine runs headlessly.
+
+All nine documented instruction sets use shared definitions that generate
 execution and explanations. [CPU implementation coverage](docs/cpus/coverage.md)
 tracks literate authoring, source footprint, supported features, and remaining
 gaps, including timing. Executable [literate CPU chapters](docs/cpus/literate-specifications.md)
-now define all eight complete models, including public classes and integration
+define all nine models, including public classes and integration
 metadata; no CPU-specific handwritten implementation remains. The [roadmap](ROADMAP.md) describes the
 development stages.
 

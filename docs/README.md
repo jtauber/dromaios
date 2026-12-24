@@ -41,8 +41,9 @@ see the [development instructions](../README.md#development).
 - [Zilog Z80](../src/components/cpus/specifications/z80.md)
 - [Intel 8088](../src/components/cpus/specifications/8088.md)
 - [Motorola 68000](../src/components/cpus/specifications/68000.md)
+- [Sharp SM83](../src/components/cpus/specifications/sm83.md)
 
-All eight are complete executable specifications. Each keeps its stored state,
+All nine are complete executable specifications. Each keeps its stored state,
 initialization, snapshots, execution records, unsupported-instruction policies,
 reset contract, and hardware references alongside the formal definitions.
 Coverage stays in the combined tracker, while program behavior and acceptance
@@ -116,6 +117,9 @@ examples add polling and consuming input reads with the same devices.
 
 ## Machine definitions
 
+- [Nintendo Game Boy](../src/machines/sm83/game-boy.md) follows the SM83 from
+  cartridge entry through the RAM clear in *Tetris*. The
+  [reference audit](machines/game-boy.md) sets out the device checks that follow.
 - [Sinclair ZX Spectrum 48K](../src/machines/z80/spectrum-48k.md) follows the
   first screen and five keystrokes through the Z80, ULA and Sinclair BASIC.
   Try the [laboratory](../src/machines/z80/spectrum-48k.md#using-the-laboratory)

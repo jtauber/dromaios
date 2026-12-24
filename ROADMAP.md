@@ -9,12 +9,11 @@ is a point to discuss the next slice. Later stages are provisional.
 Every commit requires maintainer review and an explicit go-ahead.
 
 The introductory examples were built in the order **8080 → 6502 → 6809**.
-All eight initial targets now have **complete documented opcode coverage** and
-use shared instruction definitions that generate execution and explanations.
+All nine CPU models have **complete documented opcode coverage** and
+use executable literate specifications that generate execution and explanations.
 [CPU implementation coverage](docs/cpus/coverage.md) tracks current support,
 source footprint, validation evidence, and remaining fidelity limits.
 
-All eight CPU models are now authored in executable literate specifications.
 The initial language and generation refinement pass and the introductory BASIC
 learning path are complete. The main development priority is now complete,
 usable historical-machine emulators within Dromaios, building on the existing
@@ -80,7 +79,7 @@ as new uses expose a need:
 1. **Make the specification language clear and elegant.** Review terminology,
    syntax, scoping, and the relationships between declarations, expressions,
    and ordered effects. Compare concrete before-and-after definitions across
-   the eight CPUs, from simple instructions to complex addressing and exception
+   the CPU chapters, from simple instructions to complex addressing and exception
    entry. Reduce special cases and unnecessary concepts while keeping encodings,
    widths, flag rules, access order, and partial failures visible. Add shared
    definitions only where they improve the explanation; reuse is a means to
@@ -129,11 +128,10 @@ validation against each machine's requirements.
 
 ### Shared instruction definitions
 
-Instruction-definition migration is now complete for all eight documented
-instruction inventories. The [typed definitions](docs/cpus/instruction-semantics.md)
+The instruction sets are defined in the CPU chapters. The [typed definitions](docs/cpus/instruction-semantics.md)
 generate execution and explanations. Chapter execution contracts bind decoding,
-reset, retirement, and external-event policies to shared runtimes. All eight
-chapters now generate their public interfaces and integration metadata, with
+reset, retirement, and external-event policies to shared runtimes. All nine
+chapters generate their public interfaces and integration metadata, with
 no CPU-specific handwritten implementation remaining. Refining the literate
 authoring format and simplifying shared generation remain ongoing work; the
 [CPU language design notes](docs/cpus/design.md) preserve the rationale and
@@ -246,11 +244,13 @@ of representative software for each machine, then carry it through boot,
 loading, interaction, and repeatable use. Agree those acceptance criteria before
 implementation, using existing emulators and hardware documentation as references.
 
-Next is the original **Nintendo Game Boy**. The
-[DMG reference audit](docs/machines/game-boy.md) follows one press of Left
-through *Tetris* from a joypad read to four moving sprites. Start with a
-literate SM83 and a ROM-only cartridge at `$0100`. Check the display against
-dmg-acid2 before replaying the movement in a new laboratory.
+The original [Nintendo Game Boy](src/machines/sm83/game-boy.md) now runs
+*Tetris* from cartridge entry through its RAM clear on the
+[Sharp SM83](src/components/cpus/specifications/sm83.md). Next, put the timer,
+interrupt requests and display controller on the same clock, then trace
+the first sprite transfer. Check the display against dmg-acid2 before
+replaying the [reference movement](docs/machines/game-boy.md#one-press-of-left)
+from a joypad read to four moving sprites in a new laboratory.
 
 The [Sinclair ZX Spectrum 48K laboratory](src/machines/z80/spectrum-48k.md#using-the-laboratory)
 boots the original ROM and runs `PRINT 6*7` through interrupt-driven keyboard

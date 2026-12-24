@@ -15,10 +15,10 @@ export interface ImageDefinition {
   readonly address: number;
   readonly bytes: readonly number[];
 }
-export interface ExternalImageDefinition {
-  readonly component: string;
-  readonly sha256: string;
-}
+export type ExternalImageDefinition = { readonly component: string } & (
+  | { readonly sha256: string }
+  | { readonly offset: number; readonly match: readonly number[]; readonly sha256?: never }
+);
 export interface PortBinding {
   readonly direction: "in" | "out";
   readonly port: number;
@@ -101,7 +101,11 @@ export function compositionSyntax(syntax: MachineSyntax) {
     if (!declarations.has("components")) fail(current(), "Missing components declaration");
     if (!components.size) fail(declarations.get("components")!, "Declare at least one component");
     for (const image of externalImages) {
-      if (component(image.token).kind !== "rom") fail(image.token, "External images require ROM");
+      const target = component(image.token);
+      if (target.kind !== "rom") fail(image.token, "External images require ROM");
+      if ("match" in image && image.offset + image.match.length > size(target)) {
+        fail(image.token, "External image match exceeds ROM size");
+      }
       if (images.some(embedded => embedded.component === image.component)) {
         fail(image.token, "External ROM cannot also contain embedded images");
       }
@@ -117,7 +121,7 @@ export function compositionSyntax(syntax: MachineSyntax) {
     return {
       components: [...components.values()],
       images: images.map(({ component, address, bytes }) => ({ component, address, bytes })),
-      ...(externalImages.length ? { externalImages: externalImages.map(({ component, sha256 }) => ({ component, sha256 })) } : {}),
+      ...(externalImages.length ? { externalImages: externalImages.map(({ token, ...image }) => image) } : {}),
     };
   }
 
@@ -198,14 +202,18 @@ export function compositionSyntax(syntax: MachineSyntax) {
           break;
         case "image": {
           const token = name();
-          if (current().text === "external") {
+          const external = current().text === "external";
+          if (external) {
             take();
-            expect("sha256");
-            const digest = take();
-            if (!/^[\da-fA-F]{64}$/.test(digest.text)) fail(digest, "Expected a 64-digit SHA-256 digest");
             if (externalImages.some(image => image.component === token.text)) fail(token, "Duplicate external image");
-            externalImages.push({ component: token.text, sha256: digest.text.toLowerCase(), token });
-            break;
+            if (current().text !== "match") {
+              expect("sha256");
+              const digest = take();
+              if (!/^[\da-fA-F]{64}$/.test(digest.text)) fail(digest, "Expected a 64-digit SHA-256 digest");
+              externalImages.push({ component: token.text, sha256: digest.text.toLowerCase(), token });
+              break;
+            }
+            take();
           }
           const addressToken = take();
           const address = readNumber(addressToken, "Image address", 0xffffff);
@@ -215,7 +223,10 @@ export function compositionSyntax(syntax: MachineSyntax) {
             bytes.push(readByte(byte));
             byteTokens.push(byte);
           });
-          images.push({ component: token.text, address, bytes, token, addressToken, byteTokens });
+          if (external) {
+            if (!bytes.length) fail(addressToken, "An external image match needs at least one byte");
+            externalImages.push({ component: token.text, offset: address, match: bytes, token });
+          } else images.push({ component: token.text, address, bytes, token, addressToken, byteTokens });
           break;
         }
         case "ports":
@@ -289,7 +300,7 @@ export function compositionSyntax(syntax: MachineSyntax) {
         }
         connection = { kind: "direct", component: direct.text };
       } else if (mapSize !== undefined) {
-        if (!["68000", "8080", "6502", "6809", "8088", "z80"].includes(cpu)) fail(declarations.get("map")!, "Mapped memory currently requires CPU 6502, 6809, 8080, 8088, Z80, or 68000");
+        if (!["68000", "8080", "6502", "6809", "8088", "z80", "sm83"].includes(cpu)) fail(declarations.get("map")!, "Mapped memory currently requires CPU 6502, 6809, 8080, 8088, Z80, 68000, or SM83");
         if (cpu !== "68000" && unmapped === undefined) fail(declarations.get("map")!, `A ${cpu} map requires an explicit unmapped bus value`);
         if (mapSize !== requiredSize) fail(declarations.get("map")!, `Address-space size for ${cpu} must be ${requiredSize.toString(16).toUpperCase()}`);
         for (const validate of windows) validate();

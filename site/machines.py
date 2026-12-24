@@ -11,6 +11,7 @@ COCO = ROOT / "src/machines/6809/coco.md"
 XT = ROOT / "src/machines/8088/pc-xt.md"
 MAC128K = ROOT / "src/machines/68000/mac-128k.md"
 SPECTRUM = ROOT / "src/machines/z80/spectrum-48k.md"
+GAME_BOY = ROOT / "src/machines/sm83/game-boy.md"
 MACHINES = {
     ALTAIR: "machines/altair-8800/",
     APPLE2: "machines/apple-ii-plus/",
@@ -18,6 +19,7 @@ MACHINES = {
     XT: "machines/ibm-pc-xt/",
     MAC128K: "machines/macintosh-128k/",
     SPECTRUM: "machines/zx-spectrum-48k/",
+    GAME_BOY: "machines/game-boy/",
 }
 
 

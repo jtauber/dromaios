@@ -43,8 +43,11 @@ export function compileComposition(machine: ComposedMachineDefinition | Componen
         break;
       case "rom":
         if (externalImages.has(component.name)) {
-          const identity = { size: component.size, sha256: externalImages.get(component.name)!.sha256 };
-          identities.push(`  ${component.name}: Object.freeze(${JSON.stringify(identity)}),`);
+          const image = externalImages.get(component.name)!;
+          const requirement = "match" in image
+            ? `{ size: ${component.size}, offset: ${image.offset}, match: Object.freeze(${JSON.stringify(image.match)}) }`
+            : JSON.stringify({ size: component.size, sha256: image.sha256 });
+          identities.push(`  ${component.name}: Object.freeze(${requirement}),`);
           fields.push(`readonly ${component.name}: string | null`);
           snapshots.push(`${component.name}: ${local}.snapshot()`);
           body.push(`const ${local} = new ExternalRom(romImages.${component.name}, bindings.${component.name}, initialState?.${component.name});`);

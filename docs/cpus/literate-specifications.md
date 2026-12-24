@@ -1,6 +1,6 @@
 # Literate CPU specifications
 
-This is the reference for the executable `cpu` language. All eight initial
+This is the reference for the executable `cpu` language. All nine
 CPU models are authored in [Markdown specifications](../README.md#cpu-models),
 including their instructions, state, lifecycle, external events, and public
 interfaces. The [coverage report](coverage.md) records inventories and milestones;

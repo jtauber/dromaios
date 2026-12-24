@@ -5,10 +5,11 @@ sprite positions in work RAM and starts a transfer to the display hardware.
 The next picture shows the piece one square to the left. That short path
 through *Tetris* is the first interactive target for the original Game Boy.
 
-**Status.** The measurements below come from the DMG version of
-[dromaios-gameboy][reference] at `1de1b072`. Dromaios still needs its
-ninth CPU, the Sharp SM83, and a Game Boy machine. The
-[native acceptance checks](#native-acceptance-checks) describe work to do.
+The reference measurements come from the DMG version of
+[dromaios-gameboy][reference] at `1de1b072`. The [native Game Boy](../../src/machines/sm83/game-boy.md)
+now reproduces the cartridge trace through `$021B` on its own
+[Sharp SM83](../../src/components/cpus/specifications/sm83.md). Later
+display and input observations remain reference targets.
 
 ## A small first machine
 
@@ -143,25 +144,34 @@ counts for stores below identify the start of the instruction.
 
 ### 1. Start the SM83 at cartridge entry
 
-Write an [executable CPU chapter](../cpus/literate-specifications.md)
-and an original, redistributable test cartridge. Keep the DMG handover
-values in the machine. Give the CPU its own register and flag model,
-interrupt semantics and instruction timings. For example, `$10` is STOP
-and `$CB $30` is SWAP B. Treating either byte sequence as Z80 code would
-change the result.
+The [board tests](../../tests/machines/sm83/game-boy.test.ts) include a
+small original program and can also run the exact cartridge identified
+above. The [CPU tests](../../tests/components/cpus/sm83.test.ts) run
+without external files. The handover values belong to the machine.
+Run both sets with `npm test -- sm83`. To include the local cartridge
+and [SingleStepTests v1][vectors], set either or both environment variables.
 
-- Reproduce the four entry steps above, including the little-endian operand
-  reads, then run to `$021B`. Prefill work RAM with a sentinel in a second
-  test and confirm every store, both untouched neighbours and the final
-  registers and clock count.
-- Exercise base and CB families against [SingleStepTests][vectors] and
-  small directed tests. Check that the low nibble of F stays zero, that
-  conditional timings depend on the path taken and that unsupported
-  encodings cannot silently advance the program.
-- Retain the usual execution record and snapshot contract. Include IME,
-  delayed enable, HALT and the exceptional fetch after HALT. Verify
-  interrupt priority, stacked return address, RETI and device progress
-  while waiting. Use appropriate DMG cases from [Mooneye][mooneye].
+```sh
+GAME_BOY_TETRIS=/path/to/tetris.gb SM83_VECTORS=/path/to/sm83/v1 npm test -- sm83
+```
+
+The [loop calculation](../../src/machines/sm83/game-boy.md#clearing-4-kib-in-tetris)
+predicts 98,560 T-cycles. A comparison with the reference reached `$021B`
+after 12,327 instructions in both runs, first with zeroed work RAM and
+then with `$A5` in every byte. At each instruction boundary we compared
+AF, BC, DE, HL, SP, PC, the interrupt and sleep latches, the instruction
+cost and the running clock. All matched. So did 16,447 instruction and
+operand reads, 4,096 stores and the final 8 KiB of work RAM. The reference
+also polls IE and IF before every step. Those two host reads are excluded
+from the instruction trace. Restoring a native snapshot after the 2,048th
+store at clock 49,288 reproduced the final machine snapshot in both runs.
+
+The CPU comparison passed 498,000 cases. See the [separate HALT and STOP
+checks](../../src/components/cpus/specifications/sm83.md#what-a-step-tells-us).
+The remaining interrupt checks need device-driven requests. Exercise
+priority, wake-up with IME clear, the exceptional fetch after HALT and
+device progress while waiting. Use appropriate DMG cases from
+[Mooneye][mooneye].
 
 ### 2. Run the board on one clock
 

@@ -70,3 +70,24 @@ test("external ROM restoration preserves absence and rejects both kinds of prese
   assert.throws(() => new ExternalRom({ ...identity, size: 0 }, null), TypeError);
   assert.throws(() => new ExternalRom({ ...identity, sha256: "xyz" }, null), TypeError);
 });
+
+test("external ROM header matches restrict installation while a checkpoint identifies one exact image", async () => {
+  const header = { size: 3, offset: 1, match: [98, 99] };
+  const slot = new ExternalRom(header, null);
+  const bytes = Uint8Array.of(97, 98, 99);
+  const first = await RomImage.verify(bytes, header, digest);
+  const second = await RomImage.verify(Uint8Array.of(98, 98, 99), header, digest);
+  slot.install(first);
+  assert.equal(slot.snapshot(), identity.sha256);
+  assert.throws(() => new ExternalRom(header, second, slot.snapshot()), /Snapshot ROM identity/);
+  header.match[0] = 97;
+  slot.install(second);
+  assert.equal(slot.read(0), 98);
+  const other = await RomImage.verify(Uint8Array.of(97, 97, 99), header, digest);
+  assert.throws(() => slot.install(other), /does not match/);
+  assert.equal(slot.snapshot(), second.sha256);
+  await assert.rejects(RomImage.verify(bytes, header, async () => assert.fail("Check header before hashing")), /header/);
+  for (const invalid of [{ offset: -1 }, { offset: 2 }, { match: [] }, { match: [256] }, { sha256: identity.sha256 }]) {
+    await assert.rejects(RomImage.verify(bytes, { ...header, ...invalid }, digest), /header/);
+  }
+});
