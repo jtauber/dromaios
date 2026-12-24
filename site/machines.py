@@ -59,7 +59,23 @@ def game_boy_walkthrough(source):
             raise ValueError(f"Invalid Tetris stop order: {row}")
         stops.append(dict(label=label, frame=int(frame), pc=int(pc, 16), kind=kind.lower(),
                           address=int(address, 16), value=int(value, 16), note=note))
-    return dict(digest=digest, prepare=presses, move=move, stops=stops)
+    inputs, pauses = [], []
+    for row in _chapter_table(source, "| P1 VBlank | Player 1 | Player 2 | Pause |"):
+        match = re.fullmatch(r"\| (\d+) \| (Right|Start|Left|—) \| (Right|—) \| (—|Half a byte|Both pieces moved) \|", row)
+        if not match:
+            raise ValueError(f"Invalid linked Tetris input: {row}")
+        frame, first, second, pause = match.groups()
+        if inputs and int(frame) <= inputs[-1]["frame"]:
+            raise ValueError(f"Unordered linked Tetris input: {row}")
+        if pause != "—":
+            if first != "—" or second != "—":
+                raise ValueError(f"Release both joypads before pausing: {row}")
+            pauses.append((pause, int(frame)))
+        inputs.append(dict(frame=int(frame), first=None if first == "—" else first, second=None if second == "—" else second))
+    if [name for name, _ in pauses] != ["Half a byte", "Both pieces moved"] or pauses[-1][1] != inputs[-1]["frame"]:
+        raise ValueError("Expected both linked Tetris pauses.")
+    link = dict(inputs=inputs, pause=pauses[0][1], end=pauses[1][1])
+    return dict(digest=digest, prepare=presses, move=move, stops=stops, link=link)
 
 
 def spectrum_lab_stops(source, command):

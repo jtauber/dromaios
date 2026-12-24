@@ -41,10 +41,11 @@ test("GB-Wordyl records a two-guess win and redraws the same statistics after a 
   }
 
   start(true);
-  assert.equal(text(0xc101, 5), "APING");
+  // The USB keyboard probe clocks in $FF before the game samples DIV.
+  assert.equal(text(0xc101, 5), "THIEF");
   guess("PAINT", ["L", "RD", "ULLL", "UL", "DL"]);
   assert.equal(text(0xc0f5, 5), "PAINT");
-  guess("APING", ["DLLLL", "UL", "LL", "UL", "UL"]);
+  guess("THIEF", ["", "DR", "URR", "LLLLL", "DR"]);
   press("A", 4, 85); // Dismissing the win message commits the statistics.
   const window = stats();
   assert.equal(sha256(window), "dca9e12c4a243d8eef9035a076f839ed4da3acc15ec28345a2fae363090b65d9");

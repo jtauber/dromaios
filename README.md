@@ -134,6 +134,8 @@ Save the first piece, [trace a press of Left](src/machines/sm83/game-boy.md#from
 from the joypad through work RAM to the display and replay it from the
 same checkpoint after a page reload. The [Sound inspector](src/machines/sm83/game-boy.md#from-the-divider-to-the-headphones)
 shows all four channels and the path from wave RAM to the stereo outputs.
+[Link two Game Boys](src/machines/sm83/game-boy.md#two-players-on-one-cable)
+to follow a two-player match one bit at a time.
 
 All nine documented instruction sets use shared definitions that generate
 execution and explanations. [CPU implementation coverage](docs/cpus/coverage.md)

@@ -56,7 +56,8 @@ export const gameBoySampleClocks = 64;
 export type GameBoyAudio = (left: number, right: number) => void;
 
 /** Sample requests at the instruction boundary, then advance peripherals in four-clock units. */
-export function stepGameBoy(machine: GameBoy, onTransfer?: (byte: SpriteTransfer) => void, onSample?: GameBoyAudio) {
+export function stepGameBoy(machine: GameBoy, onTransfer?: (byte: SpriteTransfer) => void, onSample?: GameBoyAudio,
+  linkCycle?: (clock: number) => void) {
   const { chip, clock, objects } = machine;
   const start = clock.ticks;
   let elapsed = 0;
@@ -75,6 +76,8 @@ export function stepGameBoy(machine: GameBoy, onTransfer?: (byte: SpriteTransfer
     }
     machine.cartridge.tick();
     chip.tick();
+    if (linkCycle) linkCycle(start + elapsed);
+    else if (chip.serialTransition()) chip.serialPulse(true); // Unplugged data input is high.
     machine.sound.tick((chip.divider() & 0x10) !== 0);
     if (onSample && (start + elapsed) % gameBoySampleClocks === 0) {
       // Sign-extend each half of the packed stereo pair before normalizing.
@@ -94,8 +97,10 @@ export function stepGameBoy(machine: GameBoy, onTransfer?: (byte: SpriteTransfer
     const selected = sp === 0 && !chip.copying() ? chip.priority(high) : pending;
     const entry = machine.interrupt(sources[selected]!);
     if (entry.outcome === "accepted") {
+      // A new request in the last machine cycle survives acknowledgement.
+      while (elapsed < entry.clocks - 4) cycle();
       chip.acknowledge(selected);
-      while (elapsed < entry.clocks) cycle();
+      cycle();
       return entry;
     }
   }

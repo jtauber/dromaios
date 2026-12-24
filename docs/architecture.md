@@ -126,6 +126,12 @@ construction. The [cartridge controller](../src/machines/sm83/cartridge.ts)
 directs both CPU and DMA reads to the selected banks.
 Each snapshot identifies the installed image by its full
 digest, just as it does for [fixed firmware](machines/definitions.md#external-rom-images).
+The [serial ports](../src/machines/sm83/game-boy.md#one-clock-wire-and-two-data-wires)
+own the partially shifted bytes. The [link cable](../src/machines/sm83/link.ts)
+brings two CPUs to each scheduled shift on a common clock, samples both
+outputs and crosses the data lines. A paired checkpoint stores the two
+machine snapshots together.
+
 The language also supports explicit machine reset and 68000 device-reset lists. Host output
 callbacks are named factory arguments; input offers and execution remain host
 operations. More elaborate devices and interrupt wiring should follow the same

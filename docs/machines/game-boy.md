@@ -24,8 +24,8 @@ Real hardware [starts at `$0000`][power]. The reference skips the internal
 boot ROM. Call its starting point **cartridge entry** in the laboratory.
 A later boot-ROM configuration can test the overlay and its removal at
 `$FF50` against the same entry point. The [banked cartridge checks](#6-switch-banks-and-keep-a-game-save)
-extend this first configuration. Link transfers and Game Boy Color remain
-outside the model.
+extend this first configuration. A [Game Link Cable](#12-exchange-bits-between-two-game-boys)
+connects two such machines. Game Boy Color remains outside the model.
 
 ## What the reference does
 
@@ -212,10 +212,10 @@ instructions and interrupt entries have separate checks.
 
 For the [independent timing checks](../../tests/machines/sm83/mooneye.test.ts)
 set `GAME_BOY_MOONEYE` to the extracted `acceptance` directory from
-[Mooneye][mooneye]. The 62 selected ROMs passed at revision
+[Mooneye][mooneye]. The 63 selected ROMs passed at revision
 [31510e1](https://github.com/Gekkio/mooneye-test-suite/tree/31510e1).
 They include [interrupt selection during stack writes][ie-push], all the
-timer cases, DMA startup and restart, LCD transitions and sprite fetch
+timer cases, serial clock alignment, DMA startup and restart, LCD transitions and sprite fetch
 delays. The [DMA source test](https://github.com/Gekkio/mooneye-test-suite/blob/31510e1/acceptance/oam_dma/sources-GS.s)
 uses an MBC5 board with 8 KiB of RAM. It checks transfers from both
 ROM windows, video RAM, cartridge RAM, work RAM and its high aliases.
@@ -683,12 +683,14 @@ GAME_BOY_NINELINE=/path/to/nineline.gb GAME_BOY_NINELINE_MBC5=/path/to/nineline-
 
 The [replay](../../tests/site/game-boy-wordyl.test.ts) begins with
 empty RAM. Press Start at frame 488 and dismiss the three messages
-with A at frames 637, 726 and 815. The game samples the divider
-during startup, so different timing can produce a different puzzle.
+with A at frames 637, 726 and 815. The [USB keyboard probe](https://github.com/bbbbbr/gb-wordyl/blob/8a4d005753b22d4d327c021c75d58fd8a5c2e5f1/src/gameboy/usb_keyboard.c)
+starts an internal transfer. With no cable, SC clears bit 7 and SB
+reads `$FF`. The time spent polling SC affects the divider value the
+game uses to choose the puzzle.
 
-- At frame 904, verify `APING` at `$C101`. Use the on-screen keyboard
-  to enter `PAINT`, then `APING`. Press Start to submit each guess.
-- Dismiss the win message at frame 1572. Check the [save record](https://github.com/bbbbbr/gb-wordyl/blob/8a4d005753b22d4d327c021c75d58fd8a5c2e5f1/src/common.h)
+- At frame 904, verify `THIEF` at `$C101`. Use the on-screen keyboard
+  to enter `PAINT`, then `THIEF`. Press Start to submit each guess.
+- Dismiss the win message at frame 1563. Check the [save record](https://github.com/bbbbbr/gb-wordyl/blob/8a4d005753b22d4d327c021c75d58fd8a5c2e5f1/src/common.h)
   at `$A000`. The first four bytes are `0F A5 78 1E`. The next seven
   little-endian words are `1, 1, 0, 1, 2, 2, 2` for games, wins, losses,
   streak, least, most and total guesses.
@@ -763,6 +765,50 @@ presses starting at frame 60. At frame 195 compare all 23,040 dots
 with level two at frame 852 of uninterrupted play on all three boards.
 Check three stars at `$C291`, level index one at `$C277` and every
 byte of the new export against the original.
+
+### 12. Exchange bits between two Game Boys
+
+The [serial port](../../src/machines/sm83/game-boy.md#one-clock-wire-and-two-data-wires)
+works with or without a partner. The [cable tests](../../tests/machines/sm83/link.test.ts)
+run unlike instructions on the two CPUs. Make each side the clock source
+in turn. Check the partial bytes, a data write in the cycle of a shift,
+independent DIV resets, and the two serial interrupts waking halted CPUs.
+
+**Independent checks.** Use the [Mooneye set](#2-run-the-board-on-one-clock)
+above. In `serial/boot_sclk_align-dmgABCmgb` the first byte completes at
+4,148 T-cycles. Interrupt entry reaches `$0058` at 4,168. Continue to
+the six-register pass signature.
+
+- Run all 36 DMG cases from `gambatte/serial` in the
+  [v7.0 diagnostic collection](https://github.com/c-sp/game-boy-test-roms/releases/tag/v7.0).
+  At `$7000` compare A with the DMG result in each filename. Four
+  `start83` cases specify a DMG result but carry a Color-only flag.
+  In the test copy in memory only, change header byte `$0143` from
+  `$C0` to `$80`. The program and expected result stay unchanged.
+- Put [Blargg’s](https://github.com/retrio/gb-test-roms/tree/c240dd7d700e5c0b00a7bbba52b53e4ee67b5f15)
+  `cpu_instrs/individual/02-interrupts.gb` and `instr_timing/instr_timing.gb`
+  together in one directory. Connect each to a halted receiver.
+  After each serial request, read the receiver’s SB and arm it again.
+  Expect the test name, three line feeds and `Passed`.
+
+```sh
+GAME_BOY_MOONEYE=/path/to/acceptance GAME_BOY_GAMBATTE_SERIAL=/path/to/gambatte/serial \
+  GAME_BOY_SERIAL=/path/to/blargg-pair GAME_BOY_TETRIS=/path/to/tetris.gb npm test
+```
+
+**Two-player replay.** Follow [Two players on one cable](../../src/machines/sm83/game-boy.md#two-players-on-one-cable).
+At the halfway checkpoint both clocks read 46,293,412. Use **Next bit**
+four times. The final four shifts occur at 46,293,812, 46,294,324,
+46,294,836 and 46,295,348. The inspector reports the shift clock even
+when the instruction finishes later. The second SB progresses from
+`$01` through `$03`, `$06` and `$0C` to `$18`. Both start bits clear.
+
+Restore, choose **Move both** and record both pictures. Reload the page,
+restore and repeat. The [replay test](../../tests/site/game-boy-link.test.ts)
+compares all 1,252 subsequent exchanges and both complete machine states.
+At 54,018,052 T-cycles the first LCD has reached frame 750 and the
+second frame 749. From starting X positions `40, 48, 56, 56`, the four
+blocks reach `32, 40, 48, 48` on one screen and `48, 56, 64, 64` on the other.
 
 [reference]: https://github.com/jtauber/dromaios-gameboy/tree/1de1b072de773bc866a25dfa8289ab73d8c72ede
 [controller]: https://github.com/jtauber/dromaios-gameboy/blob/1de1b072de773bc866a25dfa8289ab73d8c72ede/js/main_dmg.js

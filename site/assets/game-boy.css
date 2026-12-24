@@ -1,5 +1,24 @@
 .gb-lab .workspace-dock { min-height: 836px; }
 .gb-lab .lab-tool-screen .lab-panel-body { grid-template-rows: minmax(110px, 1fr) auto; }
+.gb-lab .lab-tool-screen .lab-panel-body:has(.gb-link:not([hidden])) { grid-template-rows: minmax(110px, 1fr) auto auto; }
+.gb-screens, .gb-pads { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; }
+.gb-pads { container-type: inline-size; }
+.gb-link { border-top: 1px solid var(--line); padding-top: 4px; font: 12px/1.5 var(--mono); }
+.gb-link table { width: 100%; text-align: right; border-collapse: collapse; }
+.gb-link th { font-weight: normal; color: var(--muted); }
+.gb-link th:first-child { text-align: left; }
+.gb-link tbody th, .gb-link td:last-child, .gb-lab [data-link-toggle][aria-pressed=true] { color: #c4f297; }
+.gb-link .gb-line { margin-top: 4px; }
+.gb-link button[data-next-bit] { padding: 3px 7px; }
+.gb-link .basic-readout, .gb-lab [data-match-result] { font-size: 11px; }
+.gb-pads:has([data-player="2"]:not([hidden])) .gb-joypad { padding: 2px; display: grid; grid-template-columns: auto auto; }
+.gb-pads:has([data-player="2"]:not([hidden])) .gb-middle { grid-area: 2 / 1 / 3 / 3; gap: 3px; }
+.gb-pads:has([data-player="2"]:not([hidden])) .gb-middle span { font-size: 11px; }
+@container (width < 400px) {
+  .gb-joypad .gb-dpad { grid-template: repeat(3, 21px) / repeat(3, 21px); }
+  .gb-joypad .gb-actions { gap: 3px; }
+  .gb-joypad .gb-actions button { width: 30px; height: 30px; }
+}
 .gb-lab .lab-display-area { background: #0c1322; border-radius: 4px; }
 .gb-display { position: relative; width: min(100cqw, calc(100cqh * 10 / 9)); aspect-ratio: 10 / 9; }
 .gb-display canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; }

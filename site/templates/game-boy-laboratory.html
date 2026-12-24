@@ -25,55 +25,88 @@
   <div data-workspace-panels hidden>
     <section class="lab-tool lab-tool-screen" data-workspace-panel="screen" data-panel-title="Screen" data-panel-heading="Game Boy" data-panel-detail="DMG · 160 × 144" data-panel-live="true">
       <div class="lab-panel-body">
-        <div class="lab-display-area">
-          <div class="gb-display">
-            <canvas width="160" height="144" data-game-boy-screen tabindex="0" aria-label="Game Boy screen and keyboard" aria-describedby="gb-keys"></canvas>
-            <div class="gb-start" data-start>
-              <div class="gb-shades" aria-hidden="true"></div>
-              <strong>Game Boy</strong>
-              <span data-start-hint>ROM-only, MBC1, MBC2, MBC3 or MBC5 cartridge</span>
-              <button type="button" data-start-action disabled>Choose cartridge…</button>
+        <div class="gb-screens">
+          <div class="lab-display-area">
+            <div class="gb-display">
+              <canvas width="160" height="144" data-game-boy-screen tabindex="0" aria-label="Game Boy screen and keyboard" aria-describedby="gb-keys-1"></canvas>
+              <div class="gb-start" data-start>
+                <div class="gb-shades" aria-hidden="true"></div>
+                <strong>Game Boy</strong>
+                <span data-start-hint>ROM-only, MBC1, MBC2, MBC3 or MBC5 cartridge</span>
+                <button type="button" data-start-action disabled>Choose cartridge…</button>
+              </div>
+            </div>
+          </div>
+          <div class="lab-display-area" data-peer-display hidden>
+            <div class="gb-display">
+              <canvas width="160" height="144" data-peer-screen tabindex="0" aria-label="Player 2 screen and keyboard" aria-describedby="gb-keys-2"></canvas>
             </div>
           </div>
         </div>
-        <div class="gb-joypad" role="group" aria-label="Joypad">
-          <div class="gb-dpad">
-            {% for key, arrow in [('Up','▲'), ('Left','◀'), ('Right','▶'), ('Down','▼')] %}
-              <button type="button" data-gb-key="{{ key }}" aria-label="{{ key }}" disabled>{{ arrow }}</button>
-            {% endfor %}
+        <div class="gb-pads">
+          {% for player in [1, 2] %}
+          <div class="gb-joypad" role="group" data-player="{{ player }}" aria-label="Player {{ player }} joypad"{% if player == 2 %} hidden{% endif %}>
+            <div class="gb-dpad">
+              {% for key, arrow in [('Up','▲'), ('Left','◀'), ('Right','▶'), ('Down','▼')] %}
+                <button type="button" data-gb-key="{{ key }}" aria-label="{{ key }}" disabled>{{ arrow }}</button>
+              {% endfor %}
+            </div>
+            <div class="gb-middle">
+              <div><button type="button" data-gb-key="Select" disabled>Select</button>
+                <button type="button" data-gb-key="Start" disabled>Start</button></div>
+              <span class="basic-readout" id="gb-keys-{{ player }}">{{ 'Arrows · Shift / Enter · Z / X' if player == 1 else 'WASD · Q / E · C / V' }}</span>
+            </div>
+            <div class="gb-actions"><button type="button" data-gb-key="B" disabled>B</button><button type="button" data-gb-key="A" disabled>A</button></div>
           </div>
-          <div class="gb-middle">
-            <div><button type="button" data-gb-key="Select" disabled>Select</button>
-              <button type="button" data-gb-key="Start" disabled>Start</button></div>
-            <span class="basic-readout" id="gb-keys">Arrows · Shift / Enter · Z / X</span>
+          {% endfor %}
+        </div>
+        <div class="gb-link" data-cable hidden>
+          <table aria-label="Linked Game Boys">
+            <thead><tr><th>Player</th><th>T-cycles</th><th>Frame</th>
+              <th><button type="button" class="lab-memory-link" data-address="FF01" title="Player 1 data at $FF01">SB</button></th>
+              <th><button type="button" class="lab-memory-link" data-address="FF02" title="Player 1 control at $FF02">SC</button></th>
+              <th>Clock</th><th>Bits</th></tr></thead>
+            <tbody>{% for player in [1, 2] %}
+              <tr data-port="{{ player }}"><th>P{{ player }}</th><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+            {% endfor %}</tbody>
+          </table>
+          <div class="gb-line">
+            <span class="basic-readout" data-link-bit></span>
+            <button type="button" data-next-bit disabled>Next bit</button>
           </div>
-          <div class="gb-actions"><button type="button" data-gb-key="B" disabled>B</button><button type="button" data-gb-key="A" disabled>A</button></div>
         </div>
       </div>
     </section>
     <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="walkthrough" data-panel-title="Tetris walkthrough">
       <div class="gb-line">
         <button type="button" data-prepare disabled>Prepare first piece</button>
-        <a href="{{ calc_url(game_boy_url) }}#from-left-to-four-moving-blocks" target="_blank" rel="noopener">Read the guide ↗</a>
+        <a data-walkthrough-link href="{{ calc_url(game_boy_url) }}#from-left-to-four-moving-blocks" target="_blank" rel="noopener">Read the guide ↗</a>
       </div>
       <p data-guide-status role="status"></p>
-      <div class="gb-stops">
-        {% for stop in walkthrough.stops %}
-          <button type="button" data-guide-stop="{{ loop.index0 }}" title="{{ stop.note }}" disabled>
-            <span>{{ loop.index }} · {{ stop.label }}</span><code>${{ '%04X'|format(stop.pc) }}</code>
-          </button>
-        {% endfor %}
+      <div data-match hidden>
+        <div class="gb-line"><button type="button" data-move-both disabled>Move both</button>
+          <span class="basic-readout" data-match-result></span></div>
+        <p class="lab-hint">The debugger follows P1. Save one checkpoint for both players. P2 keeps its RAM in the checkpoint only.</p>
       </div>
-      <div class="gb-line gb-results">
-        <table aria-label="First piece X coordinates">
-          {% for label, address in [('Work RAM', 'C011'), ('OAM', 'FE11')] %}
-          <tr><th><button type="button" class="lab-memory-link" data-address="{{ address }}">{{ label }} ${{ address }}</button></th>
-            <td data-x="{{ address }}">—</td></tr>
+      <div data-solo>
+        <div class="gb-stops">
+          {% for stop in walkthrough.stops %}
+            <button type="button" data-guide-stop="{{ loop.index0 }}" title="{{ stop.note }}" disabled>
+              <span>{{ loop.index }} · {{ stop.label }}</span><code>${{ '%04X'|format(stop.pc) }}</code>
+            </button>
           {% endfor %}
-        </table>
-        <button type="button" data-finish disabled>Finish frame {{ walkthrough.move.end }}</button>
+        </div>
+        <div class="gb-line gb-results">
+          <table aria-label="First piece X coordinates">
+            {% for label, address in [('Work RAM', 'C011'), ('OAM', 'FE11')] %}
+            <tr><th><button type="button" class="lab-memory-link" data-address="{{ address }}">{{ label }} ${{ address }}</button></th>
+              <td data-x="{{ address }}">—</td></tr>
+            {% endfor %}
+          </table>
+          <button type="button" data-finish disabled>Finish frame {{ walkthrough.move.end }}</button>
+        </div>
+        <p class="lab-hint">Screen X in pixels, from each sprite’s X byte minus eight.</p>
       </div>
-      <p class="lab-hint">Screen X in pixels, from each sprite’s X byte minus eight.</p>
     </section>
     <section class="lab-tool lab-panel-body lab-scroll lab-machine-controls" data-workspace-panel="execution" data-panel-title="Execution">
       <div class="basic-controls" role="group" aria-label="Game Boy controls">
@@ -82,6 +115,7 @@
         <button type="button" data-machine-step disabled>Step</button>
         <button type="button" data-next-frame disabled>Next frame</button>
         <button type="button" data-machine-power disabled>Power on</button>
+        <button type="button" data-link-toggle aria-pressed="false" disabled>Link two</button>
       </div>
       <p class="basic-readout" data-machine-status></p>
       <div class="gb-clock">{{ run_speed() }}{{ sound_controls() }}{{ clock_measurements() }}</div>

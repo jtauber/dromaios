@@ -9,7 +9,7 @@ import { createExecutionSpeedControls } from "./execution-speed-controls.js";
 import { gameBoyBank, gameBoyBreakpoints, gameBoyLocation } from "./game-boy-banks.js";
 import { gameBoyBatteries, gameBoyFiles, readGameBoySave, unixSeconds, type BatterySource, type GameBoyFile } from "./game-boy-cartridge.js";
 import { createGameBoyDebugger, type GameBoyTarget } from "./game-boy-debugger.js";
-import { createBankHistory, createCartridgeInspector, createGameBoyHardware, createGameBoyJoypad, createGameBoyScreen, createGameBoySound, createSm83Registers } from "./game-boy-inspectors.js";
+import { createBankHistory, createCartridgeInspector, createGameBoyCable, createGameBoyHardware, createGameBoyJoypad, createGameBoyScreen, createGameBoySound, createSm83Registers } from "./game-boy-inspectors.js";
 import { createGameBoySession, gameBoyCheckpoints, readGameBoyStorage, type GameBoyWalkthrough } from "./game-boy-session.js";
 import { createGameBoyWalkthrough } from "./game-boy-walkthrough.js";
 import { mountInspectorWorkspace } from "./inspector-workspace.js";
@@ -81,6 +81,8 @@ function mountGameBoy(root: HTMLElement): void {
   const panels = [...root.querySelectorAll<HTMLElement>("[data-workspace-panel]")];
   const panel = (id: string) => panels.find(item => item.dataset.workspacePanel === id)!;
   const display = createGameBoyScreen(screen);
+  const cable = createGameBoyCable(root);
+  const linkToggle = button("link-toggle"), nextBit = button("next-bit");
   const joypad = createGameBoyJoypad(root, screen, () => session);
   const registers = createSm83Registers(panel("registers"));
   const cartridge = createCartridgeInspector(panel("rom"), browse);
@@ -130,10 +132,18 @@ function mountGameBoy(root: HTMLElement): void {
     const now = performance.now(), screenDue = screenCadence.due(now, running), inspectorsDue = inspectorCadence.due(now, running);
     const update = (id: string) => requested === id || (id === "screen" ? screenDue : inspectorsDue)
       && updates.shouldUpdate(id, running) && panel(id).getClientRects().length > 0;
-    if (update("screen")) display(machine);
+    const draw = update("screen");
+    if (draw) display(machine);
+    cable(session, draw, inspectorsDue || requested === "screen");
     if (!inspectorsDue && !requested && running && !pause.disabled) return;
     run.disabled = step.disabled = frame.disabled = !runnable;
     power.disabled = forget.disabled = unavailable || running;
+    linkToggle.disabled = !runnable || machine.clock.ticks !== 0 || !!battery?.detached;
+    linkToggle.textContent = session.peer ? "Unlink" : "Link two";
+    linkToggle.setAttribute("aria-pressed", String(!!session.peer));
+    linkToggle.title = machine.clock.ticks ? "Power on first to change the cable"
+      : battery?.detached ? "Keep the preview save or power on before changing the cable" : "Use two copies of the same cartridge";
+    nextBit.disabled = !runnable || !session.peer;
     pause.disabled = !running; load.disabled = busy || running;
     const ticks = machine.clock.ticks;
     at("start").hidden = running || ticks !== 0 || !!error;
@@ -181,7 +191,7 @@ function mountGameBoy(root: HTMLElement): void {
     romStatus.textContent = "";
   }
   function boot(next: GameBoyFile | undefined) {
-    replace(createGameBoySession(next?.image ?? null, guide));
+    replace(createGameBoySession(next?.image ?? null, guide, undefined, !!next && !!session.peer));
     rom = next;
   }
   run.onclick = () => { resume(); screen.focus({ preventScroll: true }); };
@@ -189,6 +199,12 @@ function mountGameBoy(root: HTMLElement): void {
   step.onclick = () => { intervals.begin("step"); debug.run(); execution.step(); };
   frame.onclick = () => resume({ kind: "frame", frame: (session.frame + 1) >>> 0 });
   power.onclick = () => { boot(rom); refresh(); };
+  linkToggle.onclick = () => {
+    if (!rom || linkToggle.disabled) return;
+    replace(createGameBoySession(rom.image, guide, undefined, !session.peer));
+    refresh();
+  };
+  nextBit.onclick = () => resume({ kind: "bit" });
   window.addEventListener("blur", () => execution.stop());
   window.addEventListener("pagehide", () => battery?.flush());
   keep.onclick = () => { battery?.useSave(); romStatus.textContent = ""; refresh(); };
@@ -199,7 +215,7 @@ function mountGameBoy(root: HTMLElement): void {
     selecting = true; refresh();
     try {
       const bytes = await readGameBoySave(chosen, rom.image);
-      const next = createGameBoySession(rom.image, guide);
+      const next = createGameBoySession(rom.image, guide, undefined, !!session.peer);
       next.machine.cartridge.loadBattery(bytes, unixSeconds());
       replace(next, "import");
       romStatus.textContent = battery?.detached

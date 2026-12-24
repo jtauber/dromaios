@@ -7,7 +7,7 @@ import { hex } from "./hex.js";
 import { createInstructionDebugger, type InstructionBreakpoint } from "./instruction-debugger.js";
 import { decodeZ80, type Z80Catalogue } from "./z80-disassembly.js";
 
-export type GameBoyTarget = GameBoyStop | { kind: "frame"; frame: number };
+export type GameBoyTarget = GameBoyStop | { kind: "frame"; frame: number } | { kind: "bit" };
 const address = (n: number) => "$" + hex(n, 4);
 function location(pc: number, bank?: string) {
   if (bank) return { address: pc, space: bank };
@@ -53,6 +53,7 @@ export function createGameBoyDebugger(current: () => GameBoySession, catalogue: 
   function step(onSample?: GameBoyAudio) {
     const session = current(), frame = session.frame;
     const before = session.machine.cartridge.banks;
+    const previousShift = session.lastShift;
     const record = session.step(onSample);
     const after = session.machine.cartridge.banks;
     policy.observeBoundary();
@@ -73,7 +74,7 @@ export function createGameBoyDebugger(current: () => GameBoySession, catalogue: 
       switches.unshift({ frame, pc, bank, instruction: describe(instruction), writes, before, after });
       if (switches.length > 64) switches.pop();
     }
-    if (reads.size || writes.size || target && target.kind !== "frame" && target.pc === pc) {
+    if (reads.size || writes.size || target && "pc" in target && target.pc === pc) {
       // The encoding precedes data accesses. Interrupt entry fetches no opcode.
       for (let i = instruction?.bytes.length ?? 0; i < record.accesses.length; i++) {
         const access = record.accesses[i]!;
@@ -92,7 +93,12 @@ export function createGameBoyDebugger(current: () => GameBoySession, catalogue: 
       }
     }
     if (record.outcome === "unsupported") throw new Error(`Unsupported SM83 instruction at ${address(pc)}.`);
-    if (!policy.stop && session.frame !== frame && target) {
+    const shift = session.lastShift;
+    if (!policy.stop && target?.kind === "bit" && shift && shift !== previousShift) {
+      policy.event(location(cpu.pc, gameBoyBank(after, cpu.pc)),
+        `P${shift.driver} clock · P1 sent ${shift.first} · P2 sent ${shift.second} · ${shift.clock.toLocaleString()} T-cycles`);
+    }
+    if (!policy.stop && session.frame !== frame && target && target.kind !== "bit") {
       if (target.kind === "frame" && session.frame === target.frame) {
         policy.event(location(cpu.pc, gameBoyBank(after, cpu.pc)), `VBlank ${session.frame.toLocaleString()}`);
       } else if (target.kind !== "frame" && session.frame > target.frame) {

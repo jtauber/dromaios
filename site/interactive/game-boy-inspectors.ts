@@ -29,33 +29,44 @@ const keys: Readonly<Record<string, GameBoyButton>> = {
   KeyX: "A", KeyZ: "B", ShiftLeft: "Select", ShiftRight: "Select", Enter: "Start",
 };
 
+const peerKeys: Readonly<Record<string, GameBoyButton>> = {
+  KeyA: "Left", KeyD: "Right", KeyS: "Down", KeyW: "Up",
+  KeyV: "A", KeyC: "B", KeyQ: "Select", KeyE: "Start",
+};
+
 export function createGameBoyJoypad(root: HTMLElement, screen: HTMLCanvasElement, current: () => GameBoySession) {
-  const controls = [...root.querySelectorAll<HTMLButtonElement>("[data-gb-key]")];
+  const controls = [...root.querySelectorAll<HTMLButtonElement>("[data-gb-key]")].map(control => ({
+    control, button: control.dataset.gbKey as GameBoyButton,
+    player: control.closest("[data-player='2']") ? 2 as const : 1 as const,
+  }));
   let enabled = false;
   function show() {
-    const held = current().machine.chip.snapshot().keys;
-    for (const control of controls) {
-      const bit = gameBoyButtons.indexOf(control.dataset.gbKey as GameBoyButton);
-      control.setAttribute("aria-pressed", String(Boolean(held & (1 << bit))));
+    const { machine, peer } = current();
+    const held = [machine.chip.snapshot().keys, peer?.chip.snapshot().keys ?? 0];
+    for (const { control, button, player } of controls) {
+      control.setAttribute("aria-pressed", String(Boolean(held[player - 1]! & (1 << gameBoyButtons.indexOf(button)))));
     }
   }
   function release() { current().release(); show(); }
-  screen.addEventListener("blur", release);
-  screen.onkeydown = event => {
-    const button = keys[event.code];
-    if (!button || !enabled || event.metaKey || event.ctrlKey || event.altKey) return;
-    event.preventDefault();
-    if (!event.repeat) { current().hold(event.code, button); show(); }
-  };
-  screen.onkeyup = event => { if (keys[event.code]) { current().lift(event.code); show(); } };
-  for (const control of controls) {
-    const button = control.dataset.gbKey as GameBoyButton;
+  for (const canvas of [screen, root.querySelector<HTMLCanvasElement>("[data-peer-screen]")!]) {
+    canvas.addEventListener("blur", release);
+    canvas.onkeydown = event => {
+      const button = keys[event.code] ?? (current().peer && peerKeys[event.code]);
+      if (!button || !enabled || event.metaKey || event.ctrlKey || event.altKey) return;
+      event.preventDefault();
+      if (!event.repeat) { current().hold(event.code, button, keys[event.code] ? 1 : 2); show(); }
+    };
+    canvas.onkeyup = event => {
+      if (keys[event.code] || peerKeys[event.code]) { current().lift(event.code); show(); }
+    };
+  }
+  for (const { control, button, player } of controls) {
     control.onpointerdown = event => {
       if (!enabled || event.button !== 0) return;
       event.preventDefault();
       screen.focus({ preventScroll: true });
       control.setPointerCapture(event.pointerId);
-      current().hold(event.pointerId, button);
+      current().hold(event.pointerId, button, player);
       show();
     };
     control.onlostpointercapture = control.onpointercancel = control.onpointerup = event => {
@@ -64,15 +75,42 @@ export function createGameBoyJoypad(root: HTMLElement, screen: HTMLCanvasElement
     control.onkeydown = event => {
       if (event.key !== " " && event.key !== "Enter") return;
       event.preventDefault();
-      if (enabled && !event.repeat) { current().hold(event.code, button); show(); }
+      if (enabled && !event.repeat) { current().hold(event.code, button, player); show(); }
     };
     control.onkeyup = event => { current().lift(event.code); show(); };
     control.onblur = release;
   }
   return (active: boolean) => {
     enabled = active;
-    for (const control of controls) control.disabled = !active;
+    for (const { control, player } of controls) control.disabled = !active || (player === 2 && !current().peer);
     show();
+  };
+}
+
+export function createGameBoyCable(root: HTMLElement) {
+  const panel = root.querySelector<HTMLElement>("[data-cable]")!;
+  const rows = [...panel.querySelectorAll<HTMLTableRowElement>("[data-port]")];
+  const wire = panel.querySelector<HTMLElement>("[data-link-bit]")!;
+  const display = root.querySelector<HTMLElement>("[data-peer-display]")!;
+  const controls = root.querySelector<HTMLElement>("[data-player='2']")!;
+  const screen = createGameBoyScreen(display.querySelector("canvas")!);
+  function port(row: HTMLTableRowElement, { chip, clock }: GameBoy) {
+    const control = chip.read(2) as number;
+    const values = [clock.ticks.toLocaleString(), chip.frame().toLocaleString(),
+      "$" + hex(chip.read(1) as number, 2), "$" + hex(control, 2),
+      control & 1 ? "Internal" : "External", control & 0x80 ? chip.serialBits() + "/8" : "Idle"];
+    values.forEach((value, i) => { row.cells[i + 1]!.textContent = value; });
+  }
+  return ({ machine, peer, lastShift }: GameBoySession, draw: boolean, inspect: boolean) => {
+    panel.hidden = display.hidden = controls.hidden = !peer;
+    if (!peer) return;
+    if (draw) screen(peer);
+    if (!inspect) return;
+    port(rows[0]!, machine);
+    port(rows[1]!, peer);
+    wire.textContent = lastShift
+      ? `P${lastShift.driver} clock · P1 sent ${lastShift.first} · P2 sent ${lastShift.second}`
+      : "Cable connected · ready to trace";
   };
 }
 

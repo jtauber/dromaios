@@ -12,6 +12,7 @@ const cartridges = [
   "jp_cc_timing", "jp_timing", "pop_timing", "push_timing", "ret_cc_timing", "ret_timing", "reti_timing", "rst_timing",
   "di_timing-GS", "ei_sequence", "ei_timing", "rapid_di_ei", "if_ie_registers", "interrupts/ie_push",
   "intr_timing", "reti_intr_timing", "halt_ime0_ei", "halt_ime0_nointr_timing", "halt_ime1_timing", "halt_ime1_timing2-GS",
+  "serial/boot_sclk_align-dmgABCmgb",
   "div_timing", "timer/div_write", "timer/rapid_toggle", "timer/tima_reload", "timer/tima_write_reloading",
   "timer/tma_write_reloading", ...["00", "01", "10", "11"].flatMap(bits => [
     `timer/tim${bits}`, `timer/tim${bits}_div_trigger`,

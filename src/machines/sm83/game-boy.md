@@ -248,7 +248,9 @@ A dispatch takes 20 clocks. With SP at zero the first stack write goes
 to IE itself. The high byte of the return address can select a different
 request or cancel dispatch to the vector. A write of the low byte to IE
 with SP at one comes too late. Keep the selected bit for acknowledgement,
-even if the second write has since changed the enabled set.
+even if the second write has since changed the enabled set. Clear it
+after 16 clocks. A request on the same line during the last four
+clocks remains pending.
 
 ```device
 device "dmg"
@@ -256,6 +258,12 @@ device "dmg"
 state {
   register IE: 8
   register IF: 8
+  register SB: 8
+  register SC: 8
+  register SHIFTED: 8
+  latch HALF_BIT
+  latch DIV_RESET
+  latch SERIAL_FALL
   register ROWS: 8
   register KEYS: 8
 
@@ -384,6 +392,125 @@ The [interrupt][stat] is sensitive to the wires the CPU can see.
 Selecting a row with a key already held can request service. Pressing
 another switch on a column already low leaves that column unchanged.
 
+## One clock wire and two data wires
+
+A [Game Link Cable](https://gbdev.io/pandocs/Serial_Data_Transfer_(Link_Cable).html)
+crosses the data wires. Each console's output reaches the other's
+input. Both see a single clock. One console supplies it. With two
+external clocks selected neither end can make progress.
+
+| Address | Register | Role |
+| --- | --- | --- |
+| `$FF01` | SB | At first the outgoing byte, then a mixture, finally the incoming byte |
+| `$FF02` | SC | Bit 7 arms the port. Bit 0 selects internal (1) or external (0) clock. Bits 6–1 read high. |
+
+Load `$A5` on one side and `$3C` on the other. Write `$80` to SC on
+the waiting side and `$81` on the clock source. The most significant
+bits are 1 and 0. Sample **both** before changing either register.
+After one shift the ports hold `$4A` and `$79`. After four shifts
+they hold `$53` and `$CA`. At eight they have exchanged bytes.
+
+```device
+source serialData "Read the shift register, even partway through a byte" : 8 {
+  data = register SB
+  return data
+}
+source setSerialData "Load the eight data stages" (value: 8): flag {
+  SB <- value
+  return 1
+}
+source serialControl "Only enable and clock selection are wired on DMG" : 8 {
+  control = register SC
+  return or(control, u8($7E))
+}
+source setSerialControl "Arm a fresh byte or cancel the current transfer" (value: 8): flag {
+  SC <- and(value, u8($81))
+  SHIFTED <- u8(0)
+  HALF_BIT <- 0
+  return 1
+}
+source serialBits "Count the bits received so far" : 8 {
+  count = register SHIFTED
+  return count
+}
+source serialOut "Drive the high data bit when armed, otherwise idle high" : flag {
+  control = register SC
+  data = register SB
+  return or(not(bit(control, 7)), bit(data, 7))
+}
+```
+
+At 8,192 bits per second each bit takes 512 T-cycles. A free-running
+divider provides a transition every 256 clocks. Starting a byte
+selects the next two transitions for its first bit. It does not restart
+the divider. The [Mooneye alignment test](https://github.com/Gekkio/mooneye-test-suite/blob/31510e1/acceptance/serial/boot_sclk_align-dmgABCmgb.s)
+places the first transition 52 clocks after cartridge entry. We keep
+the measured serial phase separately from the initial timer phase.
+Writing DIV brings the two into alignment. Clearing the divider while
+bit 7 is high produces a falling edge of its own.
+
+The clock source shifts on every second transition. An external
+receiver shifts only on a pulse from its partner. With the cable
+unplugged the clock source receives ones and the receiver waits.
+On the eighth shift each participating console clears its own start
+bit and raises IF bit 3, even if its CPU is asleep.
+
+```device
+source serialPhase "Count T-cycles since the previous divider transition" : 8 {
+  divider = register DIVIDER
+  cleared = latch DIV_RESET
+  low = lowByte(divider)
+  return select(cleared, low, subtract(low, u8(52)))
+}
+source serialTransition "Divider bit 7 fell naturally or through a DIV write" : flag {
+  phase = source serialPhase()
+  forced = latch SERIAL_FALL
+  return or(forced, zero(phase))
+}
+source serialClock "Supply a shift pulse at the next transition" : flag {
+  control = register SC
+  half = latch HALF_BIT
+  return and(equal(control, u8($81)), half)
+}
+action shiftSerial "Latch a data bit and count toward the interrupt" (incoming: flag) {
+  data = register SB
+  count = register SHIFTED
+  control = register SC
+  SB <- shiftLeft(data, incoming)
+  SHIFTED <- and(add(count, u8(1)), u8(7))
+  when equal(count, u8(7)) {
+    SC <- and(control, u8(1))
+    perform request(u8(8))
+  }
+}
+action serialPulse "Toggle the local clock at a falling divider edge" (incoming: flag) {
+  SERIAL_FALL <- 0
+  control = register SC
+  half = latch HALF_BIT
+  when equal(control, u8($81)) {
+    HALF_BIT <- not(half)
+    when half {
+      perform shiftSerial(incoming)
+    }
+  }
+}
+action serialReceive "Sample the wire on the partner's clock" (incoming: flag) {
+  control = register SC
+  when equal(control, u8($80)) {
+    perform shiftSerial(incoming)
+  }
+}
+source validSerial "Only an armed internal port can be halfway through a bit" : flag {
+  control = register SC
+  count = register SHIFTED
+  half = latch HALF_BIT
+  wired: flag = zero(and(control, u8($7E)))
+  progress: flag = or(bit(control, 7), zero(count))
+  phase: flag = or(not(half), equal(control, u8($81)))
+  return and(and(wired, phase), and(progress, lessThan(count, u8(8), unsigned)))
+}
+```
+
 ## From the divider to a timer interrupt
 
 One SM83 machine cycle spans four T-cycles. The high byte of a
@@ -442,6 +569,9 @@ source divider "Read the upper byte of the divider" : 8 {
 }
 source clearDivider "Any DIV write resets the entire divider" (value: 8): flag {
   previous = source timerSignal()
+  phase = source serialPhase()
+  SERIAL_FALL <- bit(phase, 7)
+  DIV_RESET <- 1
   DIVIDER <- u16(0)
   perform countEdge(previous)
   return 1
@@ -1000,6 +1130,12 @@ and window registers retain their values for the display hardware.
 action initialize "Enter the cartridge with the LCD on and DMA idle" {
   IE <- u8(0)
   IF <- u8(1)
+  SB <- u8(0)
+  SC <- u8(0)
+  SHIFTED <- u8(0)
+  HALF_BIT <- 0
+  DIV_RESET <- 0
+  SERIAL_FALL <- 0
   ROWS <- u8($30)
   KEYS <- u8(0)
   FRAME <- u32(0)
@@ -1079,7 +1215,8 @@ source validState "Check counter ranges and writable bits on restore" : flag {
   picture = source validPicture()
   rows = register ROWS
   pins: flag = zero(and(rows, u8($CF)))
-  return and(and(picture, pins), and(and(registers, validTimer), and(aligned, counters)))
+  serial = source validSerial()
+  return and(and(and(picture, pins), serial), and(and(registers, validTimer), and(aligned, counters)))
 }
 source readSCY "Read SCY" : 8 {
   value = register SCY
@@ -1180,6 +1317,17 @@ interface Dmg {
   view objectWriteBlocked
   read 0 joypad
   write 0 selectRows
+  read 1 serialData
+  write 1 setSerialData
+  read 2 serialControl
+  write 2 setSerialControl
+  view serialPhase
+  view serialTransition
+  input serialReceive
+  view serialBits
+  view serialOut
+  view serialClock
+  input serialPulse
   read 4 divider
   write 4 clearDivider
   read 5 timer
@@ -1493,6 +1641,69 @@ The idle run keeps the same picture throughout. The
 explains why a change to the timing of the LCD can change which piece
 the cartridge chooses.
 
+## Two players on one cable
+
+Load the same *Tetris* revision as above. At cartridge entry choose
+**Link two** in Execution. If you have already run the cartridge,
+choose **Power on** first. The laboratory uses two independent consoles,
+each with its own copy of the cartridge state. The first is the one
+you inspect, hear and step. The second keeps its own RAM in the paired
+checkpoint. Only the first uses the browser's battery save.
+
+Try **Prepare match** in the walkthrough. Both games offer `$55`
+and wait for a clock at the title screen. Pressing Right and then
+Start on just the first Game Boy makes it supply the clock. At
+38,782,516 T-cycles it has sent `$29` and received `$55`. The other
+Game Boy now holds `$29`. The game itself negotiates the match.
+
+The following table drives the demonstration. Each row describes
+the buttons held from that VBlank until the next row. Both inputs
+use the first LCD as their time reference. A dash releases all buttons.
+
+| P1 VBlank | Player 1 | Player 2 | Pause |
+| --- | --- | --- | --- |
+| 520 | Right | — | — |
+| 523 | — | — | — |
+| 540 | Start | — | — |
+| 543 | — | — | — |
+| 570 | Start | — | — |
+| 573 | — | — | — |
+| 600 | Start | — | — |
+| 603 | — | — | — |
+| 640 | — | — | Half a byte |
+| 740 | Left | Right | — |
+| 743 | — | — | — |
+| 750 | — | — | Both pieces moved |
+
+**Save a checkpoint at Half a byte.** At 46,293,412 T-cycles both
+shift registers have seen four bits. SB reads `$80` and `$01`.
+Try **Next bit** four times to follow the rest of the transfer.
+Restore the checkpoint and choose **Move both**. Watch the four
+blocks on the left screen move eight dots left and those on the right
+move eight dots right. Reload, restore and repeat. Both screens
+should match their own first run.
+
+For manual play, focus either screen and use the arrow keys, Z / X,
+Shift and Enter for player one. Player two uses W A S D, C / V, Q
+and E for directions, B / A, Select and Start respectively. Both
+sets of on-screen buttons work too. Pause releases live input.
+
+### How the clocks meet
+
+An LCD can stop while a game prepares a picture. Matching VBlank
+counts would let one machine run ahead. The [link](link.ts) instead
+runs both SM83s against the same 4,194,304 Hz time base. At each
+scheduled shift the first CPU waits **inside its instruction** for
+the second to reach the same four-clock cycle. The cable samples
+both outputs and delivers one bit to each receiver before either
+CPU continues. Between shifts the CPUs can finish different instructions. Their displayed instruction clocks can differ
+by up to 20 T-cycles. That difference does not accumulate.
+
+The checkpoint contains both clocks, half-bit latches, bit counts,
+data registers, interrupt requests and scheduled presses. The cable
+has no hidden byte queue. At the second stop both clocks read
+54,018,052 even though the second LCD is one frame behind.
+
 ## What this machine models
 
 Verify the local image with `const cartridge = await GameBoyImage.verify(bytes, sha256)`
@@ -1528,7 +1739,11 @@ after LCD startup, OAM corruption or conflicts between DMA and sprite
 search. The window uses the ordinary WX offset, without special edge
 glitches. Joypad lines settle immediately. Interrupts are sampled at
 instruction boundaries, with the stack write exception described above.
-There is no link cable. Unmapped reads give `$FF`. Writes to unmapped
+The link assumes one clock source and ideal, delay-free wires. If a
+DIV write forces an early shift during a simultaneous access on the
+other CPU, that side's pins can be sampled up to one instruction away.
+
+Unmapped reads give `$FF`. Writes to unmapped
 addresses and to ROM-only cartridges have no effect. The socket supports
 the monochrome console with types `$00–$03`, `$05–$06`, `$0F–$13` and
 `$19–$1E`. A `.gbc` file works when its cartridge also supports the

@@ -396,3 +396,70 @@ test("MBC5 breakpoints distinguish 00, 100 and 1FF at the same PC and history re
   assert.equal(session.machine.memory.read(0xa000), 0x76);
   assert.equal(session.machine.cartridge.batteryBytes()[0x1e000], 0x76);
 });
+
+test("Next bit resumes a paired checkpoint at the same pin sample, with both joypads released", async () => {
+  const image = await program(0x76), route = guide("");
+  let session = createGameBoySession(image, route, undefined, true);
+  const debug = createGameBoyDebugger(() => session, catalogue);
+  const { machine, peer } = session;
+  assert.ok(peer);
+  machine.memory.write(0xff01, 0xa5);
+  peer.memory.write(0xff01, 0x3c);
+  peer.memory.write(0xff02, 0x80);
+  machine.memory.write(0xff02, 0x81);
+  while (machine.clock.ticks < 1900) session.step();
+  assert.equal(machine.chip.snapshot().half_bit, false);
+  assert.equal(machine.memory.read(0xff01), 0x53);
+  assert.equal(peer.memory.read(0xff01), 0xca);
+  while (machine.clock.ticks < 2100) session.step();
+  assert.equal(machine.chip.snapshot().half_bit, true);
+  session.hold("p1", "Left");
+  session.hold("p2", "Right", 2);
+  assert.equal(machine.chip.snapshot().keys, 2);
+  assert.equal(peer.chip.snapshot().keys, 1);
+  const storage = memoryStorage(), saves = () => gameBoyCheckpoints(() => storage);
+  await saves().save("Four bits", session.snapshot());
+  session.release();
+  function nextBit() {
+    debug.run({ kind: "bit" });
+    for (let i = 0; i < 128 && !debug.beforeStep(); i++) debug.step();
+    assert.equal(debug.stop?.kind, "event");
+    assert.deepEqual(session.lastShift, { clock: 2356, driver: 1, first: 0, second: 1 });
+    assert.equal(session.machine.memory.read(0xff01), 0xa7);
+    assert.equal(session.peer!.memory.read(0xff01), 0x94);
+    return session.snapshot();
+  }
+  const after = nextBit();
+  const saved = await saves().restore("Four bits");
+  session = createGameBoySession(image, route, saved);
+  debug.reset();
+  assert.equal(session.machine.chip.snapshot().keys, 0);
+  assert.equal(session.peer!.chip.snapshot().keys, 0);
+  assert.deepEqual(nextBit(), after);
+
+  const corrupt = structuredClone(saved);
+  Object.assign(corrupt.peer!.clock, { ticks: corrupt.peer!.clock.ticks + 64 });
+  assert.throws(() => createGameBoySession(image, route, corrupt), /link clocks disagree/);
+  const mismatched = structuredClone(saved);
+  // Four clocks apart, but on opposite sides of the transition at 2100.
+  Object.assign(mismatched.peer!.clock, { ticks: 2096 });
+  Object.assign(mismatched.peer!.sound, { samples: 12 });
+  assert.throws(() => createGameBoySession(image, route, mismatched), /link clocks disagree/);
+  const invalid = structuredClone(saved);
+  Object.assign(invalid.peer!.chip, { shifted: 8 });
+  assert.throws(() => createGameBoySession(image, route, invalid), /Invalid dmg/);
+});
+
+test("version 3 Game Boy checkpoints gain an idle port and keep the original single console", async () => {
+  const image = await program(0x76), route = guide("");
+  const storage = memoryStorage();
+  const { machine } = createGameBoySession(image, route).snapshot();
+  for (const field of ["sb", "sc", "shifted", "half_bit", "div_reset", "serial_fall"]) Reflect.deleteProperty(machine.chip, field);
+  storage.setItem("dromaios:game-boy:checkpoint:1", JSON.stringify({ version: 3, machine, sequence: null }));
+  const saved = await gameBoyCheckpoints(() => storage).restore("Previous checkpoint");
+  const restored = createGameBoySession(image, route, saved);
+  assert.equal(restored.peer, undefined);
+  assert.equal(restored.machine.memory.read(0xff02), 0x7e);
+  Reflect.deleteProperty(saved.machine.chip, "sb");
+  assert.throws(() => createGameBoySession(image, route, saved));
+});
