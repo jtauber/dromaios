@@ -543,6 +543,8 @@ class PublishingTests(unittest.TestCase):
                          ("Read `$5C08`", "Read"), ("| Scan P |", "| Decode PRINT |"), ("| A | `$34`", "| A | —")]:
             with self.assertRaises(ValueError):
                 spectrum_lab_stops(source.replace(old, new), "PRINT")
+        poke, = spectrum_lab_stops(source, "POKE")
+        self.assertEqual((poke["pc"], poke["kind"], poke["address"], poke["value"]), (0x1E83, "write", 22956, 104))
         sound = spectrum_lab_stops(source, "BEEP")
         self.assertEqual([(stop["pc"], stop["value"]) for stop in sound if stop["kind"] == "de"],
                          [(0x03B5, 0x0105), (0x03E3, 0x0082), (0x1B76, 0)])

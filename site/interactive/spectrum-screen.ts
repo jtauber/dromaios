@@ -1,5 +1,4 @@
 import { inspectSpectrumPixel, renderSpectrumScreen } from "../../src/machines/z80/spectrum/display.js";
-import type { Spectrum } from "../../src/machines/z80/spectrum/runtime.js";
 import type { SpectrumKey } from "../../src/machines/z80/spectrum/keyboard.js";
 import { keywords, spectrumRows, spectrumScreenKey, symbols, type SpectrumChord } from "./spectrum-input.js";
 import type { createSpectrumSession } from "./spectrum-session.js";
@@ -30,8 +29,8 @@ export function createSpectrumDisplay(canvas: HTMLCanvasElement, lens: HTMLDetai
     });
   }
   lens.ontoggle = showLens;
-  return ({ machine, border }: ReturnType<typeof createSpectrumSession>) => {
-    const pixels = border.frame(renderSpectrumScreen(machine));
+  return (session: ReturnType<typeof createSpectrumSession>) => {
+    const pixels = session.border.frame(renderSpectrumScreen(session));
     for (let i = 0; i < pixels.length; i++) {
       const [red, green, blue] = colours[pixels[i]!]!;
       image.data[i * 4] = red;
@@ -51,13 +50,15 @@ export function createSpectrumPixelView(root: HTMLElement, screen: HTMLCanvasEle
   const button = (key: string) => at<HTMLButtonElement>(key);
   const toggle = button("screen-inspect"), until = button("pixel-until"), marker = at("pixel-marker");
   const left = (screen.width - 256) / 2, top = (screen.height - 192) / 2;
-  let enabled = false, paused: Spectrum | undefined, runnable = false;
+  let enabled = false, paused: ReturnType<typeof createSpectrumSession> | undefined, runnable = false;
   let x = 4, y = 1;
-  function field(key: string, address: number, detail: string) {
+  function field(key: string, address: number, value: number, detail: string) {
     const link = button("pixel-" + key), watch = button("watch-" + key);
     link.textContent = `$${hex(address, 4)}`;
     link.title = "Show in Memory"; link.onclick = () => browse(address);
-    at(key + "-value").textContent = detail;
+    const ram = paused!.machine.ram.read(address - 0x4000);
+    at(key + "-value").textContent = `= $${hex(value, 2)} · ${detail}`
+      + (ram === value ? "" : ` · RAM now $${hex(ram, 2)}`);
     watch.setAttribute("aria-pressed", String(!!writes.at(address)?.enabled));
     watch.onclick = () => writes.toggle(address);
   }
@@ -70,9 +71,9 @@ export function createSpectrumPixelView(root: HTMLElement, screen: HTMLCanvasEle
     marker.style.left = `${100 * (left + x + .5) / screen.width}%`;
     marker.style.top = `${100 * (top + y + .5) / screen.height}%`;
     const dot = inspectSpectrumPixel(paused, x, y);
-    at("pixel-readout").textContent = `(${x},${y}) · ${spectrumColour(dot.colour)}`;
-    field("bitmap", dot.bitmap, `= $${hex(dot.byte, 2)} · bit ${dot.bit} = ${dot.byte >> dot.bit & 1}`);
-    field("attribute", dot.attribute, `= $${hex(dot.colours, 2)} · ink ${spectrumColour(dot.colours & 7)} · paper ${spectrumColour(dot.colours >> 3 & 7)}`
+    at("pixel-readout").textContent = `(${x},${y}) · ${spectrumColour(dot.colour)} · frame ${dot.frame} · T ${dot.phase}`;
+    field("bitmap", dot.bitmap, dot.byte, `bit ${dot.bit} = ${dot.byte >> dot.bit & 1}`);
+    field("attribute", dot.attribute, dot.colours, `ink ${spectrumColour(dot.colours & 7)} · paper ${spectrumColour(dot.colours >> 3 & 7)}`
       + (dot.colours & 64 ? " · BRIGHT" : "") + (dot.colours & 128 ? " · FLASH" : ""));
   }
   toggle.onclick = () => { enabled = !enabled; draw(); screen.focus({ preventScroll: true }); };
@@ -95,7 +96,7 @@ export function createSpectrumPixelView(root: HTMLElement, screen: HTMLCanvasEle
     }
     event.preventDefault(); draw();
   }, true);
-  return (machine: Spectrum | undefined, ready: boolean) => { paused = machine; runnable = ready; draw(); };
+  return (session: typeof paused, ready: boolean) => { paused = session; runnable = ready; draw(); };
 }
 
 /** Timed taps can be queued while paused. Live holds belong to the running display. */

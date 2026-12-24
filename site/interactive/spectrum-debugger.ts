@@ -2,6 +2,7 @@ import type { CpuZ80Snapshot } from "../../src/components/cpus/generated/z80-cpu
 import type { SpectrumWait } from "../../src/machines/z80/spectrum/contention.js";
 import { inspectSpectrumPixel } from "../../src/machines/z80/spectrum/display.js";
 import type { SpectrumBusSample } from "../../src/machines/z80/spectrum/floating-bus.js";
+import type { SpectrumPicture } from "../../src/machines/z80/spectrum/picture.js";
 import type { Spectrum, stepSpectrum } from "../../src/machines/z80/spectrum/runtime.js";
 import { hex } from "./hex.js";
 import { createInstructionDebugger, type InstructionBreakpoint } from "./instruction-debugger.js";
@@ -35,19 +36,20 @@ function describeChange(before: Pixel, after: Pixel) {
 
 /** Execution stops precede a fetch. Port, data, interrupt and display observations follow the boundary. */
 // A standard two-block LOAD spends nearly four million instructions measuring pulses.
-export function createSpectrumDebugger(current: () => Spectrum, catalogue: Z80Catalogue, budget = 5_000_000) {
+export function createSpectrumDebugger(current: () => { machine: Spectrum; picture: SpectrumPicture },
+  catalogue: Z80Catalogue, budget = 5_000_000) {
   const policy = createInstructionDebugger(budget);
-  const stores = createRamWriteCapture(() => current().ram);
+  const stores = createRamWriteCapture(() => current().machine.ram);
   let cpu: CpuZ80Snapshot | undefined, target: SpectrumTarget | undefined, pixel: Pixel | undefined;
   let input: Transfer | undefined, output: Transfer | undefined, interrupt: Interrupt | undefined;
   let floating: { pc: number; port: number; sample: SpectrumBusSample } | undefined;
   let contention: { pc: number; clocks: number; waits: readonly SpectrumWait[] } | undefined;
   let reads = new Set<number>(), writes = new Set<number>();
-  const state = () => cpu ??= current().cpu.snapshot();
+  const state = () => cpu ??= current().machine.cpu.snapshot();
 
   function nextLocation() {
     const { pc, halted, iff1, interruptDeferred } = state();
-    const { ula, clock } = current();
+    const { ula, clock } = current().machine;
     // A halted CPU refreshes without fetching. An accepted interrupt also preempts the PC.
     if (iff1 && !interruptDeferred && ula.interruptActive(clock.ticks % ula.frameClocks())) return { address: pc, space: "INT" };
     return halted ? { address: pc, space: "HALT" } : location(pc);
@@ -65,7 +67,7 @@ export function createSpectrumDebugger(current: () => Spectrum, catalogue: Z80Ca
     else if (request.kind === "ram" || request.kind === "a" || request.kind === "de") {
       const { kind, value } = request;
       policy.runTo(nextLocation(), request.pc, "ROM", {
-        when: kind === "ram" ? () => current().ram.read(request.address - 0x4000) === value : () => state()[kind] === value,
+        when: kind === "ram" ? () => current().machine.ram.read(request.address - 0x4000) === value : () => state()[kind] === value,
       });
     } else policy.stepUntil(nextLocation(), () => undefined); // Bound searches for events that may never occur.
   }
@@ -81,7 +83,7 @@ export function createSpectrumDebugger(current: () => Spectrum, catalogue: Z80Ca
       return `${address(pc)} ${decodeZ80(catalogue, pc, at => bytes[(at - pc) & 0xffff]).assembly}`;
     };
     if ("source" in record) {
-      interrupt = { pc, destination: cpu.pc, ticks: current().clock.ticks - record.clocks, clocks: record.clocks };
+      interrupt = { pc, destination: cpu.pc, ticks: current().machine.clock.ticks - record.clocks, clocks: record.clocks };
       if (target?.kind === "irq") policy.event(location(cpu.pc), `${caller()} · ${record.clocks} T-states`);
     }
     if ("waits" in record) {
@@ -135,7 +137,7 @@ export function createSpectrumDebugger(current: () => Spectrum, catalogue: Z80Ca
     if (pixel && !policy.stop) {
       const before = pixel;
       pixel = inspectSpectrumPixel(current(), before.x, before.y);
-      if (before.colour !== pixel.colour) policy.event(location(cpu.pc), `${caller()} · ${describeChange(before, pixel)}`);
+      if (before.colour !== pixel.colour) policy.event(location(cpu.pc), `ULA fetch T ${pixel.phase} · ${describeChange(before, pixel)}`);
     }
     return record;
   }

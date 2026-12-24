@@ -597,11 +597,58 @@ interface SpectrumUla {
 }
 ```
 
+## Two colours in one cell
+
+How can an empty character cell be white at the top and bright cyan
+at the bottom? It has just one attribute byte, but the ULA reads it
+**eight times**, once for each scan line. A single store between the
+fourth and fifth reads can split the cell in half.
+
+The laboratory uses the [floating bus schedule](#reading-the-floating-bus)
+for the picture too. The bitmap fetch holds the shape of eight dots.
+When the attribute fetch completes, the model paints those dots together,
+using the FLASH phase of that sweep. A CPU store finishing at T is
+available to a fetch starting at T. Each store has its own completion
+time, including any waits, even when one instruction writes two bytes.
+This models the fetches at T-state resolution and the display in groups
+of eight dots. It omits the individual shifts to the television.
+
+1. Choose **Nominal** timing, then **Fresh power-on**. In **Walkthrough**
+   run to **Copyright screen**. Queue **POKE 22956,104** and choose
+   **Run to stop**. These keystrokes need to start at this exact stop.
+2. The ROM has written `$68` to `$59AC`, the attribute for x = 96–103,
+   y = 104–111. The whole cell is still white. Choose **Inspect pixel**
+   and select (96,108). The picture still uses `$38`. Follow the address
+   to Memory to see what the ULA will read next.
+3. Choose **Run until this pixel changes**. One bright cyan stripe
+   appears. Save a checkpoint called **First cyan row**.
+4. Select (96,111) and run until that dot changes. Use the arrow keys
+   on the paused screen to compare (96,107) and (96,108). Both link to
+   the same RAM byte. Restore **First cyan row** and repeat the stop.
+   Continue to the next sweep to see the whole cell turn bright cyan.
+
+| POKE stop | ROM PC | Test | Value | What to look for |
+| --- | --- | --- | --- | --- |
+| Change the paper | `$1E83` | Write `$59AC` | `$68` | Inspect (96,108) and run until it changes. Save here, then try (96,111) to see the split cell. |
+
+| Frame 147 T-state | Event | Attribute |
+| ---: | --- | --- |
+| 38,355 | ULA reads row 107 | `$38` white paper |
+| 38,372 | Z80 finishes `LD (BC),A` | `$68` in RAM |
+| 38,579 | ULA reads row 108 | `$68` bright cyan paper |
+| 39,251 | ULA reads row 111 | `$68` bright cyan paper |
+
+A checkpoint keeps the last pair of bytes for every group, including
+those still visible from the preceding sweep. Between the two fetches
+it also keeps the pending bitmap byte. Older checkpoints start with
+the picture reconstructed from RAM.
+
 ## The first screen
 
 Watch the ROM write `$02` to `$FFFF` at `$11DC` as it tests the top of
 memory. By the first visit to `$15D4` it has set RAMTOP to `$FF57` and
-drawn the copyright line. Look at `$50E0`, then `$51E0`, through `$57E0`.
+written the copyright line to RAM. At this stop the beam can still be
+catching up. Look at `$50E0`, then `$51E0`, through `$57E0`.
 These eight bytes are the shape of the copyright sign from `$3FF8–$3FFF`
 in ROM. Its attribute at `$5AE0` is `$38`, black ink on white paper.
 
@@ -619,11 +666,9 @@ Bit 3 of the byte at `$4100` is set and the attribute at `$5800` is
 `$38`, giving black ink on white paper.
 
 The model offers nominal Z80 timing, RAM contention alone, or RAM and
-I/O contention together. The border follows the beam. The active
-picture still reads the current RAM at refresh time. Mid-frame changes
-to bitmap and attribute RAM are visible on the floating bus but do
-not yet split the rendered picture. Keyboard ghosting remains outside
-the model.
+I/O contention together. All three use the same beam timing for the
+border and the [active picture](#two-colours-in-one-cell). Keyboard
+ghosting remains outside the model.
 
 ## Using the laboratory
 
@@ -743,9 +788,9 @@ execution. **IN**, **Read** and **Write** show the completed transfer.
 | Store the product | `$2D97` | Write `$5CE0` | `$2A` | The result replaces the first operand. Here $2A means 42. |
 | Print the first digit | `$09F4` | A | `$34` | The print routine receives the character code for 4 in A. |
 | Read the glyph | `$0BBA` | Read `$3DA1` | `$08` | XOR combines the second row of the ROM glyph with the blank bitmap byte. |
-| Draw the dot | `$0BBC` | Write `$4100` | `$08` | Bit 3 becomes 1. Inspect (4,1) to see black ink replace white paper. |
+| Draw the dot | `$0BBC` | Write `$4100` | `$08` | Bit 3 becomes 1 in RAM. The beam has already passed (4,1) on this sweep. |
 | Set the colours | `$0C08` | Write `$5800` | `$38` | The ROM writes the same black ink and white paper back to the cell. |
-| Back to the editor | `$15D4` | RAM `$4101` | `$3C` | The second digit and the report are complete. Look for 42 and 0 OK, 0:1. |
+| Back to the editor | `$15D4` | RAM `$4101` | `$3C` | Look for 42. Continue to let the beam finish the report at the bottom. |
 
 Try saving a second checkpoint at **Scan Symbol Shift + B**. In Memory
 watch writes to `$5CE0` and run. Why does the debugger stop before the
@@ -765,9 +810,13 @@ lines were low on the last ULA read.
 
 For a shorter replay, restore the copyright screen, queue the keys and
 choose **Inspect pixel** while paused. Select (4,1) or use the arrows to move
-one dot at a time. **Run until this pixel changes** catches the bitmap
-store. Arm **Watch writes** for the attribute and continue. All 64 dots
-in the cell share that byte. The store leaves their colours unchanged.
+one dot at a time. Arm **Watch writes** for the bitmap and the attribute.
+Run to the bitmap store at `$0BBC`. Dot (4,1) is still white. Run again
+to see `$0C08` write the same colours back. Disable both watches and
+choose **Run until this pixel changes**. On the next sweep the ULA
+fetches `$08` from `$4100` at T-state 14,562 and `$38` from `$5800` at
+14,563. Now the dot is black. The debugger pauses at the first CPU
+boundary after the colour change.
 
 ## Hearing the speaker
 

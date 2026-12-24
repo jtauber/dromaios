@@ -333,6 +333,35 @@ red on row 23 of the 320 × 240 crop. One clock earlier selects dots
 24–31 and one clock later selects dots 40–47. Also check the right
 border with a delayed fetch and the output before an `OTIR` repeat.
 
+#### Active picture
+
+The [picture tests](../../tests/machines/z80/spectrum-picture.test.ts)
+place a store on either side of the attribute fetch at 14,339. A write
+completing at 14,339 affects the first line. At 14,340 it first affects
+the second. Check separate writes in a word store, block input and copy,
+interrupt stack writes, contention and FLASH. Between a bitmap and its
+attribute, a checkpoint can hold three distinct values for one address
+in the displayed picture, the pending fetch and RAM.
+
+Run [POKE 22956,104](../../src/machines/z80/spectrum-48k.md#two-colours-in-one-cell)
+from the first nominal copyright stop. For the independent reference,
+run SkoolKit with the same taps, allowing four frames between the two
+2s. Sample RAM using the floating bus table above for frames 146 and
+147. Replace eight dots after each attribute fetch and retain the other
+groups from the preceding sweep. The [laboratory tests](../../tests/site/spectrum-debugger.test.ts)
+compare all 49,152 palette indices at three CPU boundaries.
+
+| Stop | Total T-states | Bright cyan rows at x = 96–103 |
+| --- | ---: | --- |
+| `$1E83` stores `$68` at `$59AC` | 10,311,908 | None |
+| Pixel (96,108) changes | 10,312,123 | 108 |
+| Pixel (96,111) changes | 10,312,788 | 108–111 |
+
+Save after the first cyan row, reload the page and restore. The same
+pixel stop must reproduce the four white and four cyan rows. In
+Chromium, the full picture matched the reference before and after
+restore. The next sweep replaces the white rows too.
+
 ### 3. Use the laboratory
 
 For the [RAM wait experiment](../../src/machines/z80/spectrum-48k.md#catching-the-first-ram-wait),
@@ -354,7 +383,7 @@ the IRQ 20 schedule above. Choose **Queue PRINT 6*7** and use
 | `$1F56 IN A,($FE)` | `$7FFE` | 1 | 30,556 | 1 | 7,858,017 |
 
 Chromium reproduced both stops after a reload and restore. All 49,152
-dots matched on both visits to the result screen. The same queued taps
+dots match once the beam finishes the report line. The same queued taps
 in SkoolKit matched all 47,402 waits and the final RAM at 7,935,133
 T-states. Use **Nominal** for the following examples unless specified.
 
@@ -381,12 +410,16 @@ starts at the first visit to `$15D4`. In Chromium, save here and use
 the pulse at `$15F8`. Entry took 13 T-states and left PC at `$0038`.
 Restore and queue the five taps. Check that the selected row at `$0296`
 contains P and the input is `$BE`. Follow all 16 stops through the edit
-line and calculator. The complete display must match the hash above.
+line and calculator. At the final stop, 42 is visible and the report
+is in RAM. Continue through the bottom of the picture before comparing
+the display with the hash above.
 
-Restore again and replay with a pixel stop at (4,1). The
-[debugger tests](../../tests/site/spectrum-debugger.test.ts) compare the
-entire snapshot here with a watch on `$4100`. Watch `$5800` next. Check
-that a write of the existing colour still stops execution. Reload the page
+Restore again and watch writes to `$4100` and `$5800`. At 7,706,984
+T-states the bitmap changes in RAM. At 7,707,625 the unchanged attribute
+also triggers a watch. The beam replaces the white dot (4,1) with black
+on the following sweep. The [debugger tests](../../tests/site/spectrum-debugger.test.ts)
+compare the entire snapshot at that pixel stop (7,772,152 T-states) with
+an uninterrupted replay from the copyright stop. Reload the page
 with a watch on LAST_K, restore, and verify that the editor reads `$F5`.
 From a second checkpoint with Symbol Shift and B held, the named product
 stop and the seventh write to `$5CE0` both paused at 7,680,041 T-states.

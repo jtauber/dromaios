@@ -14,6 +14,7 @@ export const spectrumInputLoop = [
 
 export const spectrumExamples = {
   PRINT: print,
+  POKE: [["O"], ["2"], ["2"], ["9"], ["5"], ["6"], ["Symbol Shift", "N"], ["1"], ["0"], ["4"], ["Enter"]],
   BEEP: [["Caps Shift", "Symbol Shift"], ["Symbol Shift", "Z"], ["1"], ["Symbol Shift", "N"], ["0"], ["Enter"]],
   SAVE: [["1"], ["0"], ...print, ["S"], quote, ["A"], quote, ["Enter"], ["A"]],
   LOAD: [["J"], quote, quote, ["Enter"]],

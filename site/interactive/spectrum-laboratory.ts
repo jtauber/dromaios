@@ -38,7 +38,7 @@ function mountSpectrum(root: HTMLElement): void {
   let rom: RomFile | undefined, selecting = true;
   let session = createSpectrumSession(null);
   const catalogue = JSON.parse(at("spectrum-instructions").textContent!);
-  const debug = createSpectrumDebugger(() => session.machine, catalogue);
+  const debug = createSpectrumDebugger(() => session, catalogue);
   const sound = createSampledMachineSound(root, spectrumSampleRate);
   const advance = () => session.step(sound.observer);
   const recent: CpuZ80Instruction[] = [];
@@ -156,7 +156,7 @@ function mountSpectrum(root: HTMLElement): void {
     const runnable = !unavailable && !running && !error;
     const message = debuggerStatus(debug.stop, undefined, running);
     at("debug-status").textContent = at("debug-detail").textContent = message;
-    pixels(!running && !busy && ticks ? machine : undefined, runnable);
+    pixels(!running && !busy && ticks ? session : undefined, runnable);
     button("next-irq").disabled = !runnable;
     button("queue-input-loop").disabled = !runnable || !session.keyboard.settled;
     button("next-floating").disabled = !runnable;

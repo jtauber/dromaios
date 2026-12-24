@@ -166,7 +166,7 @@ def build(base):
                          {"spectrum_url": MACHINES[SPECTRUM], "title": "ZX Spectrum 48K laboratory",
                           "spectrum_instructions": spectrum_instructions,
                           "spectrum_stops": {name: spectrum_lab_stops(spectrum_source, name)
-                                             for name in ("PRINT", "BEEP", "SAVE", "LOAD", "RUN")}})
+                                             for name in ("PRINT", "POKE", "BEEP", "SAVE", "LOAD", "RUN")}})
     coco_lab = machine_guide(COCO, "Motorola 6809", "CoCo",
                              "Explore the TRS-80 Color Computer's executable specification and run Color BASIC in its laboratory.")
     coco_instructions = json.loads(subprocess.run(["node", "site/coco-instructions.ts"], cwd=ROOT,

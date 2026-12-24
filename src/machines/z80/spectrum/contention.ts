@@ -12,7 +12,7 @@ export type SpectrumWait = {
   readonly delay: number;
 } & ({ readonly kind: MemoryCycle } | { readonly kind: PortCycle; readonly portClock: number });
 
-type Visit = (kind: MemoryCycle | PortCycle, address: number, clocks: number) => void;
+type Visit = (kind: MemoryCycle | PortCycle, address: number, clocks: number, value?: number) => void;
 
 /** An IN must sample the bus before the CPU can complete its record. */
 interface PendingInput {
@@ -53,7 +53,7 @@ export function visitSpectrumCycles(record: CpuZ80TimedStepRecord | PendingInput
     visitInput({ before, bytes, port: input.port }, visit);
     if (accesses.length === 3) return;
     // Block input writes the sampled byte, then holds HL for any repeat.
-    visit("write", before.hl, 3);
+    visit("write", before.hl, 3, input.value);
     return hold(before.hl, record.clocks - 16);
   }
   const indexed = first === 0xdd || first === 0xfd;
@@ -69,7 +69,7 @@ export function visitSpectrumCycles(record: CpuZ80TimedStepRecord | PendingInput
     const fetch = index < fetches;
     const access = accesses[index++]!;
     if ("port" in access) visit(access.kind, access.port, 4);
-    else visit(fetch ? "fetch" : access.kind, access.address, fetch ? 4 : 3);
+    else visit(fetch ? "fetch" : access.kind, access.address, fetch ? 4 : 3, access.value);
   }
   function hold(address: number, clocks: number) {
     for (let i = 0; i < clocks; i++) visit("hold", address, 1);
@@ -152,13 +152,13 @@ export function visitSpectrumCycles(record: CpuZ80TimedStepRecord | PendingInput
 
 /** Apply each wait before measuring the next cycle. OUT can finish before the instruction does. */
 export function timeSpectrumCycles(ula: SpectrumUla, phase: number, record: CpuZ80TimedStepRecord | PendingInput,
-  timing: SpectrumTiming) {
+  timing: SpectrumTiming, onWrite?: (end: number, address: number, value: number) => void) {
   const initial = phase;
   const start = ula.contentionStart(), line = ula.lineClocks();
   const memoryChecks = timing === "nominal" ? 0 : 1;
   const waits: SpectrumWait[] = [];
   let outputEnd: number | undefined;
-  visitSpectrumCycles(record, (kind, address, clocks) => {
+  visitSpectrumCycles(record, (kind, address, clocks, value) => {
     // Memory tests once per cycle. A port can wait before any of its
     // four clocks, even when no device responds to the transfer.
     const port = kind === "input" || kind === "output";
@@ -175,6 +175,7 @@ export function timeSpectrumCycles(ula: SpectrumUla, phase: number, record: CpuZ
       phase += delay;
     }
     phase += clocks;
+    if (kind === "write") onWrite?.(phase - initial, address, value!);
     if (kind === "output") outputEnd = phase - initial;
   });
   return { waits, outputEnd, clocks: phase - initial };

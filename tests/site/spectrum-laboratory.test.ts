@@ -161,12 +161,12 @@ test("Sinclair BASIC prints 42 after reloading a browser checkpoint midway throu
     for (const run of [session, replay]) {
       while (run.machine.clock.ticks < 145 * frame) run.step();
       assert.equal(run.keyboard.settled, true);
-      assert.equal(createHash("sha256").update(renderSpectrumScreen(run.machine)).digest("hex"),
+      assert.equal(createHash("sha256").update(renderSpectrumScreen(run)).digest("hex"),
         "97831c8a351160b4ff55bd52cde8e9cbf88fc9f2217846e3d6707849aea83bc4");
     }
     assert.deepEqual(replay.snapshot(), session.snapshot());
     const original = createSpectrumSession(image, await reopened.restore("Copyright"));
-    assert.equal(createHash("sha256").update(renderSpectrumScreen(original.machine)).digest("hex"),
+    assert.equal(createHash("sha256").update(renderSpectrumScreen(original)).digest("hex"),
       "bca0c2ddb0f3a6f1f6b0a76660d06ce8f67e8e85622a6d211e217e4870aa90df");
     assert.deepEqual(original.snapshot(), copyright);
   });

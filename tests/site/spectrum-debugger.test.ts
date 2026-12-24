@@ -6,6 +6,7 @@ import { compileCpuChapter } from "../../src/components/cpus/semantics/literate/
 import { createZ80Spectrum48k, romImages } from "../../src/machines/generated/z80/spectrum-48k.js";
 import { inspectSpectrumPixel, renderSpectrumScreen } from "../../src/machines/z80/spectrum/display.js";
 import { setSpectrumKeys } from "../../src/machines/z80/spectrum/keyboard.js";
+import { SpectrumPicture } from "../../src/machines/z80/spectrum/picture.js";
 import { stepSpectrum } from "../../src/machines/z80/spectrum/runtime.js";
 import { readRomFile } from "../../site/interactive/rom-file.js";
 import { createSpectrumDebugger, type SpectrumTarget } from "../../site/interactive/spectrum-debugger.js";
@@ -18,23 +19,25 @@ const catalogue = z80Catalogue(compileCpuChapter(readFileSync("src/components/cp
 const empty = { firmware: null };
 const frame = 69_888;
 
-function program(bytes: number[], ticks = 0) {
+function program(bytes: number[], ticks = 0, colours = 0) {
   const snapshot = createZ80Spectrum48k(empty).snapshot();
   const machine = createZ80Spectrum48k(empty, {
     ...snapshot, clock: { ticks }, cpu: { ...snapshot.cpu, pc: 0x8000, sp: 0xff00, im: 1 },
   });
   bytes.forEach((value, i) => machine.memory.write(0x8000 + i, value));
-  const debug = createSpectrumDebugger(() => machine, catalogue, 20);
-  const step = () => debug.capture(() => stepSpectrum(machine));
-  return { machine, debug, step };
+  machine.memory.write(0x5800, colours);
+  const picture = new SpectrumPicture(machine);
+  const debug = createSpectrumDebugger(() => ({ machine, picture }), catalogue, 100);
+  const step = () => debug.capture(() => stepSpectrum(machine, "nominal", undefined, picture));
+  return { machine, picture, debug, step };
 }
 
 test("a breakpoint precedes the fetch, resumes once and survives restoration with the data watches", () => {
   // Load the first opcode as data, store it over itself and loop.
-  let { machine } = program([0x3a, 0x00, 0x80, 0x32, 0x00, 0x80, 0x18, 0xf8]);
+  let { machine, picture } = program([0x3a, 0x00, 0x80, 0x32, 0x00, 0x80, 0x18, 0xf8]);
   const snapshot = machine.snapshot();
-  const debug = createSpectrumDebugger(() => machine, catalogue);
-  const step = () => debug.capture(() => stepSpectrum(machine));
+  const debug = createSpectrumDebugger(() => ({ machine, picture }), catalogue);
+  const step = () => debug.capture(() => stepSpectrum(machine, "nominal", undefined, picture));
   debug.setBreakpoints([{ address: 0x8000, enabled: true }]);
   debug.setReads([0x8000, 0x8001]);
   debug.setWrites([0x8000]);
@@ -53,6 +56,7 @@ test("a breakpoint precedes the fetch, resumes once and survives restoration wit
     assert.equal(debug.beforeStep(), true);
     assert.equal(debug.stop?.kind, "breakpoint");
     machine = createZ80Spectrum48k(empty, snapshot);
+    picture = new SpectrumPicture(machine);
     debug.reset();
   }
 });
@@ -140,18 +144,17 @@ test("a pixel stop ignores neighbouring bits and invisible ink changes but catch
     0x3e, 1, 0x32, 0x00, 0x41, // set the rightmost dot
     0x3e, 0x39, 0x32, 0x00, 0x58, // change ink
     0x3e, 0x19, 0x32, 0x00, 0x58, // change paper
-  ]);
-  machine.memory.write(0x5800, 0x38);
+    0x76,
+  ], 14_490, 0x38);
   const target = { kind: "pixel", x: 4, y: 1 } as const;
   debug.run(target);
   while (!debug.beforeStep()) step();
-  assert.match(debug.stop!.detail!, /800C.*white → magenta.*5800.*39 → \$19/);
-  const flash = program([0x76], 16 * frame - 8);
-  flash.machine.memory.write(0x5800, 0xb8);
+  assert.match(debug.stop!.detail!, /ULA fetch.*white → magenta.*5800.*38 → \$19/);
+  const flash = program([0x76], 16 * frame + 14_556, 0xb8);
   flash.debug.run(target);
   while (!flash.debug.beforeStep()) flash.step();
-  assert.equal(flash.machine.clock.ticks, 16 * frame);
-  assert.match(flash.debug.stop!.detail!, /HALT.*white → black.*FLASH/);
+  assert.equal(flash.machine.clock.ticks, 16 * frame + 14_564);
+  assert.match(flash.debug.stop!.detail!, /ULA fetch.*white → black.*FLASH/);
 });
 
 const romPath = process.env.SPECTRUM_ROM;
@@ -203,7 +206,7 @@ for (const [timing, reads, ram] of [
 test("Next wait follows the ROM RAM test and restores the timing choice and phase", { skip: needsRom }, async () => {
   const image = await firmware();
   let session = createSpectrumSession(image);
-  const debug = createSpectrumDebugger(() => session.machine, catalogue);
+  const debug = createSpectrumDebugger(() => session, catalogue);
   const storage = memoryStorage(), store = spectrumCheckpoints(() => storage);
   function nextWait() {
     debug.run({ kind: "contention" });
@@ -250,7 +253,7 @@ test("RAM + I/O replays both PRINT port waits and every contended BEEP edge from
   { skip: needsRom }, async () => {
     const image = await firmware();
     let session = createSpectrumSession(image);
-    const debug = createSpectrumDebugger(() => session.machine, catalogue);
+    const debug = createSpectrumDebugger(() => session, catalogue);
     function run(target: SpectrumTarget) {
       debug.run(target);
       while (!debug.beforeStep()) debug.capture(session.step);
@@ -309,7 +312,7 @@ test("one queued PRINT follows the ULA, editor, calculator and glyph, then repla
   { skip: needsRom }, async () => {
     const image = await firmware();
     let session = createSpectrumSession(image);
-    const debug = createSpectrumDebugger(() => session.machine, catalogue);
+    const debug = createSpectrumDebugger(() => session, catalogue);
     function run(target?: SpectrumTarget) {
       debug.run(target);
       while (!debug.beforeStep()) {
@@ -338,24 +341,86 @@ test("one queued PRINT follows the ULA, editor, calculator and glyph, then repla
     assert.equal(run({ kind: "read", pc: 0x0bba, address: 0x3da1, value: 8, label: "", note: "" }).kind, "event");
     debug.setWrites([0x4100, 0x5800]);
     assert.match(run().detail!, /0BBC.*4100.*00 → \$08/);
-    const drawn = session.snapshot();
+    assert.equal(inspectSpectrumPixel(session, 4, 1).colour, 7);
+    assert.equal(inspectSpectrumPixel(session.machine, 4, 1).colour, 0);
     assert.match(run().detail!, /0C08.*5800.*38 → \$38/);
+    const dot = { kind: "pixel", x: 4, y: 1 } as const;
+    assert.match(run(dot).detail!, /ULA fetch T 14563.*white → black.*4100.*00 → \$08/);
+    assert.equal(session.machine.clock.ticks, 7_772_152);
+    const drawn = session.snapshot();
     assert.equal(run({ ...editor, value: 0x3c }).kind, "target");
     assert.equal(session.machine.memory.read(0x4101), 0x3c);
     session = createSpectrumSession(image, start);
     debug.reset(); debug.setWrites([]);
     queue();
-    assert.match(run({ kind: "pixel", x: 4, y: 1 }).detail!, /0BBC.*white → black.*4100.*00 → \$08/);
+    assert.match(run(dot).detail!, /ULA fetch T 14563.*white → black.*4100.*00 → \$08/);
     assert.deepEqual(session.snapshot(), drawn);
-    assert.deepEqual(inspectSpectrumPixel(session.machine, 4, 1),
-      { x: 4, y: 1, bit: 3, bitmap: 0x4100, attribute: 0x5800, byte: 8, colours: 0x38, colour: 0 });
+    assert.deepEqual(inspectSpectrumPixel(session, 4, 1),
+      { x: 4, y: 1, bit: 3, frame: 111, phase: 14_563, bitmap: 0x4100, attribute: 0x5800, byte: 8, colours: 0x38, colour: 0 });
+  });
+
+test("POKE changes four rows of one cell and a named checkpoint recovers after the first cyan row",
+  { skip: needsRom }, async () => {
+    const image = await firmware(), storage = memoryStorage();
+    let session = createSpectrumSession(image);
+    const debug = createSpectrumDebugger(() => session, catalogue);
+    function run(target: SpectrumTarget) {
+      debug.run(target);
+      while (!debug.beforeStep()) {
+        debug.capture(session.step);
+        if (session.machine.clock.ticks > 149 * frame) assert.fail("Missed the expected stop");
+      }
+      assert.equal(debug.stop?.kind, "event");
+    }
+    // SkoolKit executes the ROM. A separate table samples display RAM in fetch order.
+    function check(ticks: number, cyan: number, digest: string) {
+      assert.equal(session.machine.clock.ticks, ticks);
+      const screen = renderSpectrumScreen(session);
+      assert.equal(createHash("sha256").update(screen).digest("hex"), digest);
+      for (let y = 104; y < 112; y++) {
+        const colour = y >= 108 && y < 108 + cyan ? 13 : 7;
+        for (let x = 96; x < 104; x++) {
+          const dot = inspectSpectrumPixel(session, x, y);
+          assert.equal(dot.frame, y < 108 + cyan ? 147 : 146);
+          assert.equal(dot.attribute, 0x59ac);
+          assert.equal(dot.colours, colour === 7 ? 0x38 : 0x68);
+          assert.equal(dot.colour, colour);
+          assert.equal(screen[y * 256 + x], colour);
+        }
+      }
+    }
+    while (session.machine.clock.ticks < 5_930_113) session.step();
+    assert.equal(session.machine.cpu.snapshot().pc, 0x15d4);
+    session.keyboard.send(spectrumExamples.POKE);
+    run({ kind: "write", pc: 0x1e83, address: 0x59ac, value: 0x68, label: "", note: "" });
+    assert.equal(session.machine.memory.read(0x59ac), 0x68);
+    check(10_311_908, 0, "5c35013b86bc6c0570713d4fa4bdbc472267bd8dd84b014e725d273a50ecc3b2");
+    run({ kind: "pixel", x: 96, y: 108 });
+    const first = () => check(10_312_123, 1, "4b279c6d09e44453e62d37ebafe95f862347ba5d5e471feda6c50239385afc9c");
+    first();
+    await spectrumCheckpoints(() => storage).save("First cyan row", session.snapshot());
+    function finish() {
+      run({ kind: "pixel", x: 96, y: 111 });
+      check(10_312_788, 4, "5202d73f75424a12450e4f3fdd82a9b06a35a0bd3305c3504be105201dcadde0");
+      return session.snapshot();
+    }
+    const split = finish();
+    const saved = await spectrumCheckpoints(() => storage).restore("First cyan row");
+    session = createSpectrumSession(image, saved);
+    debug.reset();
+    first();
+    assert.deepEqual(finish(), split);
+    const { picture, ...older } = saved;
+    assert.ok(picture);
+    const legacy = createSpectrumSession(image, older);
+    assert.deepEqual(renderSpectrumScreen(legacy), renderSpectrumScreen(legacy.machine));
   });
 
 test("BEEP 1,0 matches the ROM speaker trace and a mid-tone restore reproduces the uninterrupted samples",
   { skip: needsRom }, async () => {
     const image = await firmware(), storage = memoryStorage();
     let session = createSpectrumSession(image);
-    const debug = createSpectrumDebugger(() => session.machine, catalogue);
+    const debug = createSpectrumDebugger(() => session, catalogue);
     const enter = (pc: number, value: number) => ({ kind: "de", pc, value, label: "", note: "" } as const);
     const halfway = enter(0x03e3, 0x82), end = enter(0x1b76, 0);
     function run(target: SpectrumTarget, audible = true) {
@@ -419,7 +484,7 @@ test("Sinclair BASIC saves both TAP blocks, reloads after cold boot and replays 
       "130000006120202020202020202015008080150041" +
       "1700ff000a1100f5360e00000600002a370e00000700000d36", "hex"));
     let session = createSpectrumSession(image);
-    const debug = createSpectrumDebugger(() => session.machine, catalogue);
+    const debug = createSpectrumDebugger(() => session, catalogue);
     const enter = (pc: number, value: number) => ({ kind: "de", pc, value, label: "", note: "" } as const);
     const editor = enter(0x15d4, 6);
     function run(target: SpectrumTarget) {
@@ -478,7 +543,7 @@ test("Sinclair BASIC saves both TAP blocks, reloads after cold boot and replays 
     // Reconstructing the last sweep from SkoolKit's OUT times gives four colours,
     // even though the ROM has already switched the latch to blue.
     function loadingStripes() {
-      const dots = session.border.frame(renderSpectrumScreen(session.machine));
+      const dots = session.border.frame(renderSpectrumScreen(session));
       const margin = dots.filter((_, i) => {
         const x = i % 320, y = Math.floor(i / 320);
         return x < 32 || x >= 288 || y < 24 || y >= 216;

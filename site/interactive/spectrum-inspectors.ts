@@ -134,7 +134,8 @@ export function createSpectrumWalkthrough(root: HTMLElement, debug: SpectrumDebu
   const guides: Record<keyof typeof spectrumExamples, SpectrumStop[]> = JSON.parse(root.querySelector("[data-spectrum-stops]")!.textContent!);
   const guide = root.querySelector<HTMLAnchorElement>("[data-guide-link]")!;
   const sections = {
-    PRINT: guide.hash, BEEP: "hearing-the-speaker", SAVE: "saving-a-program", LOAD: "loading-the-recording", RUN: "loading-the-recording",
+    PRINT: guide.hash, POKE: "two-colours-in-one-cell", BEEP: "hearing-the-speaker",
+    SAVE: "saving-a-program", LOAD: "loading-the-recording", RUN: "loading-the-recording",
   };
   const choice = root.querySelector<HTMLSelectElement>("[data-guide-choice]")!;
   const button = (name: string) => root.querySelector<HTMLButtonElement>(`[data-${name}]`)!;
@@ -190,7 +191,7 @@ export function createSpectrumWalkthrough(root: HTMLElement, debug: SpectrumDebu
     next.disabled = !runnable || !reached || waitingForPlay || !choice.selectedOptions[0]?.nextElementSibling || choice.selectedIndex === 0;
     if (reached) status.textContent = `Reached ${selected().label}. ${debug.stop?.detail ?? ""}`;
     else if (running) status.textContent = debug.target === selected() ? `Running to ${selected().label}…` : "";
-    else if (debug.stop && debug.target === selected()) status.textContent = message;
+    else if (debug.stop && (debug.target === selected() || debug.target?.kind === "pixel")) status.textContent = message;
     else if (keyboard.pending) status.textContent = "Input queued. Run to the selected stop.";
     else status.textContent = machine.clock.ticks ? "For SAVE, record on a blank tape. For LOAD, mount or rewind a TAP or TZX." : "Load the ROM and run to the copyright screen.";
   }
