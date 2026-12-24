@@ -187,9 +187,16 @@ export function createCartridgeInspector(panel: HTMLElement, browse: (address: n
     header.title = `Header $0147–$0149 · ${[0x147, 0x148, 0x149].map(at => hex(image.rom.read(at), 2)).join(" ")} · SHA-256 ${image.sha256}`;
     registers.hidden = !controller;
     if (controller) {
-      const { ramg, bank1, bank2, mode } = controller.snapshot();
-      const values = [hex(ramg, 1), hex(bank1, 2), hex(bank2, 1), String(+mode)];
-      fields.forEach((button, index) => { button.querySelector("span")!.textContent = values[index]!; });
+      const values: Record<string, number | boolean> = { ...controller.snapshot() };
+      for (const button of fields) {
+        const name = button.dataset.cartRegister!;
+        const value = values[name.toLowerCase()];
+        button.hidden = value === undefined;
+        if (value !== undefined) {
+          const digits = name === "BANK1" || name === "ROMB" ? 2 : 1;
+          button.querySelector("span")!.textContent = hex(+value, digits);
+        }
+      }
     }
     for (const button of windows) {
       const at = parseInt(button.dataset.window!, 16), external = at === 0xa000;

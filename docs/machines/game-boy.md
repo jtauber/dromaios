@@ -469,6 +469,79 @@ the three menu presses. At frame 11 the game reads the three stars from
 frame 852 of the uninterrupted run. All 23,040 shades and all 8,192
 battery bytes must agree.
 
+### 8. Save a party in Pallet Town
+
+The [MBC3](../../src/components/devices/specifications/mbc3.md) on
+*Pokémon Red* has a fixed ROM bank and two independent selectors. The
+[board checks](../../tests/machines/sm83/mbc3.test.ts) exercise all
+256 ROM selector values, the four RAM banks, protection and power-on.
+For independent checks put these two files in the same directory.
+
+- `mbc3-tester.gb` from [the v7.0 test collection](https://github.com/c-sp/game-boy-test-roms/releases/tag/v7.0).
+  [HyperHacker’s tester](https://github.com/EricKirschenmann/MBC3-Tester-gb)
+  marks each bank separately. At frame 65 the 127 cells for `01–7F`
+  show tile `$25`. The 128 cells for `80–FF` show `$26`.
+- `MBC3_Test.gbc` from [ZoomTen v1.1](https://github.com/ZoomTen/mbc30test/releases/tag/v1.1).
+  Read `MBC3 ROM OK!` at frame 300. Hold A for six frames and release
+  for 450. Read `MBC3 SRAM OK!`.
+
+Both distributions also probe MBC30. The harness verifies each original
+file by digest, takes its first 2 MiB and sets the header capacities to
+the fitted ROM and RAM. It leaves the test programs intact. A standard
+MBC3 cannot select a distinct bank above `7F`. This accounts for every
+cell that differs from the collection’s 4 MiB reference picture.
+
+```sh
+GAME_BOY_MBC3=/path/to/diagnostics GAME_BOY_POKEMON_RED=/path/to/red.gb npm test
+```
+
+**Start a new game.** Use a local English Red cartridge with header
+`13 05 03` and SHA-256
+`5ca7ba01642a3b27b0cc0b5349b52792795b62d3ed977e98a09390659af96b7b`.
+It has 64 ROM banks and four battery-backed RAM banks. The
+[replay](../../tests/site/game-boy-pokemon-red.test.ts) starts with
+empty RAM and uses button presses timed by VBlank. Choose fast text,
+RED and BLUE. Walk north from Pallet Town, follow Oak, take Charmander
+and decline the nickname. BLUE takes Squirtle.
+
+**Follow the bank switch.** Set an execution breakpoint at `0F:6F12`
+and walk towards the lab door. Advance the challenge dialogue.
+[The disassembly](https://github.com/pret/pokered) names the caller
+`Bankswitch` and the destination `InitBattle`. In the timed replay
+both are visible in frame 8,692.
+
+| T-cycles since entry | What to inspect |
+| ---: | --- |
+| 613,657,072 | Before `00:35DC`, A holds `$0F` and HL holds `$6F12`. The upper window shows bank `07`. |
+| 613,657,088 | **Bank history** records `LD ($2000),A`. ROMB changes the upper window to `0F`. The CPU continues in bank zero. |
+| 613,657,120 | `JP HL` has reached the breakpoint. `$6F12` now reads file offset `$3EF12` in place of `$1EF12`. |
+| 613,657,136 | Step once. Compare all three fetched bytes against the new bank. The next PC is `$6F15`. |
+
+**Fight and save.** Use Fight and Scratch. Squirtle falls from 20 HP
+to zero. Charmander reaches level 6 with 10 HP, then heals to 21/21.
+Leave the lab. At Pallet Town (12,12) choose **Start → Save → Yes**.
+The [work RAM](https://github.com/pret/pokered/blob/master/ram/wram.asm)
+and [battery RAM](https://github.com/pret/pokered/blob/master/ram/sram.asm)
+addresses let us check the export independently of the Continue screen.
+
+| Field | Work RAM | Cartridge RAM | Raw save offset |
+| --- | --- | --- | --- |
+| Map, Y, X | `$D35E`, `$D361`, `$D362` | `01:A60A`, `01:A60D`, `01:A60E` | `$260A`, `$260D`, `$260E` |
+| Party, including trainer names and nicknames | `$D163–$D2F6` | `01:AF2C–B0BF` | `$2F2C–$30BF` |
+| Main checksum | | `01:B523` | `$3523` |
+
+At frame 13,422 the store at `00:00B6` writes the party count `$01`
+to `01:AF2C`. At frame 13,426 the final store at `1C:783D` writes `$71`
+to `01:B523`. Export all 32,768 bytes. The low byte of the sum from
+`$2598` through `$3523` inclusive must be `$FF`.
+
+**Cold boot.** Import just that export into a clean laboratory,
+choose **Use this save**, power on and reload the page. At frame 653
+the game reads the party count at `00:00B5` and copies it to `$D163`.
+Choose **Continue** and confirm the trainer. Compare all 404 party
+bytes and the three location bytes with the export. Confirm a single
+level 6 Charmander at full health, then walk left to (11,12).
+
 [reference]: https://github.com/jtauber/dromaios-gameboy/tree/1de1b072de773bc866a25dfa8289ab73d8c72ede
 [controller]: https://github.com/jtauber/dromaios-gameboy/blob/1de1b072de773bc866a25dfa8289ab73d8c72ede/js/main_dmg.js
 [tests]: https://github.com/jtauber/dromaios-gameboy/blob/1de1b072de773bc866a25dfa8289ab73d8c72ede/test.js

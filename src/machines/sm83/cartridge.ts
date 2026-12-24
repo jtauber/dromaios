@@ -1,4 +1,5 @@
 import { Mbc1, type Mbc1Snapshot } from "../../components/devices/generated/mbc1.ts";
+import { Mbc3, type Mbc3Snapshot } from "../../components/devices/generated/mbc3.ts";
 import type { MemoryConnection } from "../../components/memory/connection.ts";
 import type { Rom } from "../../components/memory/rom.ts";
 import { checkUnsigned } from "../../components/validation.ts";
@@ -7,6 +8,22 @@ import { checkMachineSnapshot } from "../snapshot.ts";
 
 const verified = Symbol("verified Game Boy board");
 export const maximumCartridgeBytes = 2 * 1024 * 1024;
+
+interface Board {
+  readonly controller: "ROM only" | "MBC1" | "MBC3";
+  readonly ram: boolean;
+  readonly battery: boolean;
+}
+
+const boards = new Map<number, Board>([
+  [0x00, { controller: "ROM only", ram: false, battery: false }],
+  [0x01, { controller: "MBC1", ram: false, battery: false }],
+  [0x02, { controller: "MBC1", ram: true, battery: false }],
+  [0x03, { controller: "MBC1", ram: true, battery: true }],
+  [0x11, { controller: "MBC3", ram: false, battery: false }],
+  [0x12, { controller: "MBC3", ram: true, battery: false }],
+  [0x13, { controller: "MBC3", ram: true, battery: true }],
+]);
 
 // MBC1M has no type code. Look for the same non-blank logo and a valid
 // second header checksum at the start of the next 256 KiB game.
@@ -29,19 +46,24 @@ export class GameBoyImage {
     Object.freeze(this);
   }
 
-  get battery(): boolean { return this.type === 3; }
-  get controller(): string { return this.type === 0 ? "ROM only" : this.multicart ? "MBC1M" : "MBC1"; }
+  get battery(): boolean { return boards.get(this.type)!.battery; }
+  get controller(): Board["controller"] | "MBC1M" {
+    return this.multicart ? "MBC1M" : boards.get(this.type)!.controller;
+  }
 
   static async verify(bytes: Uint8Array, digest: (bytes: Uint8Array) => Promise<string>): Promise<GameBoyImage> {
     if (!(bytes instanceof Uint8Array) || bytes.length < 0x8000 || bytes.length > maximumCartridgeBytes) {
-      throw new RangeError("Choose a 32 KiB ROM-only or 32 KiB–2 MiB MBC1 cartridge.");
+      throw new RangeError("Choose a 32 KiB ROM-only or 32 KiB–2 MiB MBC1 or MBC3 cartridge.");
     }
     const type = bytes[0x147]!, romCode = bytes[0x148]!, ramCode = bytes[0x149]!;
     if (bytes[0x143] === 0xc0) throw new Error("This cartridge requires a Game Boy Color.");
-    if (type > 3) throw new Error("Unsupported Game Boy cartridge type. Choose ROM only or MBC1.");
+    if (type === 0x0f || type === 0x10) throw new Error("This MBC3 cartridge requires a real-time clock.");
+    const board = boards.get(type);
+    if (!board) throw new Error("Unsupported Game Boy cartridge type. Choose ROM only, MBC1 or clockless MBC3.");
     if (romCode > 6 || (type === 0 && romCode !== 0)) throw new Error("Unsupported ROM size in cartridge header.");
     const ramBytes = [0, 0x800, 0x2000, 0x8000][ramCode];
-    if (ramBytes === undefined || (type >= 2) !== (ramBytes > 0) || (romCode >= 5 && ramBytes > 0x2000)) {
+    if (ramBytes === undefined || board.ram !== (ramBytes > 0)
+      || (board.controller === "MBC1" && romCode >= 5 && ramBytes > 0x2000)) {
       throw new Error("RAM size in cartridge header does not match the controller wiring.");
     }
     const requirement = { size: 0x8000 << romCode, offset: 0x147, match: [type, romCode, ramCode] };
@@ -50,7 +72,7 @@ export class GameBoyImage {
     const end = bytes[0x14b] === 0x33 && /^[A-Z0-9]{4}$/.test(maker) ? 0x13f : bytes[0x143] === 0x80 ? 0x143 : 0x144;
     const title = String.fromCharCode(...bytes.subarray(0x134, end))
       .split("\0")[0]!.replace(/[^ -~]/g, "?").trim();
-    const multi = multicart(bytes);
+    const multi = board.controller === "MBC1" && multicart(bytes);
     const image = await RomImage.verify(bytes, requirement, digest);
     return new GameBoyImage(image.createRom(requirement), image.sha256, title, type, ramBytes, multi, verified);
   }
@@ -58,7 +80,7 @@ export class GameBoyImage {
 
 interface CartridgeState {
   readonly sha256: string | null;
-  readonly controller: Mbc1Snapshot | null;
+  readonly controller: Mbc1Snapshot | Mbc3Snapshot | null;
   readonly ram: readonly number[];
 }
 
@@ -72,7 +94,7 @@ export interface CartridgeBanks {
 /** The two ROM windows and the RAM window use the console's original addresses. */
 export class DmgCartridge implements MemoryConnection {
   readonly size = 0xc000;
-  readonly #controller: Mbc1 | null;
+  readonly #controller: Mbc1 | Mbc3 | null;
   readonly #ram: Uint8Array;
   #banks: CartridgeBanks | undefined;
   #revision = 0;
@@ -90,10 +112,19 @@ export class DmgCartridge implements MemoryConnection {
       for (const byte of state.ram) checkUnsigned("Cartridge RAM byte", byte, 0xff);
       this.#ram.set(state.ram);
     }
-    this.#controller = banked ? new Mbc1(state?.controller ?? undefined) : null;
+    const registers = state?.controller ?? undefined;
+    if (image?.controller === "MBC3") {
+      if (registers && !("romb" in registers)) throw new Error("Expected MBC3 registers.");
+      this.#controller = new Mbc3(registers);
+    } else {
+      if (registers && !("bank1" in registers)) throw new Error("Expected MBC1 registers.");
+      this.#controller = banked ? new Mbc1(registers) : null;
+    }
   }
 
-  get controller(): Pick<Mbc1, "snapshot" | "ramEnabled" | "romOffset" | "ramOffset"> | null { return this.#controller; }
+  get controller(): Pick<Mbc1 | Mbc3, "snapshot" | "ramEnabled" | "romOffset" | "ramOffset"> | null {
+    return this.#controller;
+  }
   get loaded(): boolean { return this.image !== null; }
   get revision(): number { return this.#revision; }
   get ramEnabled(): boolean { return this.#ram.length > 0 && this.#controller!.ramEnabled(); }
@@ -126,7 +157,10 @@ export class DmgCartridge implements MemoryConnection {
   }
 
   romOffset(address: number): number {
-    return this.#controller?.romOffset(address, this.image!.rom.size / 0x4000 - 1, this.image!.multicart) ?? address;
+    if (!this.#controller) return address;
+    const mask = this.image!.rom.size / 0x4000 - 1;
+    return this.#controller instanceof Mbc3 ? this.#controller.romOffset(address, mask)
+      : this.#controller.romOffset(address, mask, this.image!.multicart);
   }
 
   ramOffset(address: number): number {

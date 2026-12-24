@@ -33,8 +33,16 @@ do different jobs even at the same address.
 | `$A000–$BFFF` | Selected cartridge RAM, or `$FF` with the gate closed | Store in RAM if fitted and enabled |
 
 Type `$01` has the controller alone. Type `$02` adds RAM and `$03`
-keeps it powered by a battery when the console switches off. The
-[socket](cartridge.ts) checks these combinations and the image length
+keeps it powered by a battery when the console switches off.
+
+The [clockless MBC3](../../components/devices/specifications/mbc3.md)
+has the same three options at `$11–$13`. Its lower ROM window always
+shows bank zero. A write to `$2000–$3FFF` replaces the whole seven-bit
+ROM selection, and `$4000–$5FFF` selects one of four RAM banks.
+A game can keep its save data in view as it calls into a different
+part of the ROM. Clock-equipped cartridges are outside this model.
+
+The [socket](cartridge.ts) checks these combinations and the image length
 at insertion. Both windows and the RAM share one controller. The
 `A000` offset below passes the original address to that same board.
 
@@ -1253,7 +1261,7 @@ the beginning of that pair.
 
 ## Using the laboratory
 
-Load a local ROM-only or MBC1 cartridge. The laboratory remembers the
+Load a local ROM-only, MBC1 or clockless MBC3 cartridge. The laboratory remembers the
 file in this browser and starts with the CPU at `$0100`. **Power on**
 returns to that state. **Run** gives the screen keyboard focus. Use
 the arrow keys, X for A, Z for B, Enter for Start and Shift for Select.
@@ -1292,8 +1300,8 @@ on another computer, so only scheduled presses travel with a checkpoint.
 
 ### Following a bank switch
 
-In **Cartridge**, compare the four register values with the bank
-numbers below them. All are hexadecimal. At power-on BANK1 reads
+In **Cartridge**, compare the register values with the bank
+numbers below them. All are hexadecimal. On MBC1 at power-on BANK1 reads
 `00` in the inspector but the upper ROM window shows bank `01`.
 The controller substitutes one before it drives the address lines.
 
@@ -1308,6 +1316,10 @@ Try combining BANK1 = `02` and BANK2 = `1` on a standard 1 MiB board.
 The upper window shows bank `22`. Switch MODE from `0` to `1` and
 the lower window changes from `00` to `20`. Even the next instruction
 fetch can come from a different bank. Sprite DMA sees the same mapping.
+
+On MBC3, select **ROMB** to watch the same address. Compare **RAMB**
+with the bank at `$A000`. The bank number stays visible even when
+**RAMG** closes the gate.
 
 **Disassembly** labels a banked address with two numbers. In
 `03:4567`, `03` selects the physical ROM bank and `4567` is the
@@ -1364,6 +1376,12 @@ returns to the existing battery save.
 
 For a short example, [follow the high score in *2048-gb*](../../../docs/machines/game-boy.md#6-switch-banks-and-keep-a-game-save)
 from a write at `$0473` to a read at `$0453` on the next boot.
+
+In *Pokémon Red*, break at `0F:6F12` before leaving Oak’s lab with
+your starter. Open **Bank history** when the rival challenges you.
+The store at `00:35DC` selected bank `0F` so the game could call its
+battle routine. After the battle, [follow the party into RAM bank 01](../../../docs/machines/game-boy.md#8-save-a-party-in-pallet-town)
+and back through **Continue**.
 
 ## From Left to four moving blocks
 

@@ -31,7 +31,7 @@ their individual templates. The index works without JavaScript.
 ## Game Boy laboratory
 
 `/machines/game-boy/laboratory/` runs the [original Game Boy](../src/machines/sm83/game-boy.md#using-the-laboratory)
-from cartridge entry. Load a local ROM-only or MBC1 image.
+from cartridge entry. Load a local ROM-only, MBC1 or clockless MBC3 image.
 [Cartridge storage](interactive/game-boy-cartridge.ts) keeps battery RAM
 by image digest. Use Cartridge to [trace bank changes](../src/machines/sm83/game-boy.md#following-a-bank-switch)
 or [transfer a save](../src/machines/sm83/game-boy.md#keeping-a-game-save).

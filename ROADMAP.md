@@ -255,7 +255,11 @@ share the divider with the timer. A [mid-sound checkpoint](docs/machines/game-bo
 reproduces the remaining stereo samples exactly. The
 [MBC1 controller](src/components/devices/specifications/mbc1.md) switches
 ROM and RAM banks. [A fresh boot](docs/machines/game-boy.md#6-switch-banks-and-keep-a-game-save)
-recovers the high score from battery-backed RAM.
+recovers the high score from battery-backed RAM. The
+[clockless MBC3](src/components/devices/specifications/mbc3.md) keeps
+the ROM and RAM selectors independent. Follow the [first rival battle
+and save in *Pokémon Red*](docs/machines/game-boy.md#8-save-a-party-in-pallet-town)
+through a fresh boot from exported cartridge RAM.
 
 The [Sinclair ZX Spectrum 48K laboratory](src/machines/z80/spectrum-48k.md#using-the-laboratory)
 boots the original ROM and runs `PRINT 6*7` through interrupt-driven keyboard

@@ -139,7 +139,7 @@ function mountGameBoy(root: HTMLElement): void {
     at("start").hidden = running || ticks !== 0 || !!error;
     start.disabled = busy;
     start.textContent = rom ? "Run cartridge" : "Choose cartridge…";
-    at("start-hint").textContent = selecting ? "Checking cartridge…" : rom?.name ?? "ROM-only or MBC1 cartridge";
+    at("start-hint").textContent = selecting ? "Checking cartridge…" : rom?.name ?? "ROM-only, MBC1 or clockless MBC3 cartridge";
     at("rom-name").textContent = rom?.name ?? "Empty";
     at("machine-status").textContent = `${running ? "Running" : "Paused"} · ${ticks.toLocaleString()} T-cycles · Frame ${session.frame.toLocaleString()}`;
     at("machine-error").textContent = error ?? "";
