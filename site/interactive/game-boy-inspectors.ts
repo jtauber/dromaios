@@ -203,8 +203,10 @@ export function createCartridgeInspector(panel: HTMLElement, browse: (address: n
     info.hidden = !image;
     if (!image) return;
     const ram = image.ramBytes ? `${image.ramBytes / 1024} KiB RAM` : "No RAM";
+    const motor = cartridge.motor;
+    const rumble = motor === undefined ? "" : motor ? "Motor on" : "Motor off";
     header.textContent = [image.title, `${image.controller} $${hex(image.type, 2)}`,
-      `${image.rom.size / 1024} KiB ROM`, ram].filter(Boolean).join(" · ");
+      `${image.rom.size / 1024} KiB ROM`, ram, rumble].filter(Boolean).join(" · ");
     header.title = `Header $0147–$0149 · ${[0x147, 0x148, 0x149].map(at => hex(image.rom.read(at), 2)).join(" ")} · SHA-256 ${image.sha256}`;
     const clock = cartridge.clock;
     clockInfo.hidden = !clock;
@@ -220,7 +222,7 @@ export function createCartridgeInspector(panel: HTMLElement, browse: (address: n
         const value = values[name.toLowerCase()];
         button.hidden = value === undefined;
         if (value !== undefined) {
-          const digits = name === "BANK1" || name === "ROMB" ? 2 : 1;
+          const digits = name === "BANK1" || name === "ROMB" || name === "ROMB0" ? 2 : 1;
           button.querySelector("span")!.textContent = hex(+value, digits);
         }
       }

@@ -31,7 +31,7 @@
             <div class="gb-start" data-start>
               <div class="gb-shades" aria-hidden="true"></div>
               <strong>Game Boy</strong>
-              <span data-start-hint>ROM-only, MBC1 or MBC3 cartridge</span>
+              <span data-start-hint>ROM-only, MBC1, MBC3 or MBC5 cartridge</span>
               <button type="button" data-start-action disabled>Choose cartridge…</button>
             </div>
           </div>
@@ -109,7 +109,7 @@
         <div data-cart-registers>
           {% for field, address in [
             ('RAMG','0000'), ('BANK1','2000'), ('BANK2','4000'), ('MODE','6000'),
-            ('ROMB','2000'), ('RAMB','4000')
+            ('ROMB','2000'), ('ROMB0','2000'), ('ROMB1','3000'), ('RAMB','4000')
           ] %}
           <button type="button" class="lab-memory-link" data-cart-register="{{ field }}" data-address="{{ address }}">{{ field }} <span></span></button>
           {% endfor %}
@@ -132,7 +132,7 @@
         <button type="button" data-battery-load disabled title="Start fresh with a battery save for this cartridge">Import .sav…</button>
         <button type="button" data-battery-export disabled>Export .sav</button>
       </div>
-      <p class="basic-readout" data-rom-status role="status">Local .gb or .gbc · ROM only, MBC1 or MBC3</p>
+      <p class="basic-readout" data-rom-status role="status">Local .gb or .gbc · ROM only, MBC1, MBC3 or MBC5</p>
     </section>
     <section class="lab-tool lab-tool-memory" data-workspace-panel="memory" data-panel-title="Memory" data-panel-live="true">
       <div class="lab-panel-body"><div class="lab-memory-scroll" data-memory-scroll><div class="lab-memory-space" data-memory-space><pre data-memory-output aria-label="Physical memory"></pre></div></div>
@@ -187,13 +187,13 @@
     <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="debugger" data-panel-title="Debugger">
       <p data-debug-detail class="basic-message"></p>
       {% for kind, label, hint in [
-        ('execute', 'Breakpoints', 'Before fetch · 4567 for any bank or 03:4567 for bank 03'),
+        ('execute', 'Breakpoints', 'Before fetch · 4567 for any bank or include a bank, e.g. 03:4567 or 100:4000'),
         ('read', 'Watch reads', 'CPU data reads, including I/O'),
         ('write', 'Watch writes', 'CPU write attempts, including I/O and blocked stores')
       ] %}
       <div data-points-{{ kind }}>
         <form class="basic-controls">
-          <label>{{ label }} <input name="address" placeholder="{{ 'BB:HHHH' if kind == 'execute' else 'HHHH' }}" aria-label="{{ label }} address" spellcheck="false" maxlength="{{ 7 if kind == 'execute' else 6 }}" size="8" required></label>
+          <label>{{ label }} <input name="address" placeholder="{{ 'BB:HHHH' if kind == 'execute' else 'HHHH' }}" aria-label="{{ label }} address" spellcheck="false" maxlength="{{ 8 if kind == 'execute' else 6 }}" size="8" required></label>
           <button type="submit">Add</button><span data-stop-count></span>
         </form>
         <p class="lab-hint">{{ hint }}</p>

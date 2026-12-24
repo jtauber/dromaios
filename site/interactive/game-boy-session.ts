@@ -26,8 +26,8 @@ interface Checkpoint {
 }
 
 export function gameBoyCheckpoints(storage: () => StateStorage) {
-  // Up to 71 KiB of mutable memory and screen shades, at most four JSON characters per byte.
-  const maximum = 315_000;
+  // Up to 167 KiB including 128 KiB cartridge RAM and screen shades, at most four JSON characters per byte.
+  const maximum = 720_000;
   return namedCheckpoints<Checkpoint>(storage, "dromaios:game-boy:checkpoint:1",
     state => compressCheckpoint(JSON.stringify(state)), async text => {
       const json = await expandCheckpoint(text, maximum);

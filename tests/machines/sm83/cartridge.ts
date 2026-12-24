@@ -42,3 +42,22 @@ export function bankedImage(romCode: number, ramCode = 0, type = ramCode ? 3 : 1
   bytes.set([type, romCode, ramCode], 0x147);
   return bytes;
 }
+
+/** Code at $4002 replaces its own bank. Each incoming bank jumps back to $4000. */
+export function mbc5Cartridge() {
+  const bytes = bankedImage(8, 4, 0x1b);
+  bytes.set(new TextEncoder().encode("MBC5 BANKS"), 0x134);
+  const jump = [0xc3, 0, 0x40]; // JP $4000
+  bytes.set(jump, 0x100);
+  bytes.set([0x3e, 0, 0xea, 0, 0x20], 0x4000);               // 01 → 00
+  bytes.set([0x3e, 1, 0xea, 0, 0x30, ...jump], 0);           // 00 → 100
+  bytes.set([0x3e, 0xff, 0xea, 0, 0x20, ...jump], 0x400000); // 100 → 1FF
+  bytes.set([
+    0xc3, 0x08, 0x40, 0, 0, ...jump, // Enter at $4005, visit $4000, continue at $4008.
+    0x3e, 15, 0xea, 0, 0x40,        // Select the last RAM bank.
+    0x3e, 10, 0xea, 0, 0,           // Enable RAM.
+    0x3e, 0x76, 0xea, 0, 0xa0,      // Store HALT at 0F:A000.
+    0xc3, 0, 0xa0,                  // JP $A000
+  ], 0x7fc000);
+  return bytes;
+}

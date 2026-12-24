@@ -12,7 +12,7 @@ import { gameBoyFiles } from "../../site/interactive/game-boy-cartridge.js";
 import { decodeZ80 } from "../../site/interactive/z80-disassembly.js";
 import { z80Catalogue } from "../../site/z80-instruction-catalogue.js";
 import { memoryStorage } from "../helpers/browser-storage.js";
-import { bankedImage, program, sha256, soundCartridge, verifyCartridge } from "../machines/sm83/cartridge.js";
+import { bankedImage, mbc5Cartridge, program, sha256, soundCartridge, verifyCartridge } from "../machines/sm83/cartridge.js";
 
 const catalogue = z80Catalogue(compileCpuChapter(readFileSync("src/components/cpus/specifications/sm83.md", "utf8")));
 const decode = (...bytes: number[]) => decodeZ80(catalogue, 0x100, at => bytes[at - 0x100]);
@@ -243,14 +243,15 @@ test("Game Boy breakpoints preserve bank qualifiers, reject invalid windows and 
   const { parseAddress, decode, formatAddress } = gameBoyBreakpoints;
   assert.deepEqual(parseAddress(" 3:456a "), { space: "03", address: 0x456a });
   assert.deepEqual(parseAddress("$4567"), { address: 0x4567 });
-  const point = { ...parseAddress("7f:4567"), enabled: true };
-  const ram = { ...parseAddress("03:A000"), enabled: false };
+  assert.deepEqual(parseAddress("00f:afff"), { space: "0F", address: 0xafff });
+  const point = { ...parseAddress("1ff:4567"), enabled: true };
+  const ram = { ...parseAddress("0f:A000"), enabled: false };
   const any = { address: 0x4567, enabled: true };
-  assert.equal(formatAddress(point), "7F:4567");
+  assert.equal(formatAddress(point), "1FF:4567");
   assert.equal(formatAddress(any), "$4567 · any bank");
-  assert.deepEqual(decode(JSON.stringify([point, ram, any, point, { ...ram, space: "04" }, { ...point, address: 0x9000 }])),
+  assert.deepEqual(decode(JSON.stringify([point, ram, any, point, { ...ram, space: "10" }, { ...point, address: 0x9000 }])),
     [point, ram, any]);
-  for (const bad of ["00:8000", "FF:1234", "03:FF00", "04:afff", "AB:0", ":1000", "01:2000:0"]) {
+  for (const bad of ["00:8000", "FF:1234", "200:4000", "03:FF00", "10:afff", "AB:0", ":1000", "01:2000:0"]) {
     assert.throws(() => parseAddress(bad));
   }
 });
@@ -340,4 +341,29 @@ test("banked RAM has its own execution breakpoints and a bounded switch history"
   debug.setBreakpoints([{ address: 0xa000, space: "03", enabled: true }]);
   assert.equal(debug.beforeStep(), true);
   assert.equal(gameBoyLocation(debug.stop!.location), "03:A000");
+});
+
+test("MBC5 breakpoints distinguish 00, 100 and 1FF at the same PC and history retains the writer", async () => {
+  const session = createGameBoySession(await verifyCartridge(mbc5Cartridge()), guide(""));
+  const debug = createGameBoyDebugger(() => session, catalogue);
+  const points = ["100:4000", "1FF:4000", "0F:A000"].map(text => ({
+    ...gameBoyBreakpoints.parseAddress(text), enabled: true,
+  }));
+  debug.setBreakpoints(gameBoyBreakpoints.decode(JSON.stringify(points)));
+  function runTo(location: string) {
+    debug.run();
+    for (let i = 0; i < 10 && !debug.beforeStep(); i++) debug.step();
+    assert.equal(gameBoyLocation(debug.stop!.location), location);
+  }
+  runTo("100:4000");
+  assert.equal(session.machine.clock.ticks, 96);
+  runTo("1FF:4000");
+  assert.equal(session.machine.clock.ticks, 136);
+  assert.deepEqual(debug.switches.map(s => [s.bank, s.pc, s.writes[0]!.address, s.after.upper]), [
+    ["100", 0x4002, 0x2000, 0x1ff], ["00", 0x4002, 0x3000, 0x100], ["01", 0x4002, 0x2000, 0],
+  ]);
+  assert.deepEqual(debug.recent.map(row => row.bank), ["100", "100", "1FF"]);
+  runTo("0F:A000");
+  assert.equal(session.machine.memory.read(0xa000), 0x76);
+  assert.equal(session.machine.cartridge.batteryBytes()[0x1e000], 0x76);
 });

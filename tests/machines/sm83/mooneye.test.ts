@@ -6,7 +6,6 @@ import { createSm83GameBoy } from "../../../src/machines/generated/sm83/game-boy
 import { stepGameBoy } from "../../../src/machines/sm83/runtime.js";
 import { verifyCartridge } from "./cartridge.js";
 
-// Original DMG, ROM-only cartridges. The separate sources-GS test requires MBC5.
 const cartridges = [
   "boot_regs-dmgABC", "bits/mem_oam", "bits/reg_f", "instr/daa",
   "add_sp_e_timing", "ld_hl_sp_e_timing", "call_cc_timing", "call_cc_timing2", "call_timing", "call_timing2",
@@ -17,7 +16,7 @@ const cartridges = [
   "timer/tma_write_reloading", ...["00", "01", "10", "11"].flatMap(bits => [
     `timer/tim${bits}`, `timer/tim${bits}_div_trigger`,
   ]),
-  "oam_dma/basic", "oam_dma/reg_read", "oam_dma_restart", "oam_dma_start", "oam_dma_timing",
+  "oam_dma/basic", "oam_dma/reg_read", "oam_dma/sources-GS", "oam_dma_restart", "oam_dma_start", "oam_dma_timing",
   "ppu/hblank_ly_scx_timing-GS", "ppu/intr_1_2_timing-GS", "ppu/intr_2_0_timing", "ppu/intr_2_mode0_timing",
   "ppu/intr_2_mode0_timing_sprites", "ppu/intr_2_mode3_timing", "ppu/intr_2_oam_ok_timing",
   "ppu/lcdon_timing-GS", "ppu/lcdon_write_timing-GS", "ppu/stat_irq_blocking", "ppu/stat_lyc_onoff",
@@ -28,6 +27,8 @@ const mbc1 = [
   "bits_bank1", "bits_bank2", "bits_mode", "bits_ramg", "ram_64kb", "ram_256kb", "rom_512kb",
   "rom_1Mb", "rom_2Mb", "rom_4Mb", "rom_8Mb", "rom_16Mb", "multicart_rom_8Mb",
 ];
+
+const mbc5 = ["rom_512kb", "rom_1Mb", "rom_2Mb", "rom_4Mb", "rom_8Mb", "rom_16Mb", "rom_32Mb", "rom_64Mb"];
 
 function diagnostics(label: string, directory: string | undefined, names: readonly string[]) {
   test(label, { skip: !directory }, async t => {
@@ -54,3 +55,19 @@ function diagnostics(label: string, directory: string | undefined, names: readon
 
 diagnostics("Game Boy passes the DMG timing cartridges from Mooneye", process.env.GAME_BOY_MOONEYE, cartridges);
 diagnostics("MBC1 passes the Mooneye bank and wiring diagnostics", process.env.GAME_BOY_MBC1, mbc1);
+diagnostics("MBC5 passes the Mooneye ROM bank diagnostics", process.env.GAME_BOY_MBC5, mbc5);
+
+// The guest loop stops at $0100. Each bank carries its own little-endian
+// number, so we can also check the upper half of the same unmodified ROM.
+test("the socket reads all 512 bank signatures in Mooneye’s 64 Mbit image", {
+  skip: !process.env.GAME_BOY_MBC5,
+}, async () => {
+  const bytes = readFileSync(join(process.env.GAME_BOY_MBC5!, "rom_64Mb.gb"));
+  const { memory } = createSm83GameBoy({ cartridge: await verifyCartridge(bytes) });
+  for (let bank = 0; bank < 512; bank++) {
+    memory.write(0x2000, bank & 0xff);
+    memory.write(0x3000, bank >>> 8);
+    assert.equal(memory.read(0x4000) | (memory.read(0x4001) << 8), bank);
+    assert.equal(memory.read(0) | (memory.read(1) << 8), 0);
+  }
+});

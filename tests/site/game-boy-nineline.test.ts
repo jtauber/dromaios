@@ -11,14 +11,19 @@ import { z80Catalogue } from "../../site/z80-instruction-catalogue.js";
 import { memoryStorage } from "../helpers/browser-storage.js";
 import { verifyCartridge } from "../machines/sm83/cartridge.js";
 
-const game = process.env.GAME_BOY_NINELINE;
+const mbc1 = process.env.GAME_BOY_NINELINE;
+const mbc5 = process.env.GAME_BOY_NINELINE_MBC5;
 
-test("Nineline switches from level to hint data, saves three stars and continues on the same second board", {
-  skip: !game,
-}, async () => {
-  const bytes = readFileSync(game!);
+test("MBC1 Nineline switches to hints, saves three stars and continues on the second board", { skip: !mbc1 }, () =>
+  playNineline(mbc1!, "ada0f4801fc13e492dc2a059a3767cd73754f4cbc11b0e2b1e3f80e98e3fcd6f"));
+
+test("MBC5 Nineline repeats the same switches, breakpoint and cold boot", { skip: !mbc5 }, () =>
+  playNineline(mbc5!, "7e62256321b827a3bc73919edae5aaac2522688ba2af4ec13137930c8d70b7af"));
+
+async function playNineline(game: string, digest: string) {
+  const bytes = readFileSync(game);
   const image = await verifyCartridge(bytes);
-  assert.equal(image.sha256, "ada0f4801fc13e492dc2a059a3767cd73754f4cbc11b0e2b1e3f80e98e3fcd6f");
+  assert.equal(image.sha256, digest);
   const catalogue = z80Catalogue(compileCpuChapter(readFileSync("src/components/cpus/specifications/sm83.md", "utf8")));
   const guide = { digest: "", prepare: [], move: { button: "Left", start: 0, end: 1 }, stops: [] } as const;
   const fresh = () => createGameBoySession(image, guide);
@@ -95,4 +100,4 @@ test("Nineline switches from level to hint data, saves three stars and continues
   assert.equal(session.machine.work.read(0x277), 1);
   assert.deepEqual(renderGameBoyScreen(session.machine), second);
   assert.deepEqual(session.machine.cartridge.batteryBytes(), raw);
-});
+}

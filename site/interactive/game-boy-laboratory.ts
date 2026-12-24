@@ -139,7 +139,7 @@ function mountGameBoy(root: HTMLElement): void {
     at("start").hidden = running || ticks !== 0 || !!error;
     start.disabled = busy;
     start.textContent = rom ? "Run cartridge" : "Choose cartridge…";
-    at("start-hint").textContent = selecting ? "Checking cartridge…" : rom?.name ?? "ROM-only, MBC1 or MBC3 cartridge";
+    at("start-hint").textContent = selecting ? "Checking cartridge…" : rom?.name ?? "ROM-only, MBC1, MBC3 or MBC5 cartridge";
     at("rom-name").textContent = rom?.name ?? "Empty";
     at("machine-status").textContent = `${running ? "Running" : "Paused"} · ${ticks.toLocaleString()} T-cycles · Frame ${session.frame.toLocaleString()}`;
     at("machine-error").textContent = error ?? "";
@@ -220,7 +220,7 @@ function mountGameBoy(root: HTMLElement): void {
       const prepared = await files.prepare(chosen);
       boot(prepared.media);
       try { files.remember(prepared.stored); romStatus.textContent = "Remembered in this browser"; }
-      catch { romStatus.textContent = "Loaded for this session. Browser storage is unavailable."; }
+      catch { romStatus.textContent = "Loaded for this session. Reselect the cartridge after a page reload."; }
     } catch (error) { romStatus.textContent = (error as Error).message; }
     finally { selecting = false; file.value = ""; refresh(); }
   };

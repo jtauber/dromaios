@@ -212,11 +212,13 @@ instructions and interrupt entries have separate checks.
 
 For the [independent timing checks](../../tests/machines/sm83/mooneye.test.ts)
 set `GAME_BOY_MOONEYE` to the extracted `acceptance` directory from
-[Mooneye][mooneye]. The 61 selected ROMs passed at revision
+[Mooneye][mooneye]. The 62 selected ROMs passed at revision
 [31510e1](https://github.com/Gekkio/mooneye-test-suite/tree/31510e1).
 They include [interrupt selection during stack writes][ie-push], all the
 timer cases, DMA startup and restart, LCD transitions and sprite fetch
-delays. The separate DMA source test (`sources-GS`) requires MBC5.
+delays. The [DMA source test](https://github.com/Gekkio/mooneye-test-suite/blob/31510e1/acceptance/oam_dma/sources-GS.s)
+uses an MBC5 board with 8 KiB of RAM. It checks transfers from both
+ROM windows, video RAM, cartridge RAM, work RAM and its high aliases.
 
 ```sh
 GAME_BOY_MOONEYE=/path/to/acceptance GAME_BOY_TETRIS=/path/to/tetris.gb npm test -- sm83
@@ -612,6 +614,89 @@ it to `$DA22`. Compare the entire party with the save on both boots.
 Each must restore a single level 5 Cyndaquil with 19/19 HP in the
 same spot. See the [Gold and Silver disassembly](https://github.com/pret/pokegold)
 for the RAM labels.
+
+### 10. Follow the ninth MBC5 bank bit
+
+Run the eight [Mooneye MBC5 cartridges](https://github.com/Gekkio/mooneye-test-suite/tree/31510e1/emulator-only/mbc5)
+from 512 Kbit to 64 Mbit. Each must report `03 05 08 0D 15 22` in
+B, C, D, E, H and L at `LD B,B`. Run the DMG timing checks above
+from the same distribution.
+
+```sh
+GAME_BOY_MOONEYE=/path/to/acceptance GAME_BOY_MBC5=/path/to/emulator-only/mbc5 npm test -- sm83
+```
+
+There is a limit to what the largest cartridge checks. The
+[guest loop](https://github.com/Gekkio/mooneye-test-suite/blob/31510e1/common/harness/mbc5_rom.s)
+ends when the counter reaches `$0100`. Every physical bank carries
+its own two-byte number, so the [additional check](../../tests/machines/sm83/mooneye.test.ts)
+selects all 512 banks through the machine bus. Read `00 01` at
+`$4000` for bank `100` and `FF 01` for `1FF`. The pair at `$0000`
+must stay `00 00` throughout.
+
+**Break in the upper half.** The [debugger test](../../tests/site/game-boy-laboratory.test.ts)
+uses a short program in an 8 MiB image. Each bank replaces itself
+and the incoming bank jumps back to `$4000`. After a test build, write
+the [diagnostic](../../tests/machines/sm83/cartridge.ts) to a local file.
+
+```sh
+node --input-type=module -e 'import { mbc5Cartridge } from "./dist/tests/machines/sm83/cartridge.js"; process.stdout.write(mbc5Cartridge())' > /tmp/mbc5.gb
+```
+
+Load it in the laboratory. Enter `100:4000`, `1FF:4000` and `0F:A000`
+in Debugger before the first fetch.
+
+| Writer | Store | Next instruction | Stop |
+| --- | --- | --- | --- |
+| `01:4002` | `$00` to `$2000` | `00:4005` | Run through `00:4000` |
+| `00:4002` | `$01` to `$3000` | `100:4005` | `100:4000` at 96 T-cycles |
+| `100:4002` | `$FF` to `$2000` | `1FF:4005` | `1FF:4000` at 136 T-cycles |
+
+Check the [controller](../../src/components/devices/specifications/mbc5.md)
+against the physical windows in Cartridge. Save a checkpoint at
+`1FF:4000`, power on and restore it. Confirm ROMB1 still reads `1`.
+**Step** past the restored breakpoint, then **Run**. Bank `1FF` puts
+`HALT` in the last RAM bank and jumps there. At `0F:A000` (240 T-cycles)
+look for `$76` in Memory and at byte `$1E000` of the 128 KiB export.
+Separate [board checks](../../tests/machines/sm83/mbc5.test.ts) exercise all
+sixteen RAM banks and the motor line on rumble boards.
+
+**Compare two boards with one game.** Repeat the [Nineline build and
+replay](#7-follow-nineline-into-the-next-puzzle), changing only the
+cartridge flag to `-Wl-yt0x1B` and the output name to `nineline-mbc5.gb`.
+Only the header type and its checksum differ in the two images.
+The breakpoint at `00:25C1` must still precede the change from bank
+`02` to `03` at 55,601,248 T-cycles. After importing the three-star
+save in a clean browser and reloading, compare every pixel of level
+two and all 8,192 save bytes with the uninterrupted run.
+
+**Play GB-Wordyl.** This game uses MBC5 for the RAM gate alone. Build
+the [English 1.0.8 source](https://github.com/bbbbbr/gb-wordyl/tree/8a4d005753b22d4d327c021c75d58fd8a5c2e5f1)
+with GBDK 4.5.0 using `make gb GBDK_HOME=/path/to/gbdk/ CART_TYPE=mbc5 LANG_CODE=en`.
+The header `1B 00 02` selects 32 KiB ROM and 8 KiB battery RAM.
+Keep all images local.
+
+```sh
+GAME_BOY_NINELINE=/path/to/nineline.gb GAME_BOY_NINELINE_MBC5=/path/to/nineline-mbc5.gb \
+  GAME_BOY_WORDYL=/path/to/gb-wordyl_1.0.8_mbc5_en.gb npm test
+```
+
+The [replay](../../tests/site/game-boy-wordyl.test.ts) begins with
+empty RAM. Press Start at frame 488 and dismiss the three messages
+with A at frames 637, 726 and 815. The game samples the divider
+during startup, so different timing can produce a different puzzle.
+
+- At frame 904, verify `APING` at `$C101`. Use the on-screen keyboard
+  to enter `PAINT`, then `APING`. Press Start to submit each guess.
+- Dismiss the win message at frame 1572. Check the [save record](https://github.com/bbbbbr/gb-wordyl/blob/8a4d005753b22d4d327c021c75d58fd8a5c2e5f1/src/common.h)
+  at `$A000`. The first four bytes are `0F A5 78 1E`. The next seven
+  little-endian words are `1, 1, 0, 1, 2, 2, 2` for games, wins, losses,
+  streak, least, most and total guesses.
+- Export, import in a clean browser, select **Use this save** and reload.
+  This time there are only two messages to dismiss. Press Select three
+  times, Up four times and A to show statistics. Compare the entire
+  window from line 56 to the bottom of the LCD with the winning game.
+  The puzzle above it can change. All 8,192 bytes must survive.
 
 [reference]: https://github.com/jtauber/dromaios-gameboy/tree/1de1b072de773bc866a25dfa8289ab73d8c72ede
 [controller]: https://github.com/jtauber/dromaios-gameboy/blob/1de1b072de773bc866a25dfa8289ab73d8c72ede/js/main_dmg.js

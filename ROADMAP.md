@@ -262,6 +262,9 @@ and save in *Pokémon Red*](docs/machines/game-boy.md#8-save-a-party-in-pallet-t
 through a fresh boot from exported cartridge RAM. Its optional
 [real-time clock](src/components/devices/specifications/mbc3-rtc.md)
 keeps time across [a night in *Pokémon Gold*](docs/machines/game-boy.md#9-keep-time-in-pokémon-gold).
+The [MBC5](src/components/devices/specifications/mbc5.md) extends the
+[bank-aware debugger](src/machines/sm83/game-boy.md#following-a-bank-switch)
+to 512 ROM banks and 16 RAM banks.
 
 The [Sinclair ZX Spectrum 48K laboratory](src/machines/z80/spectrum-48k.md#using-the-laboratory)
 boots the original ROM and runs `PRINT 6*7` through interrupt-driven keyboard

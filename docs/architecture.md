@@ -122,7 +122,7 @@ aliases. The [Spectrum](../src/machines/z80/spectrum-48k.md) selects the ULA
 on every even port and passes the upper address lines to its keyboard inputs.
 The [Game Boy](../src/machines/sm83/game-boy.md) selects compatible cartridges
 by size and header. Its cartridge device receives a verified image at
-construction. The [MBC1](../src/components/devices/specifications/mbc1.md)
+construction. The [cartridge controller](../src/machines/sm83/cartridge.ts)
 directs both CPU and DMA reads to the selected banks.
 Each snapshot identifies the installed image by its full
 digest, just as it does for [fixed firmware](machines/definitions.md#external-rom-images).

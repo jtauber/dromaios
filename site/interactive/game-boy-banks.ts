@@ -12,9 +12,11 @@ export function gameBoyBank(banks: CartridgeBanks | undefined, address: number):
 }
 
 function validBank(space: string, address: number): boolean {
-  if (!/^[0-9A-F]{2}$/.test(space)) return false;
+  if (!/^1?[0-9A-F]{2}$/.test(space)) return false;
   const bank = parseInt(space, 16);
-  return address < 0x8000 ? bank < 128 : address >= 0xa000 && address < 0xc000 && bank < 4;
+  if (address < 0x4000) return bank < 128; // Only MBC1 can switch the lower window.
+  if (address < 0x8000) return true;
+  return address >= 0xa000 && address < 0xc000 && bank < 16;
 }
 
 export function gameBoyLocation({ address, space }: DebugLocation): string {
@@ -25,10 +27,10 @@ export const gameBoyBreakpoints = {
   decode: (saved: string | null) => decodeInstructionBreakpoints(saved, validBank, 0xffff),
   parseAddress(text: string) {
     if (!text.includes(":")) return { address: parseMemoryAddress(text) };
-    const match = /^([0-9a-f]{1,2}):([0-9a-f]{4})$/i.exec(text.trim());
-    if (!match) throw new Error("Enter HHHH for any bank or BB:HHHH for one bank.");
-    const space = match[1]!.toUpperCase().padStart(2, "0"), address = parseInt(match[2]!, 16);
-    if (!validBank(space, address)) throw new Error("Use ROM banks 00–7F at 0000–7FFF or RAM banks 00–03 at A000–BFFF.");
+    const match = /^([0-9a-f]{1,3}):([0-9a-f]{4})$/i.exec(text.trim());
+    if (!match) throw new Error("Enter HHHH for any bank or a bank and address such as 03:4567 or 100:4000.");
+    const space = hex(parseInt(match[1]!, 16), 2), address = parseInt(match[2]!, 16);
+    if (!validBank(space, address)) throw new Error("Use ROM banks 00–7F below 4000, 00–1FF at 4000–7FFF or RAM banks 00–0F at A000–BFFF.");
     return { address, space };
   },
   formatAddress({ address, space }: InstructionBreakpoint) {

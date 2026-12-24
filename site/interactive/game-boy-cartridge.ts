@@ -1,13 +1,13 @@
 import { DmgCartridge, GameBoyImage, maximumCartridgeBytes } from "../../src/machines/sm83/cartridge.js";
 import type { StateStorage } from "./named-state-storage.js";
 import { sha256 } from "./rom-file.js";
-import { localMediaStorage } from "./rom-storage.js";
+import { encodeMediaBytes, localMediaStorage } from "./rom-storage.js";
 
 export interface GameBoyFile { readonly name: string; readonly image: GameBoyImage }
 
 export function gameBoyFiles(storage: () => StateStorage) {
   return localMediaStorage<GameBoyFile>(storage, "dromaios:game-boy:rom:1", maximumCartridgeBytes, async file => {
-    if (file.size < 0x8000 || file.size > maximumCartridgeBytes) throw new RangeError("Choose a 32 KiB–2 MiB cartridge.");
+    if (file.size < 0x8000 || file.size > maximumCartridgeBytes) throw new RangeError("Choose a 32 KiB–8 MiB cartridge.");
     const bytes = new Uint8Array(await file.arrayBuffer());
     if (bytes.length !== file.size) throw new Error("The cartridge size changed while reading.");
     return { name: file.name, image: await GameBoyImage.verify(bytes, sha256) };
@@ -23,16 +23,10 @@ export async function readGameBoySave(file: { readonly size: number; arrayBuffer
   return bytes;
 }
 
-// Store RAM and the optional 48-byte clock trailer as a single value.
-// Power-on never sees a timestamp from a different revision of RAM.
-function encode(bytes: Uint8Array): string {
-  return btoa(String.fromCharCode(...bytes));
-}
-
 function decode(text: string, size: number): Uint8Array {
   if (text.length !== Math.ceil(size / 3) * 4) throw new Error("Invalid battery size.");
   const bytes = Uint8Array.from(atob(text), character => character.charCodeAt(0));
-  if (bytes.length !== size || encode(bytes) !== text) throw new Error("Invalid battery data.");
+  if (bytes.length !== size || encodeMediaBytes(bytes) !== text) throw new Error("Invalid battery data.");
   return bytes;
 }
 
@@ -83,7 +77,8 @@ export function gameBoyBatteries(storage: () => Pick<StateStorage, "getItem" | "
           return;
         }
         if (!valid && previous !== null) throw new Error("Keep the damaged local save intact.");
-        const text = encode(bytes);
+        // Keep RAM and the optional 48-byte clock trailer in the same revision.
+        const text = encodeMediaBytes(bytes);
         storage().setItem(key, text);
         previous = text;
         temporary.delete(key);

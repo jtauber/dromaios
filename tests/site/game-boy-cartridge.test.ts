@@ -242,3 +242,28 @@ test("timer saves validate the complete clock trailer before changing battery RA
   local.flush();
   assert.equal(storage.getItem(key), damaged);
 });
+
+test("a full MBC5 battery fits browser storage and checkpoints preserve all sixteen banks", async () => {
+  const storage = memoryStorage(), saves = gameBoyCheckpoints(() => storage);
+  const image = await verifyCartridge(bankedImage(1, 4, 0x1b));
+  const session = createGameBoySession(image, guide);
+  const cart = session.machine.cartridge;
+  const bytes = new Uint8Array(0x20000).fill(0xff);
+  bytes[0x1ffff] = 0x42;
+  cart.loadBattery(await readGameBoySave(new Blob([bytes]), image));
+  const battery = gameBoyBatteries(() => storage)(cart, "import")!;
+  battery.useSave();
+  assert.equal(battery.status, "Saved locally");
+  const fresh = new DmgCartridge(image);
+  assert.equal(gameBoyBatteries(() => storage)(fresh)!.status, "Loaded");
+  assert.deepEqual(fresh.batteryBytes(), bytes);
+
+  cart.write(0x3000, 1);
+  cart.write(0x4000, 15);
+  cart.write(0, 10);
+  await saves.save("Last bank", session.snapshot());
+  const restored = createGameBoySession(image, guide, await saves.restore("Last bank")).machine.cartridge;
+  assert.deepEqual(restored.controller?.snapshot(), { ramg: 10, romb0: 1, romb1: 1, ramb: 15 });
+  assert.equal(restored.read(0xbfff), 0x42);
+  assert.deepEqual(restored.batteryBytes(), bytes);
+});

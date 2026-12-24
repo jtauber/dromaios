@@ -10,7 +10,7 @@ test("the socket rejects incompatible controllers, impossible wiring and truncat
   for (const [rom, ram, type] of [[0, 1, 0], [1, 0, 0], [1, 2, 1], [1, 0, 2], [3, 0, 3], [4, 4, 3], [5, 3, 3]] as const) {
     await assert.rejects(verifyCartridge(bankedImage(rom, ram, type)), /header/);
   }
-  await assert.rejects(verifyCartridge(bankedImage(1, 2, 0x1b)), /Unsupported/);
+  await assert.rejects(verifyCartridge(bankedImage(1, 2, 0x20)), /Unsupported/);
   const bytes = bankedImage(1);
   bytes[0x143] = 0xc0;
   await assert.rejects(verifyCartridge(bytes), /Color/);

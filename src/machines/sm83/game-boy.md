@@ -47,6 +47,12 @@ also runs on the cartridge. Select one of its five registers with
 `$08–$0C` in place of a RAM bank. Type `$0F` has only the clock behind
 the gate. Type `$10`, used in *Pokémon Gold*, has both RAM and a clock.
 
+The [MBC5](../../components/devices/specifications/mbc5.md) on types
+`$19–$1E` splits the upper bank number across two registers. Nine bits
+select any of 512 banks in an 8 MiB ROM, including bank zero. Four
+more bits select up to sixteen banks of RAM. A rumble cartridge uses
+one of those four lines to drive a motor instead.
+
 The [socket](cartridge.ts) checks these combinations and the image length
 at insertion. Both windows and the RAM share one controller. The
 `A000` offset below passes the original address to that same board.
@@ -1266,9 +1272,10 @@ the beginning of that pair.
 
 ## Using the laboratory
 
-Load a local ROM-only, MBC1 or MBC3 cartridge. The laboratory remembers
-the file in this browser and starts with the CPU at `$0100`. **Power on**
-returns to that state. **Run** gives the screen keyboard focus. Use
+Load a local ROM-only, MBC1, MBC3 or MBC5 cartridge. The laboratory
+starts at `$0100`. It remembers the file if browser storage permits.
+You may need to reselect a large image after a reload. **Power on**
+returns to cartridge entry. **Run** gives the screen keyboard focus. Use
 the arrow keys, X for A, Z for B, Enter for Start and Shift for Select.
 The controls below the LCD work with a mouse or touch. Pausing or
 leaving the screen releases live input.
@@ -1325,6 +1332,12 @@ fetch can come from a different bank. Sprite DMA sees the same mapping.
 On MBC3, select **ROMB** to watch the same address. Compare **RAMB**
 with the bank at `$A000`. The bank number stays visible even when
 **RAMG** closes the gate.
+
+On MBC5, **ROMB0** opens `$2000` and **ROMB1** opens `$3000`.
+When ROMB0 reads `00` and ROMB1 reads `1` on an 8 MiB board, try
+breaking at `100:4000`. Change just the low byte to `FF` to reach
+`1FF:4000`. On a rumble board watch how RAMB changes from `0` to `8`
+when the motor line goes high while RAM bank `00` stays selected.
 
 **Disassembly** labels a banked address with two numbers. In
 `03:4567`, `03` selects the physical ROM bank and `4567` is the
@@ -1503,7 +1516,7 @@ glitches. Joypad lines settle immediately. Interrupts are sampled at
 instruction boundaries, with the stack write exception described above.
 There is no link cable. Unmapped reads give `$FF`. Writes to unmapped
 addresses and to ROM-only cartridges have no effect. The socket supports
-the monochrome console with types `$00–$03` and `$0F–$13`. A `.gbc` file
+the monochrome console with types `$00–$03`, `$0F–$13` and `$19–$1E`. A `.gbc` file
 works when its cartridge also supports the original Game Boy.
 
 [joy]: https://gbdev.io/pandocs/Joypad_Input.html

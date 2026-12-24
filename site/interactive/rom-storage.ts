@@ -7,10 +7,14 @@ interface RomStorage {
   removeItem(key: string): void;
 }
 
-export function packLocalFile(name: string, bytes: Uint8Array): string {
+export function encodeMediaBytes(bytes: Uint8Array): string {
   let binary = "";
   for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
-  return JSON.stringify({ name, base64: btoa(binary) });
+  return btoa(binary);
+}
+
+export function packLocalFile(name: string, bytes: Uint8Array): string {
+  return JSON.stringify({ name, base64: encodeMediaBytes(bytes) });
 }
 
 /** Remember owned file bytes; every restoration goes through the same verified media reader. */
