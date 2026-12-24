@@ -35,7 +35,7 @@ async function executable(text: string) {
 }
 
 // Exhaust small layouts; wide layouts exercise each set/clear bit and the unsigned limit.
-for (const bits of [3, 8, 14, 16, 32]) test(`pack<${bits}> lists flags most significant first and returns an unsigned value`, async () => {
+for (const bits of [3, 4, 8, 14, 16, 32]) test(`pack<${bits}> lists flags most significant first and returns an unsigned value`, async () => {
   const { execute, definition } = await executable(document(bits)), maximum = 2 ** bits - 1;
   const samples = bits <= 8 ? Array.from({ length: maximum + 1 }, (_, value) => value)
     : [0, maximum, ...Array.from({ length: bits }, (_, position) => [2 ** position, maximum - 2 ** position]).flat()];
@@ -96,7 +96,7 @@ const invalid: readonly [string, string, RegExp][] = [
   ["too few bits", "pack<3>(0, 1)", /pack requires exactly 3 flag expressions/],
   ["too many bits", "pack<3>(0, 1, 0, 1)", /pack requires exactly 3 flag expressions/],
   ["empty bits", "pack<3>()", /pack requires exactly 3 flag expressions/],
-  ["unsupported width", "pack<4>(0, 0, 0, 0)", /Expected width 3, 8, 14, 16, or 32/],
+  ["unsupported width", "pack<5>(0, 0, 0, 0, 0)", /Expected width 3, 4, 8, 14, 16, or 32/],
   ["missing width", "pack(0, 0, 0)", /Unknown numeric operation pack/],
   ["uncaptured flag", "pack<3>(0, missing, 0)", /has not been captured/],
   ["numeric capture", "pack<3>(0, byte, 0)", /flag byte has not been captured/],
@@ -130,7 +130,7 @@ family probe "00000000" {`).replace(`  OUT <- ${packed(3)}`, "  result = source 
 test("serialized packs cannot bypass width, arity, or flag validation", () => {
   const definition = compile(document(3)).families.probe![0]![1];
   for (const value of [
-    { kind: "pack", width: 4, bits: [] },
+    { kind: "pack", width: 5, bits: [] },
     { kind: "pack", width: 3, bits: [] },
     { kind: "pack", width: 3, bits: null },
     { kind: "pack", width: 3, bits: [{ kind: "literal", width: 3, value: 1 }, { kind: "flag-literal", value: true }, { kind: "flag-literal", value: false }] },

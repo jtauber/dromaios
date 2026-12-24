@@ -343,6 +343,35 @@ test("banked RAM has its own execution breakpoints and a bounded switch history"
   assert.equal(gameBoyLocation(debug.stop!.location), "03:A000");
 });
 
+test("MBC2 records the bank that wrote ROMB, skips the RAM gate and stops at the incoming bank", async () => {
+  const bytes = bankedImage(1, 0, 6);
+  const jump = [0xc3, 0, 0x40]; // JP $4000
+  bytes.set(jump, 0x100);
+  bytes.set([0x3e, 10, 0xea, 0, 0x20, 0x3e, 2, 0xea, 0, 1], 0x4000); // RAMG at $2000, ROMB at $0100
+  bytes.set(jump, 0x800a);
+  bytes.set([0x3e, 3, 0xea, 0, 0x21], 0x8000); // ROMB at $2100
+  bytes.set(jump, 0xc005);
+  const image = await verifyCartridge(bytes);
+  let session = createGameBoySession(image, guide(""));
+  const debug = createGameBoyDebugger(() => session, catalogue);
+  debug.setBreakpoints([{ address: 0x4000, space: "03", enabled: true }]);
+  const start = session.snapshot();
+  function runToThirdBank() {
+    debug.run();
+    for (let i = 0; i < 12 && !debug.beforeStep(); i++) debug.step();
+    assert.equal(gameBoyLocation(debug.stop!.location), "03:4000");
+    assert.equal(session.machine.cartridge.ramEnabled, true);
+    assert.deepEqual(debug.switches.map(s => [s.bank, s.pc, s.writes[0]!.address, s.after.upper]), [
+      ["02", 0x4002, 0x2100, 3], ["01", 0x4007, 0x0100, 2],
+    ]);
+    assert.deepEqual(debug.recent.map(row => row.bank), ["02", "02", "03"]);
+  }
+  runToThirdBank();
+  session = createGameBoySession(image, guide(""), start);
+  debug.reset();
+  runToThirdBank();
+});
+
 test("MBC5 breakpoints distinguish 00, 100 and 1FF at the same PC and history retains the writer", async () => {
   const session = createGameBoySession(await verifyCartridge(mbc5Cartridge()), guide(""));
   const debug = createGameBoyDebugger(() => session, catalogue);

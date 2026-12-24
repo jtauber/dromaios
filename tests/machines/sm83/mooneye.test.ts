@@ -28,6 +28,7 @@ const mbc1 = [
   "rom_1Mb", "rom_2Mb", "rom_4Mb", "rom_8Mb", "rom_16Mb", "multicart_rom_8Mb",
 ];
 
+const mbc2 = ["bits_ramg", "bits_romb", "bits_unused", "ram", "rom_512kb", "rom_1Mb", "rom_2Mb"];
 const mbc5 = ["rom_512kb", "rom_1Mb", "rom_2Mb", "rom_4Mb", "rom_8Mb", "rom_16Mb", "rom_32Mb", "rom_64Mb"];
 
 function diagnostics(label: string, directory: string | undefined, names: readonly string[]) {
@@ -55,6 +56,7 @@ function diagnostics(label: string, directory: string | undefined, names: readon
 
 diagnostics("Game Boy passes the DMG timing cartridges from Mooneye", process.env.GAME_BOY_MOONEYE, cartridges);
 diagnostics("MBC1 passes the Mooneye bank and wiring diagnostics", process.env.GAME_BOY_MBC1, mbc1);
+diagnostics("MBC2 passes the Mooneye banking and four-bit RAM diagnostics", process.env.GAME_BOY_MBC2, mbc2);
 diagnostics("MBC5 passes the Mooneye ROM bank diagnostics", process.env.GAME_BOY_MBC5, mbc5);
 
 // The guest loop stops at $0100. Each bank carries its own little-endian

@@ -35,6 +35,12 @@ do different jobs even at the same address.
 Type `$01` has the controller alone. Type `$02` adds RAM and `$03`
 keeps it powered by a battery when the console switches off.
 
+The [MBC2](../../components/devices/specifications/mbc2.md) on types
+`$05` and `$06` contains its own RAM. Each of its 512 cells stores
+just four bits. Type `$06` keeps them powered. When a game writes below
+`$4000`, address line A8 selects the register. A write to `$2000`
+controls the RAM gate and a write to `$2100` selects a ROM bank.
+
 The [clockless MBC3](../../components/devices/specifications/mbc3.md)
 has the same three options at `$11–$13`. Its lower ROM window always
 shows bank zero. A write to `$2000–$3FFF` replaces the whole seven-bit
@@ -1272,7 +1278,7 @@ the beginning of that pair.
 
 ## Using the laboratory
 
-Load a local ROM-only, MBC1, MBC3 or MBC5 cartridge. The laboratory
+Load a local ROM-only, MBC1, MBC2, MBC3 or MBC5 cartridge. The laboratory
 starts at `$0100`. It remembers the file if browser storage permits.
 You may need to reselect a large image after a reload. **Power on**
 returns to cartridge entry. **Run** gives the screen keyboard focus. Use
@@ -1329,7 +1335,13 @@ The upper window shows bank `22`. Switch MODE from `0` to `1` and
 the lower window changes from `00` to `20`. Even the next instruction
 fetch can come from a different bank. Sprite DMA sees the same mapping.
 
-On MBC3, select **ROMB** to watch the same address. Compare **RAMB**
+On MBC2, select **ROMB** to watch `$2100`. Try the
+[three-star save](../../../docs/machines/game-boy.md#11-save-three-stars-in-four-bit-memory).
+The game writes `$03` to `$A01A`. Inspect `$A01A` and `$A21A` in
+Memory. Both show `$F3` because they reach the same four-bit cell.
+You can find that cell sixteen times through `$BFFF`.
+
+On MBC3, select **ROMB** to watch `$2000`. Compare **RAMB**
 with the bank at `$A000`. The bank number stays visible even when
 **RAMG** closes the gate.
 
@@ -1396,7 +1408,9 @@ cartridge file and leaves the battery save behind.
 
 Changed RAM is saved locally during play and on pause. Use **Export .sav**
 to keep a separate copy of the raw bytes in bank order, especially if
-the browser reports that storage is unavailable or full.
+the browser reports that storage is unavailable or full. MBC2 saves
+use 512 bytes, one per cell. The low four bits carry the value. The
+upper four read as ones on the bus and export as zeros in the file.
 
 To move a save to a new browser, load the same cartridge, pause and
 choose **Import .sav…**. The file contains the fitted RAM and, on
@@ -1516,8 +1530,9 @@ glitches. Joypad lines settle immediately. Interrupts are sampled at
 instruction boundaries, with the stack write exception described above.
 There is no link cable. Unmapped reads give `$FF`. Writes to unmapped
 addresses and to ROM-only cartridges have no effect. The socket supports
-the monochrome console with types `$00–$03`, `$0F–$13` and `$19–$1E`. A `.gbc` file
-works when its cartridge also supports the original Game Boy.
+the monochrome console with types `$00–$03`, `$05–$06`, `$0F–$13` and
+`$19–$1E`. A `.gbc` file works when its cartridge also supports the
+original Game Boy.
 
 [joy]: https://gbdev.io/pandocs/Joypad_Input.html
 [maps]: https://gbdev.io/pandocs/Tile_Maps.html

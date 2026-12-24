@@ -195,14 +195,12 @@ export function createCartridgeInspector(panel: HTMLElement, browse: (address: n
   panel.querySelector<HTMLButtonElement>("[data-clock-command]")!.onclick = () => browse(0x6000);
   const windows = [...panel.querySelectorAll<HTMLButtonElement>("[data-window]")];
   for (const button of windows) button.onclick = () => browse(parseInt(button.dataset.window!, 16));
-  for (const button of fields) {
-    button.title = `Show $${button.dataset.address} in Memory to watch writes to ${button.dataset.cartRegister}`;
-  }
   return ({ cartridge }: GameBoy) => {
     const { image, controller } = cartridge;
     info.hidden = !image;
     if (!image) return;
-    const ram = image.ramBytes ? `${image.ramBytes / 1024} KiB RAM` : "No RAM";
+    const mbc2 = image.controller === "MBC2";
+    const ram = mbc2 ? "512 × 4-bit RAM" : image.ramBytes ? `${image.ramBytes / 1024} KiB RAM` : "No RAM";
     const motor = cartridge.motor;
     const rumble = motor === undefined ? "" : motor ? "Motor on" : "Motor off";
     header.textContent = [image.title, `${image.controller} $${hex(image.type, 2)}`,
@@ -216,12 +214,14 @@ export function createCartridgeInspector(panel: HTMLElement, browse: (address: n
     }
     registers.hidden = !controller;
     if (controller) {
-      const values: Record<string, number | boolean> = { ...controller.snapshot() };
+      const values: Readonly<Record<string, number | boolean | readonly number[]>> = controller.snapshot();
       for (const button of fields) {
         const name = button.dataset.cartRegister!;
         const value = values[name.toLowerCase()];
         button.hidden = value === undefined;
         if (value !== undefined) {
+          if (name === "ROMB") button.dataset.address = mbc2 ? "2100" : "2000";
+          button.title = `Show $${button.dataset.address} in Memory to watch writes to ${name}`;
           const digits = name === "BANK1" || name === "ROMB" || name === "ROMB0" ? 2 : 1;
           button.querySelector("span")!.textContent = hex(+value, digits);
         }
@@ -241,7 +241,9 @@ export function createCartridgeInspector(panel: HTMLElement, browse: (address: n
       const bank = hex(offset / (external ? 0x2000 : 0x4000), 2);
       const gate = external ? (cartridge.ramEnabled ? " open" : " closed") : "";
       button.querySelector("span")!.textContent = `→ ${external ? "RAM" : "ROM"} ${bank}${gate}`;
-      button.title = `Show $${button.dataset.window} in Memory · ${external ? "RAM" : "File"} offset $${hex(offset, external ? 4 : 6)}`;
+      const target = external && mbc2 ? "Cell $000 · repeats every $0200 bytes"
+        : `${external ? "RAM" : "File"} offset $${hex(offset, external ? 4 : 6)}`;
+      button.title = `Show $${button.dataset.window} in Memory · ${target}`;
     }
   };
 }

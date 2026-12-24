@@ -157,14 +157,14 @@ test("specialization errors preserve Markdown locations and identify the failing
 });
 
 test("all numeric widths can specialize and lowByte accepts exactly widths of at least eight bits", async () => {
-  const body = `source zeroValue<bits: 3, 8, 14, 16, 32> "zero": bits {
+  const body = `source zeroValue<bits: 3, 4, 8, 14, 16, 32> "zero": bits {
   return u<bits>(0)
 }
 source byte<bits: 8, 14, 16, 32> "low byte" (input: bits): 8 {
   return lowByte(input)
 }`;
   const { values } = await readers(body, initial());
-  for (const width of [3, 8, 14, 16, 32]) assert.equal(values[`zeroValue<${width}>`]!(), 0);
+  for (const width of [3, 4, 8, 14, 16, 32]) assert.equal(values[`zeroValue<${width}>`]!(), 0);
   for (const width of [8, 14, 16, 32]) assert.equal(values[`byte<${width}>`]!(2 ** width - 0x55), 0xab);
   assert.throws(() => compile(body.replace("byte<bits: 8", "byte<bits: 3")), /at least eight bits/);
 });

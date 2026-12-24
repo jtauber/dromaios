@@ -9,13 +9,17 @@ import { createGameBoyDebugger } from "../../site/interactive/game-boy-debugger.
 import { createGameBoySession } from "../../site/interactive/game-boy-session.js";
 import { z80Catalogue } from "../../site/z80-instruction-catalogue.js";
 import { memoryStorage } from "../helpers/browser-storage.js";
-import { verifyCartridge } from "../machines/sm83/cartridge.js";
+import { sha256, verifyCartridge } from "../machines/sm83/cartridge.js";
 
 const mbc1 = process.env.GAME_BOY_NINELINE;
+const mbc2 = process.env.GAME_BOY_NINELINE_MBC2;
 const mbc5 = process.env.GAME_BOY_NINELINE_MBC5;
 
 test("MBC1 Nineline switches to hints, saves three stars and continues on the second board", { skip: !mbc1 }, () =>
   playNineline(mbc1!, "ada0f4801fc13e492dc2a059a3767cd73754f4cbc11b0e2b1e3f80e98e3fcd6f"));
+
+test("MBC2 Nineline saves three stars in four-bit cells and recovers the second board", { skip: !mbc2 }, () =>
+  playNineline(mbc2!, "7c377cea6911486cbfbc97effa9b451c9faf7fd6f4fa4194241707366deed802"));
 
 test("MBC5 Nineline repeats the same switches, breakpoint and cold boot", { skip: !mbc5 }, () =>
   playNineline(mbc5!, "7e62256321b827a3bc73919edae5aaac2522688ba2af4ec13137930c8d70b7af"));
@@ -24,6 +28,7 @@ async function playNineline(game: string, digest: string) {
   const bytes = readFileSync(game);
   const image = await verifyCartridge(bytes);
   assert.equal(image.sha256, digest);
+  const fourBit = image.controller === "MBC2";
   const catalogue = z80Catalogue(compileCpuChapter(readFileSync("src/components/cpus/specifications/sm83.md", "utf8")));
   const guide = { digest: "", prepare: [], move: { button: "Left", start: 0, end: 1 }, stops: [] } as const;
   const fresh = () => createGameBoySession(image, guide);
@@ -41,7 +46,7 @@ async function playNineline(game: string, digest: string) {
     session.release();
   }
   function adventure() {
-    advance(60);
+    advance(60 - session.frame);
     for (const wait of [30, 30, 60]) { // Title, Adventure, Continue
       advance(5, "A");
       advance(wait);
@@ -62,17 +67,20 @@ async function playNineline(game: string, digest: string) {
   advance(25);
   assert.equal(session.machine.work.read(0x279), 1);
   const raw = session.machine.cartridge.batteryBytes();
-  assert.equal(raw.length, 8192);
-  assert.deepEqual([...raw.slice(12, 14)], [0x51, 3]);
+  const expected = new Uint8Array(fourBit ? 512 : 8192);
+  if (fourBit) expected.set([1, 5, 3, 0], 24);
+  else expected.set([0x51, 3], 12);
+  assert.deepEqual(raw, expected);
   const solved = session.snapshot();
   advance(5, "A");
   advance(60);
   assert.equal(session.machine.work.read(0x277), 1);
   const second = renderGameBoyScreen(session.machine);
+  assert.equal(sha256(second), "4417bd21da23f3de56f13e624ed6701154634d7e3bed6b42d827f15f15b44753");
   const [back, hints] = debug.switches;
   assert.deepEqual([hints!.pc, hints!.before.upper, hints!.after.upper, back!.pc, back!.after.upper],
-    [0x25c1, 2, 3, 0x2662, 2]);
-  assert.deepEqual(hints!.writes, [{ address: 0x2000, value: 3 }]);
+    fourBit ? [0x2627, 2, 3, 0x26c8, 2] : [0x25c1, 2, 3, 0x2662, 2]);
+  assert.deepEqual(hints!.writes, [{ address: fourBit ? 0x2100 : 0x2000, value: 3 }]);
 
   debug.setBreakpoints([{ address: hints!.pc, space: hints!.bank, enabled: true }]);
   session = createGameBoySession(image, guide, solved);
@@ -95,6 +103,12 @@ async function playNineline(game: string, digest: string) {
   gameBoyBatteries(() => storage)(session.machine.cartridge);
   debug.setBreakpoints([]);
   debug.reset();
+  if (fourBit) {
+    debug.setReads([0xa01a]);
+    advance(15);
+    assert.match(debug.stop!.detail!, /00:0208 .*read \$A01A = \$F3/);
+    debug.setReads([]);
+  }
   adventure();
   assert.equal(session.machine.work.read(0x291), 3);
   assert.equal(session.machine.work.read(0x277), 1);

@@ -65,8 +65,8 @@ export function expressionEmitter(helpers: Set<string>) {
       }
       case "concat": {
         const high = number(expr.left, scope), low = number(expr.right, scope);
-        return high.type === 8 ? { code: `((${high.code} << 8) | ${low.code})`, type: 16 }
-          : { code: `(${high.code} * 0x10000 + ${low.code})`, type: 32 };
+        if (high.type === 16) return { code: `(${high.code} * 0x10000 + ${low.code})`, type: 32 };
+        return { code: `((${high.code} << ${high.type}) | ${low.code})`, type: high.type === 4 ? 8 : 16 };
       }
       case "multiply": {
         const left = number(expr.left, scope), right = number(expr.right, scope), width = left.type === 8 ? 16 : 32;

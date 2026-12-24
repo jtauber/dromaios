@@ -45,7 +45,7 @@ instance state.
 
 ## Types, scopes, and arguments
 
-Numeric values have explicit widths: currently 3, 8, 14, 16, or 32 bits.
+Numeric values have explicit widths: currently 3, 4, 8, 14, 16, or 32 bits.
 Boolean values have type `flag`; they are not numeric zero or one. Arithmetic
 operations support the widths declared by their validators, with explicit
 extension, sign extension, or truncation where widths change. Stored-state

@@ -46,7 +46,7 @@ export function validateFlagPolicy(cpu: CpuDeclaration, policy: FlagPolicy): voi
 function validation(cpu: CpuDeclaration, prefix: string) {
   const fail = (where: string, message: string): never => { throw new Error(`${prefix} / ${where}: ${message}`); };
   const width = (bits: number, where: string): Width => {
-    if (!isWidth(bits)) return fail(where, "expected width 3, 8, 14, 16, or 32");
+    if (!isWidth(bits)) return fail(where, "expected width 3, 4, 8, 14, 16, or 32");
     return bits;
   };
   const valueType = (type: ValueType, where: string): ValueType => type === "flag" ? type : width(type, where);
@@ -186,7 +186,8 @@ function validation(cpu: CpuDeclaration, prefix: string) {
           return left === 8 ? 16 : 32;
         }
         if (expr.kind !== "concat") return left;
-        if (left !== 8 && left !== 16) fail(where, "concatenation requires two bytes or two words, high then low");
+        if (left === 4) return 8;
+        if (left !== 8 && left !== 16) fail(where, "concatenation requires two nibbles, bytes or words, high then low");
         return left === 8 ? 16 : 32;
       }
       default: return fail(where, "unknown numeric expression");

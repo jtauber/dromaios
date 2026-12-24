@@ -1,8 +1,8 @@
 import type { ArrayField, ChoiceField, NamedChoiceField, GroupField, StateFields, UnsignedField } from "../state.ts";
 
 // Unsigned bit vectors, including double-word intermediates and the 8008's narrow selectors.
-export type Width = 3 | 8 | 14 | 16 | 32;
-export const isWidth = (bits: number): bits is Width => bits === 3 || bits === 8 || bits === 14 || bits === 16 || bits === 32;
+export type Width = 3 | 4 | 8 | 14 | 16 | 32;
+export const isWidth = (bits: number): bits is Width => bits === 3 || bits === 4 || bits === 8 || bits === 14 || bits === 16 || bits === 32;
 export type ValueType = Width | "flag";
 export interface Register { readonly kind: "register"; readonly cpu: string; readonly field: string; readonly width: Width; readonly bank?: string }
 export interface FlagGroup { readonly kind: "flag-group"; readonly cpu: string; readonly bank?: string }

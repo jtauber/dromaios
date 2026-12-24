@@ -698,6 +698,72 @@ during startup, so different timing can produce a different puzzle.
   window from line 56 to the bottom of the LCD with the winning game.
   The puzzle above it can change. All 8,192 bytes must survive.
 
+### 11. Save three stars in four-bit memory
+
+Run all seven [Mooneye MBC2 cartridges](https://github.com/Gekkio/mooneye-test-suite/tree/31510e1/emulator-only/mbc2)
+unchanged. Check `bits_ramg`, `bits_romb` and `bits_unused` for register
+selection, `ram` for the data lines and mirrors, and `rom_512kb`,
+`rom_1Mb` and `rom_2Mb` for the three ROM sizes. Each must report
+`03 05 08 0D 15 22` at `LD B,B`.
+
+```sh
+GAME_BOY_MBC2=/path/to/emulator-only/mbc2 npm test -- sm83
+```
+
+**Cartridge.** Start with the [silent Nineline build](#7-follow-nineline-into-the-next-puzzle).
+A header change alone would send bank selections to the RAM gate and
+lose half of each save byte. For this local [MBC2](../../src/components/devices/specifications/mbc2.md)
+port, copy `silent.c` to `mbc2.c` and replace the `SRAM` definition with
+the following cartridge interface.
+
+```c
+#undef rROMB0
+#define rROMB0 (*(volatile uint8_t *)0x2100)
+#define CELLS ((volatile uint8_t *)0xA000)
+
+uint8_t read_save(uint16_t i) {
+    return (CELLS[2 * i] & 15) | (CELLS[2 * i + 1] << 4);
+}
+
+void write_save(uint16_t i, uint8_t value) {
+    CELLS[2 * i] = value & 15;
+    CELLS[2 * i + 1] = value >> 4;
+}
+```
+
+Replace each `SRAM[i] = value;` with `write_save(i, value);` and
+each remaining `SRAM[i]` with `read_save(i)`. Keep the game logic, levels
+and hints unchanged. Build with the internal RAM type and no external RAM.
+
+```sh
+lcc -Wl-yt0x06 -Wl-yo8 -Wl-j -Wl-m -Wm-ynNINELINE -o nineline-mbc2.gb mbc2.c levels.c paths.c
+```
+
+Check header `06 02 00` and SHA-256
+`7c377cea6911486cbfbc97effa9b451c9faf7fd6f4fa4194241707366deed802`.
+Run `GAME_BOY_NINELINE_MBC2=/path/to/nineline-mbc2.gb npm test`.
+
+**Play and replay.** Repeat the same 63 moves as on MBC1. At frame
+753, `00:1928` writes the low nibble of each byte and `00:1933` the
+high nibble. The marker `$51` and rating `$03` occupy four cells at
+`$A018–$A01B`. In Memory expect `F1 F5 F3 F0`. At frame 787 save a
+checkpoint and export. The file must contain `01 05 03 00` at offsets
+`$18–$1B` and zeros in all other cells.
+
+Press A for five frames and release for 60. In **Bank history** set
+a breakpoint on `00:2627` and restore the checkpoint. Replay A to stop
+at 55,601,248 T-cycles. Step through `LD (HL),$03`. The write to
+`$2100` changes `$4010` from `$46` to `$55`. At `00:2676` the game reads
+that hint byte. At `00:26C8` it switches back to bank `02`.
+
+**Cold boot.** Import just the 512-byte file in a fresh browser,
+select **Use this save**, power on and reload. Watch reads at `$A01A`.
+In frame 11, `00:0208` reads `$F3`. Continue with the same three A
+presses starting at frame 60. At frame 195 compare all 23,040 dots
+with level two at frame 852 of uninterrupted play on all three boards.
+Check three stars at `$C291`, level index one at `$C277` and every
+byte of the new export against the original.
+
 [reference]: https://github.com/jtauber/dromaios-gameboy/tree/1de1b072de773bc866a25dfa8289ab73d8c72ede
 [controller]: https://github.com/jtauber/dromaios-gameboy/blob/1de1b072de773bc866a25dfa8289ab73d8c72ede/js/main_dmg.js
 [tests]: https://github.com/jtauber/dromaios-gameboy/blob/1de1b072de773bc866a25dfa8289ab73d8c72ede/test.js
