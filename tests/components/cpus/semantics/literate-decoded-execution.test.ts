@@ -151,6 +151,9 @@ test("RETI failure follows retirement while failed bodies discard both retiremen
 test("decode policy diagnostics reject unsupported combinations with chapter locations", () => {
   for (const [before, after, diagnostic] of [
     ["with action fetched", "with action advance", /one 8-bit input/],
+    ["with action fetched", "with action fetched unless TICKS", /Unknown name TICKS/],
+    ["word big", "word big\n  pending irq before fetched after finish", /no inputs/],
+    ["word big", "word big\n  pending irq before reset after missing", /Unknown state action missing/],
     ["opcode advance on decode with action fetched", "opcode advance on dispatch", /decode-before-execution/],
     ["stopped PAUSED", "stopped none", /stopped latch/],
     ["stopped PAUSED", "stopped PAUSED as waiting", /stopped latch/],

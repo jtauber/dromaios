@@ -32,13 +32,17 @@ export function createExecution<Snapshot>(state: Parameters<typeof opcodeDecoder
     reset: () => actions[${quoted(policy.reset)}](state),
     retire: ${policy.retireDeferral === undefined ? "()" : "deferred"} => { ${retirement} },
     opcodeFetched: count => actions[${quoted(policy.opcodeFetched)}](state, count),
-${policy.notifyReti ? "    notifyReti: () => onReti?.(),\n" : ""}    word: ${quoted(policy.word)},
+${policy.holdOpcode ? `    holdOpcode: () => state[${quoted(policy.holdOpcode)}],\n` : ""}${policy.pendingIrq ? `    pendingIrq: {
+      before: () => actions[${quoted(policy.pendingIrq.before)}](state),
+      after: () => actions[${quoted(policy.pendingIrq.after)}](state),
+    },
+` : ""}${policy.notifyReti ? "    notifyReti: () => onReti?.(),\n" : ""}    word: ${quoted(policy.word)},
 ${timing ? `    haltClocks: ${timing.halt},\n` : ""}    decode: opcodeDecoder(state),
   });
 ${policy.interrupt === "entries" ? `  const interrupts = interruptEntries(${quoted(cpu.toUpperCase())}, ram, ports, snapshot, boundary, {
 ${generateInterruptEntries(policy.entries)}
   }, () => state[${quoted(policy.stopped)}], ${quoted(policy.word)}${timing ? `, ${generateOfferTiming(timing.offers)}` : ""});
-  return { ...boundary, ...interrupts };` : "  return boundary;"}
+  return { ...boundary, ...interrupts${policy.pendingIrq ? ", stepTimed: boundary.stepTimedWithIrq" : ""} };` : "  return boundary;"}
 }
 `;
 }

@@ -74,6 +74,7 @@ export function generateChapterInterface(module: string, state: StateFields, api
   const name = api.name, schema = `${name[0]!.toLowerCase() + name.slice(1)}StateDescription`, quoted = JSON.stringify;
   const aliases = [...stateAliases(state), ...(api.banks ?? [])].map(alias => `${name}${alias.name}`);
   const named = execution.interrupt === "entries";
+  const pending = execution.mode === "byte" && execution.opcodeAdvance === "decode" && execution.pendingIrq;
   const notification = execution.mode === "byte" && execution.opcodeAdvance === "decode" && execution.notifyReti;
   const sourceNames = vectors || named || segmented ? execution.entries.map(entry => quoted(entry.source)) : [];
   const interruptParameter = vectors ? `source: ${name}InterruptSource` : named || segmented ? `source: ${name}InterruptSource, acknowledge?: () => number` : "acknowledge: () => number";
@@ -152,7 +153,7 @@ export class ${name} {
   }
 
   reset(): ${name}ResetRecord { return this.#execution.reset(); }
-  step(): ${name}StepRecord { return this.#execution.step(); }
+  step(${pending ? "irqPending = false" : ""}): ${name}StepRecord { return this.#execution.step(${pending ? "irqPending" : ""}); }
 ${timed ? `  stepTimed(...args: Parameters<ReturnType<typeof createExecution<${name}Snapshot>>["stepTimed"]>): ${name}TimedStepRecord { return this.#execution.stepTimed(...args); }
 ${interruptMethod("interruptTimed")}` : ""}
 ${interruptMethod("interrupt")}

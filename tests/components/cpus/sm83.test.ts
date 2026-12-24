@@ -8,7 +8,7 @@ import { Ram } from "../../../src/components/memory/ram.js";
 const clear = { z: false, n: false, h: false, c: false };
 const initial: CpuSm83State = {
   a: 0, b: 0x10, c: 0, d: 0x20, e: 0, h: 0x30, l: 0, pc: 0x100, sp: 0xfffe,
-  flags: clear, ime: false, imePending: false, halted: false, stopped: false,
+  flags: clear, ime: false, imePending: false, haltBug: false, halted: false, stopped: false,
 };
 function fixture(bytes: readonly number[], changes: Partial<CpuSm83State> = {}) {
   const ram = new Ram(65536), state = { ...initial, ...changes };
@@ -181,4 +181,57 @@ test("SM83 failures preserve completed transfers and release the guard without a
   assert.equal(cpu.snapshot().pc, 0x101);
   assert.equal(cpu.snapshot().hl, 0x3000);
   assert.equal(cpu.reset().after.pc, 0);
+});
+
+test("SM83 distinguishes a masked request already pending at HALT from one that wakes an idle CPU", () => {
+  const { cpu, ram } = fixture([0x76, 0x06, 0x42]); // HALT, LD B,$42
+  const idle = cpu.stepTimed();
+  assert.equal(idle.outcome, "halted");
+  assert.equal(cpu.stepTimed().instruction, null);
+  const resumed = cpu.stepTimed(true);
+  assert.deepEqual(resumed.before, idle.after);
+  assert.deepEqual([resumed.after.b, resumed.after.pc, resumed.clocks], [0x42, 0x103, 8]);
+  const early = new CpuSm83(ram, initial);
+  const halt = early.stepTimed(true);
+  assert.equal(halt.outcome, "executed");
+  assert.equal(halt.clocks, 4);
+  assert.equal(halt.after.haltBug, true);
+  const held = early.stepTimed();
+  assert.deepEqual(held.instruction, { address: 0x101, bytes: [0x06, 0x06] });
+  assert.deepEqual([held.after.b, held.after.pc, held.after.haltBug], [6, 0x102, false]);
+  assert.deepEqual(new CpuSm83(ram, halt.after).stepTimed(), held);
+  assert.equal(early.stepTimed().after.pc, 0x103);
+  assert.throws(() => early.stepTimed(1 as never), /Boolean/);
+});
+
+test("SM83 holds the very first fetch across a CB prefix, a restart or another HALT", () => {
+  const { cpu } = fixture([0x76, 0xcb, 0x00], { pc: 0xffff });
+  assert.equal(cpu.step(true).after.haltBug, true);
+  const cb = cpu.step();
+  assert.deepEqual(cb.instruction, { address: 0, bytes: [0xcb, 0xcb] }); // SET 1,E
+  assert.deepEqual([cb.after.pc, cb.after.e], [1, 2]);
+  const restart = fixture([0x76, 0xcf]).cpu;
+  restart.step(true);
+  assert.deepEqual(restart.step().accesses.slice(1), [
+    { kind: "write", address: 0xfffd, value: 1 }, { kind: "write", address: 0xfffc, value: 1 },
+  ]);
+  const repeated = fixture([0x76, 0x76]).cpu;
+  repeated.step(true);
+  assert.equal(repeated.step(true).after.pc, 0x101);
+  assert.equal(repeated.reset().after.haltBug, false);
+});
+
+test("SM83 EI followed by HALT with a pending request returns to the HALT instruction", () => {
+  const { cpu, ram } = fixture([0xfb, 0x76, 0x00]);
+  ram.write(0x40, 0xd9);
+  cpu.stepTimed(true);
+  const halt = cpu.stepTimed(true);
+  assert.equal(halt.after.ime, true);
+  assert.equal(halt.after.haltBug, true);
+  assert.equal(cpu.interruptTimed("vblank").after.haltBug, false);
+  assert.equal(cpu.stepTimed().after.pc, 0x101);
+  assert.equal(cpu.stepTimed().outcome, "halted");
+  const stop = fixture([0x10, 0]).cpu;
+  assert.equal(stop.stepTimed(true).after.haltBug, false);
+  assert.equal(stop.stepTimed(true).instruction, null);
 });

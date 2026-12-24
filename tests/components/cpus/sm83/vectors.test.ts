@@ -32,7 +32,7 @@ test("SM83 agrees with SingleStepTests v1 for the 498 non-sleeping instructions"
       const { a, b, c, d, e, f, h, l, sp, pc, ime, ram } = initial;
       for (const [address, value] of ram) memory.write(address, value);
       const cpu = new CpuSm83(memory, {
-        a, b, c, d, e, h, l, sp, pc, ime: Boolean(ime), imePending: false, halted: false, stopped: false,
+        a, b, c, d, e, h, l, sp, pc, ime: Boolean(ime), imePending: false, haltBug: false, halted: false, stopped: false,
         flags: { z: !!(f & 128), n: !!(f & 64), h: !!(f & 32), c: !!(f & 16) },
       });
       const { after, accesses, clocks } = cpu.stepTimed();

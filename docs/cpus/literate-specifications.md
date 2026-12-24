@@ -651,6 +651,18 @@ a state-only reset action. It supports flat opcodes and named prefix pages,
 including interposed displacement reads and their fetch classifications. Fetch
 actions receive an eight-bit count and may change only stored state.
 
+Two optional clauses let the [SM83](../../src/components/cpus/specifications/sm83.md#the-halt-bug)
+distinguish waking from a held opcode fetch.
+
+- Append `unless HOLD` to the decode clause to suppress the first PC increment
+  when that latch is set. The next encoding or operand byte then uses the
+  same address. The fetch action consumes the latch after successful decode.
+- `pending irq before wake after checkHalt` binds two state-only actions with
+  no arguments. A pending signal to `step(true)` or `stepTimed(true)` invokes
+  the first after the initial snapshot, before the stopped check. It invokes
+  the second after successful instruction retirement. The timed form also
+  accepts a second argument to observe each completed memory access.
+
 Its optional `notify reti after retire` policy grants notification to instruction
 bodies without testing the CPU's name. The request stays local until successful
 retirement; a failing instruction discards it. The optional device callback runs

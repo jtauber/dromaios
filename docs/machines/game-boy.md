@@ -7,9 +7,9 @@ through *Tetris* is the first interactive target for the original Game Boy.
 
 The reference measurements come from the DMG version of
 [dromaios-gameboy][reference] at `1de1b072`. The [native Game Boy](../../src/machines/sm83/game-boy.md)
-now reproduces the cartridge trace through `$021B` on its own
-[Sharp SM83](../../src/components/cpus/specifications/sm83.md). Later
-display and input observations remain reference targets.
+now reproduces the cartridge trace through the first interrupt and sprite
+transfer on its own [Sharp SM83](../../src/components/cpus/specifications/sm83.md).
+Rendered pictures and input observations remain reference targets.
 
 ## A small first machine
 
@@ -168,28 +168,58 @@ store at clock 49,288 reproduced the final machine snapshot in both runs.
 
 The CPU comparison passed 498,000 cases. See the [separate HALT and STOP
 checks](../../src/components/cpus/specifications/sm83.md#what-a-step-tells-us).
-The remaining interrupt checks need device-driven requests. Exercise
-priority, wake-up with IME clear, the exceptional fetch after HALT and
-device progress while waiting. Use appropriate DMG cases from
-[Mooneye][mooneye].
 
 ### 2. Run the board on one clock
 
-Describe the [address map][map] and the post-boot profile in the machine
-chapter. Require an exact 32 KiB ROM-only image for this configuration.
-Report an unsupported cartridge type rather than mapping only its first
-two banks. Keep external cartridges local and identify them by digest.
+The [board runtime](../../src/machines/sm83/runtime.ts) advances the
+[controller](../../src/machines/sm83/game-boy.md#requests-and-the-master-switch)
+every four T-cycles, including during interrupt service and HALT.
+The [device tests](../../tests/machines/sm83/dmg.test.ts) exercise all four
+[timer rates][timer-registers], reload conflicts, LCD shutdown and restart,
+STAT edges and a complete frame. The board tests include the distinction
+between a request arriving during HALT and the exceptional fetch when the
+request was already pending.
 
-- At 4,194,304 T-cycles per second, advance devices during instructions,
-  interrupt entry and HALT. Test work RAM at `$C000`, its echo at
-  `$E000`, high RAM and the distinction between IE and IF.
-- Exercise the [timer][timer-registers] and [interrupts][interrupts]
-  independently. Check the first accepted VBlank in the cartridge and
-  explain any timing differences from the reference profile.
-- Time OAM DMA one byte per machine cycle for 160 machine cycles. Check
-  high-RAM execution, restricted CPU bus access and the first and last
-  transferred bytes. Restore after byte 80 and compare every remaining
-  write, the destination and elapsed clocks.
+In the native [Tetris trace](../../src/machines/sm83/game-boy.md#the-first-interrupt-in-tetris)
+the first VBlank service ends at clock **494,924**. It saves `$02BC` on
+the stack. The first DMA instruction begins at `$FFB8` at **496,344**.
+Both agree with the reference. The native transfer continues over the
+next 160 bus cycles after startup. Byte 1 arrives at 496,364 and byte
+160 at 497,000. A separate high-RAM program copies 160 distinct values.
+Restoring after byte 80 reproduces every remaining write, its clock and
+both addresses, and the entire final snapshot.
+
+Through the return at clock 497,016, all 61,337 steps matched the
+reference in PC and elapsed clocks, with RAM initially filled with
+either zero or `$A5`. The reference reads LY at the start of the
+instruction. The native board reads it after fetching the opcode and
+operand. In the loop at `$0233`, 20 reads started at dot 444 and
+sampled the next visible line at dot 452. Another 22 started at dot
+452 and sampled after the line ended. These 42 differences temporarily
+changed AF, but both runs left the loop on the same iteration. The
+first instruction boundary after the 80th DMA byte was at 496,684,
+with 81 bytes copied. Restoring there reproduced the remaining 79
+transfers and the complete final snapshot.
+
+A separate comparison used the 498,000 [SingleStepTests][vectors] cases
+with flat RAM in place of the memory map. Number the calls to the
+controller's `tick()` within each step. For each read or write, compare
+that cycle index, the address, direction and byte with the vector. All
+957,914 bus accesses and 44,942 internal cycles matched. The sleep
+instructions and interrupt entries have separate checks.
+
+For the [independent timing checks](../../tests/machines/sm83/mooneye.test.ts)
+set `GAME_BOY_MOONEYE` to the extracted `acceptance` directory from
+[Mooneye][mooneye]. The 61 selected ROMs passed at revision
+[31510e1](https://github.com/Gekkio/mooneye-test-suite/tree/31510e1).
+They include [interrupt selection during stack writes][ie-push], all the
+timer cases, DMA startup and restart, LCD transitions and sprite fetch
+delays. Only use cartridges matching the ROM-only profile. In particular
+the separate DMA source test requires a mapper and cartridge RAM.
+
+```sh
+GAME_BOY_MOONEYE=/path/to/acceptance GAME_BOY_TETRIS=/path/to/tetris.gb npm test -- sm83
+```
 
 ### 3. Draw and move
 
@@ -243,3 +273,4 @@ that belongs to another cartridge.
 [expected]: https://github.com/mattcurrie/dmg-acid2#reference-image
 [vectors]: https://github.com/SingleStepTests/sm83
 [mooneye]: https://github.com/Gekkio/mooneye-test-suite
+[ie-push]: https://github.com/Gekkio/mooneye-test-suite/blob/main/acceptance/interrupts/ie_push.s

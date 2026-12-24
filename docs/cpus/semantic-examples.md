@@ -884073,6 +884073,7 @@ An [interrupt request][interrupts] can be pending while the CPU continues execut
 
 ```text
 count:u8 := input
+write haltBug:boolean := false
 due:flag := read control latch imePending
 when due {
   write ime:boolean := true
@@ -884083,9 +884084,15 @@ Flags preserved throughout: Z, N, H, C.
 
 ### sm83 begin interrupt service
 
-The board selects the highest-priority enabled request and owns its request flags. A CPU interrupt offer names one source. Acceptance disables further interrupts, releases HALT, pushes the current PC and enters that source's fixed vector. This takes five machine cycles. The board must acknowledge only an accepted request.
+The board selects the highest-priority enabled request and owns its request flags. A CPU interrupt offer names one source. Acceptance disables further interrupts, releases HALT, pushes the current PC and enters that source's fixed vector. This takes five machine cycles. The board must acknowledge only the selected request. One unusual [stack write][ie-push] can change the selection. If pushing the high byte of PC disables every pending source, the CPU still pushes both bytes and clears IME, but jumps to zero. The board reports this dispatch as `cancelled`. It never clears a request in that case.
 
 ```text
+held:flag := read control latch haltBug
+when held {
+  pc:u16 := read PC
+  write PC:u16 := subtract(pc, 0001:u16)
+}
+write haltBug:boolean := false
 write ime:boolean := false
 write imePending:boolean := false
 write halted:boolean := false
@@ -884093,9 +884100,40 @@ write halted:boolean := false
 
 Flags preserved throughout: Z, N, H, C.
 
+### sm83 finish a dispatch with no remaining vector
+
+The board selects the highest-priority enabled request and owns its request flags. A CPU interrupt offer names one source. Acceptance disables further interrupts, releases HALT, pushes the current PC and enters that source's fixed vector. This takes five machine cycles. The board must acknowledge only the selected request. One unusual [stack write][ie-push] can change the selection. If pushing the high byte of PC disables every pending source, the CPU still pushes both bytes and clears IME, but jumps to zero. The board reports this dispatch as `cancelled`. It never clears a request in that case.
+
+```text
+perform "push return PC then jump" {
+  target:u16 := 0000:u16
+  returnPC:u16 := read PC
+  perform "push a captured word" {
+    word:u16 := returnPC
+    perform "push a captured byte" {
+      byte:u8 := highByte(word)
+      pointer:u16 := read SP
+      write SP:u16 := subtract(pointer, 0001:u16)
+      address:u16 := read SP
+      write memory[address] := byte
+    }
+    perform "push a captured byte" {
+      byte:u8 := lowByte(word)
+      pointer:u16 := read SP
+      write SP:u16 := subtract(pointer, 0001:u16)
+      address:u16 := read SP
+      write memory[address] := byte
+    }
+  }
+  write PC:u16 := target
+}
+```
+
+Flags preserved throughout: Z, N, H, C.
+
 ### sm83 enter vertical blank
 
-The board selects the highest-priority enabled request and owns its request flags. A CPU interrupt offer names one source. Acceptance disables further interrupts, releases HALT, pushes the current PC and enters that source's fixed vector. This takes five machine cycles. The board must acknowledge only an accepted request.
+The board selects the highest-priority enabled request and owns its request flags. A CPU interrupt offer names one source. Acceptance disables further interrupts, releases HALT, pushes the current PC and enters that source's fixed vector. This takes five machine cycles. The board must acknowledge only the selected request. One unusual [stack write][ie-push] can change the selection. If pushing the high byte of PC disables every pending source, the CPU still pushes both bytes and clears IME, but jumps to zero. The board reports this dispatch as `cancelled`. It never clears a request in that case.
 
 ```text
 perform "push return PC then jump" {
@@ -884126,7 +884164,7 @@ Flags preserved throughout: Z, N, H, C.
 
 ### sm83 enter LCD status
 
-The board selects the highest-priority enabled request and owns its request flags. A CPU interrupt offer names one source. Acceptance disables further interrupts, releases HALT, pushes the current PC and enters that source's fixed vector. This takes five machine cycles. The board must acknowledge only an accepted request.
+The board selects the highest-priority enabled request and owns its request flags. A CPU interrupt offer names one source. Acceptance disables further interrupts, releases HALT, pushes the current PC and enters that source's fixed vector. This takes five machine cycles. The board must acknowledge only the selected request. One unusual [stack write][ie-push] can change the selection. If pushing the high byte of PC disables every pending source, the CPU still pushes both bytes and clears IME, but jumps to zero. The board reports this dispatch as `cancelled`. It never clears a request in that case.
 
 ```text
 perform "push return PC then jump" {
@@ -884157,7 +884195,7 @@ Flags preserved throughout: Z, N, H, C.
 
 ### sm83 enter timer overflow
 
-The board selects the highest-priority enabled request and owns its request flags. A CPU interrupt offer names one source. Acceptance disables further interrupts, releases HALT, pushes the current PC and enters that source's fixed vector. This takes five machine cycles. The board must acknowledge only an accepted request.
+The board selects the highest-priority enabled request and owns its request flags. A CPU interrupt offer names one source. Acceptance disables further interrupts, releases HALT, pushes the current PC and enters that source's fixed vector. This takes five machine cycles. The board must acknowledge only the selected request. One unusual [stack write][ie-push] can change the selection. If pushing the high byte of PC disables every pending source, the CPU still pushes both bytes and clears IME, but jumps to zero. The board reports this dispatch as `cancelled`. It never clears a request in that case.
 
 ```text
 perform "push return PC then jump" {
@@ -884188,7 +884226,7 @@ Flags preserved throughout: Z, N, H, C.
 
 ### sm83 enter serial transfer complete
 
-The board selects the highest-priority enabled request and owns its request flags. A CPU interrupt offer names one source. Acceptance disables further interrupts, releases HALT, pushes the current PC and enters that source's fixed vector. This takes five machine cycles. The board must acknowledge only an accepted request.
+The board selects the highest-priority enabled request and owns its request flags. A CPU interrupt offer names one source. Acceptance disables further interrupts, releases HALT, pushes the current PC and enters that source's fixed vector. This takes five machine cycles. The board must acknowledge only the selected request. One unusual [stack write][ie-push] can change the selection. If pushing the high byte of PC disables every pending source, the CPU still pushes both bytes and clears IME, but jumps to zero. The board reports this dispatch as `cancelled`. It never clears a request in that case.
 
 ```text
 perform "push return PC then jump" {
@@ -884219,7 +884257,7 @@ Flags preserved throughout: Z, N, H, C.
 
 ### sm83 enter joypad interrupt
 
-The board selects the highest-priority enabled request and owns its request flags. A CPU interrupt offer names one source. Acceptance disables further interrupts, releases HALT, pushes the current PC and enters that source's fixed vector. This takes five machine cycles. The board must acknowledge only an accepted request.
+The board selects the highest-priority enabled request and owns its request flags. A CPU interrupt offer names one source. Acceptance disables further interrupts, releases HALT, pushes the current PC and enters that source's fixed vector. This takes five machine cycles. The board must acknowledge only the selected request. One unusual [stack write][ie-push] can change the selection. If pushing the high byte of PC disables every pending source, the CPU still pushes both bytes and clears IME, but jumps to zero. The board reports this dispatch as `cancelled`. It never clears a request in that case.
 
 ```text
 perform "push return PC then jump" {
@@ -884248,9 +884286,37 @@ perform "push return PC then jump" {
 
 Flags preserved throughout: Z, N, H, C.
 
+### sm83 release a previous HALT on a pending request
+
+The first action releases a previous HALT. The second catches a new one. The `haltBug` latch lasts until the next decode. If EI immediately preceded HALT, service can intervene first. In that case the interrupt saves the address of HALT itself, as in [SameSuite][ei-halt].
+
+```text
+stopped:flag := read control latch stopped
+when not(stopped) {
+  write halted:boolean := false
+}
+```
+
+Flags preserved throughout: Z, N, H, C.
+
+### sm83 a new HALT holds the next fetch
+
+The first action releases a previous HALT. The second catches a new one. The `haltBug` latch lasts until the next decode. If EI immediately preceded HALT, service can intervene first. In that case the interrupt saves the address of HALT itself, as in [SameSuite][ei-halt].
+
+```text
+halted:flag := read control latch halted
+stopped:flag := read control latch stopped
+when and(halted, not(stopped)) {
+  write halted:boolean := false
+  write haltBug:boolean := true
+}
+```
+
+Flags preserved throughout: Z, N, H, C.
+
 ### sm83 commit the next instruction address
 
-NOP leaves everything except PC alone. HALT waits for an enabled request. The ordinary two-byte DMG STOP encoding consumes its padding and enters a distinct low-power state. Both suspend instruction fetching. The `halted` latch covers either state and `stopped` identifies STOP.
+The first action releases a previous HALT. The second catches a new one. The `haltBug` latch lasts until the next decode. If EI immediately preceded HALT, service can intervene first. In that case the interrupt saves the address of HALT itself, as in [SameSuite][ei-halt].
 
 ```text
 address:u16 := input
@@ -884261,10 +884327,11 @@ Flags preserved throughout: Z, N, H, C.
 
 ### sm83 return to the boot entry with interrupts disabled
 
-NOP leaves everything except PC alone. HALT waits for an enabled request. The ordinary two-byte DMG STOP encoding consumes its padding and enters a distinct low-power state. Both suspend instruction fetching. The `halted` latch covers either state and `stopped` identifies STOP.
+The first action releases a previous HALT. The second catches a new one. The `haltBug` latch lasts until the next decode. If EI immediately preceded HALT, service can intervene first. In that case the interrupt saves the address of HALT itself, as in [SameSuite][ei-halt].
 
 ```text
 write PC:u16 := 0000:u16
+write haltBug:boolean := false
 write ime:boolean := false
 write imePending:boolean := false
 write halted:boolean := false

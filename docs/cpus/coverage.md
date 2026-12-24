@@ -25,7 +25,7 @@ emulators do not count toward implementation here.
 | [Motorola 6809](#6809) | 1978 | [9,000][6809-transistors] | [0](../../src/components/cpus/specifications/6809.md) | [2,806](../../src/components/cpus/specifications/6809.md) | 1,453 | 268 / 268 | 100% |
 | [Intel 8088](#8088) | 1979 | [29,000][intel-transistors] | [0](../../src/components/cpus/specifications/8088.md) | [4,581](../../src/components/cpus/specifications/8088.md) | 2,944 | 291 / 291 | 100% |
 | [Motorola 68000](#68000) | 1979 | [68,000][68000-transistors] | [0](../../src/components/cpus/specifications/68000.md) | [7,822](../../src/components/cpus/specifications/68000.md) | 4,370 | 36,029 / 36,029 | 100% |
-| [Sharp SM83](#sm83) | 1989 | — | [0](../../src/components/cpus/specifications/sm83.md) | [1,025](../../src/components/cpus/specifications/sm83.md) | 740 | 500 / 500 | 100% |
+| [Sharp SM83](#sm83) | 1989 | — | [0](../../src/components/cpus/specifications/sm83.md) | [1,086](../../src/components/cpus/specifications/sm83.md) | 773 | 500 / 500 | 100% |
 
 The SM83 year refers to the original Game Boy. The dash indicates that
 we have no separate transistor count for the CPU core inside the DMG chip.
@@ -88,14 +88,14 @@ judging source reduction; all counts include comments and blank lines.
 | --- | ---: |
 | Handwritten CPU cores (all nine) | 0 |
 | CPU-specific instruction definition files | 0 |
-| Other authored CPU source: shared helpers, state schemas, semantic model, builders, validation, generator, reporter, and literate front end | 7,200 |
-| **All authored TypeScript under `src/components/cpus`, excluding both generated directories** | **7,200** |
+| Other authored CPU source: shared helpers, state schemas, semantic model, builders, validation, generator, reporter, and literate front end | 7,234 |
+| **All authored TypeScript under `src/components/cpus`, excluding both generated directories** | **7,234** |
 | Shared CPU/machine Markdown reader (`src/literate.ts`, outside the CPU directory) | 30 |
-| Authored CPU chapters (Markdown, including prose and formal blocks) | 26,479 |
+| Authored CPU chapters (Markdown, including prose and formal blocks) | 26,540 |
 | CPU compilation and generation scripts (`compile-cpu-chapters.ts`, `generate-cpu-chapters.ts`, and `generate-cpu-semantics.ts`) | 166 |
-| Generated executable CPU output, counted separately | 621,848 |
-| Generated chapter data, catalogues, and entry-point metadata, counted separately | 1,052,990 |
-| Generated state schemas/types, counted separately | 240 |
+| Generated executable CPU output, counted separately | 621,911 |
+| Generated chapter data, catalogues, and entry-point metadata, counted separately | 1,053,198 |
+| Generated state schemas/types, counted separately | 241 |
 
 Chapter-data generation reuses an existing reference when it encounters the same
 object with the same semantic type. Distinct objects still compare ordered plain
@@ -1400,12 +1400,12 @@ and [program specifications](../README.md#cpu-examples) for acceptance evidence.
 
 The [Sharp SM83 chapter](../../src/components/cpus/specifications/sm83.md)
 defines the full base and CB pages. The [instruction tests](../../tests/components/cpus/sm83.test.ts)
-check conditional timings, stack order, decimal adjustment, sleep and all five
-vectors. [SingleStepTests](../../tests/components/cpus/sm83/vectors.test.ts)
-checks 498,000 individual cases. The [sleep and timing limits](../../src/components/cpus/specifications/sm83.md#limits)
-include wake-up with IME clear and the HALT bug. The
-[Game Boy checks](../machines/game-boy.md#1-start-the-sm83-at-cartridge-entry)
-cover cartridge entry and the first work RAM clear.
+check conditional timings, stack order, decimal adjustment, all five
+vectors, wake-up with IME clear and the [HALT bug](../../src/components/cpus/specifications/sm83.md#the-halt-bug).
+[SingleStepTests](../../tests/components/cpus/sm83/vectors.test.ts) checks
+498,000 individual cases. The [Game Boy checks](../machines/game-boy.md#2-run-the-board-on-one-clock)
+cover interrupt selection, timer and display timing, and the first sprite
+transfer in *Tetris*. See the remaining [sleep and timing limits](../../src/components/cpus/specifications/sm83.md#limits).
 
 ## CPUs and variants not started
 

@@ -415,7 +415,7 @@ All fields listed for the selected CPU are required, including every flag.
 | 6800 | A, B | X, SP, PC | H, I, N, Z, V, C | waiting |
 | 6809 | A, B, DP | X, Y, S, U, PC | E, F, H, I, N, Z, V, C | waitMode (none/sync/cwai), nmiArmed |
 | z80 | A, B, C, D, E, H, L in both banks; I, R | IX, IY, PC, SP | S, Z, Y, H, X, PV, N, C in both banks | iff1, iff2, interruptDeferred, nmiDeferred, halted |
-| sm83 | A, B, C, D, E, H, L | PC, SP | Z, N, H, C | ime, imePending, halted, stopped |
+| sm83 | A, B, C, D, E, H, L | PC, SP | Z, N, H, C | ime, imePending, haltBug, halted, stopped |
 | 8088 | — | AX, BX, CX, DX, SP, BP, SI, DI, CS, DS, SS, ES, IP | CF, PF, AF, ZF, SF, TF, IF, DF, OF | `halted`, `waiting`, `interruptDeferred`, `recognitionDeferred`, `trapPending` |
 
 The 8008 also requires its complete address stack and selector. There is no

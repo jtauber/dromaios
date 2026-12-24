@@ -49,6 +49,8 @@ interface DecodedBase extends ExecutionBase {
   readonly opcodeAdvance: "decode";
   readonly stopped: string;
   readonly opcodeFetched: string;
+  readonly holdOpcode?: string;
+  readonly pendingIrq?: { readonly before: string; readonly after: string };
   readonly notifyReti?: true;
 }
 export type DecodedExecution = DecodedBase & ({ readonly interrupt: "external" } | {
@@ -165,6 +167,7 @@ export function chapterExecution(header: ChapterTokens, lines: readonly ChapterT
   const opcodeAdvance = choice(opcode, ["dispatch", "read", "decode"]);
   let opcodeFetched: string | undefined;
   if (opcodeAdvance === "decode") { opcode.expect("with"); opcode.expect("action"); opcodeFetched = action(opcode, 8); }
+  const holdOpcode = opcodeAdvance === "decode" && opcode.take("unless") ? opcode.lookup(symbols.latches).field : undefined;
   opcode.end();
   const operand = required("operand"); operand.expect("advance"); operand.expect("after"); operand.expect("read"); operand.end();
   const failure = required("failure"); failure.expect("retain"); failure.end();
@@ -188,6 +191,17 @@ export function chapterExecution(header: ChapterTokens, lines: readonly ChapterT
       const notify = required("notify"); notify.expect("reti"); notify.expect("after"); notify.expect("retire"); notify.end();
       notifyReti = true;
     }
+    let pendingIrq;
+    if (fields.has("pending")) {
+      const pending = required("pending");
+      pending.expect("irq");
+      pending.expect("before");
+      const before = action(pending);
+      pending.expect("after");
+      const after = action(pending);
+      pending.end();
+      pendingIrq = { before, after };
+    }
     const entries = entryLines && chapterInterruptEntries(header, entryLines, symbols);
     let timing;
     if (entries && fields.has("timing")) {
@@ -198,7 +212,8 @@ export function chapterExecution(header: ChapterTokens, lines: readonly ChapterT
       timing = { halt, offers: chapterOfferTiming(tokens, entries, symbols.views) };
     }
     for (const [name, tokens] of fields) tokens.fail(`Unknown execution field ${name}.`);
-    const decoded = { ...common, opcodeAdvance, stopped, opcodeFetched, ...(notifyReti ? { notifyReti } : {}) };
+    const decoded = { ...common, opcodeAdvance, stopped, opcodeFetched,
+      ...(holdOpcode ? { holdOpcode } : {}), ...(pendingIrq ? { pendingIrq } : {}), ...(notifyReti ? { notifyReti } : {}) };
     return entries === undefined ? { ...decoded, interrupt: "external" }
       : { ...decoded, interrupt: "entries", entries, ...(timing ? { timing } : {}) };
   }

@@ -3,7 +3,7 @@
   "policy" "operands" "pair" "codes" "conditions" "family" "page" "encoding" "for" "in"
   "with" "named" "except" "fetch" "operand" "apply" "replace" "when" "test" "return"
   "clocks" "timing" "prefix"
-  "segmented" "segment" "shift" "record" "address" "prefixes" "limit" "repeat" "ignore" "pending" "vector" "sampling" "restore"
+  "segmented" "segment" "shift" "record" "address" "prefixes" "limit" "repeat" "ignore" "pending" "before" "vector" "sampling" "restore"
   "terminal" "trace" "exception" "fetched" "inputs" "exceptions"
   "events" "capture" "prepare" "stack" "check" "short" "frame" "bytes" "entry" "return"
   "fault" "frame" "fault" "vectors" "bus" "function" "code" "values" "fault" "begin" "halt"

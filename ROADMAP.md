@@ -245,10 +245,10 @@ loading, interaction, and repeatable use. Agree those acceptance criteria before
 implementation, using existing emulators and hardware documentation as references.
 
 The original [Nintendo Game Boy](src/machines/sm83/game-boy.md) now runs
-*Tetris* from cartridge entry through its RAM clear on the
-[Sharp SM83](src/components/cpus/specifications/sm83.md). Next, put the timer,
-interrupt requests and display controller on the same clock, then trace
-the first sprite transfer. Check the display against dmg-acid2 before
+*Tetris* from cartridge entry through its first VBlank service and sprite
+transfer. The [Sharp SM83](src/components/cpus/specifications/sm83.md),
+timer, scanlines and DMA share one clock. Next, render the background,
+window and sprites. Check the display against dmg-acid2 before
 replaying the [reference movement](docs/machines/game-boy.md#one-press-of-left)
 from a joypad read to four moving sprites in a new laboratory.
 
