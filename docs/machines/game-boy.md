@@ -15,7 +15,7 @@ run, including the effect of LCD restart timing on piece selection.
 ## A small first machine
 
 Start with a monochrome DMG and a 32 KiB ROM-only cartridge. The console
-supplies the CPU, timer, display controller, joypad and RAM. The cartridge
+supplies the CPU, timer, display controller, sound, joypad and RAM. The cartridge
 supplies all the code after the boot ROM hands over. Both test cartridges
 below fit in the two fixed 16 KiB windows. Neither needs a bank controller
 or cartridge RAM.
@@ -23,7 +23,7 @@ or cartridge RAM.
 Real hardware [starts at `$0000`][power]. The reference skips the internal
 boot ROM. Call its starting point **cartridge entry** in the laboratory.
 A later boot-ROM configuration can test the overlay and its removal at
-`$FF50` against the same entry point. Leave sound, link transfers, banked
+`$FF50` against the same entry point. Leave link transfers, banked
 cartridges, battery saves and Game Boy Color for subsequent milestones.
 
 ## What the reference does
@@ -321,6 +321,59 @@ picture and the next transfer from `$C012` to `$FE12`.
 Loading dmg-acid2 instead prevented restoration of the
 *Tetris* checkpoint. The [automated tests](../../tests/site/game-boy-laboratory.test.ts)
 use a short polling program to exercise these paths without a game image.
+
+### 5. Restore sound between samples
+
+Two checks cover different parts of the [DMG sound circuit](../../src/components/devices/specifications/dmg-sound.md).
+The first asks what the CPU sees. All twelve of
+[Blargg’s DMG sound diagnostics](https://github.com/retrio/gb-test-roms/tree/c240dd7d700e5c0b00a7bbba52b53e4ee67b5f15/dmg_sound)
+report success. They cover register masks, power, length, triggers,
+sweep timing and overflow, and wave RAM reads, writes and retrigger
+collisions. The [fixture](../../tests/machines/sm83/blargg-sound.test.ts)
+runs the individual 32 KiB ROMs unchanged with a test-only result
+mailbox at `$A000`. The laboratory continues to require ROM-only images.
+
+```sh
+GAME_BOY_DMG_SOUND=/path/to/dmg_sound/rom_singles npm test -- sm83
+```
+
+The second check measures the samples themselves. A
+[short diagnostic cartridge](../../tests/machines/sm83/cartridge.ts)
+starts all four generators, waits for their lengths to expire, then
+switches off NR52. After a test build, write it to a local file with
+
+```sh
+node --input-type=module -e 'import { soundCartridge } from "./dist/tests/machines/sm83/cartridge.js"; process.stdout.write(soundCartridge())' > /tmp/dmg-sound.gb
+```
+
+1. Load that file in the [laboratory](../../src/machines/sm83/game-boy.md#using-the-laboratory).
+   Choose **Next frame** and then **Step**. Save **Mid sound** at
+   65,672 T-cycles. Eight of the next pair’s 64 clocks have elapsed.
+2. Open **Sound**. NR51 reads `$5A`. Pulse 1 and wave feed the left
+   output at gain 7. Pulse 2 and noise feed the right at gain 4.
+   The four lengths are 8, 10, 12 and 5. Select wave sample 15 to open
+   Memory at `$FF37`. The stored byte is `$78` while a CPU read gives `$FF`.
+3. Enable **Sound** at **Normal** speed. Advance four more frames.
+   At 346,560 T-cycles the SM83 has halted and all channels are off.
+4. Reload the page, restore **Mid sound**, enable playback and repeat.
+   Compare the two channels from the first completed pair through the
+   final silence, independently of how the browser batches playback.
+
+Chromium and WebKit agreed on all 4,389 left samples and all 4,389
+right samples at the Web Audio buffer input, before host resampling.
+Each browser reproduced its final snapshot exactly. Delaying WebKit’s
+audio startup by a whole frame still queued all 1,097 pairs in that
+frame. **Unlimited** reached the same state without queuing audio.
+The [regression test](../../tests/site/game-boy-laboratory.test.ts)
+uses a fresh checkpoint reader and compares every sample. The
+[channel tests](../../tests/machines/sm83/dmg-sound.test.ts) check duty
+sequences, wave nibbles, noise feedback, envelopes, routing, filter
+response and timing independently of replay.
+
+Checkpoints saved by the earlier laboratory contain no sound registers.
+They restore with fresh audio state aligned to the saved divider and
+sample clock. Exact audio replay begins with checkpoints saved by the
+sound-capable laboratory.
 
 [reference]: https://github.com/jtauber/dromaios-gameboy/tree/1de1b072de773bc866a25dfa8289ab73d8c72ede
 [controller]: https://github.com/jtauber/dromaios-gameboy/blob/1de1b072de773bc866a25dfa8289ab73d8c72ede/js/main_dmg.js

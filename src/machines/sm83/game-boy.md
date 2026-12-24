@@ -33,6 +33,7 @@ components {
     high = ram 7F
     pixels = ram 5A00
     chip = dmg
+    sound = dmg-sound
 }
 image cartridge external match 0147 { 00 00 00 }
 ```
@@ -82,11 +83,23 @@ map 10000 {
         write = discard when chip.objectWriteBlocked
         write = objects
     }
-    FF00 = window 46 {
+    FF00 = window 10 {
         read = unmapped when chip.copying
         read = chip
         write = discard when chip.copying
         write = chip
+    }
+    FF10 = window 30 {
+        read = unmapped when chip.copying
+        read = sound
+        write = discard when chip.copying
+        write = sound
+    }
+    FF40 = window 6 {
+        read = unmapped when chip.copying
+        read = chip offset 40
+        write = discard when chip.copying
+        write = chip offset 40
     }
     FF46 = window 1 {
         read = chip offset 46
@@ -1087,6 +1100,7 @@ interface Dmg {
   reset initialize
   validate validState
   input tick
+  view divider
   view lcdEnabled
   view frame
   view outputLine
@@ -1188,6 +1202,36 @@ from a skipped one, the [board tests](../../../tests/machines/sm83/game-boy.test
 also use a different byte at every position. They restore a checkpoint
 halfway through and compare the last 80 transfers one at a time.
 
+## From the divider to the headphones
+
+How can a pulse keep changing while the SM83 waits in HALT? The
+[sound circuit](../../components/devices/specifications/dmg-sound.md)
+shares the clock, but has its own counters. The processor writes a
+period and a trigger. The circuit steps through a pattern at that rate
+until the cartridge changes it or a hardware counter stops it.
+
+| Addresses | Generator | What to watch |
+| --- | --- | --- |
+| `$FF10–$FF14` | Pulse 1 | The sweep changes the period without another CPU write. |
+| `$FF16–$FF19` | Pulse 2 | Duty controls how much of each cycle stays high. |
+| `$FF1A–$FF1E` | Wave | Each of the 16 bytes at `$FF30–$FF3F` supplies two four-bit samples. |
+| `$FF20–$FF23` | Noise | A shift register feeds its own output back into the pattern. |
+
+Every four processor clocks the board advances both pulses, the noise
+timer and **two** wave steps. Falling edges of DIV bit 4 supply a slower
+512 Hz clock. Over eight steps it clocks length four times, frequency
+sweep twice and volume envelopes once. Even a write to DIV can advance
+this sequence if the reset brings that bit low.
+
+Look at NR51 (`$FF25`) to trace a channel into the mix. For instance,
+`$5A` is `0101 1010` in binary. The upper four bits send pulse 1 and
+wave to the left. The lower four send pulse 2 and noise to the right.
+NR50 (`$FF24`) sets the two gains. NR52 (`$FF26`) reports which channels
+are running, even those routed to neither output. One stereo pair
+covers 64 processor clocks, so an LCD frame of 70,224 clocks ends
+partway through a pair. Saving only whole frames of sound would lose
+the beginning of that pair.
+
 ## Using the laboratory
 
 Load a local 32 KiB ROM-only cartridge. The laboratory remembers the
@@ -1203,8 +1247,27 @@ fetch. Memory shows physical storage, including video RAM and OAM while
 the CPU is locked out. The debugger watches CPU data accesses, including
 attempts during lockout. DMA is a separate bus master.
 
+In **Execution**, enable **Sound** and use **Normal** speed to listen.
+Pausing or selecting **Unlimited** silences browser playback. The
+circuit still advances whenever the machine runs.
+
+Open the **Sound** tab beside **LCD & joypad**. The first row shows
+power, the next sequencer step, left and right gains and the routing
+byte. Read down the columns to see which channels reach each ear.
+**Off** means the converter is disconnected. **Idle** means the
+generator has stopped with the converter still on. **Hold** disables
+length expiry. The arrows show the programmed envelope and sweep
+directions. The frequency for noise is its shift rate.
+
+Select a channel or register to open Memory there. The 32 bars show
+the programmed wave, with its current position outlined during playback.
+Select a bar to see its byte in Memory. The inspector sees the physical
+wave table even when the CPU can only access the byte being fetched.
+Use **Watch writes** on `$FF25` to catch a change of routing.
+
 Named checkpoints retain the cartridge digest, CPU, memories, partial
-display, chip registers, clock and scheduled button presses. The cartridge
+display, chip registers, sound counters, partial stereo pair, filter
+charges, clock and scheduled button presses. The cartridge
 must still match after a reload. Live host keys have no matching release
 on another computer, so only scheduled presses travel with a checkpoint.
 
@@ -1270,7 +1333,10 @@ idle step with peripherals. The generated machine's bare `step()` advances
 the CPU and its clock alone. The [runtime](runtime.ts) connects physical
 memory to the controller, positions stack accesses and advances one
 machine cycle at a time. An optional observer receives each completed
-DMA byte with its clock and both addresses.
+DMA byte with its clock and both addresses. To collect audio, call
+`stepGameBoy(machine, onTransfer, onSample)`. The third argument
+receives normalized left and right samples at 65,536 Hz. Either
+observer can be `undefined` without affecting machine state.
 
 Pass the complete set of held switches to `setGameBoyButtons(machine,
 ["Left"])`. An empty list releases them. `machine.chip.frame()` counts
@@ -1288,7 +1354,7 @@ after LCD startup, OAM corruption or conflicts between DMA and sprite
 search. The window uses the ordinary WX offset, without special edge
 glitches. Joypad lines settle immediately. Interrupts are sampled at
 instruction boundaries, with the stack write exception described above.
-There is no link cable or sound unit. Unmapped reads give `$FF`, and
+There is no link cable. Unmapped reads give `$FF`, and
 writes to ROM or unmapped addresses have no effect.
 
 [joy]: https://gbdev.io/pandocs/Joypad_Input.html

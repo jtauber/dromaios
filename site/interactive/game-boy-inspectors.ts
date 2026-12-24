@@ -116,3 +116,53 @@ export function createGameBoyHardware(panel: HTMLElement, browse: (address: numb
     values.forEach((value, i) => { value.textContent = "$" + hex(chip.read(0x40 + i) as number, 2); });
   };
 }
+export function createGameBoySound(panel: HTMLElement, browse: (address: number) => void) {
+  const device = (name: string) => panel.querySelector<HTMLElement>(`[data-device="${name}"]`)!;
+  const power = device("NR52"), gains = device("NR50"), routes = device("NR51");
+  const rows = [...panel.querySelectorAll<HTMLTableRowElement>("[data-channel]")];
+  const wave = panel.querySelector<HTMLElement>("[data-wave-samples]")!;
+  const samples = Array.from({ length: 32 }, (_, index) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.onclick = () => browse(0xff30 + (index >> 1));
+    wave.append(button);
+    return button;
+  });
+  const duty = ["12.5%", "25%", "50%", "75%"];
+  const shifts = ["Mute", "Full", "½", "¼"];
+  return ({ sound, clock }: GameBoy) => {
+    const { port, running, dac, level, length, phase, position, wave, power: on } = sound.snapshot();
+    const volume = port[20]!, switches = port[21]!;
+    power.textContent = on ? `On · step ${phase}` : "Off";
+    gains.textContent = `L${1 + (volume >> 4 & 7)} R${1 + (volume & 7)}`;
+    routes.textContent = "$" + hex(switches, 2);
+    rows.forEach((row, i) => {
+      const [, route, amplitude, counter, detail] = row.cells;
+      const base = i * 5, control = port[base + 2]!;
+      const routed = (switches & (16 << i) ? "L" : "") + (switches & (1 << i) ? "R" : "");
+      row.classList.toggle("gb-active", !!running[i]);
+      route!.textContent = routed || "—";
+      const envelope = control & 7 ? (control & 8 ? "↑" : "↓") : "";
+      const setting = i === 2 ? shifts[control >> 5 & 3]! : String(level[i]) + envelope;
+      amplitude!.textContent = !dac[i] ? "Off" : running[i] ? setting : "Idle";
+      counter!.textContent = port[base + 4]! & 0x40 ? String(length[i]) : "Hold";
+      if (i === 3) {
+        const mode = port[18]!;
+        const rate = Math.round(clock.hertz! / (4 * sound.noisePeriod()));
+        detail!.textContent = `${mode & 8 ? 7 : 15}-bit · ${mode >= 0xe0 ? "Stopped" : rate + " Hz"}`;
+      } else {
+        const rate = clock.hertz! / ((i === 2 ? 64 : 32) * sound.period(i));
+        const sweep = i === 0 && running[i] && (port[0]! & 0x70) && (port[0]! & 7) ? (port[0]! & 8 ? " ↘" : " ↗") : "";
+        const shape = i === 2 ? `#${position[i]}` : duty[port[base + 1]! >> 6];
+        detail!.textContent = `${shape} · ${Math.round(rate)} Hz${sweep}`;
+      }
+    });
+    samples.forEach((button, index) => {
+      const offset = index >> 1;
+      const value = wave[offset]! >> (index & 1 ? 0 : 4) & 15;
+      button.style.setProperty("--height", (value + 1) * 6.25 + "%");
+      button.classList.toggle("gb-current", !!running[2] && index === position[2]);
+      button.title = `Sample ${index} = ${value} · $${hex(0xff30 + offset, 4)} ${index & 1 ? "low" : "high"} nibble`;
+    });
+  };
+}

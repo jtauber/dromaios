@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createSpeakerAudioOutput } from "../../site/interactive/speaker-audio-output.js";
+import { createSampledMachineSound } from "../../site/interactive/machine-sound-view.js";
 
 test("audio buffers stay contiguous, bounded and cancellable, with modest gain and DC removal", () => {
   const sources: { start: number; stopped: boolean; disconnected: boolean; buffer: { duration: number }; onended(): void }[] = [];
@@ -35,4 +36,59 @@ test("audio buffers stay contiguous, bounded and cancellable, with modest gain a
   output.play(new Float32Array(20)); assert.equal(sources.at(-1)!.start, 1000.02);
   sources.at(-1)!.onended(); assert.equal(sources.at(-1)!.disconnected, true);
   output.play(new Float32Array()); assert.equal(sources.length, 4);
+});
+test("stereo playback keeps the same tail in both ears and bypasses the mono DC filter", () => {
+  const volume = { gain: { value: 0 }, connect() {} };
+  const tracks = [new Float32Array(2), new Float32Array(2)];
+  const context = {
+    currentTime: 0, destination: {},
+    createBiquadFilter: () => ({ frequency: { value: 0 }, connect() {} }),
+    createGain: () => volume,
+    createBuffer(channels: number, length: number, rate: number) {
+      assert.deepEqual([channels, length, rate], [2, 2, 65536]);
+      return { duration: length / rate, getChannelData: (index: number) => tracks[index] };
+    },
+    createBufferSource: () => ({ connect(node: unknown) { assert.equal(node, volume); }, start() {} }),
+  };
+  const output = createSpeakerAudioOutput(context as unknown as AudioContext, 65536, 2 / 65536);
+  const left = Float32Array.of(1, 0.25, -0.5), right = Float32Array.of(0, -0.75, 0.5);
+  assert.throws(() => output.play(left, right.subarray(1)), /lengths/);
+  output.play(left, right);
+  assert.deepEqual(tracks, [left.slice(1), right.slice(1)]);
+});
+test("sound queues the first frame while the browser starts and discards it on pause", async t => {
+  const button = new EventTarget();
+  Object.assign(button, { setAttribute() {} });
+  const status = { textContent: "" };
+  const root = { querySelector: (key: string) => key === "[data-machine-sound]" ? button : status };
+  let resume!: () => void;
+  class SlowContext extends EventTarget {
+    state = "suspended";
+    createBiquadFilter() { return { frequency: { value: 0 }, connect() {} }; }
+    createGain() { return { gain: { value: 0 }, connect() {} }; }
+    resume() {
+      return new Promise<void>(resolve => {
+        resume = () => { this.state = "running"; resolve(); };
+      });
+    }
+  }
+  const original = Object.getOwnPropertyDescriptor(globalThis, "AudioContext");
+  Object.defineProperty(globalThis, "AudioContext", { value: SlowContext, configurable: true });
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, "AudioContext", original);
+    else Reflect.deleteProperty(globalThis, "AudioContext");
+  });
+  const sound = createSampledMachineSound(root as unknown as HTMLElement, 65536);
+  button.dispatchEvent(new Event("click"));
+  assert.equal(status.textContent, "Starting…");
+  assert.equal(typeof sound.stereoObserver, "undefined");
+  sound.refresh({ running: true, normal: true, unavailable: false });
+  assert.ok(sound.stereoObserver);
+  sound.stereoObserver(0.5, -0.5);
+  sound.refresh({ running: false, normal: true, unavailable: false });
+  resume();
+  await Promise.resolve();
+  sound.flush(); // A stale sample would try to allocate a buffer on this context.
+  assert.equal(status.textContent, "Paused");
+  assert.equal(typeof sound.stereoObserver, "undefined");
 });

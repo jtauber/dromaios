@@ -130,7 +130,8 @@ starts at cartridge entry with a local 32 KiB ROM-only image. Follow the
 4,096 stores in *Tetris* and the [first interrupt](src/machines/sm83/game-boy.md#the-first-interrupt-in-tetris).
 Save the first piece, [trace a press of Left](src/machines/sm83/game-boy.md#from-left-to-four-moving-blocks)
 from the joypad through work RAM to the display and replay it from the
-same checkpoint after a page reload.
+same checkpoint after a page reload. The [Sound inspector](src/machines/sm83/game-boy.md#from-the-divider-to-the-headphones)
+shows all four channels and the path from wave RAM to the stereo outputs.
 
 All nine documented instruction sets use shared definitions that generate
 execution and explanations. [CPU implementation coverage](docs/cpus/coverage.md)

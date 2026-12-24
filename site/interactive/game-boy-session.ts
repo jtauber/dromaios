@@ -1,6 +1,9 @@
 import { createSm83GameBoy } from "../../src/machines/generated/sm83/game-boy.js";
+import { DmgSound } from "../../src/components/devices/generated/dmg-sound.js";
 import type { RomImage } from "../../src/machines/rom-image.js";
-import { gameBoyButtons, setGameBoyButtons, stepGameBoy, type GameBoy, type GameBoyButton } from "../../src/machines/sm83/runtime.js";
+import {
+  gameBoyButtons, gameBoySampleClocks, setGameBoyButtons, stepGameBoy, type GameBoy, type GameBoyAudio, type GameBoyButton,
+} from "../../src/machines/sm83/runtime.js";
 import { checkMachineSnapshot } from "../../src/machines/snapshot.js";
 import { compressCheckpoint, expandCheckpoint, namedCheckpoints } from "./checkpoint-storage.js";
 import type { StateStorage } from "./named-state-storage.js";
@@ -17,6 +20,7 @@ export interface GameBoyWalkthrough {
 }
 type Sequence = "prepare" | "move";
 interface Checkpoint {
+  version: 2;
   machine: ReturnType<GameBoy["snapshot"]>;
   sequence: Sequence | null;
 }
@@ -28,19 +32,35 @@ export function gameBoyCheckpoints(storage: () => StateStorage) {
     state => compressCheckpoint(JSON.stringify(state)), async text => {
       const json = await expandCheckpoint(text, maximum);
       if (json.length > maximum) throw new Error("Game Boy checkpoint is too large.");
-      return JSON.parse(json);
+      const saved = JSON.parse(json);
+      // The first laboratory stored no sound device. Only these unversioned
+      // saves start with fresh audio, synchronized to the saved divider.
+      if (saved?.version === undefined && saved?.machine && !Object.hasOwn(saved.machine, "sound")) {
+        checkMachineSnapshot(saved, ["machine", "sequence"]);
+        const { clock, chip } = saved.machine;
+        saved.machine.sound = {
+          ...new DmgSound().snapshot(), div_high: Boolean(chip.divider & 0x1000),
+          samples: clock.ticks % gameBoySampleClocks / 4,
+        };
+        saved.version = 2;
+      }
+      return saved;
     });
 }
 
 /** Scheduled presses follow VBlank, including across pauses, host speed changes and restores. */
 export function createGameBoySession(cartridge: RomImage | null, guide: GameBoyWalkthrough, saved?: Checkpoint) {
   if (saved !== undefined) {
-    checkMachineSnapshot(saved, ["machine", "sequence"]);
+    checkMachineSnapshot(saved, ["version", "machine", "sequence"]);
+    if (saved.version !== 2) throw new Error("Unknown Game Boy checkpoint version.");
     if (!cartridge || cartridge.sha256 !== saved.machine?.cartridge) {
       throw new Error("Load the same cartridge that was used to save this checkpoint.");
     }
   }
   const machine = createSm83GameBoy({ cartridge }, saved?.machine);
+  if (saved && saved.machine.sound.samples !== machine.clock.ticks % gameBoySampleClocks / 4) {
+    throw new Error("Game Boy sound and machine clocks disagree.");
+  }
   if (saved?.machine.pixels.some(shade => shade > 3)) {
     throw new Error("Invalid Game Boy LCD shade in checkpoint.");
   }
@@ -90,9 +110,9 @@ export function createGameBoySession(cartridge: RomImage | null, guide: GameBoyW
       sequence = action;
       apply();
     },
-    step() {
+    step(onSample?: GameBoyAudio) {
       if (!cartridge) throw new Error("Load a Game Boy cartridge first.");
-      const record = stepGameBoy(machine);
+      const record = stepGameBoy(machine, undefined, onSample);
       const next = chip.frame();
       if (next !== frame) {
         frame = next;
@@ -106,7 +126,7 @@ export function createGameBoySession(cartridge: RomImage | null, guide: GameBoyW
     snapshot(): Checkpoint {
       // Only a scheduled press has a future release on a different host.
       const state = machine.snapshot();
-      return { machine: live.size ? { ...state, chip: { ...state.chip, keys: 0 } } : state, sequence };
+      return { version: 2, machine: live.size ? { ...state, chip: { ...state.chip, keys: 0 } } : state, sequence };
     },
   };
 }
@@ -124,6 +144,8 @@ export function readGameBoyStorage(machine: GameBoy, address: number): number | 
   if (address < 0xfe00) return machine.work.read(address & 0x1fff);
   if (address < 0xfea0) return machine.objects.read(address - 0xfe00);
   if (address < 0xff00) return undefined;
+  if (address >= 0xff10 && address < 0xff30) return machine.sound.read(address - 0xff10);
+  if (address >= 0xff30 && address < 0xff40) return machine.sound.waveByte(address - 0xff30);
   if (address >= 0xff80 && address !== 0xffff) return machine.high.read(address - 0xff80);
   const byte = machine.chip.read(address & 0xff);
   return byte === "bus-error" ? undefined : byte;

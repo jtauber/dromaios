@@ -11,7 +11,7 @@ import { readRomFile } from "../../site/interactive/rom-file.js";
 import { decodeZ80 } from "../../site/interactive/z80-disassembly.js";
 import { z80Catalogue } from "../../site/z80-instruction-catalogue.js";
 import { memoryStorage } from "../helpers/browser-storage.js";
-import { program, sha256 } from "../machines/sm83/cartridge.js";
+import { program, sha256, soundCartridge, verifyCartridge } from "../machines/sm83/cartridge.js";
 
 const catalogue = z80Catalogue(compileCpuChapter(readFileSync("src/components/cpus/specifications/sm83.md", "utf8")));
 const decode = (...bytes: number[]) => decodeZ80(catalogue, 0x100, at => bytes[at - 0x100]);
@@ -173,4 +173,66 @@ test("an accepted interrupt preempts the breakpoint at the suspended PC", async 
   debug.step(); // RETI
   assert.equal(debug.beforeStep(), true);
   assert.equal(debug.stop?.location.address, 0x102);
+});
+test("restoring mid-sample replays the rest of a four-channel burst exactly, including both filters", async () => {
+  const image = await verifyCartridge(soundCartridge()), route = guide(image.sha256);
+  const storage = memoryStorage(), saves = () => gameBoyCheckpoints(() => storage);
+  let session = createGameBoySession(image, route);
+  const debug = createGameBoyDebugger(() => session, catalogue);
+  while (session.frame < 1) session.step();
+  session.step();
+  const mid = session.snapshot();
+  assert.equal(mid.machine.clock.ticks, 65_672);
+  assert.deepEqual(mid.machine.sound.running, [1, 1, 1, 1]);
+  assert.deepEqual(mid.machine.sound.length, [8, 10, 12, 5]);
+  assert.deepEqual(mid.machine.sound.level, [9, 4, 0, 14]);
+  assert.equal(mid.machine.sound.samples, 2);
+  assert.deepEqual(mid.machine.sound.sum, [728, 32]);
+  assert.ok(mid.machine.sound.charge.every(value => value !== 0));
+  assert.equal(readGameBoyStorage(session.machine, 0xff26), 0xff);
+  assert.equal(readGameBoyStorage(session.machine, 0xff37), 0x78);
+  assert.equal(session.machine.memory.read(0xff37), 0xff);
+  await saves().save("Mid sound", mid);
+
+  function finish() {
+    const left: number[] = [], right: number[] = [];
+    const collect = (l: number, r: number) => { left.push(l); right.push(r); };
+    debug.run({ kind: "frame", frame: 5 });
+    while (!debug.beforeStep()) debug.step(collect);
+    assert.equal(session.machine.clock.ticks, 346_560);
+    assert.equal(session.machine.sound.read(22), 0x70);
+    return { left, right, state: session.snapshot() };
+  }
+  const first = finish();
+  for (const samples of [first.left, first.right]) {
+    assert.equal(samples.length, 4389);
+    assert.ok(samples.some(value => value < 0) && samples.some(value => value > 0));
+    assert.ok(samples.slice(-50).every(value => value === 0));
+  }
+  assert.notDeepEqual(first.left, first.right);
+  session = createGameBoySession(image, route, await saves().restore("Mid sound"));
+  debug.reset();
+  assert.deepEqual(finish(), first);
+  session = createGameBoySession(image, route, mid);
+  while (session.frame < 5) session.step(); // Muting playback leaves the circuit running.
+  assert.deepEqual(session.snapshot(), first.state);
+});
+
+test("older Game Boy checkpoints gain a synchronized sound clock without concealing broken new saves", async () => {
+  const image = await program(0x76), route = guide(image.sha256);
+  const session = createGameBoySession(image, route);
+  while (session.machine.clock.ticks < 1300) session.step();
+  const { sound, ...machine } = session.snapshot().machine;
+  const storage = memoryStorage();
+  storage.setItem("dromaios:game-boy:checkpoint:1", JSON.stringify({ machine, sequence: null }));
+  const saved = await gameBoyCheckpoints(() => storage).restore("Previous checkpoint");
+  const restored = createGameBoySession(image, route, saved);
+  assert.equal(restored.machine.sound.snapshot().div_high, true);
+  assert.equal(restored.machine.sound.snapshot().samples, sound.samples);
+  assert.equal(restored.machine.clock.ticks, machine.clock.ticks);
+  const bad = structuredClone(saved);
+  Object.assign(bad.machine.sound, { samples: 0 });
+  assert.throws(() => createGameBoySession(image, route, bad), /clocks disagree/);
+  Reflect.deleteProperty(bad.machine, "sound");
+  assert.throws(() => createGameBoySession(image, route, bad), /snapshot requires/);
 });

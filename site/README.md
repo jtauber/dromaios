@@ -43,6 +43,10 @@ use the same disassembly view and breakpoint controls.
 See the [browser replay](../docs/machines/game-boy.md#4-replay-the-movement-in-the-laboratory)
 for the *Tetris* checkpoint comparison. The [laboratory tests](../tests/site/game-boy-laboratory.test.ts)
 exercise the same timing and restore paths with a short local program.
+The **Sound** tab links the four channels and each wave sample to Memory.
+Normal speed can play the [stereo mix](../src/components/devices/specifications/dmg-sound.md).
+The [mid-sound replay](../docs/machines/game-boy.md#5-restore-sound-between-samples)
+checks both outputs across a reload.
 
 ## ZX Spectrum 48K laboratory
 

@@ -53,8 +53,11 @@ function idleBeforeStack(opcode: number, machine: GameBoy): number {
   return flag === Boolean(opcode & 8) ? 12 : 0; // Taken CALL cc,nn
 }
 
+export const gameBoySampleClocks = 64;
+export type GameBoyAudio = (left: number, right: number) => void;
+
 /** Sample requests at the instruction boundary, then advance peripherals in four-clock units. */
-export function stepGameBoy(machine: GameBoy, onTransfer?: (byte: SpriteTransfer) => void) {
+export function stepGameBoy(machine: GameBoy, onTransfer?: (byte: SpriteTransfer) => void, onSample?: GameBoyAudio) {
   const { chip, clock, objects } = machine;
   const start = clock.ticks;
   let elapsed = 0;
@@ -72,6 +75,12 @@ export function stepGameBoy(machine: GameBoy, onTransfer?: (byte: SpriteTransfer
       onTransfer?.({ clock: start + elapsed, source, destination: 0xfe00 + index, value });
     }
     chip.tick();
+    machine.sound.tick((chip.divider() & 0x10) !== 0);
+    if (onSample && (start + elapsed) % gameBoySampleClocks === 0) {
+      // Sign-extend each half of the packed stereo pair before normalizing.
+      const pair = machine.sound.stereo();
+      onSample((pair >> 16) / 32768, (pair << 16 >> 16) / 32768);
+    }
     const line = chip.outputLine();
     if (line !== 0xff) drawGameBoyLine(machine, line);
   }

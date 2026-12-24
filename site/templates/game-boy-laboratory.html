@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "execution-controls.html" import run_speed, clock_measurements %}
+{% from "execution-controls.html" import run_speed, sound_controls, clock_measurements %}
 {% block description %}Run a local Game Boy cartridge and trace a joypad press through the SM83, sprite memory and LCD.{% endblock %}
 {% block body_class %}laboratory-page{% endblock %}
 {% block head %}<script type="module" src="{{ calc_url(game_boy_lab_script) }}"></script>{% endblock %}
@@ -84,7 +84,7 @@
         <button type="button" data-machine-power disabled>Power on</button>
       </div>
       <p class="basic-readout" data-machine-status></p>
-      <div class="gb-clock">{{ run_speed() }}{{ clock_measurements() }}</div>
+      <div class="gb-clock">{{ run_speed() }}{{ sound_controls() }}{{ clock_measurements() }}</div>
       <p class="basic-message" data-debug-status role="status"></p>
       <p class="basic-message" data-machine-error role="alert"></p>
     </section>
@@ -123,6 +123,29 @@
         {% endfor %}
       </div>
       <div data-lcd-registers></div>
+    </section>
+    <section class="lab-tool lab-panel-body lab-scroll gb-sound" data-workspace-panel="sound" data-panel-title="Sound" data-panel-live="true">
+      <div class="gb-mixer">
+        {% for label, address in [('NR52','FF26'), ('NR50','FF24'), ('NR51','FF25')] %}
+        <button type="button" class="lab-memory-link" data-address="{{ address }}">{{ label }}</button>
+        <span data-device="{{ label }}"></span>
+        {% endfor %}
+      </div>
+      <table aria-label="Game Boy sound channels">
+        <thead><tr><th>Channel</th><th>Route</th><th>Level</th><th>Length</th><th>Generator</th></tr></thead>
+        <tbody>
+          {% for label, address in [('Pulse 1','FF10'), ('Pulse 2','FF16'), ('Wave','FF1A'), ('Noise','FF20')] %}
+          <tr data-channel="{{ loop.index }}">
+            <th><button type="button" class="lab-memory-link" data-address="{{ address }}">{{ label }}</button></th>
+            <td></td><td></td><td></td><td></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      <div class="gb-wave">
+        <button type="button" class="lab-memory-link" data-address="FF30">Wave RAM</button>
+        <div data-wave-samples aria-label="32 wave samples"></div>
+      </div>
     </section>
     <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="states" data-panel-title="Checkpoints">
       {% include "checkpoint-controls.html" %}

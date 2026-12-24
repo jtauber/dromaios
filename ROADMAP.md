@@ -250,8 +250,9 @@ Its four-shade display matches [dmg-acid2](docs/machines/game-boy.md#3-draw-and-
 The [laboratory](src/machines/sm83/game-boy.md#using-the-laboratory)
 can [replay a move](docs/machines/game-boy.md#4-replay-the-movement-in-the-laboratory)
 across a page reload, stopping on the joypad read, RAM store and sprite
-transfer. Next, bring up sound and verify that playback resumes exactly
-from a checkpoint.
+transfer. Its [four sound channels](src/components/devices/specifications/dmg-sound.md)
+share the divider with the timer. A [mid-sound checkpoint](docs/machines/game-boy.md#5-restore-sound-between-samples)
+reproduces the remaining stereo samples exactly.
 
 The [Sinclair ZX Spectrum 48K laboratory](src/machines/z80/spectrum-48k.md#using-the-laboratory)
 boots the original ROM and runs `PRINT 6*7` through interrupt-driven keyboard

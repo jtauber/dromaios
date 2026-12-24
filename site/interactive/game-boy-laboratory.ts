@@ -1,4 +1,5 @@
 import { romImages } from "../../src/machines/generated/sm83/game-boy.js";
+import { gameBoySampleClocks } from "../../src/machines/sm83/runtime.js";
 import { createBytePoints } from "./byte-points.js";
 import { createCheckpointView } from "./checkpoint-view.js";
 import { debuggerStatus } from "./debugger-status.js";
@@ -6,16 +7,18 @@ import { createExecutionController } from "./execution-controller.js";
 import { createExecutionIntervalView } from "./execution-interval-view.js";
 import { createExecutionSpeedControls } from "./execution-speed-controls.js";
 import { createGameBoyDebugger, type GameBoyTarget } from "./game-boy-debugger.js";
-import { createGameBoyHardware, createGameBoyJoypad, createGameBoyScreen, createSm83Registers } from "./game-boy-inspectors.js";
+import { createGameBoyHardware, createGameBoyJoypad, createGameBoyScreen, createGameBoySound, createSm83Registers } from "./game-boy-inspectors.js";
 import { createGameBoySession, gameBoyCheckpoints, readGameBoyStorage, type GameBoyWalkthrough } from "./game-boy-session.js";
 import { createGameBoyWalkthrough } from "./game-boy-walkthrough.js";
 import { mountInspectorWorkspace } from "./inspector-workspace.js";
+import { createSampledMachineSound } from "./machine-sound-view.js";
 import { createMemoryInspector } from "./memory-inspector.js";
 import { captureMemory } from "./memory-window.js";
 import { createRefreshCadence } from "./refresh-cadence.js";
 import { readRomFile, type RomFile } from "./rom-file.js";
 import { romFileStorage } from "./rom-storage.js";
-import type { LayoutNode, SplitItem, WorkspaceLayout } from "./workspace/layout.js";
+import { withTab, type LayoutNode, type SplitItem, type WorkspaceLayout } from "./workspace/layout.js";
+import { decodeWorkspaceState, encodeWorkspaceState } from "./workspace/state.js";
 import { createZ80Code } from "./z80-inspectors.js";
 
 const group = (weight: number, id: string, ...tabs: string[]): SplitItem => ({
@@ -26,7 +29,7 @@ const layout: WorkspaceLayout = {
   root: { kind: "split", id: "gb-columns", axis: "horizontal", items: [
     { weight: .37, node: column("handheld", group(.68, "screen"), group(.32, "walkthrough", "debugger")) },
     { weight: .29, node: column("processor", group(.25, "execution"), group(.20, "registers"), group(.55, "code")) },
-    { weight: .34, node: column("storage", group(.14, "rom"), group(.34, "memory"), group(.22, "hardware"), group(.30, "states")) },
+    { weight: .34, node: column("storage", group(.14, "rom"), group(.34, "memory"), group(.22, "hardware", "sound"), group(.30, "states")) },
   ] },
 };
 
@@ -46,8 +49,9 @@ function mountGameBoy(root: HTMLElement): void {
   let rom: RomFile | undefined, selecting = true;
   let session = createGameBoySession(null, guide);
   const debug = createGameBoyDebugger(() => session, catalogue);
+  const audio = createSampledMachineSound(root, session.machine.clock.hertz! / gameBoySampleClocks);
   const execution = createExecutionController({
-    pauseBeforeStep: debug.beforeStep, step: debug.step,
+    pauseBeforeStep: debug.beforeStep, step: () => debug.step(audio.stereoObserver),
     canStep: () => session.machine.cartridge.loaded && !selecting && !checkpoints.busy,
     schedule(callback, delay) {
       const id = window.setTimeout(callback, delay);
@@ -55,6 +59,7 @@ function mountGameBoy(root: HTMLElement): void {
     },
     batchSize: 10_000, batchTimeMs: 8, scheduleAhead: true,
     onChange() {
+      audio.flush();
       if (!execution.running) session.release();
       refresh();
     },
@@ -74,6 +79,7 @@ function mountGameBoy(root: HTMLElement): void {
   const joypad = createGameBoyJoypad(root, screen, () => session);
   const registers = createSm83Registers(panel("registers"));
   const hardware = createGameBoyHardware(panel("hardware"), browse);
+  const sound = createGameBoySound(panel("sound"), browse);
   const walkthrough = createGameBoyWalkthrough(panel("walkthrough"), guide, () => session, debug, resume);
   const memory = createMemoryInspector(panel("memory"), "dromaios:game-boy:memory", () => { code.moved(); points.refresh(); },
     { initialAddress: 0xc010, selectOnClick: true });
@@ -93,8 +99,16 @@ function mountGameBoy(root: HTMLElement): void {
     restore: saved => replace(createGameBoySession(rom?.image ?? null, guide, saved)),
     refresh: () => refresh(),
   });
+  const storageKey = "dromaios:workspace:game-boy:2";
+  try {
+    const saved = localStorage.getItem("dromaios:workspace:game-boy:1");
+    if (saved && !localStorage.getItem(storageKey)) {
+      const current = decodeWorkspaceState(saved, panels.map(item => item.dataset.workspacePanel!));
+      localStorage.setItem(storageKey, encodeWorkspaceState(withTab(current, "sound", "hardware")));
+    }
+  } catch { /* The default layout works without browser storage. */ }
   const { workspace, updates } = mountInspectorWorkspace(root, panels, {
-    machine: "game-boy", storageKey: "dromaios:workspace:game-boy:1", defaults: layout,
+    machine: "game-boy", storageKey, defaults: layout,
     controls: new Map([["memory", memory.controls], ["code", code.controls]]), refresh,
   });
 
@@ -122,7 +136,9 @@ function mountGameBoy(root: HTMLElement): void {
     at("debug-status").textContent = at("debug-detail").textContent = debuggerStatus(debug.stop, undefined, running);
     joypad(running && !session.sequence);
     walkthrough(runnable);
+    audio.refresh({ running, normal: speed.normal, unavailable });
     if (update("hardware")) hardware(machine);
+    if (update("sound")) sound(machine);
     points.refresh(); speed.refresh(busy);
     intervals.refresh({ running, unavailable, stop: error ? "error" : debug.stop?.kind ?? "step" });
     checkpoints.refresh(!unavailable && !running, !busy && !running);

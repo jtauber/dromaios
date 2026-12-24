@@ -1,5 +1,6 @@
 import type { CpuSm83Snapshot } from "../../src/components/cpus/generated/sm83-cpu.js";
 import type { FetchedInstruction } from "../../src/components/cpus/execution-records.js";
+import type { GameBoyAudio } from "../../src/machines/sm83/runtime.js";
 import type { GameBoySession, GameBoyStop } from "./game-boy-session.js";
 import { hex } from "./hex.js";
 import { createInstructionDebugger, type InstructionBreakpoint } from "./instruction-debugger.js";
@@ -40,9 +41,9 @@ export function createGameBoyDebugger(current: () => GameBoySession, catalogue: 
     else policy.run(nextLocation());
   }
 
-  function step() {
+  function step(onSample?: GameBoyAudio) {
     const session = current(), frame = session.frame;
-    const record = session.step();
+    const record = session.step(onSample);
     policy.observeBoundary();
     cpu = record.after;
     const pc = record.before.pc;
