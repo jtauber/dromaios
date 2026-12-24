@@ -1309,6 +1309,31 @@ The upper window shows bank `22`. Switch MODE from `0` to `1` and
 the lower window changes from `00` to `20`. Even the next instruction
 fetch can come from a different bank. Sprite DMA sees the same mapping.
 
+**Disassembly** labels a banked address with two numbers. In
+`03:4567`, `03` selects the physical ROM bank and `4567` is the
+address the SM83 puts on the bus. The same notation applies to the
+cartridge RAM window. The three executed rows keep the banks and
+bytes seen at fetch time. Selecting an address opens **Memory** at
+that CPU address using the current mapping.
+
+Select the dot beside an instruction to break in the displayed bank.
+In **Debugger**, enter `03:4567` to stop in that bank or `4567` to
+stop in any bank. The latter is useful when you know the entry address
+of a routine shared by several banks. Read and write watches follow
+the CPU address across all mappings.
+
+Open **Bank history** from Cartridge. Each entry identifies the frame,
+the instruction with its original bank, what it wrote and which windows
+changed. The newest entry appears first. Writes that leave the same
+banks visible do not fill the list. A store that spans two controller
+registers appears as one instruction with both writes.
+
+Try the dot beside a switch, restore an earlier checkpoint and repeat
+the input. The list holds 64 entries. Power-on and restore clear the history
+and keep your breakpoints. When the machine stops, inspect the window, **Step**
+once and compare the bytes. [Nineline switches from level data to hints](../../../docs/machines/game-boy.md#7-follow-nineline-into-the-next-puzzle)
+this way even though the instruction itself stays in bank zero.
+
 ### Keeping a game save
 
 On a battery board the laboratory remembers the RAM by the digest of
@@ -1320,6 +1345,16 @@ cartridge file and leaves the battery save behind.
 Changed RAM is saved locally during play and on pause. Use **Export .sav**
 to keep a separate copy of the raw bytes in bank order, especially if
 the browser reports that storage is unavailable or full.
+
+To move a save to a new browser, load the same cartridge, pause and
+choose **Import .sav…**. The file must contain exactly the fitted RAM
+size. There is no game identifier in a raw save, so check which game
+the file belongs to. A valid import starts the game at cartridge entry
+with those bytes. A file of the wrong size leaves the session untouched.
+
+If the imported bytes differ from your local save, play with autosave
+off until you decide. **Use this save** keeps the current RAM, including
+any play since import. **Power on** discards the preview.
 
 A checkpoint captures the bank selections, gate and RAM at that instant.
 Restoring different RAM suspends autosaving so you can explore the past

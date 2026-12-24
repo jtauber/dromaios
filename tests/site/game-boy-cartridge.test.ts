@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
-import { gameBoyBatteries } from "../../site/interactive/game-boy-cartridge.js";
+import { gameBoyBatteries, readGameBoySave } from "../../site/interactive/game-boy-cartridge.js";
 import {
   createGameBoySession, gameBoyCheckpoints, readGameBoyStorage, type GameBoySession,
 } from "../../site/interactive/game-boy-session.js";
@@ -38,7 +38,7 @@ test("power restores only the battery, while a checkpoint selects the old bank w
   assert.equal(coldBoot(), 99);
   const restored = createGameBoySession(image, guide, await saves.restore("Earlier"));
   const cart = restored.machine.cartridge;
-  const earlier = connect(cart, true)!;
+  const earlier = connect(cart, "checkpoint")!;
   assert.equal(earlier.detached, true);
   assert.equal(cart.read(0xa001), 42);
   cart.write(0xa001, 43);
@@ -47,7 +47,7 @@ test("power restores only the battery, while a checkpoint selects the old bank w
   assert.equal(restored.machine.memory.read(0xa001), 0xff);
   earlier.flush();
   assert.equal(coldBoot(), 99);
-  earlier.useCheckpoint();
+  earlier.useSave();
   assert.equal(earlier.detached, false);
   assert.equal(coldBoot(), 43);
 });
@@ -147,4 +147,36 @@ test("2048-gb reloads its high score from $A004 on a fresh boot with a zero curr
   assert.equal(fresh.machine.high.read(0x32), 0);
   assert.deepEqual(digit(fresh, 152), digit(session, 152));
   assert.notDeepEqual(digit(fresh, 152), digit(fresh, 64));
+});
+
+test("raw saves must fit the board and only replace the local battery on explicit adoption", async () => {
+  const storage = memoryStorage(), connect = gameBoyBatteries(() => storage);
+  const image = await verifyCartridge(bankedImage(3, 3));
+  const original = new DmgCartridge(image);
+  const battery = connect(original)!;
+  original.write(0, 10);
+  original.write(0xa000, 42);
+  battery.flush();
+  const data = Uint8Array.from({ length: image.ramBytes }, (_, i) => (i >>> 13) + i);
+  const file = { size: data.length, arrayBuffer: async () => data.buffer };
+  await assert.rejects(readGameBoySave(file, await verifyCartridge(bankedImage(2))), /no battery/);
+  await assert.rejects(readGameBoySave({ ...file, size: 8192 }, image), /32768-byte/);
+  await assert.rejects(readGameBoySave({ ...file, arrayBuffer: async () => data.slice(1).buffer }, image), /changed/);
+  const preview = new DmgCartridge(image);
+  preview.loadBattery(await readGameBoySave(file, image));
+  const imported = connect(preview, "import")!;
+  assert.equal(imported.detached, true);
+  assert.deepEqual(preview.batteryBytes(), data);
+  preview.write(0, 10);
+  preview.write(0xa000, 44);
+  imported.flush();
+  const untouched = new DmgCartridge(image);
+  connect(untouched);
+  assert.equal(untouched.inspect(0xa000), 42);
+  imported.useSave();
+  const cold = new DmgCartridge(image);
+  gameBoyBatteries(() => storage)(cold);
+  data[0] = 44;
+  assert.deepEqual(cold.batteryBytes(), data);
+  assert.equal(cold.ramEnabled, false);
 });

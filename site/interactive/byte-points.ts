@@ -14,7 +14,8 @@ interface DebugPoints {
 /** One set of address lists for the debugger, disassembly markers and memory buttons. */
 export function createBytePoints(root: HTMLElement, debug: DebugPoints,
   memory: { applyAddress(): number | undefined; readonly inputAddress: number | undefined }, changed: () => void,
-  machine: string, writeStart: number) {
+  machine: string, writeStart: number, execution?: Pick<Parameters<typeof createBreakpointView>[1],
+    "decode" | "parseAddress" | "formatAddress" | "defaultSpace">) {
   function list(kind: "execute" | "read" | "write") {
     let points: readonly InstructionBreakpoint[] = [];
     return createBreakpointView(root.querySelector(`[data-points-${kind}]`), {
@@ -25,6 +26,7 @@ export function createBytePoints(root: HTMLElement, debug: DebugPoints,
         if (kind === "write" && address < writeStart) throw new Error(`Writable memory starts at ${format(writeStart)}.`);
         return { address };
       },
+      ...(kind === "execute" && execution),
       values: () => points,
       set(values) {
         points = values;

@@ -81,3 +81,10 @@
 .gb-battery:not([hidden]) { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
 .gb-battery span::before { content: "Battery · "; color: var(--muted); }
 .gb-lab .gb-battery button { font-size: 11px; padding: 3px 6px; }
+.gb-switches { list-style: none; margin: 0; padding: 0; font: 12px/1.65 var(--mono); }
+.gb-switches li { padding: 5px 0; border-top: 1px solid #364966; }
+.gb-switches li > button { margin-right: 1.5ch; }
+.gb-switches li > button:last-child { color: #c4f297; }
+.gb-switches div span { color: var(--muted); float: right; }
+.gb-lab .gb-switches .lab-breakpoint-marker { padding: 0 3px; border: 0; background: transparent; color: #8294ae; font-size: 15px; margin-right: .5ch; }
+.gb-lab .gb-switches .lab-breakpoint-marker[aria-pressed=true] { color: #ff879c; }

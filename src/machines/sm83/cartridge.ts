@@ -62,11 +62,19 @@ interface CartridgeState {
   readonly ram: readonly number[];
 }
 
+/** Physical bank numbers visible through the three windows, independent of the RAM gate. */
+export interface CartridgeBanks {
+  readonly lower: number;
+  readonly upper: number;
+  readonly ram?: number;
+}
+
 /** The two ROM windows and the RAM window use the console's original addresses. */
 export class DmgCartridge implements MemoryConnection {
   readonly size = 0xc000;
-  readonly controller: Mbc1 | null;
+  readonly #controller: Mbc1 | null;
   readonly #ram: Uint8Array;
+  #banks: CartridgeBanks | undefined;
   #revision = 0;
 
   constructor(readonly image: GameBoyImage | null, state?: CartridgeState) {
@@ -82,15 +90,26 @@ export class DmgCartridge implements MemoryConnection {
       for (const byte of state.ram) checkUnsigned("Cartridge RAM byte", byte, 0xff);
       this.#ram.set(state.ram);
     }
-    this.controller = banked ? new Mbc1(state?.controller ?? undefined) : null;
+    this.#controller = banked ? new Mbc1(state?.controller ?? undefined) : null;
   }
 
+  get controller(): Pick<Mbc1, "snapshot" | "ramEnabled" | "romOffset" | "ramOffset"> | null { return this.#controller; }
   get loaded(): boolean { return this.image !== null; }
   get revision(): number { return this.#revision; }
-  get ramEnabled(): boolean { return this.#ram.length > 0 && this.controller!.ramEnabled(); }
+  get ramEnabled(): boolean { return this.#ram.length > 0 && this.#controller!.ramEnabled(); }
+
+  /** Keep a stable view for instruction fetches until a bank register is written. */
+  get banks(): CartridgeBanks | undefined {
+    if (!this.#controller) return undefined;
+    return this.#banks ??= Object.freeze({
+      lower: this.romOffset(0) >>> 14,
+      upper: this.romOffset(0x4000) >>> 14,
+      ...(this.#ram.length && { ram: this.ramOffset(0xa000) >>> 13 }),
+    });
+  }
 
   snapshot(): CartridgeState {
-    return { sha256: this.image?.sha256 ?? null, controller: this.controller?.snapshot() ?? null, ram: Array.from(this.#ram) };
+    return { sha256: this.image?.sha256 ?? null, controller: this.#controller?.snapshot() ?? null, ram: Array.from(this.#ram) };
   }
 
   /** A battery file is just the physical RAM in bank order. It contains no mapper state. */
@@ -107,12 +126,12 @@ export class DmgCartridge implements MemoryConnection {
   }
 
   romOffset(address: number): number {
-    return this.controller?.romOffset(address, this.image!.rom.size / 0x4000 - 1, this.image!.multicart) ?? address;
+    return this.#controller?.romOffset(address, this.image!.rom.size / 0x4000 - 1, this.image!.multicart) ?? address;
   }
 
   ramOffset(address: number): number {
-    if (!this.controller || !this.#ram.length) throw new Error("This cartridge has no RAM.");
-    return this.controller.ramOffset(address, this.#ram.length - 1);
+    if (!this.#controller || !this.#ram.length) throw new Error("This cartridge has no RAM.");
+    return this.#controller.ramOffset(address, this.#ram.length - 1);
   }
 
   /** A physical probe can see a RAM chip even with its enable line low. */
@@ -132,7 +151,8 @@ export class DmgCartridge implements MemoryConnection {
     checkUnsigned("Cartridge address", address, this.size - 1);
     checkUnsigned("Cartridge byte", value, 0xff);
     if (address < 0x8000) {
-      this.controller?.write(address >>> 13, value);
+      this.#controller?.write(address >>> 13, value);
+      if (address >= 0x2000) this.#banks = undefined;
     } else if (address >= 0xa000 && address < 0xc000 && this.ramEnabled) {
       const offset = this.ramOffset(address);
       if (this.#ram[offset] !== value) {

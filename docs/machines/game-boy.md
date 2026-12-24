@@ -413,6 +413,62 @@ repeat after reloading the page. Compare all 2,048 bytes to the export.
 Restore a checkpoint from frame 30 of the first run. The older RAM
 appears with autosave off. Power on again to check that the eight survived.
 
+### 7. Follow Nineline into the next puzzle
+
+The [Nineline test](../../tests/site/game-boy-nineline.test.ts) plays the
+first Adventure level with joypad input. The level definitions and hint
+paths occupy different banks. Completing a puzzle records a rating that
+determines where Continue resumes.
+
+**Cartridge.** Use the [MIT-licensed game code](https://github.com/planatscher/nineline/tree/5753d62cf9deef32087e8e8c3f1e1f43fa166ca5)
+at `5753d62` and [GBDK 4.5.0](https://github.com/gbdk-2020/gbdk-2020/releases/tag/4.5.0).
+This local build omits the separately licensed music and its player.
+The original level, hint, input, banking and save code are unchanged.
+Take `main.c`, `gen_tiles.py`, `levels.c`, `levels.h`, `paths.c`,
+`paths.h` and `LICENSE` from that revision. In a copy of
+[main.c](https://github.com/planatscher/nineline/blob/5753d62cf9deef32087e8e8c3f1e1f43fa166ca5/main.c)
+named `silent.c`, omit the player include (line 18) and the track
+declarations and tables (27–37). Leave the bodies of `music_update`
+and `play_song` empty (366 and 369–373).
+
+```sh
+python3 gen_tiles.py
+lcc -Wl-yt0x03 -Wl-yo8 -Wm-ya1 -Wl-j -Wl-m -Wm-ynNINELINE -o nineline.gb silent.c levels.c paths.c
+```
+
+The result has 128 KiB ROM and 8 KiB battery RAM. The test checks
+SHA-256 `ada0f4801fc13e492dc2a059a3767cd73754f4cbc11b0e2b1e3f80e98e3fcd6f`.
+Run `GAME_BOY_NINELINE=/path/to/nineline.gb npm test` from Dromaios.
+
+**Play.** Begin with empty RAM. At VBlanks 60, 95 and 130 press A
+for five frames each to choose Adventure and Continue. At frame 195
+follow the 63 directions in the cartridge’s first hint path, holding
+each for four frames and releasing for five. The test reads the path
+from the file and checks that every press extends the path by one cell.
+At frame 787 save a checkpoint on the completed board and export the
+battery RAM. Press A for five frames and release for 60.
+
+| Frame | Instruction | Observation |
+| --- | --- | --- |
+| 723 | `00:1A59`, `00:1A6A` | The game writes the format marker `$51` to `$A00C` and three stars (`$03`) to `$A00D`. |
+| 787 | `00:22AC` | Selecting bank `02` again leaves the mapping unchanged. The second level starts at `02:401A`. |
+| 791 | `00:25C1` | `LD (HL),$03` writes `$03` to `$2000`. At `$4010` the byte changes from `$46` at file offset `$8010` to `$55` at `$C010`. |
+| 791 | `00:2610` | `LD A,(DE)` reads the packed hint directions at `03:4010`. |
+| 791 | `00:2662` | `LD (HL),$02` restores the level bank. |
+| 852 | Waiting for input | Level 2 is visible. Its zero-based index at `$C277` is one. |
+
+**Replay.** In [Bank history](../../src/machines/sm83/game-boy.md#following-a-bank-switch)
+choose the dot beside `00:25C1`. Restore the solved board and press A.
+Break at 55,601,248 T-cycles, before the store. Step once to see bank
+`03` and the first new history entry. Disable the breakpoint.
+
+**Fresh boot.** Load the cartridge in a clean browser, import the exported
+`.sav` and choose **Use this save**. Power on, reload the page and repeat
+the three menu presses. At frame 11 the game reads the three stars from
+`$A00D` at `00:1A32`. At frame 195 compare the entire second board with
+frame 852 of the uninterrupted run. All 23,040 shades and all 8,192
+battery bytes must agree.
+
 [reference]: https://github.com/jtauber/dromaios-gameboy/tree/1de1b072de773bc866a25dfa8289ab73d8c72ede
 [controller]: https://github.com/jtauber/dromaios-gameboy/blob/1de1b072de773bc866a25dfa8289ab73d8c72ede/js/main_dmg.js
 [tests]: https://github.com/jtauber/dromaios-gameboy/blob/1de1b072de773bc866a25dfa8289ab73d8c72ede/test.js

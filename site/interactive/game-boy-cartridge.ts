@@ -14,6 +14,15 @@ export function gameBoyFiles(storage: () => StateStorage) {
   });
 }
 
+/** Raw .sav files have no ROM identity. Validate the entire file before replacing the running session. */
+export async function readGameBoySave(file: { readonly size: number; arrayBuffer(): Promise<ArrayBuffer> }, image: GameBoyImage) {
+  if (!image.battery) throw new Error("This cartridge has no battery.");
+  if (file.size !== image.ramBytes) throw new RangeError(`This cartridge needs a ${image.ramBytes}-byte .sav file.`);
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (bytes.length !== file.size) throw new Error("The save size changed while reading.");
+  return bytes;
+}
+
 // The largest chip is 32 KiB. Store its bytes in physical order, independently
 // of the selected file name, controller registers and named checkpoints.
 function encode(bytes: Uint8Array): string {
@@ -27,10 +36,13 @@ function decode(text: string, size: number): Uint8Array {
   return bytes;
 }
 
+export type BatterySource = "power" | "checkpoint" | "import";
+
 export function gameBoyBatteries(storage: () => Pick<StateStorage, "getItem" | "setItem">) {
   // A full or disabled store must not erase the game on the next power cycle.
   const temporary = new Map<string, Uint8Array>();
-  return function connect(cartridge: DmgCartridge, restoring = false) {
+  return function connect(cartridge: DmgCartridge, source: BatterySource = "power") {
+    const restoring = source !== "power";
     const { image } = cartridge;
     if (!image?.battery) return;
     const key = "dromaios:game-boy:battery:1:" + image.sha256;
@@ -72,13 +84,14 @@ export function gameBoyBatteries(storage: () => Pick<StateStorage, "getItem" | "
         status = "Session only · export to keep";
       }
     }
+    const preview = source === "import" ? "Imported save" : "Checkpoint RAM";
     return {
-      get status() { return detached ? "Checkpoint RAM · autosave off" : status; },
+      get status() { return detached ? preview + " · autosave off" : status; },
       get detached() { return detached; },
       flush() {
         if (!detached && revision !== cartridge.revision) save();
       },
-      useCheckpoint() {
+      useSave() {
         if (detached) save();
       },
     };

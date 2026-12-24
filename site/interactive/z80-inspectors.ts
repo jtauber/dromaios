@@ -35,13 +35,16 @@ export function createZ80Registers(panel: HTMLElement) {
 }
 
 /** Live and held disassemblies use the observed image. History always uses the actual fetched bytes. */
+type ExecutedInstruction = FetchedInstruction & { readonly bank?: string };
+
 export function createZ80Code(panel: HTMLElement, catalogue: Z80Catalogue,
   memory: { readonly address: number; browse(address: number): void },
-  breaks: { at(address: number): { enabled: boolean } | undefined; toggle(address: number): void }) {
+  breaks: { at(address: number, bank?: string): { enabled: boolean } | undefined; toggle(address: number, bank?: string): void }) {
   const body = panel.querySelector<HTMLTableSectionElement>("[data-code-rows]")!;
   const status = panel.querySelector<HTMLElement>("[data-code-status]")!;
   let pc = 0, halted = false, image: Int16Array = new Int16Array(0x10000).fill(-1);
-  let history: readonly FetchedInstruction[] = [];
+  let history: readonly ExecutedInstruction[] = [];
+  let bankAt: ((address: number) => string | undefined) | undefined;
   const mode = createInspectorChoices("Disassembly source", [
     { value: "pc", label: "PC", title: "Follow PC and show the last three executed instructions" },
     { value: "mem", label: "MEM", title: "Follow the selected Memory address" },
@@ -50,12 +53,13 @@ export function createZ80Code(panel: HTMLElement, catalogue: Z80Catalogue,
     const row = body.insertRow(), pointer = row.insertCell(), address = row.insertCell();
     const bytes = row.insertCell(), assembly = row.insertCell();
     const link = document.createElement("button"); link.type = "button"; address.append(link);
-    link.onclick = () => memory.browse(parseInt(link.textContent!, 16));
+    const target: { address: number; bank?: string } = { address: 0 };
+    link.onclick = () => memory.browse(target.address);
     const marker = document.createElement("button"), arrow = document.createElement("span");
     marker.type = "button"; marker.className = "lab-breakpoint-marker";
-    marker.onclick = () => breaks.toggle(parseInt(link.textContent!, 16));
+    marker.onclick = () => breaks.toggle(target.address, target.bank);
     pointer.append(marker, arrow);
-    return { row, marker, arrow, link, bytes, assembly };
+    return { row, marker, arrow, link, bytes, assembly, target };
   });
   function draw() {
     const start = mode.value === "pc" ? pc : memory.address;
@@ -63,19 +67,26 @@ export function createZ80Code(panel: HTMLElement, catalogue: Z80Catalogue,
       decodeZ80(catalogue, address, at => bytes[(at - address) & 0xffff])) : [];
     const rows = [...recent, ...disassemblyRows(start, views.length - recent.length, address =>
       decodeZ80(catalogue, address, at => image[at]! < 0 ? undefined : image[at]))];
-    status.textContent = `${mode.value.toUpperCase()} · $${hex(start, 4)}` + (halted ? " · HALT, awaiting interrupt" : "");
-    views.forEach(({ row, marker, arrow, link, bytes, assembly }, i) => {
+    const bank = bankAt?.(start);
+    const origin = (bank ? bank + ":" : "$") + hex(start, 4);
+    status.textContent = `${mode.value.toUpperCase()} · ${origin}` + (halted ? " · HALT, awaiting interrupt" : "");
+    views.forEach(({ row, marker, arrow, link, bytes, assembly, target }, i) => {
       const item = rows[i]; row.hidden = !item;
       if (!item) return;
       const executed = i < recent.length, current = !executed && pc === item.address;
       row.className = `flow-${item.controlFlow}` + (current ? " is-current" : executed ? " is-executed" : "");
       arrow.textContent = current ? "→" : executed ? "·" : "";
-      const active = !!breaks.at(item.address)?.enabled;
+      target.address = item.address;
+      target.bank = executed ? history[i]!.bank : bankAt?.(item.address);
+      const label = (target.bank ? target.bank + ":" : "") + hex(item.address, 4);
+      const active = !!breaks.at(item.address, target.bank)?.enabled;
       marker.textContent = active ? "●" : "○";
       marker.setAttribute("aria-pressed", String(active));
-      marker.title = `Toggle breakpoint at $${hex(item.address, 4)}`;
+      marker.title = `Toggle breakpoint at ${target.bank ? label : "$" + label}`;
       marker.setAttribute("aria-label", marker.title);
-      link.textContent = hex(item.address, 4); link.title = `View $${link.textContent} in Memory`;
+      link.textContent = label;
+      link.title = `View $${hex(item.address, 4)} in Memory`
+        + (target.bank && target.bank !== bankAt?.(item.address) ? " (current mapping)" : "");
       bytes.textContent = item.bytes.map(b => b === undefined ? "--" : hex(b, 2)).join(" ");
       assembly.textContent = item.assembly;
     });
@@ -84,8 +95,9 @@ export function createZ80Code(panel: HTMLElement, catalogue: Z80Catalogue,
     controls: mode.element,
     draw,
     moved() { if (mode.value === "mem") draw(); },
-    refresh(cpu: { pc: number; halted: boolean }, captured: Int16Array, recent: readonly FetchedInstruction[]) {
-      pc = cpu.pc; halted = cpu.halted; image = captured; history = recent.slice(); draw();
+    refresh(cpu: { pc: number; halted: boolean }, captured: Int16Array, recent: readonly ExecutedInstruction[],
+      mapping?: (address: number) => string | undefined) {
+      pc = cpu.pc; halted = cpu.halted; image = captured; history = recent.slice(); bankAt = mapping; draw();
     },
   };
 }

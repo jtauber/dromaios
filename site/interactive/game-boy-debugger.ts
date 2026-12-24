@@ -2,13 +2,15 @@ import type { CpuSm83Snapshot } from "../../src/components/cpus/generated/sm83-c
 import type { FetchedInstruction } from "../../src/components/cpus/execution-records.js";
 import type { GameBoyAudio } from "../../src/machines/sm83/runtime.js";
 import type { GameBoySession, GameBoyStop } from "./game-boy-session.js";
+import { gameBoyBank, type BankSwitch } from "./game-boy-banks.js";
 import { hex } from "./hex.js";
 import { createInstructionDebugger, type InstructionBreakpoint } from "./instruction-debugger.js";
 import { decodeZ80, type Z80Catalogue } from "./z80-disassembly.js";
 
 export type GameBoyTarget = GameBoyStop | { kind: "frame"; frame: number };
 const address = (n: number) => "$" + hex(n, 4);
-function location(pc: number) {
+function location(pc: number, bank?: string) {
+  if (bank) return { address: pc, space: bank };
   const space = pc < 0x8000 ? "ROM" : pc >= 0xff80 && pc < 0xffff ? "HRAM"
     : pc >= 0xff00 ? "I/O" : pc >= 0xfe00 ? "OAM" : pc < 0xa000 ? "VRAM" : pc < 0xc000 ? "Cartridge RAM" : "RAM";
   return { address: pc, space };
@@ -18,21 +20,28 @@ function location(pc: number) {
 export function createGameBoyDebugger(current: () => GameBoySession, catalogue: Z80Catalogue) {
   // Even a four-clock instruction stream reaches the first piece inside this bound.
   const policy = createInstructionDebugger(12_000_000);
-  const recent: FetchedInstruction[] = [];
+  const recent: (FetchedInstruction & { bank?: string })[] = [];
+  const switches: BankSwitch[] = [];
   let reached: GameBoyStop | undefined;
   let reads = new Set<number>(), writes = new Set<number>();
   let cpu: CpuSm83Snapshot | undefined, target: GameBoyTarget | undefined;
 
+  function describe(instruction: FetchedInstruction | null) {
+    if (!instruction) return "Interrupt";
+    const { address, bytes } = instruction;
+    return decodeZ80(catalogue, address, at => bytes[(at - address) & 0xffff]).assembly;
+  }
+
   function nextLocation() {
     const { machine } = current();
     const { pc, halted, stopped, ime } = cpu ??= machine.cpu.snapshot();
-    if (stopped) return { address: pc, space: "STOP" };
+    if (stopped) return { address: pc, space: "STOP", fetch: false };
     if (ime || halted) {
       const pending = machine.chip.pending();
-      if (ime && pending) return { address: pc, space: "INT" };
-      if (halted && !pending) return { address: pc, space: "HALT" };
+      if (ime && pending) return { address: pc, space: "INT", fetch: false };
+      if (halted && !pending) return { address: pc, space: "HALT", fetch: false };
     }
-    return location(pc);
+    return location(pc, gameBoyBank(machine.cartridge.banks, pc));
   }
   function run(request?: GameBoyTarget) {
     reached = undefined;
@@ -43,14 +52,26 @@ export function createGameBoyDebugger(current: () => GameBoySession, catalogue: 
 
   function step(onSample?: GameBoyAudio) {
     const session = current(), frame = session.frame;
+    const before = session.machine.cartridge.banks;
     const record = session.step(onSample);
+    const after = session.machine.cartridge.banks;
     policy.observeBoundary();
     cpu = record.after;
     const pc = record.before.pc;
     const instruction = "source" in record ? null : record.instruction;
+    const bank = gameBoyBank(before, pc);
     if (instruction) {
-      recent.push(instruction);
+      recent.push(bank ? { ...instruction, bank } : instruction);
       if (recent.length > 3) recent.shift();
+    }
+    // A single instruction can write two adjacent registers. Group its bus
+    // writes and show the mapping a fetch would see on either side of it.
+    if (before && after && before !== after
+      && (before.lower !== after.lower || before.upper !== after.upper || before.ram !== after.ram)) {
+      const writes = record.accesses.flatMap(access => access.kind === "write" && access.address < 0x8000
+        ? [{ address: access.address, value: access.value }] : []);
+      switches.unshift({ frame, pc, bank, instruction: describe(instruction), writes, before, after });
+      if (switches.length > 64) switches.pop();
     }
     if (reads.size || writes.size || target && target.kind !== "frame" && target.pc === pc) {
       // The encoding precedes data accesses. Interrupt entry fetches no opcode.
@@ -61,36 +82,36 @@ export function createGameBoyDebugger(current: () => GameBoySession, catalogue: 
         const named = target?.kind === kind && target.pc === pc && target.frame === frame
           && target.address === at && target.value === value ? target : undefined;
         if (!named && !(kind === "read" ? reads : writes).has(at)) continue;
-        const caller = instruction
-          ? decodeZ80(catalogue, pc, a => instruction.bytes[(a - pc) & 0xffff]).assembly : "Interrupt";
-        const detail = `${address(pc)} ${caller} · ${kind} ${address(at)} = $${hex(value, 2)}`;
+        const caller = bank ? `${bank}:${hex(pc, 4)}` : address(pc);
+        const detail = `${caller} ${describe(instruction)} · ${kind} ${address(at)} = $${hex(value, 2)}`;
+        const next = location(cpu.pc, gameBoyBank(after, cpu.pc));
         reached = named;
-        if (named) policy.event(location(cpu.pc), `${named.label} · ${detail}`);
-        else policy.watchpoint(location(cpu.pc), detail);
+        if (named) policy.event(next, `${named.label} · ${detail}`);
+        else policy.watchpoint(next, detail);
         break;
       }
     }
     if (record.outcome === "unsupported") throw new Error(`Unsupported SM83 instruction at ${address(pc)}.`);
     if (!policy.stop && session.frame !== frame && target) {
       if (target.kind === "frame" && session.frame === target.frame) {
-        policy.event(location(cpu.pc), `VBlank ${session.frame.toLocaleString()}`);
+        policy.event(location(cpu.pc, gameBoyBank(after, cpu.pc)), `VBlank ${session.frame.toLocaleString()}`);
       } else if (target.kind !== "frame" && session.frame > target.frame) {
-        policy.pause(location(cpu.pc), `Missed ${target.label}. Restore the first piece and try again.`);
+        policy.pause(location(cpu.pc, gameBoyBank(after, cpu.pc)), `Missed ${target.label}. Restore the first piece and try again.`);
       }
     }
     return record;
   }
   return {
-    run, step, recent,
+    run, step, recent, switches,
     beforeStep: () => policy.beforeStep(nextLocation),
     get reached() { return reached; },
     get stop() { return policy.stop; },
     setBreakpoints(points: readonly InstructionBreakpoint[]) {
-      policy.setBreakpoints(points.map(point => ({ ...point, space: location(point.address).space })));
+      policy.setBreakpoints(points);
     },
     setReads(addresses: readonly number[]) { reads = new Set(addresses); },
     setWrites(addresses: readonly number[]) { writes = new Set(addresses); },
-    reset() { policy.reset(); cpu = target = reached = undefined; recent.length = 0; },
+    reset() { policy.reset(); cpu = target = reached = undefined; recent.length = switches.length = 0; },
   };
 }
 

@@ -1,6 +1,7 @@
 import type { CpuSm83Snapshot } from "../../src/components/cpus/generated/sm83-cpu.js";
 import { renderGameBoyScreen } from "../../src/machines/sm83/display.js";
 import { gameBoyButtons, type GameBoy, type GameBoyButton } from "../../src/machines/sm83/runtime.js";
+import type { BankSwitch } from "./game-boy-banks.js";
 import type { GameBoySession } from "./game-boy-session.js";
 import { hex } from "./hex.js";
 import { registerFields } from "./register-fields.js";
@@ -200,5 +201,60 @@ export function createCartridgeInspector(panel: HTMLElement, browse: (address: n
       button.querySelector("span")!.textContent = `→ ${external ? "RAM" : "ROM"} ${bank}${gate}`;
       button.title = `Show $${button.dataset.window} in Memory · ${external ? "RAM" : "File"} offset $${hex(offset, external ? 4 : 6)}`;
     }
+  };
+}
+
+/** Addresses in history belong to the instruction as fetched, even if it replaced its own bank. */
+export function createBankHistory(panel: HTMLElement, browse: (address: number) => void,
+  breaks: { at(address: number, bank?: string): { enabled: boolean } | undefined; toggle(address: number, bank?: string): void }) {
+  const list = panel.querySelector<HTMLOListElement>("[data-bank-history]")!;
+  const status = panel.querySelector<HTMLElement>("[data-bank-status]")!;
+  let latest: BankSwitch | undefined;
+  function link(label: string, address: number) {
+    const button = document.createElement("button");
+    button.type = "button"; button.className = "lab-memory-link";
+    button.textContent = label;
+    button.title = `Show $${hex(address, 4)} in Memory (current mapping)`;
+    button.onclick = () => browse(address);
+    return button;
+  }
+  function row({ frame, pc, bank, instruction, writes, before, after }: BankSwitch) {
+    const item = document.createElement("li"), heading = document.createElement("div");
+    const address = (bank ? bank + ":" : "$") + hex(pc, 4);
+    if (instruction !== "Interrupt") {
+      const marker = document.createElement("button");
+      marker.type = "button"; marker.className = "lab-breakpoint-marker";
+      marker.title = `Toggle breakpoint at ${address}`;
+      marker.setAttribute("aria-label", marker.title);
+      marker.onclick = () => breaks.toggle(pc, bank);
+      heading.append(marker);
+    }
+    const when = document.createElement("span");
+    when.textContent = `Frame ${frame}`;
+    heading.append(link(address, pc), " " + instruction, when);
+    item.append(heading);
+    for (const write of writes) item.append(link(`$${hex(write.address, 4)} ← $${hex(write.value, 2)}`, write.address));
+    for (const [field, at] of [["lower", 0], ["upper", 0x4000], ["ram", 0xa000]] as const) {
+      const old = before[field], next = after[field];
+      if (old === next || old === undefined || next === undefined) continue;
+      const label = field === "ram" ? "RAM" : "ROM";
+      item.append(link(`$${hex(at, 4)} · ${label} ${hex(old, 2)} → ${hex(next, 2)}`, at));
+    }
+    return item;
+  }
+  return (switches: readonly BankSwitch[]) => {
+    status.textContent = switches.length ? "Newest first · up to 64 switches · select a dot to break on replay"
+      : "No bank changes since power-on or restore.";
+    if (switches[0] !== latest) {
+      list.replaceChildren(...switches.map(row));
+      latest = switches[0];
+    }
+    switches.forEach(({ pc, bank }, index) => {
+      const marker = list.children[index]!.querySelector(".lab-breakpoint-marker");
+      if (!marker) return;
+      const active = !!breaks.at(pc, bank)?.enabled;
+      marker.textContent = active ? "●" : "○";
+      marker.setAttribute("aria-pressed", String(active));
+    });
   };
 }

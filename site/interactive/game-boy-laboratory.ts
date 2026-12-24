@@ -6,9 +6,10 @@ import { downloadImage } from "./disk-download.js";
 import { createExecutionController } from "./execution-controller.js";
 import { createExecutionIntervalView } from "./execution-interval-view.js";
 import { createExecutionSpeedControls } from "./execution-speed-controls.js";
-import { gameBoyBatteries, gameBoyFiles, type GameBoyFile } from "./game-boy-cartridge.js";
+import { gameBoyBank, gameBoyBreakpoints, gameBoyLocation } from "./game-boy-banks.js";
+import { gameBoyBatteries, gameBoyFiles, readGameBoySave, type BatterySource, type GameBoyFile } from "./game-boy-cartridge.js";
 import { createGameBoyDebugger, type GameBoyTarget } from "./game-boy-debugger.js";
-import { createCartridgeInspector, createGameBoyHardware, createGameBoyJoypad, createGameBoyScreen, createGameBoySound, createSm83Registers } from "./game-boy-inspectors.js";
+import { createBankHistory, createCartridgeInspector, createGameBoyHardware, createGameBoyJoypad, createGameBoyScreen, createGameBoySound, createSm83Registers } from "./game-boy-inspectors.js";
 import { createGameBoySession, gameBoyCheckpoints, readGameBoyStorage, type GameBoyWalkthrough } from "./game-boy-session.js";
 import { createGameBoyWalkthrough } from "./game-boy-walkthrough.js";
 import { mountInspectorWorkspace } from "./inspector-workspace.js";
@@ -28,7 +29,7 @@ const layout: WorkspaceLayout = {
   root: { kind: "split", id: "gb-columns", axis: "horizontal", items: [
     { weight: .37, node: column("handheld", group(.68, "screen"), group(.32, "walkthrough", "debugger")) },
     { weight: .29, node: column("processor", group(.25, "execution"), group(.20, "registers"), group(.55, "code")) },
-    { weight: .34, node: column("storage", group(.225, "rom"), group(.27, "memory"), group(.215, "hardware", "sound"), group(.29, "states")) },
+    { weight: .34, node: column("storage", group(.225, "rom"), group(.27, "memory"), group(.215, "hardware", "sound"), group(.29, "states", "banks")) },
   ] },
 };
 
@@ -44,6 +45,7 @@ function mountGameBoy(root: HTMLElement): void {
   const files = gameBoyFiles(() => localStorage);
   const connectBattery = gameBoyBatteries(() => localStorage);
   const keep = button("battery-keep"), exportSave = button("battery-export");
+  const saveFile = at<HTMLInputElement>("battery-file"), importSave = button("battery-load");
   const guide: GameBoyWalkthrough = JSON.parse(at("game-boy-guide").textContent!);
   const catalogue = JSON.parse(at("sm83-instructions").textContent!);
   let rom: GameBoyFile | undefined, selecting = true;
@@ -94,21 +96,25 @@ function mountGameBoy(root: HTMLElement): void {
   for (const link of root.querySelectorAll<HTMLButtonElement>("[data-address]")) {
     link.onclick = () => browse(parseInt(link.dataset.address!, 16));
   }
-  const points = createBytePoints(root, debug, memory, () => { code.draw(); refresh(); }, "game-boy", 0);
+  const points = createBytePoints(root, debug, memory, () => { code.draw(); refresh(); }, "game-boy", 0, gameBoyBreakpoints);
   memory.controls.addEventListener("input", points.refresh);
   const code = createZ80Code(panel("code"), catalogue,
     { get address() { return memory.address; }, browse }, points.breaks);
+  const history = createBankHistory(panel("banks"), browse, points.breaks);
+  button("show-banks").onclick = () => workspace.show("banks");
   const checkpoints = createCheckpointView(panel("states"), gameBoyCheckpoints(() => localStorage), {
     capture: () => session.snapshot(),
-    restore: saved => replace(createGameBoySession(rom?.image ?? null, guide, saved), true),
+    restore: saved => replace(createGameBoySession(rom?.image ?? null, guide, saved), "checkpoint"),
     refresh: () => refresh(),
   });
-  const storageKey = "dromaios:workspace:game-boy:2";
+  const storageKey = "dromaios:workspace:game-boy:3";
   try {
-    const saved = localStorage.getItem("dromaios:workspace:game-boy:1");
+    const previous = localStorage.getItem("dromaios:workspace:game-boy:2");
+    const saved = previous ?? localStorage.getItem("dromaios:workspace:game-boy:1");
     if (saved && !localStorage.getItem(storageKey)) {
-      const current = decodeWorkspaceState(saved, panels.map(item => item.dataset.workspacePanel!));
-      localStorage.setItem(storageKey, encodeWorkspaceState(withTab(current, "sound", "hardware")));
+      let layout = decodeWorkspaceState(saved, panels.map(item => item.dataset.workspacePanel!));
+      if (!previous) layout = withTab(layout, "sound", "hardware");
+      localStorage.setItem(storageKey, encodeWorkspaceState(withTab(layout, "banks", "states")));
     }
   } catch { /* The default layout works without browser storage. */ }
   const { workspace, updates } = mountInspectorWorkspace(root, panels, {
@@ -137,14 +143,16 @@ function mountGameBoy(root: HTMLElement): void {
     at("rom-name").textContent = rom?.name ?? "Empty";
     at("machine-status").textContent = `${running ? "Running" : "Paused"} · ${ticks.toLocaleString()} T-cycles · Frame ${session.frame.toLocaleString()}`;
     at("machine-error").textContent = error ?? "";
-    at("debug-status").textContent = at("debug-detail").textContent = debuggerStatus(debug.stop, undefined, running);
+    at("debug-status").textContent = at("debug-detail").textContent = debuggerStatus(debug.stop, undefined, running, gameBoyLocation);
     joypad(running && !session.sequence);
     walkthrough(runnable);
     audio.refresh({ running, normal: speed.normal, unavailable });
     at("battery").hidden = !battery;
     at("battery-status").textContent = battery?.status ?? "";
     keep.hidden = !battery?.detached;
-    keep.disabled = exportSave.disabled = !battery || running || busy;
+    keep.disabled = importSave.disabled = exportSave.disabled = !battery || running || busy;
+    button("show-banks").hidden = !machine.cartridge.controller;
+    if (update("banks")) history(debug.switches);
     if (update("rom")) cartridge(machine);
     if (update("hardware")) hardware(machine);
     if (update("sound")) sound(machine);
@@ -158,15 +166,19 @@ function mountGameBoy(root: HTMLElement): void {
     if (wantMemory || wantCode) {
       const image = captureMemory(address => readGameBoyStorage(machine, address));
       if (wantMemory) memory.refreshImage(image, cpu.pc);
-      if (wantCode) code.refresh(cpu, image, debug.recent);
+      if (wantCode) {
+        const { banks } = machine.cartridge;
+        code.refresh(cpu, image, debug.recent, address => gameBoyBank(banks, address));
+      }
     }
   }
 
-  function replace(next: typeof session, restoring = false) {
+  function replace(next: typeof session, source: BatterySource = "power") {
     battery?.flush();
-    battery = connectBattery(next.machine.cartridge, restoring);
+    battery = connectBattery(next.machine.cartridge, source);
     execution.reset(); debug.reset(); memory.reset(); intervals.clearStep();
     session = next;
+    romStatus.textContent = "";
   }
   function boot(next: GameBoyFile | undefined) {
     replace(createGameBoySession(next?.image ?? null, guide));
@@ -179,7 +191,22 @@ function mountGameBoy(root: HTMLElement): void {
   power.onclick = () => { boot(rom); refresh(); };
   window.addEventListener("blur", () => execution.stop());
   window.addEventListener("pagehide", () => battery?.flush());
-  keep.onclick = () => { battery?.useCheckpoint(); refresh(); };
+  keep.onclick = () => { battery?.useSave(); romStatus.textContent = ""; refresh(); };
+  importSave.onclick = () => saveFile.click();
+  saveFile.onchange = async () => {
+    const chosen = saveFile.files?.[0];
+    if (!chosen || !rom || importSave.disabled) return;
+    selecting = true; refresh();
+    try {
+      const bytes = await readGameBoySave(chosen, rom.image);
+      const next = createGameBoySession(rom.image, guide);
+      next.machine.cartridge.loadBattery(bytes);
+      replace(next, "import");
+      romStatus.textContent = battery?.detached
+        ? "Use this save to keep it. Power on discards the preview." : "Imported save matches local RAM.";
+    } catch (error) { romStatus.textContent = (error as Error).message; }
+    finally { selecting = false; saveFile.value = ""; refresh(); }
+  };
   exportSave.onclick = () => {
     if (rom && battery) downloadImage(rom.name.replace(/\.[^.]*$/, "") + ".sav", session.machine.cartridge.batteryBytes());
   };

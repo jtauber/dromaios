@@ -1,5 +1,10 @@
 /** A mapped instruction boundary. Space names belong to the machine adapter. */
-export interface DebugLocation { readonly address: number; readonly space: string }
+export interface DebugLocation {
+  readonly address: number;
+  readonly space: string;
+  /** Interrupt entry and idle cycles have a PC, but no instruction fetch. */
+  readonly fetch?: boolean;
+}
 export interface RegisterCondition { readonly register: string; readonly value: number }
 export interface InstructionBreakpoint {
   readonly address: number;
@@ -114,7 +119,7 @@ export function createInstructionDebugger(budget = 2_000_000, readRegister?: (na
       if (!plan && !breakpoints.length && !softwareBreakpoint) { skip = undefined; return false; }
       const location = typeof current === "function" ? current() : current;
       const bypass = skip !== undefined && sameLocation(skip, location); skip = undefined;
-      if (!bypass) {
+      if (!bypass && location.fetch !== false) {
         const hit = breakpoints.find(point => point.enabled && matches(point, location)
           && (!point.condition || readRegister?.(point.condition.register) === point.condition.value));
         if (hit) { finish("breakpoint", location, undefined, hit.condition); return true; }

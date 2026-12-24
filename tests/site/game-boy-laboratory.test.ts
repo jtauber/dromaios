@@ -5,13 +5,14 @@ import { CpuSm83 } from "../../src/components/cpus/generated/sm83-cpu.js";
 import { compileCpuChapter } from "../../src/components/cpus/semantics/literate/compile.js";
 import { Ram } from "../../src/components/memory/ram.js";
 import { createSm83GameBoy } from "../../src/machines/generated/sm83/game-boy.js";
+import { gameBoyBank, gameBoyBreakpoints, gameBoyLocation } from "../../site/interactive/game-boy-banks.js";
 import { createGameBoyDebugger, type GameBoyTarget } from "../../site/interactive/game-boy-debugger.js";
 import { createGameBoySession, gameBoyCheckpoints, readGameBoyStorage, type GameBoyWalkthrough } from "../../site/interactive/game-boy-session.js";
 import { gameBoyFiles } from "../../site/interactive/game-boy-cartridge.js";
 import { decodeZ80 } from "../../site/interactive/z80-disassembly.js";
 import { z80Catalogue } from "../../site/z80-instruction-catalogue.js";
 import { memoryStorage } from "../helpers/browser-storage.js";
-import { program, sha256, soundCartridge, verifyCartridge } from "../machines/sm83/cartridge.js";
+import { bankedImage, program, sha256, soundCartridge, verifyCartridge } from "../machines/sm83/cartridge.js";
 
 const catalogue = z80Catalogue(compileCpuChapter(readFileSync("src/components/cpus/specifications/sm83.md", "utf8")));
 const decode = (...bytes: number[]) => decodeZ80(catalogue, 0x100, at => bytes[at - 0x100]);
@@ -236,4 +237,107 @@ test("older Game Boy checkpoints gain a synchronized sound clock without conceal
   assert.throws(() => createGameBoySession(image, route, bad), /clocks disagree/);
   Reflect.deleteProperty(bad.machine, "sound");
   assert.throws(() => createGameBoySession(image, route, bad), /snapshot requires/);
+});
+
+test("Game Boy breakpoints preserve bank qualifiers, reject invalid windows and retain older unqualified stops", () => {
+  const { parseAddress, decode, formatAddress } = gameBoyBreakpoints;
+  assert.deepEqual(parseAddress(" 3:456a "), { space: "03", address: 0x456a });
+  assert.deepEqual(parseAddress("$4567"), { address: 0x4567 });
+  const point = { ...parseAddress("7f:4567"), enabled: true };
+  const ram = { ...parseAddress("03:A000"), enabled: false };
+  const any = { address: 0x4567, enabled: true };
+  assert.equal(formatAddress(point), "7F:4567");
+  assert.equal(formatAddress(any), "$4567 · any bank");
+  assert.deepEqual(decode(JSON.stringify([point, ram, any, point, { ...ram, space: "04" }, { ...point, address: 0x9000 }])),
+    [point, ram, any]);
+  for (const bad of ["00:8000", "FF:1234", "03:FF00", "04:afff", "AB:0", ":1000", "01:2000:0"]) {
+    assert.throws(() => parseAddress(bad));
+  }
+});
+
+test("a switch under the PC keeps the writer in bank 01 and breaks on the next visit to $4000 only in bank 02", async () => {
+  const bytes = bankedImage(1);
+  bytes.set([0xc3, 0, 0x40], 0x100);                       // JP $4000
+  bytes.set([0x3e, 2, 0xea, 0, 0x20], 0x4000);            // LD A,2 · LD ($2000),A
+  bytes.set([0xc3, 0, 0x40], 0x8005);                     // JP $4000 in the new bank
+  bytes[0x8000] = 0x76;                                   // HALT
+  const image = await verifyCartridge(bytes);
+  let session = createGameBoySession(image, guide(""));
+  const saved = session.snapshot();
+  const debug = createGameBoyDebugger(() => session, catalogue);
+  debug.setBreakpoints([{ address: 0x4000, space: "02", enabled: true }]);
+  for (let replay = 0; replay < 2; replay++) {
+    session = createGameBoySession(image, guide(""), saved);
+    debug.reset();
+    assert.equal(debug.switches.length, 0);
+    debug.run();
+    for (let i = 0; i < 4; i++) {
+      assert.equal(debug.beforeStep(), false);
+      debug.step();
+    }
+    assert.equal(debug.beforeStep(), true);
+    assert.equal(gameBoyLocation(debug.stop!.location), "02:4000");
+    assert.deepEqual(debug.recent.map(({ bank, address }) => [bank, address]), [["01", 0x4000], ["01", 0x4002], ["02", 0x4005]]);
+    assert.deepEqual(debug.switches, [{
+      frame: 0, pc: 0x4002, bank: "01", instruction: "LD ($2000),A", writes: [{ address: 0x2000, value: 2 }],
+      before: { lower: 0, upper: 1 }, after: { lower: 0, upper: 2 },
+    }]);
+    debug.run();
+    assert.equal(debug.beforeStep(), false);
+    assert.equal(debug.step().after.halted, true);
+  }
+  session = createGameBoySession(image, guide(""), saved);
+  debug.reset();
+  debug.setBreakpoints([{ address: 0x4000, enabled: true }]);
+  debug.run(); debug.step();
+  assert.equal(debug.beforeStep(), true);
+  assert.equal(gameBoyLocation(debug.stop!.location), "01:4000");
+  debug.run();
+  for (let i = 0; i < 3; i++) debug.step();
+  assert.equal(debug.beforeStep(), true);
+  assert.equal(gameBoyLocation(debug.stop!.location), "02:4000");
+});
+
+test("bank history groups both stores of LD (nn),SP and ignores unchanged mappings", async () => {
+  const bytes = bankedImage(5);
+  bytes.set([0x31, 2, 1, 0x08, 0xff, 0x3f, 0x08, 0xff, 0x3f, 0xea, 0, 0x60], 0x100);
+  const session = createGameBoySession(await verifyCartridge(bytes), guide(""));
+  const debug = createGameBoyDebugger(() => session, catalogue);
+  debug.run();
+  for (let step = 0; step < 4; step++) debug.step();
+  assert.equal(debug.switches.length, 2);
+  const [mode, pair] = debug.switches;
+  assert.deepEqual(pair!.writes, [{ address: 0x3fff, value: 2 }, { address: 0x4000, value: 1 }]);
+  assert.equal(pair!.after.upper, 0x22);
+  assert.equal(mode!.bank, "00");
+  assert.equal(mode!.after.lower, 0x20);
+  assert.equal(gameBoyBank(session.machine.cartridge.banks, 0x100), "20");
+});
+
+test("banked RAM has its own execution breakpoints and a bounded switch history", async () => {
+  const bytes = bankedImage(2, 3);
+  bytes.set([0x3e, 1, 0xea, 0, 0x60, 0x3c, 0xea, 0, 0x40, 0xc3, 0x05, 0x01], 0x100);
+  const image = await verifyCartridge(bytes);
+  let session = createGameBoySession(image, guide(""));
+  const debug = createGameBoyDebugger(() => session, catalogue);
+  debug.run();
+  for (let step = 0; step < 2 + 3 * 70; step++) debug.step();
+  assert.equal(debug.switches.length, 64);
+  assert.equal(debug.switches[0]!.after.ram, 3);
+  assert.equal(gameBoyBank(session.machine.cartridge.banks, 0xa000), "03");
+  assert.equal(gameBoyBank(session.machine.cartridge.banks, 0x8000), undefined);
+  const { memory } = session.machine;
+  memory.write(0, 10);
+  memory.write(0xa000, 0x76);
+  const saved = session.snapshot();
+  session = createGameBoySession(image, guide(""), {
+    ...saved, machine: { ...saved.machine, cpu: { ...saved.machine.cpu, pc: 0xa000 } },
+  });
+  debug.reset();
+  debug.setBreakpoints([{ address: 0xa000, space: "02", enabled: true }]);
+  debug.run();
+  assert.equal(debug.beforeStep(), false);
+  debug.setBreakpoints([{ address: 0xa000, space: "03", enabled: true }]);
+  assert.equal(debug.beforeStep(), true);
+  assert.equal(gameBoyLocation(debug.stop!.location), "03:A000");
 });

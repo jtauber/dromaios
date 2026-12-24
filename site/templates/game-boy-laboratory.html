@@ -101,6 +101,7 @@
         <input type="file" accept=".gb,.rom,.bin" data-rom-file hidden>
         <button type="button" data-rom-load disabled>Load cartridge…</button>
         <button type="button" data-rom-forget disabled>Forget</button>
+        <button type="button" data-show-banks hidden>Bank history</button>
         <span class="basic-readout" data-rom-name></span>
       </div>
       <div class="gb-cart" data-cartridge-info hidden>
@@ -119,6 +120,8 @@
       <div class="gb-battery" data-battery hidden>
         <span data-battery-status role="status"></span>
         <button type="button" data-battery-keep hidden title="Replace this cartridge’s battery save with the current RAM and resume autosaving">Use this save</button>
+        <input type="file" accept=".sav" data-battery-file hidden>
+        <button type="button" data-battery-load disabled title="Start fresh with a raw save for this cartridge">Import .sav…</button>
         <button type="button" data-battery-export disabled>Export .sav</button>
       </div>
       <p class="basic-readout" data-rom-status role="status">Local .gb · ROM only or MBC1</p>
@@ -165,6 +168,10 @@
         <div data-wave-samples aria-label="32 wave samples"></div>
       </div>
     </section>
+    <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="banks" data-panel-title="Bank history" data-panel-live="true">
+      <p class="lab-hint" data-bank-status></p>
+      <ol class="gb-switches" data-bank-history></ol>
+    </section>
     <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="states" data-panel-title="Checkpoints">
       {% include "checkpoint-controls.html" %}
       <p class="lab-hint">Local saves require the same cartridge.</p>
@@ -172,13 +179,13 @@
     <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="debugger" data-panel-title="Debugger">
       <p data-debug-detail class="basic-message"></p>
       {% for kind, label, hint in [
-        ('execute', 'Breakpoints', 'Before instruction fetch'),
+        ('execute', 'Breakpoints', 'Before fetch · 4567 for any bank or 03:4567 for bank 03'),
         ('read', 'Watch reads', 'CPU data reads, including I/O'),
         ('write', 'Watch writes', 'CPU write attempts, including I/O and blocked stores')
       ] %}
       <div data-points-{{ kind }}>
         <form class="basic-controls">
-          <label>{{ label }} <input name="address" placeholder="HHHH" aria-label="{{ label }} address" spellcheck="false" maxlength="6" size="6" required></label>
+          <label>{{ label }} <input name="address" placeholder="{{ 'BB:HHHH' if kind == 'execute' else 'HHHH' }}" aria-label="{{ label }} address" spellcheck="false" maxlength="{{ 7 if kind == 'execute' else 6 }}" size="8" required></label>
           <button type="submit">Add</button><span data-stop-count></span>
         </form>
         <p class="lab-hint">{{ hint }}</p>

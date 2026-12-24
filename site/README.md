@@ -33,8 +33,10 @@ their individual templates. The index works without JavaScript.
 `/machines/game-boy/laboratory/` runs the [original Game Boy](../src/machines/sm83/game-boy.md#using-the-laboratory)
 from cartridge entry. Load a local ROM-only or MBC1 image.
 [Cartridge storage](interactive/game-boy-cartridge.ts) keeps battery RAM
-by image digest. [Inspect bank changes and export saves](../src/machines/sm83/game-boy.md#following-a-bank-switch)
-in the Cartridge panel. The
+by image digest. Use Cartridge to [trace bank changes](../src/machines/sm83/game-boy.md#following-a-bank-switch)
+or [transfer a save](../src/machines/sm83/game-boy.md#keeping-a-game-save).
+The [Nineline replay](../docs/machines/game-boy.md#7-follow-nineline-into-the-next-puzzle)
+checks the same level after a fresh boot. The
 [session](interactive/game-boy-session.ts) schedules button presses at
 VBlank and keeps them separate from keyboard and pointer holds. The
 [debugger](interactive/game-boy-debugger.ts) matches the observed PC,
