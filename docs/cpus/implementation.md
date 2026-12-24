@@ -168,9 +168,10 @@ Construction validates and copies declared fields, including nested arrays and
 groups. It reads each declared field once, accepts inherited/non-enumerable
 fields, ignores extra metadata and derived views, and rejects sparse arrays.
 Invalid numbers or choices produce `RangeError`; invalid groups, array lengths,
-or Booleans produce `TypeError`, with a stored-field path. Snapshots use
-`copyState` to detach known-valid state and then add chapter-defined views.
-They do not access RAM.
+or Booleans produce `TypeError`, with a stored-field path. The interface generator
+walks that same description once to emit a direct copy for `snapshot()`.
+Each call returns fresh groups and arrays along with the chapter-defined
+views, without reading RAM.
 
 The [machine parser](../../src/machines/machine-language.ts) uses the same schemas
 for field names and constraints. It owns machine-language notation and source

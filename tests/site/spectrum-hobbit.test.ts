@@ -2,11 +2,8 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { romImages } from "../../src/machines/generated/z80/spectrum-48k.js";
 import type { SpectrumKey } from "../../src/machines/z80/spectrum/keyboard.js";
-import { readRomFile } from "../../site/interactive/rom-file.js";
-import { spectrumExamples } from "../../site/interactive/spectrum-input.js";
-import { createSpectrumSession } from "../../site/interactive/spectrum-session.js";
+import { playSpectrumTape } from "../helpers/spectrum-game.js";
 
 const { SPECTRUM_ROM, SPECTRUM_HOBBIT } = process.env;
 const needsTape = !(SPECTRUM_ROM && SPECTRUM_HOBBIT) && "Set SPECTRUM_ROM and SPECTRUM_HOBBIT for The Hobbit 1.2";
@@ -16,57 +13,61 @@ test("The Hobbit loads from tape, saves and verifies four blocks, then restores 
   { skip: needsTape }, async () => {
     const game = readFileSync(SPECTRUM_HOBBIT!);
     assert.equal(sha256(game), "541544784b649cf18a2801eb4c0d6b62e5674eca5dc99bc7d946e4df49b87e05");
-    const rom = new Uint8Array(readFileSync(SPECTRUM_ROM!));
-    const { image } = await readRomFile({ name: "48.rom", size: rom.length, async arrayBuffer() { return rom.buffer; } },
-      romImages.firmware);
-    let session = createSpectrumSession(image);
-    function runTo(pc: number, budget = 120_000_000) {
-      const end = session.machine.clock.ticks + budget;
-      while (session.step().after.pc !== pc) {
-        if (session.machine.clock.ticks > end) assert.fail(`Did not reach $${pc.toString(16)}`);
-      }
-    }
+    const lab = await playSpectrumTape(SPECTRUM_ROM!, "HOBBIT12.TAP", game);
+    const runTo = (pc: number) => lab.runTo(pc, 120_000_000);
     function enter(...keys: SpectrumKey[]) {
-      session.keyboard.send([...keys, "Enter" as const].map(key => [key]));
+      lab.session.keyboard.send([...keys, "Enter" as const].map(key => [key]));
     }
     function prompt() {
       // Let the game finish scanning the last key before starting the next command.
-      while (!session.keyboard.settled) session.step();
+      while (!lab.session.keyboard.settled) lab.session.step();
       runTo(0x724d);
       runTo(0x724d);
     }
-    const ram = () => Buffer.from(session.machine.snapshot().ram);
+    const ram = () => Buffer.from(lab.session.machine.snapshot().ram);
     function picture() {
       // The first 16 character rows hold the picture. The command history below it changes.
       const bytes = ram();
       return Buffer.concat([bytes.subarray(0, 4096), bytes.subarray(6144, 6656)]);
     }
 
-    const tape = session.cassette;
-    tape.insert("HOBBIT12.TAP", game);
-    runTo(0x15d4);
-    session.keyboard.send(spectrumExamples.LOAD);
-    runTo(0x0556);
-    tape.play();
-    runTo(0x6c6d, 980_000_000);
-    assert.equal(tape.inspect().current, 6);
-    tape.eject();
+    // A picture can still be changing at the key wait. Give every row one more fetch.
+    function finishedPicture() {
+      lab.advance(lab.session.machine.ula.frameClocks());
+      return lab.pixels().slice(0, 256 * 128);
+    }
+
+    lab.runTo(0x6c6d, 980_000_000);
+    assert.equal(lab.session.cassette.inspect().current, 6);
+    lab.session.cassette.eject();
     enter();
     runTo(0x969b);
+    assert.equal(sha256(lab.pixels()), "183b0a2bd1280a19afae8f23ee8e47258b9378dace19ac4bfdc8f8c8f326ebea");
     // Independent SkoolKit capture of the hall, including the text and all attributes.
     assert.equal(sha256(ram().subarray(0, 6912)), "3debe74a3de7a684a7198e4b7c72afab41533d04e6a63bba8c9ca04b731f60c5");
     enter();
     prompt();
-    const hall = session.snapshot();
+    await lab.save("Hall");
     enter("I");
     prompt();
-    enter("E", "A", "S", "T");
-    runTo(0x969b);
-    const hills = picture();
+    // The bitmap fetch has completed. Its attribute is still pending.
+    await lab.save("Inventory");
+    function east() {
+      enter("E", "A", "S", "T");
+      runTo(0x969b);
+      return lab.session.snapshot();
+    }
+    const original = east();
+    await lab.restore("Inventory");
+    assert.equal(sha256(lab.pixels()), "1e7cdb7d33c09bdf4683b568fb236e8833e65139b9747ad41611443caeed4117");
+    assert.deepEqual(east(), original);
+    assert.equal(sha256(lab.pixels()), "a9fa15cfeb5b0f7f5f1f4c4337f2cd19391ccd87948170e941ecc07311ad9417");
+    const hills = picture(), visibleHills = finishedPicture();
     assert.equal(sha256(hills), "842ef940400889cd8c5646b3ce142ec12fe510a8019d355e7512653ae0a33e4f");
     enter();
     prompt();
 
+    const tape = lab.session.cassette;
     tape.blank();
     tape.record();
     enter("S", "A", "V", "E");
@@ -83,11 +84,11 @@ test("The Hobbit loads from tape, saves and verifies four blocks, then restores 
     runTo(0x8553); // All four ROM verification calls returned with carry set.
 
     // Reuse the untouched opening to avoid playing the entire game tape twice.
-    session = createSpectrumSession(image, hall);
-    session.cassette.insert("adventure.tap", recording);
+    await lab.restore("Hall");
+    lab.session.cassette.insert("adventure.tap", recording);
     enter("L", "O", "A", "D");
     runTo(0x0556);
-    session.cassette.play();
+    lab.session.cassette.play();
     runTo(0x8488);
     const restored = ram();
     let offset = 0;
@@ -106,4 +107,5 @@ test("The Hobbit loads from tape, saves and verifies four blocks, then restores 
     enter("L", "O", "O", "K");
     runTo(0x969b);
     assert.deepEqual(picture(), hills);
+    assert.deepEqual(finishedPicture(), visibleHills);
   });

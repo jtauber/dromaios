@@ -100,7 +100,7 @@ export function generateChapterInterface(module: string, state: StateFields, api
     ].join("\n");
   }
   const initialState = vectors ? `ReadonlyState<${name}State>` : `${name}State`;
-  const snapshot = snapshotInterface(api);
+  const snapshot = snapshotInterface(api, state);
   return `// Generated from the chapter's public interface. Do not edit.
 import { sourceReaders } from "./${module}-state.ts";
 import { checkMemory, createExecution${segmented ? ", recordDevices" : ""} } from "./${module}-execution.ts";
@@ -112,7 +112,7 @@ ${vectors ? "" : `import type { ${segmented ? "" : "InterruptInstruction, "}Inte
 import type { MemoryAccess } from "../memory-access.ts";
 ${vectors ? "" : 'import type { BytePorts, PortAccess } from "../port-access.ts";'}
 ${segmented ? 'import type { CoprocessorConnections, CoprocessorAccess, CoprocessorEscape } from "../coprocessor-access.ts";' : ""}
-import { copyState, readState } from "../state.ts";
+import { readState } from "../state.ts";
 import type { ReadonlyState } from "../state.ts";
 
 export { ${schema} } from "../semantics/generated/state/${module}.ts";
@@ -147,8 +147,8 @@ export class ${name} {
   }
 
   snapshot(): ${name}Snapshot {
-    const state = copyState(${schema}, this.#state), views = sourceReaders(state).views;
-    return { ...state${snapshot.values.length ? ", " + snapshot.values.join(", ") : ""} };
+    const state = this.#state${api.snapshots.length ? ", views = sourceReaders(state).views" : ""};
+    return ${snapshot.value};
   }
 
   reset(): ${name}ResetRecord { return this.#execution.reset(); }

@@ -47,9 +47,11 @@ test("formal public names and snapshot mappings determine the emitted class and 
   assert.equal(snapshot.location, 0x3fff); assert.equal(snapshot.pair, 0xfffe);
   assert.equal("pc" in snapshot, false); assert.equal("hl" in snapshot, false);
   state.h = 0; state.flags.c = false; snapshot.flags.z = false;
+  assert.notStrictEqual(snapshot.addressStack, cpu.snapshot().addressStack);
   assert.equal(cpu.snapshot().pair, 0xfffe); assert.equal(cpu.snapshot().flags.c, true); assert.equal(cpu.snapshot().flags.z, true);
   ram.write(0x3fff, 0x06); ram.write(0, 0x42);
   cpu.step();
+  assert.equal(snapshot.addressStack[7], 0x3fff);
   assert.equal(snapshot.location, 0x3fff); assert.equal(cpu.snapshot().location, 1); assert.equal(cpu.snapshot().a, 0x42);
   cpu.reset(); assert.equal(cpu.snapshot().halted, true); assert.equal(cpu.snapshot().location, 0);
   cpu.interrupt(() => 0xc0); assert.equal(cpu.snapshot().halted, false);

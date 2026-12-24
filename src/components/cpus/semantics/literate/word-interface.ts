@@ -10,7 +10,7 @@ export function generateWordInterface(module: string, state: StateFields, api: C
   const events = policy.events;
   if (!events) throw new Error("A word public interface requires chapter-owned events.");
   const name = api.name, q = JSON.stringify, schema = name[0]!.toLowerCase() + name.slice(1) + "StateDescription";
-  const snapshot = snapshotInterface(api), size = 2 ** policy.memoryBits;
+  const snapshot = snapshotInterface(api, state), size = 2 ** policy.memoryBits;
   const amount = size >= 1048576 ? `${size / 1048576} MiB` : size >= 1024 ? `${size / 1024} KiB` : `${size} byte`;
   return `// Generated from the chapter's public interface. Do not edit.
 import { createEvents } from "./${module}-events.ts";
@@ -24,7 +24,7 @@ import type { DeviceResetContext } from "../word-execution.ts";
 import type { MemoryConnection } from "../../memory/connection.ts";
 import type { FetchedInstruction, StateTransition } from "../execution-records.ts";
 import type { MemoryAccess } from "../memory-access.ts";
-import { copyState, readState } from "../state.ts";
+import { readState } from "../state.ts";
 import type { ReadonlyState } from "../state.ts";
 import { ${schema} } from "../semantics/generated/state/${module}.ts";
 import type { ${name}State, ${name}StoredState } from "../semantics/generated/state/${module}.ts";
@@ -130,8 +130,8 @@ export class ${name} {
     this.#execution = execution(this.#state, memory, () => this.snapshot(), connections);
   }
   snapshot(): ${name}Snapshot {
-    const state = copyState(${schema}, this.#state), views = sourceReaders(state).views;
-    return { ...state${snapshot.values.length ? ", " + snapshot.values.join(", ") : ""} };
+    const state = this.#state${api.snapshots.length ? ", views = sourceReaders(state).views" : ""};
+    return ${snapshot.value};
   }
   reset(): ${name}ResetRecord { return this.#execution.reset(); }
   step(onDataRead?: DataReadObserver): ${name}StepRecord { return this.#execution.step(onDataRead); }

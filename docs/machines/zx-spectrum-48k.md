@@ -15,8 +15,9 @@ also reproduces the independent recording byte for byte. In the laboratory,
 a saved adventure after a cold boot. [Jet Set Willy](#6-replay-a-jump-in-jet-set-willy)
 exercises simultaneous keys, room changes and music. [Elite](#7-launch-from-lave-in-elite)
 loads a mixture of standard and turbo blocks and resumes in the middle
-of a laser shot. The earlier audit below used a reference interrupt
-schedule to check the CPU in isolation.
+of a laser shot. All three games exercise [partial frames and checkpoint
+recovery](#checking-the-picture-and-the-cost-of-inspection). The earlier
+audit below used a reference interrupt schedule to check the CPU in isolation.
 
 ## Selected hardware and references
 
@@ -692,6 +693,80 @@ reference digest covers four bytes per boundary in order, F, F′, the
 low byte of WZ and the high byte of WZ. The browser checkpoint predates
 X and Y, so F′ at the BIT is `$11` there and `$19` in the fresh flight.
 Compare each run with SkoolKit starting from its own saved state.
+
+## Checking the picture and the cost of inspection
+
+The games [start from reset](../../tests/helpers/spectrum-game.ts). The
+tests use the laboratory’s named checkpoint storage and compare the
+restored session with the saved one before executing another instruction.
+They check the displayed picture separately from RAM. For independent
+reference pictures, replay the Z80 in [SkoolKit][skoolkit] and sample
+the [active picture](#active-picture) at the ULA fetch times. Hash one
+palette index per dot, left to right and top to bottom. Include all
+49,152 dots, excluding the border.
+
+| Restored checkpoint | Replay in the laboratory | What the beam still shows |
+| --- | --- | --- |
+| The Hobbit, **Inventory** | Restore at 1,004,097,109 T-states, between the bitmap and attribute fetches. Type `EAST` and break at `$969B`. | At 1,047,445,423 T-states (172,75) is yellow. After another sweep it is green. Compare the top 128 lines with `LOOK` after loading the saved adventure. |
+| Jet Set Willy, **Jump** | The checkpoint is already at `$89AD`. Continue to the next 14 visits and hash the pictures in order. | On the third return, (145,100) is white. The ULA fetched `$70` at `$4C92`, where RAM now holds `$31`. Ten of the 14 pictures differ from a fresh reading of RAM. |
+| Elite, **Flight** | Hold A for 500,000 T-states. | At (79,176) the last bit of `$50C9` is white. RAM already holds zero. |
+
+At each of the three dots, save in Chromium, reload the page and
+restore. Choose **Inspect pixel** and **Run until this pixel changes**.
+On the next sweep the three dots turned green, black and black respectively.
+For Elite also restore **Midshot** and break at `$9610` under both timing
+settings. Check the two pictures independently. Nominal timing took
+233,065 T-states and RAM + I/O took 233,094.
+
+### Repeating the measurements
+
+Set the ROM, tape and game-specific environment variables described
+above. Keep the checkpoints under ignored `media/` because they include
+RAM and mounted tapes. Regenerate them after changing the setup.
+
+```sh
+SPECTRUM_PERFORMANCE_CHECKPOINTS=media/benchmarks/spectrum npm test
+node dist/scripts/benchmark-spectrum.js media/benchmarks/spectrum/*.json
+```
+
+The [benchmark](../../scripts/benchmark-spectrum.ts) restores each
+checkpoint for 120,000 CPU boundaries with nominal timing, then repeats
+with RAM + I/O contention. It measures the session alone, adds debugger
+observation, then renders the screen and border every 5,000 boundaries
+and captures memory every 25,000. For each timing setting, all three
+runs must agree on elapsed clocks, the full session, final picture and
+48 kHz samples. Compare the checksums across builds before comparing
+host times. The measurements exclude startup, checkpoint decoding and
+browser layout.
+
+In the browser use **Unlimited**, keeping the screen live. Compare
+elapsed T-states per wall second with live updates for Registers,
+Disassembly, Memory and ULA first on, then off. Use the same starting
+checkpoint on each run. **Normal** deliberately limits the machine
+to 3.5 million T-states per second.
+
+### Results with generated CPU snapshots
+
+On an Apple M5 Max, copying CPU state took 64% of the samples in a
+Node tape-loading profile. The [interface generator](../../src/components/cpus/semantics/literate/interface-shapes.ts)
+now emits a direct copy from the chapter’s state layout. The nine
+checkpoints gave 54 combinations of starting state, timing and inspection.
+All checksums and clocks matched before and after the change.
+
+| Measurement | Previous | Generated copy |
+| --- | ---: | ---: |
+| Node 24.20.0, total time across 54 runs | 13.15 s | 2.96 s |
+| Chromium, live inspectors, median million T-states/s | 4.21 | 13.69 |
+| Chromium, paused inspectors, median million T-states/s | 4.40 | 14.32 |
+
+Run the previous build, the new build twice, then the previous build
+again. Average the two results for each build. The browser comparison
+used 1.3-second runs at 1500 × 960 with sound off. Start The Hobbit
+and Jet Set Willy at 45 million T-states during loading and Elite at
+**Turbo**. For play, use **Inventory**, the fourth return to `$89AD`
+after **Jump**, and the 500,000 T-state shot above. Each browser median
+covers these six starts under both timing settings. These measurements
+depend on the host and the browser.
 
 [elite]: https://worldofspectrum.net/item/0001601/
 [jsw]: https://worldofspectrum.net/item/0002589/

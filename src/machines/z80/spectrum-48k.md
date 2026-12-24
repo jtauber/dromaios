@@ -984,6 +984,13 @@ length. That is how 3,274 bytes of adventure state become 3,290 bytes
 in the file. On the way back, the carry flag tells `$0556` whether to
 compare the bytes with RAM (clear) or load them into RAM (set).
 
+The game can finish drawing before the television catches up. Try a
+breakpoint at `969B`, where the game waits for a key after drawing the
+hills. In one run **Inspect pixel** showed a yellow dot at (172,75).
+The ULA had fetched `$F7` from `$4B35`. **Memory** already showed
+`$FF`, making bit 3 green on the next sweep. The exact dot depends on
+when you typed `EAST`.
+
 ## Playing Jet Set Willy
 
 The ROM scans for new keypresses so you can type a line of BASIC. A
@@ -1014,6 +1021,12 @@ Willy's distance in pixels from the top of the playfield. It falls to
 floor. The byte at `$85D1` returns to zero when he lands. Restore **Jump** and run to
 the same stops. The game remembers the direction of the jump, even
 though you have let go of both keys.
+
+A game update and a television frame have different boundaries. Pause
+at `$89AD` during the jump and compare Willy's outline in
+**Inspect pixel** with the corresponding bitmap byte in **Memory**.
+If Willy has moved since the fetch, you can still see part of his old
+outline. A checkpoint keeps both versions.
 
 ## Launching from Lave in Elite
 
@@ -1066,6 +1079,12 @@ the new SP. The first byte is F and the next is A.
 The exact values depend on when you fire. In our run the last `INC D`
 left D at `$4C`. Only X was set, so the stack held `08 03` at `$FFB7`.
 Bit 3 of the result had travelled all the way from D into RAM.
+
+Even the cockpit instruments can show the [delay between a store and
+a fetch](#two-colours-in-one-cell). Half a million T-states into one
+shot, (79,176) was still white. The ULA had read `$01` at `$50C9` on
+the previous sweep. The Z80 had cleared that byte, but the next sweep
+had yet to reach the instrument panel.
 
 [interrupt]: https://skoolkit.ca/disassemblies/rom/hex/asm/0038.html
 [service]: https://oldcrap.org/wp-content/uploads/2023/04/sinclair-zx-spectrum-service-manual.pdf
