@@ -1,5 +1,5 @@
 import { RomImage } from "../../src/machines/rom-image.js";
-import type { RomIdentity } from "../../src/machines/rom-image.js";
+import type { RomRequirement } from "../../src/machines/rom-image.js";
 
 export interface RomFile { readonly name: string; readonly image: RomImage }
 export interface RomContainer { readonly bytes: number; readonly sha256: string; readonly offset: number }
@@ -9,7 +9,7 @@ export async function readRomFile(file: {
   readonly name: string;
   readonly size: number;
   arrayBuffer(): Promise<ArrayBuffer>;
-}, expected: RomIdentity, container?: RomContainer): Promise<RomFile> {
+}, expected: RomRequirement, container?: RomContainer): Promise<RomFile> {
   if (container !== undefined && (!Number.isSafeInteger(container.offset) || container.offset < 0
     || container.offset + expected.size !== container.bytes)) throw new Error("Invalid ROM container layout.");
   if (file.size !== expected.size && file.size !== container?.bytes) {

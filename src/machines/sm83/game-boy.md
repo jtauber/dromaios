@@ -1188,6 +1188,26 @@ from a skipped one, the [board tests](../../../tests/machines/sm83/game-boy.test
 also use a different byte at every position. They restore a checkpoint
 halfway through and compare the last 80 transfers one at a time.
 
+## Using the laboratory
+
+Load a local 32 KiB ROM-only cartridge. The laboratory remembers the
+file in this browser and starts with the CPU at `$0100`. **Power on**
+returns to that state. **Run** gives the screen keyboard focus. Use
+the arrow keys, X for A, Z for B, Enter for Start and Shift for Select.
+The controls below the LCD work with a mouse or touch. Pausing or
+leaving the screen releases live input.
+
+Use **Step** for one CPU boundary and **Next frame** to reach the next
+VBlank. A dot beside an instruction toggles a breakpoint before its
+fetch. Memory shows physical storage, including video RAM and OAM while
+the CPU is locked out. The debugger watches CPU data accesses, including
+attempts during lockout. DMA is a separate bus master.
+
+Named checkpoints retain the cartridge digest, CPU, memories, partial
+display, chip registers, clock and scheduled button presses. The cartridge
+must still match after a reload. Live host keys have no matching release
+on another computer, so only scheduled presses travel with a checkpoint.
+
 ## From Left to four moving blocks
 
 Why does a button press change RAM before it changes the picture?
@@ -1195,18 +1215,37 @@ Why does a button press change RAM before it changes the picture?
 different copy in OAM. The VBlank routine copies the old list **before**
 it polls the joypad.
 
-Start at cartridge entry with zeroed RAM. Count a frame each time the
-LCD enters VBlank. Press Start after frames 520, 550 and 580, releasing
-it three frames later each time. This accepts the defaults and brings
-us to the first piece. Save the machine after frame 600. Run once with
-no buttons, then restore and hold Left.
+The walkthrough recognises *Tetris (World) (Rev 1)* by SHA-256
+`0d6535aef23969c7e5af2b077acaddb4a445b3d0df7bf34c8acef07b51b015c3`.
+At cartridge entry, choose **Prepare first piece**. The first three
+presses below accept the defaults. Each number counts VBlanks since
+cartridge entry, including intervals when the CPU masks interrupts.
 
-| Instruction | What to compare |
-| --- | --- |
-| `$29A8` | Writing `$20` to `$FF00` selects the directions. |
-| `$29AA` | The read gives `$EF` at rest and `$ED` with Left held. |
-| `$2B4B` | The first store to `$C011` leaves `$30` at rest or writes `$28` with Left held. |
-| `$FFB8` | The **next** transfer copies `$C011` into `$FE11`, along with the other 159 bytes. |
+| Button | Press after VBlank | Release after VBlank |
+| --- | --- | --- |
+| Start | 520 | 523 |
+| Start | 550 | 553 |
+| Start | 580 | 583 |
+| Left | 600 | 602 |
+
+Save **First piece** when the machine pauses at frame 600. Choose
+**Finish frame 602** without pressing anything, then reload the page
+and restore the checkpoint. Choose the three stops in order. **Read Left**
+supplies one timed press. Even if you pause between stops it will be
+released at frame 602. Each stop follows the instruction that made the
+specified access. The frame distinguishes the new transfer from the
+one that copied the old positions.
+
+| Tetris stop | Frame | PC | Access | Value | What to look for |
+| --- | --- | --- | --- | --- | --- |
+| Read Left | 600 | `$29AA` | Read `$FF00` | `$ED` | Left pulls bit 1 low. At rest the read would give $EF. |
+| Update sprite X | 600 | `$2B4B` | Write `$C011` | `$28` | Work RAM moves first. The LCD still sees $30 in OAM. |
+| Start sprite DMA | 601 | `$FFB8` | Write `$FF46` | `$C0` | The next DMA copies page $C0 into OAM. Step to see each byte arrive. |
+
+Choose **Finish frame 602** again and compare the four blocks. Use the
+Memory links to compare the first X byte at `$C011` with its copy at
+`$FE11`. The latter changes 88 clocks after the start of the instruction
+at `$FFB8`.
 
 The four X bytes are four positions apart because each sprite takes
 four bytes. Subtract eight from an OAM X value to get its screen

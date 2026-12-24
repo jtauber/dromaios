@@ -1,5 +1,6 @@
 import type { CpuZ80Instruction } from "../../src/components/cpus/generated/z80-cpu.js";
 import { romImages } from "../../src/machines/generated/z80/spectrum-48k.js";
+import { createBytePoints } from "./byte-points.js";
 import { createCheckpointView } from "./checkpoint-view.js";
 import { debuggerStatus } from "./debugger-status.js";
 import { createExecutionController } from "./execution-controller.js";
@@ -9,19 +10,17 @@ import { createInspectorChoices } from "./inspector-controls.js";
 import { createSampledMachineSound } from "./machine-sound-view.js";
 import { createMemoryInspector } from "./memory-inspector.js";
 import { captureMemory } from "./memory-window.js";
-import { createPanelUpdates } from "./panel-updates.js";
+import { mountInspectorWorkspace } from "./inspector-workspace.js";
 import { createRefreshCadence } from "./refresh-cadence.js";
 import { readRomFile, type RomFile } from "./rom-file.js";
 import { romFileStorage } from "./rom-storage.js";
 import { createSpectrumCassetteView } from "./spectrum-cassette-view.js";
 import { createSpectrumDebugger, type SpectrumTarget } from "./spectrum-debugger.js";
 import { spectrumInputLoop } from "./spectrum-input.js";
-import { createSpectrumPoints, createSpectrumUlaView, createSpectrumWalkthrough } from "./spectrum-inspectors.js";
+import { createSpectrumUlaView, createSpectrumWalkthrough } from "./spectrum-inspectors.js";
 import { createSpectrumDisplay, createSpectrumKeyboard, createSpectrumPixelView } from "./spectrum-screen.js";
 import { createSpectrumSession, readSpectrumStorage, spectrumCheckpoints, spectrumSampleRate } from "./spectrum-session.js";
 import { migrateSpectrumLayout, spectrumLayout, spectrumWorkspaceKey } from "./spectrum-workspace.js";
-import { mountWorkspaceControls } from "./workspace/controls.js";
-import { createWorkspace } from "./workspace/dock.js";
 import { createZ80Code, createZ80Registers } from "./z80-inspectors.js";
 
 for (const root of document.querySelectorAll<HTMLElement>("[data-spectrum-laboratory]")) mountSpectrum(root);
@@ -84,7 +83,7 @@ function mountSpectrum(root: HTMLElement): void {
   function resume(target?: SpectrumTarget) {
     intervals.clearStep(); debug.run(target); execution.run();
   }
-  const points = createSpectrumPoints(root, debug, memory, () => { code.draw(); refresh(); });
+  const points = createBytePoints(root, debug, memory, () => { code.draw(); refresh(); }, "spectrum", 0x4000);
   memory.controls.addEventListener("input", points.refresh);
   const code = createZ80Code(panel("code"), catalogue,
     { get address() { return memory.address; }, browse }, points.breaks);
@@ -109,21 +108,12 @@ function mountSpectrum(root: HTMLElement): void {
     restore: saved => replace(createSpectrumSession(rom?.image ?? null, saved)),
     refresh: () => refresh(),
   });
-  const updates = createPanelUpdates(root, id => refresh(id), "dromaios:inspectors:spectrum:live");
   const controls = new Map([["memory", memory.controls], ["code", code.controls], ["registers", registers.controls]]);
-  const status = document.createElement("span"); status.className = "workspace-status"; status.setAttribute("role", "status");
   try { migrateSpectrumLayout(localStorage, panels.map(item => item.dataset.workspacePanel!)); }
   catch { /* The workspace can still use the default layout. */ }
-  const workspace = createWorkspace(at("workspace-root"), at("workspace-panels"), panels.map(content => {
-    const id = content.dataset.workspacePanel!, tools = document.createElement("span"); tools.className = "lab-inspector-controls";
-    for (const control of [controls.get(id), updates.controls(id)]) if (control) tools.append(control);
-    return { id, title: content.dataset.panelTitle!, heading: content.dataset.panelHeading,
-      detail: content.dataset.panelDetail, content, controls: tools };
-  }), {
-    defaults: spectrumLayout, storageKey: spectrumWorkspaceKey,
-    onShow: id => queueMicrotask(() => refresh(id)), onStatus: message => { status.textContent = message; },
+  const { workspace, updates } = mountInspectorWorkspace(root, panels, {
+    machine: "spectrum", storageKey: spectrumWorkspaceKey, defaults: spectrumLayout, controls, refresh,
   });
-  mountWorkspaceControls(document.getElementById("spectrum-layout-controls")!, workspace, status);
 
   const screenCadence = createRefreshCadence(1000 / 50), inspectorCadence = createRefreshCadence(100);
   function refresh(requested?: string): void {

@@ -13,7 +13,7 @@ from markdown import Markdown
 from check import check_site
 from diagrams import state_diagram
 from rendering import CHAPTERS, REPOSITORY, ChapterRendering, chapter_link, github_slug
-from machines import ALTAIR, APPLE2, COCO, MAC128K, SPECTRUM, MACHINES, mac_file_traps, mac_lab_stops, mac_toolbox_traps, media_record, rom_container_record, spectrum_lab_stops
+from machines import ALTAIR, APPLE2, COCO, MAC128K, SPECTRUM, GAME_BOY, MACHINES, game_boy_walkthrough, mac_file_traps, mac_lab_stops, mac_toolbox_traps, media_record, rom_container_record, spectrum_lab_stops
 from lessons import BASIC_LESSONS
 from lesson_rendering import basic_lesson_catalogue, lesson_markdown
 from apple2_rom import APPLE2_ROM, rom_annotations, explorer_catalogue, dos_walkthroughs
@@ -531,6 +531,24 @@ class PublishingTests(unittest.TestCase):
         self.assertEqual(chapter_link("coco.md#using-the-laboratory", COCO, "/demo/"),
                          f"/demo/{MACHINES[COCO]}#using-the-laboratory")
         self.assertIn("5375b1caef9df815b781d9cd6df81ecdaddd2642b06a01adac521e40f1329751", output)
+
+    def test_game_boy_walkthrough_uses_vblank_and_actual_bus_bytes(self):
+        source = GAME_BOY.read_text()
+        guide = game_boy_walkthrough(source)
+        self.assertEqual(guide["digest"], "0d6535aef23969c7e5af2b077acaddb4a445b3d0df7bf34c8acef07b51b015c3")
+        self.assertEqual([(p["start"], p["end"]) for p in guide["prepare"]], [(520, 523), (550, 553), (580, 583)])
+        self.assertEqual(guide["move"], {"button": "Left", "start": 600, "end": 602})
+        self.assertEqual([(stop["frame"], stop["pc"], stop["kind"], stop["address"], stop["value"])
+                          for stop in guide["stops"]],
+                         [(600, 0x29AA, "read", 0xFF00, 0xED), (600, 0x2B4B, "write", 0xC011, 0x28),
+                          (601, 0xFFB8, "write", 0xFF46, 0xC0)])
+        for old, new in [("Left | 600 | 602", "Left | 600 | 600"), ("Start | 550", "Start | 522"),
+                         ("Update sprite X |", "Read Left |"), ("DMA | 601", "DMA | 602"),
+                         ("Read `$FF00` | `$ED`", "Read `$FF00` | `$0ED`")]:
+            with self.assertRaises(ValueError):
+                game_boy_walkthrough(source.replace(old, new))
+        self.assertEqual(chapter_link("game-boy.md#using-the-laboratory", GAME_BOY, "/demo/"),
+                         f"/demo/{MACHINES[GAME_BOY]}#using-the-laboratory")
 
     def test_spectrum_stops_distinguish_port_memory_and_register_values(self):
         source = SPECTRUM.read_text()

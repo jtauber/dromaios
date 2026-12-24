@@ -1,0 +1,150 @@
+{% extends "base.html" %}
+{% from "execution-controls.html" import run_speed, clock_measurements %}
+{% block description %}Run a local Game Boy cartridge and trace a joypad press through the SM83, sprite memory and LCD.{% endblock %}
+{% block body_class %}laboratory-page{% endblock %}
+{% block head %}<script type="module" src="{{ calc_url(game_boy_lab_script) }}"></script>{% endblock %}
+{% block styles %}
+<link rel="stylesheet" href="{{ calc_url('assets/laboratory.css') }}">
+<link rel="stylesheet" href="{{ calc_url('assets/workspace.css') }}">
+<link rel="stylesheet" href="{{ calc_url('assets/game-boy.css') }}">
+{% endblock %}
+{% block header %}
+<header class="laboratory-header">
+  <a class="laboratory-brand" href="{{ calc_url('') }}">microcomputer.world</a>
+  <h1>Game Boy <span>/ Laboratory</span></h1>
+  <div id="game-boy-layout-controls" class="workspace-toolbar" role="group" aria-label="Workspace layout"></div>
+</header>
+{% endblock %}
+{% block footer %}{% endblock %}
+{% block main %}
+<main id="main" class="laboratory gb-lab" data-game-boy-laboratory>
+  <script type="application/json" data-sm83-instructions>{{ sm83_instructions | tojson }}</script>
+  <script type="application/json" data-game-boy-guide>{{ walkthrough | tojson }}</script>
+  <noscript><p>Enable JavaScript to run the Game Boy. <a href="{{ calc_url(game_boy_url) }}">Read the guide</a>.</p></noscript>
+  <div class="workspace-scroll"><div class="workspace-dock" data-workspace-root aria-label="Game Boy laboratory workspace"></div></div>
+  <div data-workspace-panels hidden>
+    <section class="lab-tool lab-tool-screen" data-workspace-panel="screen" data-panel-title="Screen" data-panel-heading="Game Boy" data-panel-detail="DMG · 160 × 144" data-panel-live="true">
+      <div class="lab-panel-body">
+        <div class="lab-display-area">
+          <div class="gb-display">
+            <canvas width="160" height="144" data-game-boy-screen tabindex="0" aria-label="Game Boy screen and keyboard" aria-describedby="gb-keys"></canvas>
+            <div class="gb-start" data-start>
+              <div class="gb-shades" aria-hidden="true"></div>
+              <strong>Game Boy</strong>
+              <span data-start-hint>32 KiB ROM-only cartridge</span>
+              <button type="button" data-start-action disabled>Choose cartridge…</button>
+            </div>
+          </div>
+        </div>
+        <div class="gb-joypad" role="group" aria-label="Joypad">
+          <div class="gb-dpad">
+            {% for key, arrow in [('Up','▲'), ('Left','◀'), ('Right','▶'), ('Down','▼')] %}
+              <button type="button" data-gb-key="{{ key }}" aria-label="{{ key }}" disabled>{{ arrow }}</button>
+            {% endfor %}
+          </div>
+          <div class="gb-middle">
+            <div><button type="button" data-gb-key="Select" disabled>Select</button>
+              <button type="button" data-gb-key="Start" disabled>Start</button></div>
+            <span class="basic-readout" id="gb-keys">Arrows · Shift / Enter · Z / X</span>
+          </div>
+          <div class="gb-actions"><button type="button" data-gb-key="B" disabled>B</button><button type="button" data-gb-key="A" disabled>A</button></div>
+        </div>
+      </div>
+    </section>
+    <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="walkthrough" data-panel-title="Tetris walkthrough">
+      <div class="gb-line">
+        <button type="button" data-prepare disabled>Prepare first piece</button>
+        <a href="{{ calc_url(game_boy_url) }}#from-left-to-four-moving-blocks" target="_blank" rel="noopener">Read the guide ↗</a>
+      </div>
+      <p data-guide-status role="status"></p>
+      <div class="gb-stops">
+        {% for stop in walkthrough.stops %}
+          <button type="button" data-guide-stop="{{ loop.index0 }}" title="{{ stop.note }}" disabled>
+            <span>{{ loop.index }} · {{ stop.label }}</span><code>${{ '%04X'|format(stop.pc) }}</code>
+          </button>
+        {% endfor %}
+      </div>
+      <div class="gb-line gb-results">
+        <table aria-label="First piece X coordinates">
+          {% for label, address in [('Work RAM', 'C011'), ('OAM', 'FE11')] %}
+          <tr><th><button type="button" class="lab-memory-link" data-address="{{ address }}">{{ label }} ${{ address }}</button></th>
+            <td data-x="{{ address }}">—</td></tr>
+          {% endfor %}
+        </table>
+        <button type="button" data-finish disabled>Finish frame {{ walkthrough.move.end }}</button>
+      </div>
+      <p class="lab-hint">Screen X in pixels, from each sprite’s X byte minus eight.</p>
+    </section>
+    <section class="lab-tool lab-panel-body lab-scroll lab-machine-controls" data-workspace-panel="execution" data-panel-title="Execution">
+      <div class="basic-controls" role="group" aria-label="Game Boy controls">
+        <button type="button" data-machine-run disabled>Run</button>
+        <button type="button" data-machine-pause disabled>Pause</button>
+        <button type="button" data-machine-step disabled>Step</button>
+        <button type="button" data-next-frame disabled>Next frame</button>
+        <button type="button" data-machine-power disabled>Power on</button>
+      </div>
+      <p class="basic-readout" data-machine-status></p>
+      <div class="gb-clock">{{ run_speed() }}{{ clock_measurements() }}</div>
+      <p class="basic-message" data-debug-status role="status"></p>
+      <p class="basic-message" data-machine-error role="alert"></p>
+    </section>
+    <section class="lab-tool lab-panel-body lab-scroll lab-tool-registers" data-workspace-panel="registers" data-panel-title="Registers" data-panel-heading="Sharp SM83" data-panel-live="true">
+      <div class="lab-registers"></div><div class="lab-flags"></div>
+      <p class="basic-readout" data-interrupts></p>
+    </section>
+    <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="code" data-panel-title="Disassembly" data-panel-live="true">
+      <p class="basic-readout" data-code-status></p>
+      <table class="lab-code"><thead><tr><th aria-label="Execution position"></th><th>Address</th><th>Bytes</th><th>Instruction</th></tr></thead><tbody data-code-rows></tbody></table>
+    </section>
+    <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="rom" data-panel-title="Cartridge" data-panel-detail="32 KiB · ROM only">
+      <div class="basic-controls">
+        <input type="file" accept=".gb,.rom,.bin" data-rom-file hidden>
+        <button type="button" data-rom-load disabled>Load cartridge…</button>
+        <button type="button" data-rom-forget disabled>Forget</button>
+        <span class="basic-readout" data-rom-name></span>
+      </div>
+      <p class="basic-readout" data-rom-status role="status">Local file · Starts at $0100 after the boot ROM</p>
+    </section>
+    <section class="lab-tool lab-tool-memory" data-workspace-panel="memory" data-panel-title="Memory" data-panel-live="true">
+      <div class="lab-panel-body"><div class="lab-memory-scroll" data-memory-scroll><div class="lab-memory-space" data-memory-space><pre data-memory-output aria-label="Physical memory"></pre></div></div>
+        <div class="gb-addresses">
+          {% for label, address in [('ROM','0100'), ('VRAM','8000'), ('RAM','C000'), ('OAM','FE00'), ('I/O','FF00'), ('HRAM','FF80')] %}
+          <button type="button" data-address="{{ address }}">{{ label }}</button>
+          {% endfor %}
+          <button type="button" data-watch-read>Watch reads</button><button type="button" data-watch-write>Watch writes</button>
+        </div>
+      </div>
+    </section>
+    <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="hardware" data-panel-title="LCD & joypad" data-panel-live="true">
+      <div class="gb-devices">
+        {% for label, address in [('JOYP','FF00'), ('LCD','FF40'), ('DMA','FF46')] %}
+        <button type="button" data-address="{{ address }}" class="lab-memory-link">{{ label }}</button>
+        <span data-device="{{ label }}"></span>
+        {% endfor %}
+      </div>
+      <div data-lcd-registers></div>
+    </section>
+    <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="states" data-panel-title="Checkpoints">
+      {% include "checkpoint-controls.html" %}
+      <p class="lab-hint">Local saves require the same cartridge.</p>
+    </section>
+    <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="debugger" data-panel-title="Debugger">
+      <p data-debug-detail class="basic-message"></p>
+      {% for kind, label, hint in [
+        ('execute', 'Breakpoints', 'Before instruction fetch'),
+        ('read', 'Watch reads', 'CPU data reads, including I/O'),
+        ('write', 'Watch writes', 'CPU write attempts, including I/O and blocked stores')
+      ] %}
+      <div data-points-{{ kind }}>
+        <form class="basic-controls">
+          <label>{{ label }} <input name="address" placeholder="HHHH" aria-label="{{ label }} address" spellcheck="false" maxlength="6" size="6" required></label>
+          <button type="submit">Add</button><span data-stop-count></span>
+        </form>
+        <p class="lab-hint">{{ hint }}</p>
+        <div data-stop-rows></div><p data-stop-status class="basic-message" role="status"></p>
+      </div>
+      {% endfor %}
+    </section>
+  </div>
+</main>
+{% endblock %}

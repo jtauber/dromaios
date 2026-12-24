@@ -1,4 +1,5 @@
-import type { CpuZ80Snapshot, CpuZ80Instruction } from "../../src/components/cpus/generated/z80-cpu.js";
+import type { FetchedInstruction } from "../../src/components/cpus/execution-records.js";
+import type { CpuZ80Snapshot } from "../../src/components/cpus/generated/z80-cpu.js";
 import { disassemblyRows } from "./disassembly.js";
 import { hex } from "./hex.js";
 import { createInspectorChoices } from "./inspector-controls.js";
@@ -40,7 +41,7 @@ export function createZ80Code(panel: HTMLElement, catalogue: Z80Catalogue,
   const body = panel.querySelector<HTMLTableSectionElement>("[data-code-rows]")!;
   const status = panel.querySelector<HTMLElement>("[data-code-status]")!;
   let pc = 0, halted = false, image: Int16Array = new Int16Array(0x10000).fill(-1);
-  let history: readonly CpuZ80Instruction[] = [];
+  let history: readonly FetchedInstruction[] = [];
   const mode = createInspectorChoices("Disassembly source", [
     { value: "pc", label: "PC", title: "Follow PC and show the last three executed instructions" },
     { value: "mem", label: "MEM", title: "Follow the selected Memory address" },
@@ -83,7 +84,7 @@ export function createZ80Code(panel: HTMLElement, catalogue: Z80Catalogue,
     controls: mode.element,
     draw,
     moved() { if (mode.value === "mem") draw(); },
-    refresh(cpu: CpuZ80Snapshot, captured: Int16Array, recent: readonly CpuZ80Instruction[]) {
+    refresh(cpu: { pc: number; halted: boolean }, captured: Int16Array, recent: readonly FetchedInstruction[]) {
       pc = cpu.pc; halted = cpu.halted; image = captured; history = recent.slice(); draw();
     },
   };

@@ -1,0 +1,181 @@
+import { romImages } from "../../src/machines/generated/sm83/game-boy.js";
+import { createBytePoints } from "./byte-points.js";
+import { createCheckpointView } from "./checkpoint-view.js";
+import { debuggerStatus } from "./debugger-status.js";
+import { createExecutionController } from "./execution-controller.js";
+import { createExecutionIntervalView } from "./execution-interval-view.js";
+import { createExecutionSpeedControls } from "./execution-speed-controls.js";
+import { createGameBoyDebugger, type GameBoyTarget } from "./game-boy-debugger.js";
+import { createGameBoyHardware, createGameBoyJoypad, createGameBoyScreen, createSm83Registers } from "./game-boy-inspectors.js";
+import { createGameBoySession, gameBoyCheckpoints, readGameBoyStorage, type GameBoyWalkthrough } from "./game-boy-session.js";
+import { createGameBoyWalkthrough } from "./game-boy-walkthrough.js";
+import { mountInspectorWorkspace } from "./inspector-workspace.js";
+import { createMemoryInspector } from "./memory-inspector.js";
+import { captureMemory } from "./memory-window.js";
+import { createRefreshCadence } from "./refresh-cadence.js";
+import { readRomFile, type RomFile } from "./rom-file.js";
+import { romFileStorage } from "./rom-storage.js";
+import type { LayoutNode, SplitItem, WorkspaceLayout } from "./workspace/layout.js";
+import { createZ80Code } from "./z80-inspectors.js";
+
+const group = (weight: number, id: string, ...tabs: string[]): SplitItem => ({
+  weight, node: { kind: "tabs", id: `gb-${id}`, panels: [id, ...tabs], active: id, collapsed: false },
+});
+const column = (id: string, ...items: SplitItem[]): LayoutNode => ({ kind: "split", id, axis: "vertical", items });
+const layout: WorkspaceLayout = {
+  root: { kind: "split", id: "gb-columns", axis: "horizontal", items: [
+    { weight: .37, node: column("handheld", group(.68, "screen"), group(.32, "walkthrough", "debugger")) },
+    { weight: .29, node: column("processor", group(.25, "execution"), group(.20, "registers"), group(.55, "code")) },
+    { weight: .34, node: column("storage", group(.14, "rom"), group(.34, "memory"), group(.22, "hardware"), group(.30, "states")) },
+  ] },
+};
+
+for (const root of document.querySelectorAll<HTMLElement>("[data-game-boy-laboratory]")) mountGameBoy(root);
+
+function mountGameBoy(root: HTMLElement): void {
+  const at = <T extends HTMLElement = HTMLElement>(name: string) => root.querySelector<T>(`[data-${name}]`)!;
+  const button = (name: string) => at<HTMLButtonElement>(name);
+  const run = button("machine-run"), pause = button("machine-pause"), step = button("machine-step");
+  const frame = button("next-frame"), power = button("machine-power"), start = button("start-action");
+  const file = at<HTMLInputElement>("rom-file"), load = button("rom-load"), forget = button("rom-forget");
+  const romStatus = at("rom-status"), screen = at<HTMLCanvasElement>("game-boy-screen");
+  const files = romFileStorage(() => localStorage, "dromaios:game-boy:rom:1", romImages.cartridge.size,
+    file => readRomFile(file, romImages.cartridge));
+  const guide: GameBoyWalkthrough = JSON.parse(at("game-boy-guide").textContent!);
+  const catalogue = JSON.parse(at("sm83-instructions").textContent!);
+  let rom: RomFile | undefined, selecting = true;
+  let session = createGameBoySession(null, guide);
+  const debug = createGameBoyDebugger(() => session, catalogue);
+  const execution = createExecutionController({
+    pauseBeforeStep: debug.beforeStep, step: debug.step,
+    canStep: () => session.machine.cartridge.loaded && !selecting && !checkpoints.busy,
+    schedule(callback, delay) {
+      const id = window.setTimeout(callback, delay);
+      return () => window.clearTimeout(id);
+    },
+    batchSize: 10_000, batchTimeMs: 8, scheduleAhead: true,
+    onChange() {
+      if (!execution.running) session.release();
+      refresh();
+    },
+  });
+  execution.setDelay(1);
+  const clock = () => session.machine.clock;
+  const speed = createExecutionSpeedControls(root, {
+    clock, unit: "T-cycles", setPacing: execution.setPacing, changed: () => refresh("execution"),
+  });
+  const intervals = createExecutionIntervalView(root, clock, "T-cycles", clock().hertz);
+  function resume(target?: GameBoyTarget) {
+    intervals.clearStep(); debug.run(target); execution.run();
+  }
+  const panels = [...root.querySelectorAll<HTMLElement>("[data-workspace-panel]")];
+  const panel = (id: string) => panels.find(item => item.dataset.workspacePanel === id)!;
+  const display = createGameBoyScreen(screen);
+  const joypad = createGameBoyJoypad(root, screen, () => session);
+  const registers = createSm83Registers(panel("registers"));
+  const hardware = createGameBoyHardware(panel("hardware"), browse);
+  const walkthrough = createGameBoyWalkthrough(panel("walkthrough"), guide, () => session, debug, resume);
+  const memory = createMemoryInspector(panel("memory"), "dromaios:game-boy:memory", () => { code.moved(); points.refresh(); },
+    { initialAddress: 0xc010, selectOnClick: true });
+  function browse(address: number) {
+    memory.browse(address);
+    workspace.show("memory");
+  }
+  for (const link of root.querySelectorAll<HTMLButtonElement>("[data-address]")) {
+    link.onclick = () => browse(parseInt(link.dataset.address!, 16));
+  }
+  const points = createBytePoints(root, debug, memory, () => { code.draw(); refresh(); }, "game-boy", 0x8000);
+  memory.controls.addEventListener("input", points.refresh);
+  const code = createZ80Code(panel("code"), catalogue,
+    { get address() { return memory.address; }, browse }, points.breaks);
+  const checkpoints = createCheckpointView(panel("states"), gameBoyCheckpoints(() => localStorage), {
+    capture: () => session.snapshot(),
+    restore: saved => replace(createGameBoySession(rom?.image ?? null, guide, saved)),
+    refresh: () => refresh(),
+  });
+  const { workspace, updates } = mountInspectorWorkspace(root, panels, {
+    machine: "game-boy", storageKey: "dromaios:workspace:game-boy:1", defaults: layout,
+    controls: new Map([["memory", memory.controls], ["code", code.controls]]), refresh,
+  });
+
+  const screenCadence = createRefreshCadence(1000 / 60), inspectorCadence = createRefreshCadence(100);
+  function refresh(requested?: string) {
+    const { machine } = session, { running, error } = execution;
+    const busy = selecting || checkpoints.busy, unavailable = busy || !rom;
+    const runnable = !unavailable && !running && !error;
+    const now = performance.now(), screenDue = screenCadence.due(now, running), inspectorsDue = inspectorCadence.due(now, running);
+    const update = (id: string) => requested === id || (id === "screen" ? screenDue : inspectorsDue)
+      && updates.shouldUpdate(id, running) && panel(id).getClientRects().length > 0;
+    if (update("screen")) display(machine);
+    if (!inspectorsDue && !requested && running && !pause.disabled) return;
+    run.disabled = step.disabled = frame.disabled = !runnable;
+    power.disabled = forget.disabled = unavailable || running;
+    pause.disabled = !running; load.disabled = busy || running;
+    const ticks = machine.clock.ticks;
+    at("start").hidden = running || ticks !== 0 || !!error;
+    start.disabled = busy;
+    start.textContent = rom ? "Run cartridge" : "Choose cartridge…";
+    at("start-hint").textContent = selecting ? "Checking cartridge…" : rom?.name ?? "32 KiB ROM-only cartridge";
+    at("rom-name").textContent = rom?.name ?? "Empty";
+    at("machine-status").textContent = `${running ? "Running" : "Paused"} · ${ticks.toLocaleString()} T-cycles · Frame ${session.frame.toLocaleString()}`;
+    at("machine-error").textContent = error ?? "";
+    at("debug-status").textContent = at("debug-detail").textContent = debuggerStatus(debug.stop, undefined, running);
+    joypad(running && !session.sequence);
+    walkthrough(runnable);
+    if (update("hardware")) hardware(machine);
+    points.refresh(); speed.refresh(busy);
+    intervals.refresh({ running, unavailable, stop: error ? "error" : debug.stop?.kind ?? "step" });
+    checkpoints.refresh(!unavailable && !running, !busy && !running);
+    const last = error ? undefined : execution.records.at(-1);
+    const cpu = last?.after ?? machine.cpu.snapshot();
+    if (update("registers")) registers(cpu, last?.before);
+    const wantMemory = update("memory"), wantCode = update("code");
+    if (wantMemory || wantCode) {
+      const image = captureMemory(address => readGameBoyStorage(machine, address));
+      if (wantMemory) memory.refreshImage(image, cpu.pc);
+      if (wantCode) code.refresh(cpu, image, debug.recent);
+    }
+  }
+
+  function replace(next: typeof session) {
+    execution.reset(); debug.reset(); memory.reset(); intervals.clearStep();
+    session = next;
+  }
+  function boot(next: RomFile | undefined) {
+    replace(createGameBoySession(next?.image ?? null, guide));
+    rom = next;
+  }
+  run.onclick = () => { resume(); screen.focus({ preventScroll: true }); };
+  pause.onclick = () => execution.stop();
+  step.onclick = () => { intervals.begin("step"); debug.run(); execution.step(); };
+  frame.onclick = () => resume({ kind: "frame", frame: (session.frame + 1) >>> 0 });
+  power.onclick = () => { boot(rom); refresh(); };
+  window.addEventListener("blur", () => execution.stop());
+  start.onclick = () => rom ? run.click() : load.click();
+  load.onclick = () => file.click();
+  file.onchange = async () => {
+    const chosen = file.files?.[0];
+    if (!chosen || load.disabled) return;
+    selecting = true; romStatus.textContent = "Checking cartridge…"; refresh();
+    try {
+      const prepared = await files.prepare(chosen);
+      boot(prepared.rom);
+      try { files.remember(prepared.stored); romStatus.textContent = "Remembered here · Cartridge entry $0100"; }
+      catch { romStatus.textContent = "Loaded for this session. Browser storage is unavailable."; }
+    } catch (error) { romStatus.textContent = (error as Error).message; }
+    finally { selecting = false; file.value = ""; refresh(); }
+  };
+  forget.onclick = () => {
+    try { files.forget(); boot(undefined); romStatus.textContent = "Cartridge removed. Checkpoints retained."; }
+    catch { romStatus.textContent = "Could not remove the cartridge from browser storage."; }
+    refresh();
+  };
+  refresh();
+  void (async () => {
+    try {
+      const remembered = await files.restore();
+      if (remembered) { boot(remembered); romStatus.textContent = "Remembered here · Cartridge entry $0100"; }
+    } catch { romStatus.textContent = "Could not restore a saved cartridge. Choose your local file."; }
+    finally { selecting = false; refresh(); }
+  })();
+}

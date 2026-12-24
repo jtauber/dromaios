@@ -293,17 +293,34 @@ emulators used the original cartridge, zeroed RAM and the same inputs.
 
 ### 4. Replay the movement in the laboratory
 
-Offer cartridge selection, the four-shade screen, held controls, the
-shared execution tools and named checkpoints. Label the entry profile.
-Show the selected JOYP row, LY and DMA progress. Link the two copies of
-the X byte to Memory. Release live controls on blur and pause.
+Open `/machines/game-boy/laboratory/` and load the same cartridge.
+Follow the [instructions in the chapter](../../src/machines/sm83/game-boy.md#from-left-to-four-moving-blocks)
+to save the first piece. The laboratory reads real bus accesses. Each
+stop leaves the next PC in the registers and the instruction just executed
+in Disassembly. Click either X row to open the corresponding byte in Memory.
 
-Save before Left. Restore once without input, then again with the same
-press, stopping on the read at `$29AA`, the store at `$2B4B` and the
-transfer at `$FFB8`. Verify that only the second path moves the piece.
-A repeat of that path must match CPU, clock, device state, RAM, OAM and
-all 23,040 shades, including across a page reload. Refuse a checkpoint
-that belongs to another cartridge.
+| Chromium and WebKit | Frame | T-cycles after instruction | Next PC | CPU access |
+| --- | ---: | ---: | --- | --- |
+| Read Left | 600 | 43,323,000 | `$29AC` | `$29AA` read `$ED` from `$FF00` |
+| Update sprite X | 600 | 43,326,220 | `$2B4C` | `$2B4B` wrote `$28` to `$C011` |
+| Start sprite DMA | 601 | 43,392,232 | `$FFBA` | `$FFB8` wrote `$C0` to `$FF46` |
+
+An idle run to VBlank 602 kept the original picture. The guided run and
+its replay after a page reload reached the three stops in this order
+and finished at 43,461,004 T-cycles. Both matched the native frame 602
+digest for Left. The two saved states matched in full, as did all 23,040
+canvas pixels. The X coordinates changed from 40, 48, 48, 56 to 32, 40,
+40, 48. Each block kept its original Y and all eight rows of its pattern.
+
+A checkpoint after the RAM store and another during DMA in Chromium both reproduced
+the final state. At 43,392,308 T-cycles, the transfer had completed 18 of
+160 bytes. Only the first X byte had reached OAM. Reloading the page and
+restoring at that point preserved X positions 32, 48, 48, 56, the old
+picture and the next transfer from `$C012` to `$FE12`.
+
+Loading dmg-acid2 instead prevented restoration of the
+*Tetris* checkpoint. The [automated tests](../../tests/site/game-boy-laboratory.test.ts)
+use a short polling program to exercise these paths without a game image.
 
 [reference]: https://github.com/jtauber/dromaios-gameboy/tree/1de1b072de773bc866a25dfa8289ab73d8c72ede
 [controller]: https://github.com/jtauber/dromaios-gameboy/blob/1de1b072de773bc866a25dfa8289ab73d8c72ede/js/main_dmg.js

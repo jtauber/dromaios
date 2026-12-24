@@ -44,12 +44,13 @@ export function decodeZ80(catalogue: Z80Catalogue, address: number, read: (addre
   while (bytes.length < form.length) take();
   if (bytes.includes(undefined)) return unknown();
   const next = () => bytes[operand++]!;
-  const assembly = form.name.replace(/\+d|nn|n|e/g, part => {
+  const assembly = form.name.replace(/\+?d|nn|n|e|h/g, part => {
     switch (part) {
-      case "+d": {
+      case "d": case "+d": {
         const d = signed(displacement ?? next());
-        return (d < 0 ? "−" : "+") + "$" + hex(Math.abs(d), 2);
+        return (d < 0 ? "−" : part === "d" ? "" : "+") + "$" + hex(Math.abs(d), 2);
       }
+      case "h": return "$FF" + hex(next(), 2);
       case "nn": return "$" + hex(next() | next() << 8, 4);
       case "e": return "$" + hex((address + form.length + signed(next())) & 0xffff, 4);
       default: return "$" + hex(next(), 2);

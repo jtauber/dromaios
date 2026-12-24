@@ -32,6 +32,36 @@ def _chapter_table(source, header):
     return rows[2:]
 
 
+def game_boy_walkthrough(source):
+    """Use the chapter's VBlank counts and bus observations, never a ROM patch."""
+    digest, = re.findall(r"by SHA-256\s+`([a-f0-9]{64})`", source)
+    presses = []
+    for row in _chapter_table(source, "| Button | Press after VBlank | Release after VBlank |"):
+        match = re.fullmatch(r"\| (Start|Left) \| (\d+) \| (\d+) \|", row)
+        if not match:
+            raise ValueError(f"Invalid Game Boy button press: {row}")
+        button, start, end = match.groups()
+        if int(start) >= int(end) or presses and int(start) <= presses[-1]["end"]:
+            raise ValueError(f"Invalid Game Boy input timing: {row}")
+        presses.append(dict(button=button, start=int(start), end=int(end)))
+    move = presses.pop()
+    if not presses or move["button"] != "Left" or any(p["button"] != "Start" for p in presses):
+        raise ValueError("Expected Start presses followed by Left.")
+    stops = []
+    for row in _chapter_table(source, "| Tetris stop | Frame | PC | Access | Value | What to look for |"):
+        match = re.fullmatch(r"\| ([^|]+) \| (\d+) \| `\$([0-9A-F]{4})` \| (Read|Write)"
+                             r" `\$([0-9A-F]{4})` \| `\$([0-9A-F]{2})` \| ([^|]+) \|", row)
+        if not match:
+            raise ValueError(f"Invalid Tetris stop: {row}")
+        label, frame, pc, kind, address, value, note = match.groups()
+        if (not move["start"] <= int(frame) < move["end"] or stops and int(frame) < stops[-1]["frame"]
+                or any(s["label"] == label for s in stops)):
+            raise ValueError(f"Invalid Tetris stop order: {row}")
+        stops.append(dict(label=label, frame=int(frame), pc=int(pc, 16), kind=kind.lower(),
+                          address=int(address, 16), value=int(value, 16), note=note))
+    return dict(digest=digest, prepare=presses, move=move, stops=stops)
+
+
 def spectrum_lab_stops(source, command):
     """Each BASIC walkthrough names instruction boundaries and observed byte transfers."""
     stops, labels = [], set()

@@ -124,13 +124,13 @@ Inspect the ULA, set Z80 breakpoints and watch memory accesses.
 and run it after a cold boot. Named checkpoints can resume midway through
 a keystroke, a tone or a tape transfer.
 
-The [Nintendo Game Boy](src/machines/sm83/game-boy.md) starts at cartridge
-entry. Follow the [Sharp SM83](src/components/cpus/specifications/sm83.md)
-through the first 4,096 stores in *Tetris*, then follow the
-[first interrupt](src/machines/sm83/game-boy.md#the-first-interrupt-in-tetris)
-into the sprite transfer routine in high RAM. The headless machine
-also [follows a press of Left](src/machines/sm83/game-boy.md#from-left-to-four-moving-blocks)
-through work RAM and onto the screen.
+The [Nintendo Game Boy laboratory](src/machines/sm83/game-boy.md#using-the-laboratory)
+starts at cartridge entry with a local 32 KiB ROM-only image. Follow the
+[Sharp SM83](src/components/cpus/specifications/sm83.md) through the first
+4,096 stores in *Tetris* and the [first interrupt](src/machines/sm83/game-boy.md#the-first-interrupt-in-tetris).
+Save the first piece, [trace a press of Left](src/machines/sm83/game-boy.md#from-left-to-four-moving-blocks)
+from the joypad through work RAM to the display and replay it from the
+same checkpoint after a page reload.
 
 All nine documented instruction sets use shared definitions that generate
 execution and explanations. [CPU implementation coverage](docs/cpus/coverage.md)

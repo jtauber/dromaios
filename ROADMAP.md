@@ -247,10 +247,11 @@ implementation, using existing emulators and hardware documentation as reference
 The original [Nintendo Game Boy](src/machines/sm83/game-boy.md) now runs
 *Tetris* from cartridge entry through [moving the first piece](src/machines/sm83/game-boy.md#from-left-to-four-moving-blocks).
 Its four-shade display matches [dmg-acid2](docs/machines/game-boy.md#3-draw-and-move).
-Next, bring the [Sharp SM83](src/components/cpus/specifications/sm83.md),
-display and joypad into a [browser laboratory](docs/machines/game-boy.md#4-replay-the-movement-in-the-laboratory)
-with named checkpoints and stops on the joypad read, RAM store and sprite
-transfer.
+The [laboratory](src/machines/sm83/game-boy.md#using-the-laboratory)
+can [replay a move](docs/machines/game-boy.md#4-replay-the-movement-in-the-laboratory)
+across a page reload, stopping on the joypad read, RAM store and sprite
+transfer. Next, bring up sound and verify that playback resumes exactly
+from a checkpoint.
 
 The [Sinclair ZX Spectrum 48K laboratory](src/machines/z80/spectrum-48k.md#using-the-laboratory)
 boots the original ROM and runs `PRINT 6*7` through interrupt-driven keyboard

@@ -118,7 +118,9 @@ examples add polling and consuming input reads with the same devices.
 ## Machine definitions
 
 - [Nintendo Game Boy](../src/machines/sm83/game-boy.md) follows the SM83 from
-  cartridge entry through the first movement in *Tetris*. The
+  cartridge entry through the first movement in *Tetris*. Use the
+  [laboratory](../src/machines/sm83/game-boy.md#using-the-laboratory)
+  to replay one press of Left from a saved first piece. The
   [reference audit](machines/game-boy.md#3-draw-and-move) compares the
   rendered pictures and explains how LCD timing affects piece selection.
 - [Sinclair ZX Spectrum 48K](../src/machines/z80/spectrum-48k.md) follows the

@@ -16,9 +16,13 @@ export function z80Catalogue(chapter: ReturnType<typeof compileCpuChapter>): Z80
     const prefix = opcode >>> 8, prefixBytes = prefix > 255 ? 2 : prefix ? 1 : 0;
     const captured = pages[prefix] ?? 0;
     const { length, controlFlow, supported } = instructionShape(definition.steps, prefixBytes + captured + 1, "none");
-    const name = definition.name;
+    // The SM83 uses Z80 notation, but SP offsets are signed, LDH selects page FF,
+    // and STOP fetches a padding byte with no printed operand.
+    const sm83 = chapter.cpu === "sm83";
+    const name = sm83 && definition.name.startsWith("LDH ") ? definition.name.replace("(n)", "(h)")
+      : sm83 ? definition.name.replace("SP+e", "SP+d").replace("SP,e", "SP,d") : definition.name;
     // The indexed CB displacement precedes the final opcode and is already in the encoding.
-    const operands = name.match(/[nde]/g)?.length ?? 0;
+    const operands = sm83 && name === "STOP" ? 1 : name.match(/[ndeh]/g)?.length ?? 0;
     if (!supported || length !== prefixBytes + 1 + operands || (captured && !name.includes("+d"))) {
       throw new Error(`Z80 operand notation disagrees with declared fetches for ${name}.`);
     }

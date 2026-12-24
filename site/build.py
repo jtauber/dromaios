@@ -20,7 +20,7 @@ from check import check_site
 from diagrams import state_diagram
 from lessons import BASIC_LESSONS, LESSON_GROUPS
 from lesson_rendering import basic_lesson_catalogue, lesson_markdown
-from machines import ALTAIR, APPLE2, COCO, XT, MAC128K, SPECTRUM, GAME_BOY, MACHINES, mac_file_traps, mac_lab_stops, mac_toolbox_traps, media_record, rom_container_record, spectrum_lab_stops
+from machines import ALTAIR, APPLE2, COCO, XT, MAC128K, SPECTRUM, GAME_BOY, MACHINES, game_boy_walkthrough, mac_file_traps, mac_lab_stops, mac_toolbox_traps, media_record, rom_container_record, spectrum_lab_stops
 from apple2_rom import APPLE2_ROM, explorer_catalogue, dos_walkthroughs
 from apple2_software import MYSTERY_HOUSE, ULTIMA_IV, software_walkthroughs
 from coco_rom import coco_annotations
@@ -87,6 +87,7 @@ def build(base):
     site.set_global("apple2_lab_script", f"{interactive}/site/interactive/apple2-laboratory.js")
     site.set_global("coco_lab_script", f"{interactive}/site/interactive/coco-laboratory.js")
     site.set_global("mac_lab_script", f"{interactive}/site/interactive/mac128k-laboratory.js")
+    site.set_global("game_boy_lab_script", f"{interactive}/site/interactive/game-boy-laboratory.js")
     site.set_global("spectrum_lab_script", f"{interactive}/site/interactive/spectrum-laboratory.js")
     site.set_global("xt_lab_script", f"{interactive}/site/interactive/xt-laboratory.js")
     site.write_output("assets/highlight.css", HtmlFormatter(style="friendly").get_style_defs(".code-block"))
@@ -95,6 +96,7 @@ def build(base):
     site.add_hash("assets/workspace.css")
     site.add_hash("assets/coco.css")
     site.add_hash("assets/spectrum.css")
+    site.add_hash("assets/game-boy.css")
     site.add_hash("assets/xt.css")
     site.add_hash("assets/mac128k.css")
     site.set_global("chapters", chapters)
@@ -148,25 +150,31 @@ def build(base):
         **render_guide(MYSTERY_HOUSE), "machine_url": apple2["apple2_url"], "lab_url": apple2["apple2_lab_url"],
         "machine_name": "Apple II Plus", "description": "Boot Mystery House and follow its first commands from the yard into the hall.",
     })
-    def machine_guide(source, processor, short_name, description, *, laboratory=True):
+    def machine_guide(source, processor, short_name, description):
         url = MACHINES[source]
-        lab_url = f"{url}laboratory/" if laboratory else None
+        lab_url = f"{url}laboratory/"
         site.render_template("machine-guide.html", f"{url}index.html", {
             **render_guide(source), "processor": processor, "short_name": short_name,
             "lab_url": lab_url, "description": description,
         })
         return lab_url
 
-    machine_guide(GAME_BOY, "Sharp SM83", "Game Boy",
-                  "Count the clocks as Tetris clears 4 KiB of work RAM on the original Game Boy.", laboratory=False)
+    def z80_instructions(cpu):
+        return json.loads(subprocess.run(["node", "site/z80-instructions.ts", cpu], cwd=ROOT, check=True,
+                                         capture_output=True, text=True).stdout)
+
+    game_boy_lab = machine_guide(GAME_BOY, "Sharp SM83", "Game Boy",
+                                 "Press Left and follow four Tetris blocks from the joypad to the LCD.")
+    site.render_template("game-boy-laboratory.html", f"{game_boy_lab}index.html",
+                         {"game_boy_url": MACHINES[GAME_BOY], "title": "Game Boy laboratory",
+                          "sm83_instructions": z80_instructions("sm83"),
+                          "walkthrough": game_boy_walkthrough(GAME_BOY.read_text())})
     spectrum_lab = machine_guide(SPECTRUM, "Zilog Z80", "Spectrum",
                                  "Explore the Spectrum keyboard and display, then run Sinclair BASIC in the laboratory.")
     spectrum_source = SPECTRUM.read_text()
-    spectrum_instructions = json.loads(subprocess.run(["node", "site/spectrum-instructions.ts"], cwd=ROOT,
-                                                      check=True, capture_output=True, text=True).stdout)
     site.render_template("spectrum-laboratory.html", f"{spectrum_lab}index.html",
                          {"spectrum_url": MACHINES[SPECTRUM], "title": "ZX Spectrum 48K laboratory",
-                          "spectrum_instructions": spectrum_instructions,
+                          "spectrum_instructions": z80_instructions("z80"),
                           "spectrum_stops": {name: spectrum_lab_stops(spectrum_source, name)
                                              for name in ("PRINT", "POKE", "BEEP", "SAVE", "LOAD", "RUN")}})
     coco_lab = machine_guide(COCO, "Motorola 6809", "CoCo",
@@ -226,7 +234,7 @@ def build(base):
         "hero_diagram": diagram(state_diagram(chapters[0]["state"], width=400), "8008-state-compact"),
     })
     check_site(site.output_dir, base)
-    print(f"Built home + lesson index + {len(lessons)} introductory lessons + {len(chapters)} CPU chapters + {len(MACHINES)} machine guides + Apple II, CoCo, XT, Macintosh and Spectrum laboratories in {site.output_dir} (base {base}).")
+    print(f"Built home + lesson index + {len(lessons)} introductory lessons + {len(chapters)} CPU chapters + {len(MACHINES)} machine guides + Apple II, CoCo, XT, Macintosh, Spectrum and Game Boy laboratories in {site.output_dir} (base {base}).")
 
 
 if __name__ == "__main__":

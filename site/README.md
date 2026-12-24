@@ -28,6 +28,22 @@ catalogue in their intended learning order; the shared navigation supplies their
 neighbors. BASIC lessons use the Markdown format below; earlier lessons retain
 their individual templates. The index works without JavaScript.
 
+## Game Boy laboratory
+
+`/machines/game-boy/laboratory/` runs the [original Game Boy](../src/machines/sm83/game-boy.md#using-the-laboratory)
+from cartridge entry. Load a local 32 KiB ROM-only image. The
+[session](interactive/game-boy-session.ts) schedules button presses at
+VBlank and keeps them separate from keyboard and pointer holds. The
+[debugger](interactive/game-boy-debugger.ts) matches the observed PC,
+frame, direction, address and value against [the chapter’s stops](../src/machines/sm83/game-boy.md#from-left-to-four-moving-blocks).
+The [catalogue](z80-instruction-catalogue.ts) derives a separate set of
+instructions from each of the SM83 and Z80 chapters. Both laboratories
+use the same disassembly view and breakpoint controls.
+
+See the [browser replay](../docs/machines/game-boy.md#4-replay-the-movement-in-the-laboratory)
+for the *Tetris* checkpoint comparison. The [laboratory tests](../tests/site/game-boy-laboratory.test.ts)
+exercise the same timing and restore paths with a short local program.
+
 ## ZX Spectrum 48K laboratory
 
 `/machines/zx-spectrum-48k/laboratory/` runs the [Spectrum board](../src/machines/z80/spectrum-48k.md#using-the-laboratory).

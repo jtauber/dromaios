@@ -2,10 +2,7 @@ import type { SpectrumWait } from "../../src/machines/z80/spectrum/contention.js
 import { spectrumBus, type SpectrumBusSample } from "../../src/machines/z80/spectrum/floating-bus.js";
 import { spectrumHalfRows } from "../../src/machines/z80/spectrum/keyboard.js";
 import type { Spectrum } from "../../src/machines/z80/spectrum/runtime.js";
-import { createBreakpointView } from "./breakpoint-view.js";
 import { hex } from "./hex.js";
-import { decodeInstructionBreakpoints, type InstructionBreakpoint } from "./instruction-debugger.js";
-import { parseMemoryAddress } from "./memory-window.js";
 import { spectrumColour, type SpectrumDebugger, type SpectrumStop, type SpectrumTarget } from "./spectrum-debugger.js";
 import { spectrumExamples } from "./spectrum-input.js";
 import type { createSpectrumSession } from "./spectrum-session.js";
@@ -13,49 +10,6 @@ import type { createSpectrumSession } from "./spectrum-session.js";
 const address = (n: number) => `$${hex(n, 4)}`;
 const byte = (n: number) => `$${hex(n, 2)}`;
 type Run = (target: SpectrumTarget) => void;
-
-export function createSpectrumPoints(root: HTMLElement, debug: SpectrumDebugger,
-  memory: { applyAddress(): number | undefined; readonly inputAddress: number | undefined }, changed: () => void) {
-  function list(kind: "execute" | "read" | "write") {
-    let points: readonly InstructionBreakpoint[] = [];
-    return createBreakpointView(root.querySelector(`[data-points-${kind}]`), {
-      kind: kind === "execute" ? "breakpoint" : "watchpoint", key: `dromaios:spectrum:${kind}:1`, maximum: 0xffff,
-      decode: text => decodeInstructionBreakpoints(text, [], 0xffff).filter(p => kind !== "write" || p.address >= 0x4000),
-      parseAddress(text) {
-        const address = parseMemoryAddress(text, 0xffff);
-        if (kind === "write" && address < 0x4000) throw new Error("RAM starts at $4000.");
-        return { address };
-      },
-      values: () => points,
-      set(values) {
-        points = values;
-        const enabled = values.filter(point => point.enabled).map(point => point.address);
-        if (kind === "execute") debug.setBreakpoints(values);
-        else if (kind === "read") debug.setReads(enabled);
-        else debug.setWrites(enabled);
-      },
-      changed,
-    })!;
-  }
-  const breaks = list("execute"), reads = list("read"), writes = list("write");
-  const controls = (["read", "write"] as const).map(kind => {
-    const button = root.querySelector<HTMLButtonElement>(`[data-watch-${kind}]`)!;
-    const points = kind === "read" ? reads : writes;
-    button.onclick = () => {
-      const at = memory.applyAddress();
-      if (at !== undefined && (kind === "read" || at >= 0x4000)) points.toggle(at);
-    };
-    return () => {
-      const at = memory.inputAddress;
-      const valid = at !== undefined && (kind === "read" || at >= 0x4000);
-      button.disabled = !valid;
-      button.title = valid ? `Toggle ${kind} watch at ${address(at)}`
-        : "Select a valid address in " + (kind === "read" ? "Memory" : "RAM");
-      button.setAttribute("aria-pressed", String(at !== undefined && !!points.at(at)?.enabled));
-    };
-  });
-  return { breaks, writes, refresh: () => controls.forEach(update => update()) };
-}
 
 function describeWait(wait: SpectrumWait) {
   const at = address(wait.address);
