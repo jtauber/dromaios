@@ -19,9 +19,8 @@ will be organized for learning, exploration, and reference as support develops.
   **Altair 8800** as the first historical machine. The
   [pedagogical roadmap](../pedagogy.md#pedagogical-roadmap) describes the teaching
   progression; this choice is independent of implementation order.
-- After [Altair BASIC](../machines/altair-basic.md), choose machines that
-  exercise the existing CPUs with original firmware and representative
-  software. The [machine roadmap](../../ROADMAP.md#6-broaden-the-platform)
+- Choose machines that exercise the CPUs with original firmware and
+  representative software. The [machine roadmap](../../ROADMAP.md#6-broaden-the-platform)
   records the order and acceptance milestones. Introduce CPU teaching
   comparisons when useful during machine work.
 - Apply a **rule of three**: use evidence from three distinct architectures to
@@ -62,6 +61,10 @@ will be organized for learning, exploration, and reference as support develops.
   user/supervisor state. Its [arithmetic example](68000/examples/arithmetic.md)
   uses word encodings and big-endian long operands. The
   [reference comparisons](../../src/components/cpus/specifications/68000.md#reference-comparisons) retain findings from `dromaios-mac`.
+- The **Sharp SM83** is the next CPU target. The original
+  [Game Boy reference audit](../machines/game-boy.md) sets the first
+  acceptance checks for cartridge entry, interrupt timing and a visible
+  response to the joypad.
 - Choose implementation order independently of the microcomputer tutorial's
   historical teaching order.
 

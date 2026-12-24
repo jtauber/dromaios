@@ -246,6 +246,12 @@ of representative software for each machine, then carry it through boot,
 loading, interaction, and repeatable use. Agree those acceptance criteria before
 implementation, using existing emulators and hardware documentation as references.
 
+Next is the original **Nintendo Game Boy**. The
+[DMG reference audit](docs/machines/game-boy.md) follows one press of Left
+through *Tetris* from a joypad read to four moving sprites. Start with a
+literate SM83 and a ROM-only cartridge at `$0100`. Check the display against
+dmg-acid2 before replaying the movement in a new laboratory.
+
 The [Sinclair ZX Spectrum 48K laboratory](src/machines/z80/spectrum-48k.md#using-the-laboratory)
 boots the original ROM and runs `PRINT 6*7` through interrupt-driven keyboard
 scans on its own clock. Its walkthroughs trace [a keypress to the display](src/machines/z80/spectrum-48k.md#following-print-from-the-keyboard-to-the-screen)

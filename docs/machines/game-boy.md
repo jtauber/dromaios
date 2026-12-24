@@ -1,0 +1,235 @@
+# Nintendo Game Boy reference audit and acceptance specification
+
+A player presses Left. The cartridge sees one bit change, rewrites four
+sprite positions in work RAM and starts a transfer to the display hardware.
+The next picture shows the piece one square to the left. That short path
+through *Tetris* is the first interactive target for the original Game Boy.
+
+**Status.** The measurements below come from the DMG version of
+[dromaios-gameboy][reference] at `1de1b072`. Dromaios still needs its
+ninth CPU, the Sharp SM83, and a Game Boy machine. The
+[native acceptance checks](#native-acceptance-checks) describe work to do.
+
+## A small first machine
+
+Start with a monochrome DMG and a 32 KiB ROM-only cartridge. The console
+supplies the CPU, timer, display controller, joypad and RAM. The cartridge
+supplies all the code after the boot ROM hands over. Both test cartridges
+below fit in the two fixed 16 KiB windows. Neither needs a bank controller
+or cartridge RAM.
+
+Real hardware [starts at `$0000`][power]. The reference skips the internal
+boot ROM. Call its starting point **cartridge entry** in the laboratory.
+A later boot-ROM configuration can test the overlay and its removal at
+`$FF50` against the same entry point. Leave sound, link transfers, banked
+cartridges, battery saves and Game Boy Color for subsequent milestones.
+
+## What the reference does
+
+The [DMG controller][controller] wires the parts together. All 139
+assertions in the [reference tests][tests] passed headlessly. The cartridge
+runs used the same component classes without the UI or audio unit.
+Sound-register reads returned `$FF` and writes were discarded. No game
+code, saved state or boot logo is embedded here.
+
+| Part | Useful comparison | Where to check the hardware independently |
+| --- | --- | --- |
+| [SM83][cpu] and [instructions][instructions] | Registers, flags, base and CB decoding, two stack writes and 20 clocks for interrupt dispatch | The eleven unused opcodes warn and continue. HALT always sets a latch. Test the fetch after HALT with a pending interrupt and IME clear. |
+| [Cartridge][cart] and [memory][memory] | Header, fixed ROM windows, work RAM echo, high RAM and device addresses | CPU reads and writes have unrestricted access to video RAM and sprite memory in the reference. |
+| [Timer][timer] | The selected divider bit drives the counter on falling edges | The reference reloads on overflow immediately. Check the [reload delay and write conflicts][timer-details] separately. |
+| [Display controller][ppu] | Four shades, tiles, window, sprites, line interrupts and vertical blank | Pixel transfer takes a fixed 172 dots there. A write to `$FF46` copies all 160 sprite bytes immediately. Neither shortcut measures the duration on a DMG. |
+| [Joypad][joypad] | Two active-low rows, Start on Enter and Left on the left arrow | The callback fires on a new key even with both rows deselected. Test transitions on the selected input lines, including a selection write with a key already held. |
+
+### How to repeat the run
+
+Use a fresh cartridge, memory, CPU, display controller, timer and joypad
+for each run. Load the ROM with `Cartridge.load` and reset the components
+as in the [controller][controller]. Connect VBlank, LCD status, timer and
+joypad to interrupt request bits 0, 1, 2 and 4 respectively.
+
+The reference starts at PC `$0100`, SP `$FFFE`, AF `$01B0`, BC `$0013`,
+DE `$00D8` and HL `$014D`. IME and IE are clear. IF reads `$E1`, the
+divider counter is `$AB00`, LCDC is `$91` and LY is zero in mode 2.
+These are reproducible initial conditions for this comparison. In
+particular, zero-filled RAM and the divider phase are choices of the model.
+
+Count T-cycles from zero. After each `cpu.step()`, pass its cycle count
+to `timer.tick` and then `ppu.tick`. On `ppu.frameReady`, clear the
+flag, increment the frame number, sample the picture and apply any key
+change before the next instruction. Use the actual VBlank transitions.
+The cartridge can turn the display off, so dividing elapsed time by
+70,224 gives the wrong input schedule. All picture digests below are
+SHA-256 over 160 × 144 bytes in reading order, 0 for white to 3 for black.
+
+### Check the display independently
+
+Run [dmg-acid2 v1.0][acid] (ROM SHA-256
+`464e14b7d42e7feea0b7ede42be7071dc88913f75b9ffa444299424b63d1dff1`).
+The third completed picture matched the project's [DMG reference][expected]
+at all **23,040 dots** and remained unchanged through frame 40. The
+cartridge reached its `LD B,B` marker at `$02D7` after 11 VBlanks.
+For an eight-bit grayscale sample `g`, compare `(255 - g) / 85` to the
+shade byte. The expected digest is
+`f844ea760a6f1fe137f7f992c7ab1c72d34c7fcd3a807b4174a78eb04a32a458`.
+
+This checks the composition of scanlines, including window positioning,
+object priority and the ten-object limit. It leaves timing within a
+scanline open. The test deliberately permits a line renderer.
+
+### From cartridge entry to the first transfer
+
+Use a local *Tetris (World) (Rev 1)*, SHA-256
+`0d6535aef23969c7e5af2b077acaddb4a445b3d0df7bf34c8acef07b51b015c3`.
+The [header][header] names `TETRIS`. Bytes `$0147–$0149` are all zero.
+Version is 1, header checksum `$0A` and global checksum `$16BF`.
+Both sums checked against the file.
+
+| Before | Instruction | Next PC | Elapsed T-cycles |
+| --- | --- | --- | ---: |
+| `$0100` | `NOP` | `$0101` | 4 |
+| `$0101` | `JP $0150` | `$0150` | 20 |
+| `$0150` | `JP $020C` | `$020C` | 36 |
+| `$020C` | `XOR A` | `$020D` | 40 |
+
+The first useful CPU test ends before the game needs any I/O. At
+`$0214` the cartridge uses `LD (HL-),A` to clear 4 KiB of work RAM
+backwards. The first store to `$DFFF` ends at clock 76. The 4,096th,
+to `$D000`, ends at 98,536. At `$021B` both loops have finished,
+HL is `$CFFF`, BC is zero, F is `$C0` and 98,560 clocks have elapsed.
+A second run with work RAM filled with `$A5` confirmed every write in
+order. The lower 4 KiB retained `$A5` throughout.
+
+The first VBlank was observed after the instruction ending at
+`$0215` at 65,668 T-cycles. A request can wait for the CPU to accept it.
+The first dispatch to `$0040` saved return address `$02BC` and ended
+at 494,924. At 496,344 the instruction at `$FFB8` began. It wrote
+`$C0` to `$FF46` to start the first sprite transfer. It runs in high RAM,
+which is accessible while [DMA][dma] occupies the bus.
+
+### One press of Left
+
+Let the title settle. Call `joypad.keyDown("Enter")` after frames 520,
+550 and 580, releasing with `keyUp` after 523, 553 and 583 respectively.
+This accepts the defaults. At frame 600 compare two fresh runs. Leave
+one idle and hold `ArrowLeft` on the other from just after 600 until
+just after 603. Repeating the input from reset reproduced the same clock,
+PC, picture and sampled sprite bytes at every observation.
+
+| Frame | Reference observation | T-cycles | Picture SHA-256 |
+| ---: | --- | ---: | --- |
+| 506 | Title with selection cursor | 36,381,912 | `4facb9a12a821dc8437afeb167dd690c481cc9bc4182e4085e2c5c741aab1296` |
+| 600 | Before Left | 43,327,004 | `5f70c7b93ec5b202a8dd728228afca8f28232c14072819ce8a50d63ba2e7cc34` |
+| 601 | Same picture on both paths | 43,397,224 | Same as 600 |
+| 602 | Idle | 43,467,448 | Same as 600 |
+| 602 | Left | 43,467,448 | `9d73270f8571d32666d3a32276f6d8a35ebb4827fbe9cf4244f61cf7e8df9dea` |
+
+The delay becomes visible by watching two copies of one byte. Clock
+counts for stores below identify the start of the instruction.
+
+1. At `$29A8` the program writes `$20` to [JOYP][joy] at `$FF00` to
+   select directions. At `$29AA` it reads `$ED` instead of `$EF`.
+   Left has pulled D1 low. The button row still reads `$DF`.
+2. At 43,332,680 T-cycles the store at `$2B4B` (`LD (HL+),A`) puts
+   `$28` in work RAM at `$C011`. At frame 601 the sprite byte at
+   `$FE11` is still `$30`.
+   The previous transfer had already started before the input poll.
+3. At 43,398,664 T-cycles the instruction at `$FFB8` starts the next
+   transfer from `$C000–$C09F` to object attribute memory (OAM) at
+   `$FE00–$FE9F`. At frame 602 the X bytes at `$FE11`, `$FE15`,
+   `$FE19` and `$FE1D` read `28 30 38 30` in hex. The idle run
+   still reads `30 38 40 38`. All four have moved left eight dots.
+
+## Native acceptance checks
+
+### 1. Start the SM83 at cartridge entry
+
+Write an [executable CPU chapter](../cpus/literate-specifications.md)
+and an original, redistributable test cartridge. Keep the DMG handover
+values in the machine. Give the CPU its own register and flag model,
+interrupt semantics and instruction timings. For example, `$10` is STOP
+and `$CB $30` is SWAP B. Treating either byte sequence as Z80 code would
+change the result.
+
+- Reproduce the four entry steps above, including the little-endian operand
+  reads, then run to `$021B`. Prefill work RAM with a sentinel in a second
+  test and confirm every store, both untouched neighbours and the final
+  registers and clock count.
+- Exercise base and CB families against [SingleStepTests][vectors] and
+  small directed tests. Check that the low nibble of F stays zero, that
+  conditional timings depend on the path taken and that unsupported
+  encodings cannot silently advance the program.
+- Retain the usual execution record and snapshot contract. Include IME,
+  delayed enable, HALT and the exceptional fetch after HALT. Verify
+  interrupt priority, stacked return address, RETI and device progress
+  while waiting. Use appropriate DMG cases from [Mooneye][mooneye].
+
+### 2. Run the board on one clock
+
+Describe the [address map][map] and the post-boot profile in the machine
+chapter. Require an exact 32 KiB ROM-only image for this configuration.
+Report an unsupported cartridge type rather than mapping only its first
+two banks. Keep external cartridges local and identify them by digest.
+
+- At 4,194,304 T-cycles per second, advance devices during instructions,
+  interrupt entry and HALT. Test work RAM at `$C000`, its echo at
+  `$E000`, high RAM and the distinction between IE and IF.
+- Exercise the [timer][timer-registers] and [interrupts][interrupts]
+  independently. Check the first accepted VBlank in the cartridge and
+  explain any timing differences from the reference profile.
+- Time OAM DMA one byte per machine cycle for 160 machine cycles. Check
+  high-RAM execution, restricted CPU bus access and the first and last
+  transferred bytes. Restore after byte 80 and compare every remaining
+  write, the destination and elapsed clocks.
+
+### 3. Draw and move
+
+With the LCD enabled, test [456 dots per line, 144 visible lines and
+10 lines of VBlank][rendering]. Check LCD disable and restart, line
+comparison, tile addressing and sprite priority. Match the complete
+dmg-acid2 image, then reach the title and first piece using only
+cartridge execution and joypad inputs. Keep any approximation to pixel
+transfer timing explicit.
+
+Use the reference clock counts to locate differences. Require the button
+read, work RAM change, transfer and visible displacement in order. If a
+more accurate timer or display phase changes the piece, establish why
+before adopting a different baseline. Never patch the cartridge or seed
+its work RAM to obtain the target picture.
+
+### 4. Replay the movement in the laboratory
+
+Offer cartridge selection, the four-shade screen, held controls, the
+shared execution tools and named checkpoints. Label the entry profile.
+Show the selected JOYP row, LY and DMA progress. Link the two copies of
+the X byte to Memory. Release live controls on blur and pause.
+
+Save before Left. Restore once without input, then again with the same
+press, stopping on the read at `$29AA`, the store at `$2B4B` and the
+transfer at `$FFB8`. Verify that only the second path moves the piece.
+A repeat of that path must match CPU, clock, device state, RAM, OAM and
+all 23,040 shades, including across a page reload. Refuse a checkpoint
+that belongs to another cartridge.
+
+[reference]: https://github.com/jtauber/dromaios-gameboy/tree/1de1b072de773bc866a25dfa8289ab73d8c72ede
+[controller]: https://github.com/jtauber/dromaios-gameboy/blob/1de1b072de773bc866a25dfa8289ab73d8c72ede/js/main_dmg.js
+[tests]: https://github.com/jtauber/dromaios-gameboy/blob/1de1b072de773bc866a25dfa8289ab73d8c72ede/test.js
+[cpu]: https://github.com/jtauber/dromaios-gameboy/blob/1de1b072de773bc866a25dfa8289ab73d8c72ede/js/cpu.js
+[instructions]: https://github.com/jtauber/dromaios-gameboy/blob/1de1b072de773bc866a25dfa8289ab73d8c72ede/js/instructions.js
+[cart]: https://github.com/jtauber/dromaios-gameboy/blob/1de1b072de773bc866a25dfa8289ab73d8c72ede/js/cartridge.js
+[memory]: https://github.com/jtauber/dromaios-gameboy/blob/1de1b072de773bc866a25dfa8289ab73d8c72ede/js/mem_dmg.js
+[timer]: https://github.com/jtauber/dromaios-gameboy/blob/1de1b072de773bc866a25dfa8289ab73d8c72ede/js/timer.js
+[ppu]: https://github.com/jtauber/dromaios-gameboy/blob/1de1b072de773bc866a25dfa8289ab73d8c72ede/js/ppu_dmg.js
+[joypad]: https://github.com/jtauber/dromaios-gameboy/blob/1de1b072de773bc866a25dfa8289ab73d8c72ede/js/joypad.js
+[power]: https://gbdev.io/pandocs/Power_Up_Sequence.html
+[header]: https://gbdev.io/pandocs/The_Cartridge_Header.html
+[map]: https://gbdev.io/pandocs/Memory_Map.html
+[joy]: https://gbdev.io/pandocs/Joypad_Input.html
+[timer-registers]: https://gbdev.io/pandocs/Timer_and_Divider_Registers.html
+[timer-details]: https://gbdev.io/pandocs/Timer_Obscure_Behaviour.html
+[interrupts]: https://gbdev.io/pandocs/Interrupts.html
+[dma]: https://gbdev.io/pandocs/OAM_DMA_Transfer.html
+[rendering]: https://gbdev.io/pandocs/Rendering.html
+[acid]: https://github.com/mattcurrie/dmg-acid2/releases/tag/v1.0
+[expected]: https://github.com/mattcurrie/dmg-acid2#reference-image
+[vectors]: https://github.com/SingleStepTests/sm83
+[mooneye]: https://github.com/Gekkio/mooneye-test-suite
