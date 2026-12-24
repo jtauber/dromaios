@@ -15,6 +15,7 @@ import { readRomFile, type RomFile } from "./rom-file.js";
 import { romFileStorage } from "./rom-storage.js";
 import { createSpectrumCassetteView } from "./spectrum-cassette-view.js";
 import { createSpectrumDebugger, type SpectrumTarget } from "./spectrum-debugger.js";
+import { spectrumInputLoop } from "./spectrum-input.js";
 import { createSpectrumPoints, createSpectrumUlaView, createSpectrumWalkthrough } from "./spectrum-inspectors.js";
 import { createSpectrumDisplay, createSpectrumKeyboard, createSpectrumPixelView } from "./spectrum-screen.js";
 import { createSpectrumSession, readSpectrumStorage, spectrumCheckpoints, spectrumSampleRate } from "./spectrum-session.js";
@@ -88,7 +89,8 @@ function mountSpectrum(root: HTMLElement): void {
   const code = createZ80Code(panel("code"), catalogue,
     { get address() { return memory.address; }, browse }, points.breaks);
   const pixels = createSpectrumPixelView(root, screen, resume, browse, points.writes);
-  const ula = createSpectrumUlaView(panel("ula"), debug, resume);
+  const ula = createSpectrumUlaView(panel("ula"), debug, resume, browse);
+  button("queue-input-loop").onclick = () => { session.keyboard.send(spectrumInputLoop); refresh(); };
   const timingControls = at<HTMLFieldSetElement>("ula-timing");
   const timing = createInspectorChoices<typeof session.timing>("Contention", [
     { value: "nominal", label: "Nominal", title: "Nominal Z80 timing" },
@@ -156,6 +158,8 @@ function mountSpectrum(root: HTMLElement): void {
     at("debug-status").textContent = at("debug-detail").textContent = message;
     pixels(!running && !busy && ticks ? machine : undefined, runnable);
     button("next-irq").disabled = !runnable;
+    button("queue-input-loop").disabled = !runnable || !session.keyboard.settled;
+    button("next-floating").disabled = !runnable;
     timing.select(session.timing);
     timingControls.disabled = busy || running;
     button("next-wait").disabled = !runnable || session.timing === "nominal";

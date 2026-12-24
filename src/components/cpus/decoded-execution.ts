@@ -13,6 +13,9 @@ import type { BytePorts, PortAccess } from "./port-access.ts";
 type InstructionContext = WordInstructionContext & InstructionTimingContext & BytePorts & InterruptDeferralContext<"irq"> & RetiNotificationContext;
 type OpcodeHandler = (context: InstructionContext) => void;
 
+/** Resolve the bus during IN, before the handler uses or stores the byte. */
+type InputSample<Snapshot> = (port: number, value: number, before: Snapshot, bytes: readonly number[]) => number;
+
 /** A decoder reads the entire encoding before the runtime commits its counter and fetch effects. */
 export interface DecodedExecutionPolicy {
   readonly memoryBits: number;
@@ -43,7 +46,7 @@ export function decodedExecution<Snapshot>(cpu: string, ram: ByteMemoryConnectio
     // Device notification observes the completed return and cannot undo its retirement.
     if (reti) policy.notifyReti?.();
   };
-  const runStep = (timing?: InstructionClocks): ByteStep<Snapshot> => {
+  const runStep = (timing?: InstructionClocks, sample?: InputSample<Snapshot>): ByteStep<Snapshot> => {
     const before = snapshot();
     if (policy.stopped()) {
       if (timing) {
@@ -55,8 +58,9 @@ export function decodedExecution<Snapshot>(cpu: string, ram: ByteMemoryConnectio
     const accesses: (MemoryAccess | PortAccess)[] = [];
     const record = (access: MemoryAccess | PortAccess): void => { accesses.push(access); };
     const { readByte, writeByte } = recordMemory(ram, record);
-    const { readPort, writePort } = recordPorts(ports, record);
     const address = policy.counter.pc, bytes = [readByte(address)];
+    const { readPort, writePort } = recordPorts(ports, record,
+      sample && ((port, value) => sample(port, value, before, bytes)));
     const nextEncodingByte = (): number => {
       const byte = readByte((address + bytes.length) & addressMask);
       bytes.push(byte);
@@ -90,9 +94,9 @@ export function decodedExecution<Snapshot>(cpu: string, ram: ByteMemoryConnectio
       return { before, after: snapshot(), accesses: [] };
     }),
     step: () => atBoundary(() => runStep()),
-    stepTimed: () => atBoundary(() => {
+    stepTimed: (sample?: InputSample<Snapshot>) => atBoundary(() => {
       if (!policy.haltClocks) throw new Error(`${cpu} has no instruction timing contract.`);
-      const timing = new InstructionClocks(), record = runStep(timing);
+      const timing = new InstructionClocks(), record = runStep(timing, sample);
       return { ...record, clocks: timing.clocks } as const;
     }),
   };

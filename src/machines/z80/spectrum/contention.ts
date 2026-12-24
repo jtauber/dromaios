@@ -14,12 +14,33 @@ export type SpectrumWait = {
 
 type Visit = (kind: MemoryCycle | PortCycle, address: number, clocks: number) => void;
 
+/** An IN must sample the bus before the CPU can complete its record. */
+interface PendingInput {
+  readonly before: CpuZ80TimedStepRecord["before"];
+  readonly bytes: readonly number[];
+  readonly port: number;
+}
+
+function visitInput({ before, bytes, port }: PendingInput, visit: Visit) {
+  visit("fetch", before.pc, 4);
+  const second = (before.pc + 1) & 0xffff;
+  if (bytes[0] === 0xdb) {
+    visit("read", second, 3); // IN A,(n)
+  } else {
+    visit("fetch", second, 4); // ED selector
+    // INI, IND and their repeats spend a clock on I:R before reading BC.
+    if ((bytes[1]! & 0b1110_0111) === 0b1010_0010) visit("hold", (before.i << 8) | before.r, 1);
+  }
+  visit("input", port, 4);
+}
+
 /**
  * Place the recorded transfers on the Z80 bus. During some internal clocks
  * the Spectrum can still see an address, even though no byte is transferred.
  * Each such clock offers the ULA another opportunity to stall the processor.
  */
-export function visitSpectrumCycles(record: CpuZ80TimedStepRecord, visit: Visit) {
+export function visitSpectrumCycles(record: CpuZ80TimedStepRecord | PendingInput, visit: Visit) {
+  if ("port" in record) return visitInput(record, visit);
   const { before, instruction, accesses } = record;
   if (!instruction) {
     // HALT leaves the address of the next instruction on the bus.
@@ -27,6 +48,14 @@ export function visitSpectrumCycles(record: CpuZ80TimedStepRecord, visit: Visit)
     return;
   }
   const bytes = instruction.bytes, first = bytes[0]!;
+  const input = accesses[2];
+  if (input?.kind === "input") {
+    visitInput({ before, bytes, port: input.port }, visit);
+    if (accesses.length === 3) return;
+    // Block input writes the sampled byte, then holds HL for any repeat.
+    visit("write", before.hl, 3);
+    return hold(before.hl, record.clocks - 16);
+  }
   const indexed = first === 0xdd || first === 0xfd;
   const prefixed = indexed || first === 0xcb || first === 0xed;
   const opcode = prefixed ? bytes[1]! : first;
@@ -64,10 +93,9 @@ export function visitSpectrumCycles(record: CpuZ80TimedStepRecord, visit: Visit)
   while (index < fetches) transfer();
   if (first === 0xed) {
     if ((opcode & 0b1110_0100) === 0b1010_0000) {
-      // ED 101rd0oo: copy, search, input or output. Repeats extend the
-      // last address hold. Block I/O first spends one clock on I:R.
+      // Copy, search or output. Repeats extend the last address hold.
       const operation = opcode & 3;
-      if (operation >= 2) {
+      if (operation === 3) {
         hold(ir, 1);
         internal--;
       }
@@ -123,7 +151,7 @@ export function visitSpectrumCycles(record: CpuZ80TimedStepRecord, visit: Visit)
 }
 
 /** Apply each wait before measuring the next cycle. OUT can finish before the instruction does. */
-export function timeSpectrumCycles(ula: SpectrumUla, phase: number, record: CpuZ80TimedStepRecord,
+export function timeSpectrumCycles(ula: SpectrumUla, phase: number, record: CpuZ80TimedStepRecord | PendingInput,
   timing: SpectrumTiming) {
   const initial = phase;
   const start = ula.contentionStart(), line = ula.lineClocks();

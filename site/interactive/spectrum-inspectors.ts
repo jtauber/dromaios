@@ -1,4 +1,5 @@
 import type { SpectrumWait } from "../../src/machines/z80/spectrum/contention.js";
+import { spectrumBus, type SpectrumBusSample } from "../../src/machines/z80/spectrum/floating-bus.js";
 import { spectrumHalfRows } from "../../src/machines/z80/spectrum/keyboard.js";
 import type { Spectrum } from "../../src/machines/z80/spectrum/runtime.js";
 import { createBreakpointView } from "./breakpoint-view.js";
@@ -64,13 +65,29 @@ function describeWait(wait: SpectrumWait) {
   return `T ${wait.phase} · ${cycle} · +${wait.delay} T`;
 }
 
-export function createSpectrumUlaView(panel: HTMLElement, debug: SpectrumDebugger, run: Run) {
+function memoryLink(at: number, browse: (address: number) => void) {
+  const element = document.createElement("button");
+  element.className = "lab-memory-link"; element.type = "button";
+  element.textContent = address(at); element.title = "Show in Memory"; element.onclick = () => browse(at);
+  return element;
+}
+
+export function createSpectrumUlaView(panel: HTMLElement, debug: SpectrumDebugger, run: Run,
+  browse: (address: number) => void) {
   const at = (name: string) => panel.querySelector<HTMLElement>(`[data-ula-${name}]`)!;
   const table = panel.querySelector<HTMLTableSectionElement>("[data-ula-rows]")!;
   const button = panel.querySelector<HTMLButtonElement>("[data-next-irq]")!;
   button.onclick = () => run({ kind: "irq" });
   panel.querySelector<HTMLButtonElement>("[data-next-wait]")!.onclick = () => run({ kind: "contention" });
   panel.querySelector<HTMLButtonElement>("[data-next-io-wait]")!.onclick = () => run({ kind: "io-wait" });
+  const skipIdle = panel.querySelector<HTMLInputElement>("[data-skip-idle]")!;
+  panel.querySelector<HTMLButtonElement>("[data-next-floating]")!.onclick = () => run({ kind: "floating", skipIdle: skipIdle.checked });
+  function showBus(field: HTMLElement, label: string, sample: SpectrumBusSample) {
+    field.replaceChildren(`${label} · T ${sample.phase} · ${sample.kind}`);
+    if (sample.kind !== "idle") field.append(" ", memoryLink(sample.address, browse));
+    field.append(` = ${byte(sample.value)}`);
+  }
+  let last: SpectrumDebugger["floating"];
   const matrix = spectrumHalfRows.map((keys, index) => {
     const row = table.insertRow();
     row.insertCell().textContent = `A${index + 8}`;
@@ -92,6 +109,13 @@ export function createSpectrumUlaView(panel: HTMLElement, debug: SpectrumDebugge
     const frames = ram.read(counter) | ram.read(counter + 1) << 8 | ram.read(counter + 2) << 16;
     at("phase").textContent = `Line ${Math.floor(phase / ula.lineClocks())} · T ${phase % ula.lineClocks()} · INT ${ula.interruptActive(phase) ? "low" : "high"}`;
     at("frames").textContent = `FRAMES ${frames.toLocaleString()}`;
+    showBus(at("bus"), "Bus now", spectrumBus(machine, clock.ticks));
+    const { floating } = debug;
+    if (!floating) at("floating").textContent = "No floating read observed";
+    else if (floating !== last) {
+      showBus(at("floating"), `${address(floating.pc)} · IN ${address(floating.port)}`, floating.sample);
+    }
+    last = floating;
     at("waits").textContent = contention
       ? [`Last wait · ${address(contention.pc)} · ${contention.clocks} T total`, ...contention.waits.map(describeWait)].join("\n")
       : "No wait observed";
@@ -134,23 +158,17 @@ export function createSpectrumWalkthrough(root: HTMLElement, debug: SpectrumDebu
     return { command, queue };
   });
   const selected = () => stops[choice.selectedIndex]!.stop;
-  function link(at: number) {
-    const element = document.createElement("button");
-    element.className = "lab-memory-link"; element.type = "button";
-    element.textContent = address(at); element.title = "Show in Memory"; element.onclick = () => browse(at);
-    return element;
-  }
   function show(index: number) {
     choice.selectedIndex = index;
     const { stop, section } = stops[index]!;
     guide.hash = section;
-    condition.replaceChildren("ROM ", link(stop.pc));
+    condition.replaceChildren("ROM ", memoryLink(stop.pc, browse));
     if (!("address" in stop)) {
       const value = stop.kind === "de" ? address(stop.value) : byte(stop.value);
       condition.append(` · ${stop.kind.toUpperCase()} = ${value} on entry`);
-    } else if (stop.kind === "ram") condition.append(" · RAM ", link(stop.address), ` = ${byte(stop.value)} on entry`);
+    } else if (stop.kind === "ram") condition.append(" · RAM ", memoryLink(stop.address, browse), ` = ${byte(stop.value)} on entry`);
     else if (stop.kind === "in") condition.append(` · IN ${address(stop.address)} = ${byte(stop.value)}`);
-    else condition.append(` · ${stop.kind} `, link(stop.address), ` = ${byte(stop.value)}`);
+    else condition.append(` · ${stop.kind} `, memoryLink(stop.address, browse), ` = ${byte(stop.value)}`);
     note.textContent = stop.note;
   }
   choice.onchange = () => { show(choice.selectedIndex); changed(); };

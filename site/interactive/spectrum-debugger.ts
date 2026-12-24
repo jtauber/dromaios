@@ -1,6 +1,7 @@
 import type { CpuZ80Snapshot } from "../../src/components/cpus/generated/z80-cpu.js";
 import type { SpectrumWait } from "../../src/machines/z80/spectrum/contention.js";
 import { inspectSpectrumPixel } from "../../src/machines/z80/spectrum/display.js";
+import type { SpectrumBusSample } from "../../src/machines/z80/spectrum/floating-bus.js";
 import type { Spectrum, stepSpectrum } from "../../src/machines/z80/spectrum/runtime.js";
 import { hex } from "./hex.js";
 import { createInstructionDebugger, type InstructionBreakpoint } from "./instruction-debugger.js";
@@ -15,7 +16,8 @@ export type SpectrumStop = { label: string; pc: number; note: string; value: num
   | { kind: "a" | "de" }
   | { kind: "ram" | "in" | "read" | "write"; address: number }
 );
-export type SpectrumTarget = SpectrumStop | { kind: "irq" | "contention" | "io-wait" } | { kind: "pixel"; x: number; y: number };
+export type SpectrumTarget = SpectrumStop | { kind: "irq" | "contention" | "io-wait" }
+  | { kind: "floating"; skipIdle: boolean } | { kind: "pixel"; x: number; y: number };
 
 const address = (n: number) => `$${hex(n, 4)}`;
 const byte = (n: number) => `$${hex(n, 2)}`;
@@ -38,6 +40,7 @@ export function createSpectrumDebugger(current: () => Spectrum, catalogue: Z80Ca
   const stores = createRamWriteCapture(() => current().ram);
   let cpu: CpuZ80Snapshot | undefined, target: SpectrumTarget | undefined, pixel: Pixel | undefined;
   let input: Transfer | undefined, output: Transfer | undefined, interrupt: Interrupt | undefined;
+  let floating: { pc: number; port: number; sample: SpectrumBusSample } | undefined;
   let contention: { pc: number; clocks: number; waits: readonly SpectrumWait[] } | undefined;
   let reads = new Set<number>(), writes = new Set<number>();
   const state = () => cpu ??= current().cpu.snapshot();
@@ -94,7 +97,14 @@ export function createSpectrumDebugger(current: () => Spectrum, catalogue: Z80Ca
     const fetched = "source" in record ? 0 : record.instruction?.bytes.length ?? 0;
     for (let i = fetched; i < record.accesses.length; i++) {
       const access = record.accesses[i]!;
-      if ("port" in access && !(access.port & 1)) {
+      if (access.kind === "input" && "bus" in record) {
+        const { bus } = record;
+        floating = { pc, port: access.port, sample: bus };
+        if (target?.kind === "floating" && (!target.skipIdle || bus.kind !== "idle")) {
+          const source = bus.kind === "idle" ? "idle" : `${bus.kind} ${address(bus.address)}`;
+          policy.event(location(cpu.pc), `${caller()} · port ${address(access.port)} · T ${bus.phase} · ${source} = ${byte(bus.value)}`);
+        }
+      } else if ("port" in access && !(access.port & 1)) {
         const { port, value } = access;
         if (access.kind === "output") output = { pc, port, value };
         else {
@@ -131,6 +141,7 @@ export function createSpectrumDebugger(current: () => Spectrum, catalogue: Z80Ca
   }
   return {
     get input() { return input; }, get output() { return output; }, get interrupt() { return interrupt; },
+    get floating() { return floating; },
     get contention() { return contention; },
     get stop() { return policy.stop; },
     get target() { return target; },
@@ -142,7 +153,7 @@ export function createSpectrumDebugger(current: () => Spectrum, catalogue: Z80Ca
     run, capture,
     beforeStep: () => policy.beforeStep(nextLocation),
     reset() {
-      policy.reset(); cpu = target = pixel = input = output = interrupt = contention = undefined;
+      policy.reset(); cpu = target = pixel = input = output = floating = interrupt = contention = undefined;
       armStores(); stores.reconnect();
     },
   };

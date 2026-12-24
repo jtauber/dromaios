@@ -67,6 +67,10 @@
 .spectrum-laboratory [data-guide-choice] { flex: 1; min-width: 180px; }
 .spectrum-laboratory [data-workspace-panel=ula] .basic-readout { font: 11px/1.35 var(--mono); margin-block: 4px; }
 .spectrum-laboratory [data-workspace-panel=ula] button { padding: 3px 5px; font-size: 11px; }
+.spectrum-laboratory .spectrum-bus-controls { margin-top: 6px; align-items: center; }
+.spectrum-bus-controls label { display: inline-flex; gap: 4px; align-items: center; font-size: 11px; }
+.spectrum-bus-controls input { margin: 0; accent-color: #8bd1ff; }
+.spectrum-bus-controls a { margin-left: auto; font-size: 11px; }
 .spectrum-matrix { border-collapse: collapse; width: 100%; font: 11px/1.3 var(--mono); }
 .spectrum-matrix :is(td, th) { padding: 2px 3px; text-align: center; white-space: nowrap; border: 1px solid #384963; }
 .spectrum-matrix :is(th, td:first-child) { color: var(--muted); }

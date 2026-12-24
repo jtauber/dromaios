@@ -153,7 +153,7 @@ export class ${name} {
 
   reset(): ${name}ResetRecord { return this.#execution.reset(); }
   step(): ${name}StepRecord { return this.#execution.step(); }
-${timed ? `  stepTimed(): ${name}TimedStepRecord { return this.#execution.stepTimed(); }
+${timed ? `  stepTimed(...args: Parameters<ReturnType<typeof createExecution<${name}Snapshot>>["stepTimed"]>): ${name}TimedStepRecord { return this.#execution.stepTimed(...args); }
 ${interruptMethod("interruptTimed")}` : ""}
 ${interruptMethod("interrupt")}
 }

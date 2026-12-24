@@ -137,9 +137,10 @@ test("every port clock matches SkoolKit across the entire frame for all four add
   }
 });
 
-test("an odd port can wait twice, even though no peripheral supplies the byte", t => {
+test("the fourth clock of an odd port can wait and expose an attribute instead of an idle bus", t => {
   for (const [phase, clock] of [[first, 1], [first - 1, 2]] as const) {
     const machine = program([0xdb, 0xff], phase - 7, 0x8000, 0x40);
+    machine.memory.write(0x5803, 0x47);
     const read = t.mock.method(machine.ports, "readPort");
     const result = stepSpectrum(machine, "ram+io");
     assert.ok("waits" in result);
@@ -148,7 +149,11 @@ test("an odd port can wait twice, even though no peripheral supplies the byte", 
       { kind: "input", address: 0x40ff, portClock: clock + 2, phase: first + 8, delay: 6 },
     ]);
     assert.equal(result.clocks, 23);
-    assert.equal(result.after.a, 0xff);
+    assert.ok("bus" in result);
+    assert.deepEqual(result.bus, clock === 1
+      ? { phase: 14_350, kind: "idle", value: 0xff }
+      : { phase: 14_349, kind: "attribute", address: 0x5803, value: 0x47 });
+    assert.equal(result.after.a, result.bus.value);
     assert.deepEqual(read.mock.calls.map(call => call.arguments), [[0x40ff]]);
   }
 });

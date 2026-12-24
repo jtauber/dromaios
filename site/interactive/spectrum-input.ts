@@ -5,6 +5,13 @@ export type SpectrumChord = readonly SpectrumKey[];
 // BASIC keywords are entered through the matrix like any other keystroke.
 const print = [["P"], ["6"], ["Symbol Shift", "B"], ["7"], ["Enter"]] as const;
 const quote = ["Symbol Shift", "P"] as const;
+// FOR n=1 TO 20: PRINT IN 255: NEXT n
+export const spectrumInputLoop = [
+  ["F"], ["N"], ["Symbol Shift", "L"], ["1"], ["Symbol Shift", "F"], ["2"], ["0"],
+  ["Symbol Shift", "Z"], ["P"], ["Caps Shift", "Symbol Shift"], ["Symbol Shift", "I"], ["2"], ["5"], ["5"],
+  ["Symbol Shift", "Z"], ["N"], ["N"], ["Enter"],
+] as const satisfies readonly SpectrumChord[];
+
 export const spectrumExamples = {
   PRINT: print,
   BEEP: [["Caps Shift", "Symbol Shift"], ["Symbol Shift", "Z"], ["1"], ["Symbol Shift", "N"], ["0"], ["Enter"]],

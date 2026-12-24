@@ -197,6 +197,29 @@ test("Z80 ports are optional until an I/O transfer, and malformed input never ch
   }
 });
 
+test("timed Z80 input resolves a port once and records the sampled byte before block writeback", () => {
+  const ram = new IoRam();
+  ram.write(0x2000, 0xed); ram.write(0x2001, 0xb2); // INIR
+  ram.input = 0xff;
+  const cpu = new CpuZ80(ram, initialState({ h: 0x40, l: 0, b: 2, c: 0x33 }), ram.ports);
+  const initial = cpu.snapshot();
+  let samples = 0;
+  const result = cpu.stepTimed((port, value, before, bytes) => {
+    samples++;
+    assert.deepEqual([port, value, before, bytes], [0x0233, 0xff, initial, [0xed, 0xb2]]);
+    assert.equal(ram.read(0x4000), 0);
+    assert.throws(() => cpu.step(), /reentrant/);
+    return 0x42;
+  });
+  assert.equal(samples, 1);
+  assert.equal(ram.read(0x4000), 0x42);
+  assert.deepEqual(result.accesses.slice(2), [
+    { kind: "input", port: 0x0233, value: 0x42 }, writeAccess(0x4000, 0x42),
+  ]);
+  assert.throws(() => cpu.stepTimed(() => 256), /Sampled input byte/);
+  assert.equal(ram.read(0x4001), 0);
+});
+
 test("Z80 RAM and port callbacks may inspect state but cannot reenter step or reset", () => {
   for (const opcode of [0xb2, 0xb3]) for (const nested of ["step", "reset"] as const) {
     const ram = new IoRam();

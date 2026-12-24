@@ -380,9 +380,9 @@ source portDelay "Check the display before this clock of an IN or OUT" (port: 16
 
 For example, start a read of `$40FF` at frame T-state 14,335. Clock 1
 waits six T-states. Clock 2 starts at 14,342 and goes straight through.
-Clock 3 now falls at 14,343 and waits another six. Clock 4 completes
-the transfer in a total of 16 T-states. Even though the ULA never
-supplies data on that odd port, it has delayed the read twice.
+Clock 3 now falls at 14,343 and waits another six. Clock 4 samples
+the [floating bus](#reading-the-floating-bus) at 14,350 and completes
+the transfer in a total of 16 T-states.
 
 ## Painting the border
 
@@ -455,6 +455,91 @@ source attributeRow "Each group of eight lines shares 32 attributes" (y: 8): 16 
 }
 ```
 
+## Reading the floating bus
+
+What does `IN A,($FF)` read when the machine has nothing plugged in?
+An odd port leaves the keyboard and EAR disconnected. Resistors link
+the processor's data lines to the ULA's RAM bus. While the ULA is
+fetching the picture, the Z80 can pick up the byte on those lines.
+Between fetches the lines float high, giving the `FF` in the
+[port map](#why-port-fe-has-so-many-names). A direct read of the
+port map gives that default. The board's `stepSpectrum` supplies
+the timed sample when the processor executes an input instruction.
+
+Count T-states from the falling edge of INT. We use the [48K fetch
+timing in Fuse][floating] and sample on the [last clock of the port
+read][port-read]. The first bitmap byte appears at 14,338, three
+clocks after contention begins. Here is one complete eight-clock
+group, followed by the start of the next.
+
+| Frame T-state | On the bus | RAM address |
+| ---: | --- | --- |
+| 14,338 | Bitmap, column 0 | `$4000` |
+| 14,339 | Attribute, column 0 | `$5800` |
+| 14,340 | Bitmap, column 1 | `$4001` |
+| 14,341 | Attribute, column 1 | `$5801` |
+| 14,342–14,345 | Idle | — |
+| 14,346 | Bitmap, column 2 | `$4002` |
+
+Each group supplies two character columns. Clock bit 2 separates the
+four idle clocks from the four fetches. Bit 1 picks the second column
+of the pair and bit 0 selects its attribute. Sixteen groups supply a
+row. The next row starts 224 clocks later at `$4100`, sharing the
+first row's attributes. Zero below means no RAM address is driven.
+
+```device
+source fetchStart "First bitmap byte on the bus after INT" : 32 {
+  first = source pictureStart()
+  return add(first, u32(2))
+}
+
+source fetchAddress "Display byte on the bus, or zero when idle" (row: 16, clock: 16): 16 {
+  active: flag = and(lessThan(row, u16(192), unsigned), lessThan(clock, u16(128), unsigned))
+  fetching: flag = and(active, not(bit(clock, 2)))
+  pair = shiftBits(clock, right, 3)
+  column = add(shiftBits(pair, left, 1), select(bit(clock, 1), u16(1), u16(0)))
+  bitmap = source bitmapRow(truncate(row, 8))
+  attributes = source attributeRow(truncate(row, 8))
+  base = select(bit(clock, 0), attributes, bitmap)
+  address = add(u16($4000), add(base, column))
+  return select(fetching, address, u16(0))
+}
+```
+
+In the absence of waits, start `IN A,($FF)` at 14,328. Four clocks
+fetch the opcode and three read the operand. The port occupies four
+more, so the Z80 samples `$4000` at 14,338 and finishes at 14,339.
+Now try a port such as `$40FF` with **RAM + I/O** enabled. The ULA
+can delay the input long enough to expose a different byte.
+
+### Catching a fetch from BASIC
+
+Start with **Nominal** timing and use **Run to stop** in Walkthrough
+to reach **Copyright screen**. In **ULA**, choose **Queue IN loop**.
+The keyboard types this direct command when the processor runs.
+
+```basic
+FOR n=1 TO 20: PRINT IN 255: NEXT n
+```
+
+Choose **Next floating read**. At `$34A8` the ROM executes `IN A,(C)`
+with BC = `$00FF`. On the first visit the bus is idle. A holds `$FF`
+and BASIC will print 255 when you continue. **Bus now** shows the
+current clock. The line below keeps the byte actually read, even if
+the ULA has already moved on.
+
+Tick **Skip idle** and choose **Next floating read** again. The fourth
+visit catches attribute `$588F` at frame T-state 21,789. Select the
+address to open Memory. The byte is `$38`, white paper and black ink,
+so BASIC will print 56. Save a checkpoint here. The next two stops
+catch another attribute and then bitmap byte `$4ED6` at 40,858.
+That byte is zero. Restore the checkpoint and repeat the two stops,
+or choose **Run** to finish the twenty lines.
+
+The loop depends on the clock at which you start typing. With **RAM +
+I/O** set from power-on the first attribute is `$5ADF` on visit three.
+The timing choice changes when we sample the same display schedule.
+
 ## Ink, paper and flashing colours
 
 A set bit normally selects ink, a clear bit paper. Bits 0–2 of the
@@ -506,6 +591,8 @@ interface SpectrumUla {
   view portDelay
   view bitmapRow
   view attributeRow
+  view fetchStart
+  view fetchAddress
   view colour
 }
 ```
@@ -534,8 +621,9 @@ Bit 3 of the byte at `$4100` is set and the attribute at `$5800` is
 The model offers nominal Z80 timing, RAM contention alone, or RAM and
 I/O contention together. The border follows the beam. The active
 picture still reads the current RAM at refresh time. Mid-frame changes
-to bitmap and attribute RAM, floating bus reads and keyboard ghosting
-remain outside the model.
+to bitmap and attribute RAM are visible on the floating bus but do
+not yet split the rendered picture. Keyboard ghosting remains outside
+the model.
 
 ## Using the laboratory
 
@@ -934,6 +1022,8 @@ Bit 3 of the result had travelled all the way from D into RAM.
 [service]: https://oldcrap.org/wp-content/uploads/2023/04/sinclair-zx-spectrum-service-manual.pdf
 [contention]: https://sinclair.wiki.zxnet.co.uk/wiki/Contended_memory
 [io-contention]: https://sinclair.wiki.zxnet.co.uk/wiki/Contended_I/O
+[floating]: https://github.com/fuse-emulator/fuse/blob/master/spectrum.c#L211-L270
+[port-read]: https://github.com/fuse-emulator/fuse/blob/master/periph.c#L248-L264
 [hardware]: https://worldofspectrum.net/faq/reference/48kreference.htm
 [tape]: https://sinclair.wiki.zxnet.co.uk/wiki/Spectrum_tape_interface
 [tap]: https://worldofspectrum.org/faq/reference/formats.htm

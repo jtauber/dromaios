@@ -98,13 +98,21 @@
         <button type="button" data-next-io-wait>Next I/O wait</button>
       </div>
       <p class="basic-readout" data-ula-waits hidden></p>
+      <div class="basic-controls spectrum-bus-controls">
+        <button type="button" data-queue-input-loop title="From BASIC, type FOR n=1 TO 20: PRINT IN 255: NEXT n">Queue IN loop</button>
+        <button type="button" data-next-floating>Next floating read</button>
+        <label title="Only stop when the ULA is fetching a bitmap or attribute byte"><input type="checkbox" data-skip-idle> Skip idle</label>
+        <a href="{{ calc_url(spectrum_url) }}#reading-the-floating-bus" target="_blank" rel="noopener">Guide ↗</a>
+      </div>
+      <p class="basic-readout" data-ula-bus></p>
+      <p class="basic-readout" data-ula-floating></p>
       <p class="basic-readout" data-ula-output title="Last output and current latch, border colour, microphone and speaker levels"></p>
       <p class="basic-readout" data-ula-input></p>
       <table class="spectrum-matrix" aria-label="Keyboard switches and last ULA read">
         <thead><tr><th>Line</th><th>Port</th><th>D0</th><th>D1</th><th>D2</th><th>D3</th><th>D4</th></tr></thead>
         <tbody data-ula-rows></tbody>
       </table>
-      <p class="lab-hint">Blue rows were selected on the last IN. Gold keys are down now.</p>
+      <p class="lab-hint">Blue rows were selected on the last even-port IN. Gold keys are down now.</p>
     </section>
     <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="debugger" data-panel-title="Debugger">
       <p data-debug-detail class="basic-message"></p>

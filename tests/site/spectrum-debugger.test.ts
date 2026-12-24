@@ -9,7 +9,7 @@ import { setSpectrumKeys } from "../../src/machines/z80/spectrum/keyboard.js";
 import { stepSpectrum } from "../../src/machines/z80/spectrum/runtime.js";
 import { readRomFile } from "../../site/interactive/rom-file.js";
 import { createSpectrumDebugger, type SpectrumTarget } from "../../site/interactive/spectrum-debugger.js";
-import { spectrumExamples } from "../../site/interactive/spectrum-input.js";
+import { spectrumExamples, spectrumInputLoop } from "../../site/interactive/spectrum-input.js";
 import { createSpectrumSession, spectrumCheckpoints, spectrumSampleRate } from "../../site/interactive/spectrum-session.js";
 import { z80Catalogue } from "../../site/z80-instruction-catalogue.js";
 import { memoryStorage } from "../helpers/browser-storage.js";
@@ -72,7 +72,7 @@ test("EI and HALT allow INT to preempt the next PC and a masked pulse cannot sat
   assert.equal(masked.debug.interrupt, undefined);
 });
 
-test("ULA inspection reports the actual even input and output ports and ignores odd port traffic", () => {
+test("the keyboard and output latch retain their even-port transfers across an idle floating read", () => {
   const { machine, debug, step } = program([
     0x3e, 0x1d, 0xd3, 0x00, // OUT ($00),A
     0x01, 0xfe, 0x7f, 0xed, 0x78, // LD BC,$7FFE / IN A,(C)
@@ -83,9 +83,28 @@ test("ULA inspection reports the actual even input and output ports and ignores 
   assert.deepEqual(debug.output, { pc: 0x8002, port: 0x1d00, value: 0x1d });
   assert.equal(machine.ula.border(), 5);
   assert.deepEqual(debug.input, { pc: 0x8007, port: 0x7ffe, value: 0xed });
+  assert.deepEqual(debug.floating, { pc: 0x8009, port: 0xed01, sample: { phase: 50, kind: "idle", value: 0xff } });
   debug.reset();
+  assert.equal(debug.floating, undefined);
   assert.equal(debug.input, undefined);
   assert.equal(debug.output, undefined);
+});
+
+test("Skip idle catches a fetched $FF and keeps the sampled byte when RAM changes", () => {
+  const { machine, debug, step } = program([0xdb, 0xff, 0xdb, 0xff], 14_341 - 21);
+  machine.memory.write(0x5801, 0xff);
+  debug.setReads([0x5801]);
+  debug.run({ kind: "floating", skipIdle: true });
+  step();
+  assert.equal(debug.beforeStep(), false);
+  step();
+  assert.equal(debug.beforeStep(), true);
+  assert.equal(debug.stop?.kind, "event");
+  assert.match(debug.stop!.detail!, /8002 IN.*FFFF.*14341.*attribute.*5801.*FF/);
+  machine.memory.write(0x5801, 0);
+  assert.deepEqual(debug.floating, { pc: 0x8002, port: 0xffff, sample: {
+    phase: 14_341, kind: "attribute", address: 0x5801, value: 0xff,
+  } });
 });
 
 test("Next I/O wait skips a delayed RAM read and catches the next delayed output", () => {
@@ -142,6 +161,43 @@ async function firmware() {
   const { image } = await readRomFile({ name: "48.rom", size: bytes.length, async arrayBuffer() { return bytes.buffer; } },
     romImages.firmware);
   return image;
+}
+
+// SkoolKit executes the ROM. A separate 48K fetch table supplies each port sample.
+for (const [timing, reads, ram] of [
+  ["nominal", "15480306bf27ebe5d848362d6271399e3b4e268e5fadcfb198ce00329fc6a5a5",
+    "568a8c78a1c011d34e8e6b267cd3acf3481640efbe2f0778fbd0717fc10b1af1"],
+  ["ram+io", "89b70b7e106e784134ed08df2adf12ec66dc4ae91a081c684c7a41f4255564fe",
+    "ba36d59b5f8426b8147894024ac5d60e04568bb486e7487f1ef7fdc2b4a75189"],
+] as const) {
+  test(`PRINT IN 255 matches all twenty floating reads and final RAM with ${timing} timing`, { skip: needsRom }, async () => {
+    const session = createSpectrumSession(await firmware());
+    session.timing = timing;
+    const { machine } = session;
+    const trace = createHash("sha256");
+    let count = 0;
+    function runToEditor(expectedReads: number) {
+      while (machine.clock.ticks < 16_000_000) {
+        const step = session.step();
+        if ("bus" in step) {
+          const { before, after, bus } = step;
+          assert.equal(after.a, bus.value);
+          const fields = [before.pc, before.bc, machine.clock.ticks, bus.phase, bus.address ?? 0, bus.value];
+          const row = Buffer.alloc(4 * fields.length);
+          fields.forEach((value, i) => row.writeUInt32LE(value, 4 * i));
+          trace.update(row);
+          count++;
+        }
+        if (step.after.pc === 0x15d4 && count === expectedReads) return;
+      }
+      assert.fail("BASIC did not return to the editor");
+    }
+    runToEditor(0);
+    session.keyboard.send(spectrumInputLoop);
+    runToEditor(20);
+    assert.equal(trace.digest("hex"), reads);
+    assert.equal(createHash("sha256").update(Uint8Array.from(machine.snapshot().ram)).digest("hex"), ram);
+  });
 }
 
 test("Next wait follows the ROM RAM test and restores the timing choice and phase", { skip: needsRom }, async () => {

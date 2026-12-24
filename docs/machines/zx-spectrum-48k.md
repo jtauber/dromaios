@@ -289,7 +289,38 @@ instead of two. Both runs spend 269,171 T-states waiting.
 All **70,388 waits** across 41,250 delayed steps matched. The ROM test
 uses the same trace format as the RAM check. All instruction addresses,
 clock costs, interrupts, port transfers and the final 48 KiB of RAM
-agreed. Floating bus reads remain outside the model.
+agreed.
+
+#### Floating bus reads
+
+Follow [the IN loop](../../src/machines/z80/spectrum-48k.md#catching-a-fetch-from-basic)
+from a fresh copyright stop. The [bus tests](../../tests/machines/z80/spectrum-floating-bus.test.ts)
+check the driven address at each of the 69,888 frame positions. Build
+the reference table in bitmap address order. For each of the 6,144
+bytes, recover its scan line and column. The [Fuse 48K schedule][floating]
+places each pair at 14,338 plus 224 times the line and eight times the
+pair number. Place the odd column two clocks after its even partner,
+and each attribute one clock after its bitmap byte. Leave zero at idle
+positions. An actual fetch of `$FF` still has a source address.
+
+SkoolKit supplies the CPU and wait times. The independent port tracer
+supplies the floating byte from that table. On each `IN A,(C)` at
+`$34A8`, both ROM fetches and port `$00FF` are uncontended, so sample
+at the instruction's start plus 11 clocks. Compare all twenty reads
+and all 48 KiB of RAM on return to `$15D4`.
+
+| Timing | Visit | Sample T-state | Source | A | BASIC prints |
+| --- | ---: | ---: | --- | --- | ---: |
+| Nominal | 1 | 3,070 | Idle | `$FF` | 255 |
+| Nominal | 4 | 21,789 | Attribute `$588F` | `$38` | 56 |
+| Nominal | 7 | 39,725 | Attribute `$59D3` | `$38` | 56 |
+| Nominal | 11 | 40,858 | Bitmap `$4ED6` | `$00` | 0 |
+| RAM + I/O | 3 | 54,557 | Attribute `$5ADF` | `$38` | 56 |
+
+Also check `$40FF` with RAM and I/O waits enabled. Start the port
+cycle at 14,334. Clocks 2 and 4 each wait six T-states. The sample
+at 14,349 catches `$5803`. Starting one clock later moves the waits
+to clocks 1 and 3 and the sample to an idle clock at 14,350.
 
 #### Border timing
 
@@ -638,6 +669,7 @@ Compare each run with SkoolKit starting from its own saved state.
 [variables]: https://worldofspectrum.org/ZXBasicManual/zxmanchap25.html
 [colour]: https://worldofspectrum.org/ZXBasicManual/zxmanchap16.html
 [hardware]: https://worldofspectrum.net/faq/reference/48kreference.htm
+[floating]: https://github.com/fuse-emulator/fuse/blob/master/spectrum.c#L211-L270
 [skoolkit]: https://pypi.org/project/skoolkit/10.0/
 [commands]: https://skoolkit.ca/docs/skoolkit/commands.html#tap2sna-py
 [rom]: https://skoolkit.ca/disassemblies/rom/
