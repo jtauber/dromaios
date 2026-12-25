@@ -261,6 +261,9 @@ Released under the [MIT license](LICENSE).
 
 ## Existing work
 
+The [machine parity report](docs/machines/parity.md) tracks which workflows
+have working replacements and which still need the earlier emulators.
+
 These projects are our primary references for behavior, teaching ideas,
 inspection tools, and examples:
 
