@@ -15,6 +15,9 @@ function fixture(code: readonly number[], overrides: Partial<Cpu8088State> = {})
 
 // Intel 8086 Family User's Manual, table 2-21; +4 per word data transfer on 8088.
 const examples: readonly [readonly number[], number][] = [
+  // DOS 3.30 FDISK probes for an 8087 with FNINIT and FNSTCW CS:[0165].
+  [[0xdb, 0xe3], 2], [[0x2e, 0xd9, 0x3e, 0x65, 1], 20],
+  [[0xd8, 0xc0], 2], [[0xd8, 0x06, 0, 2], 18],
   [[0x90], 3], [[0xb0, 1], 4], [[0xb8, 1, 2], 4], [[0x40], 2], [[0x48], 2],
   [[0x88, 0xc3], 2], [[0x8b, 0xc3], 2], [[0x01, 0xc3], 3], [[0x04, 1], 4],
   [[0x88, 6, 0, 2], 15], [[0x8b, 6, 0, 2], 18], [[0x89, 6, 0, 2], 19],
@@ -238,7 +241,7 @@ test("reserved indirect transfers, register LEA and undocumented AAM/AAD radices
 });
 
 test("uncovered instructions and group forms reject before data effects and do not consume deferrals", () => {
-  for (const code of [[0xd8, 0xc0], [0xd8, 0x06, 0, 2], [0x9b], [0x0f], [0xc4, 0xc0], [0xc5, 0xc0]]) {
+  for (const code of [[0x9b], [0x0f], [0xc4, 0xc0], [0xc5, 0xc0]]) {
     const { cpu, ram } = fixture(code, { interruptDeferred: true });
     const before = cpu.snapshot(), writes: number[] = [];
     ram.observeWrites(write => writes.push(write.address));

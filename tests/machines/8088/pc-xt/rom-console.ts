@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import type { create8088PcXt } from "../../../../src/machines/generated/8088/pc-xt.js";
 import type { create8088PcXtEga } from "../../../../src/machines/generated/8088/pc-xt-ega.js";
 import { stepTimedXtCpu } from "../../../../src/machines/8088/pc-xt/interrupts.js";
-import type { XtDisketteTransfer } from "../../../../src/machines/8088/pc-xt/io.js";
+import type { XtDisketteTransfer, XtFixedDiskTransfer } from "../../../../src/machines/8088/pc-xt/io.js";
 
 type Machine = ReturnType<typeof create8088PcXt | typeof create8088PcXtEga>;
 
@@ -25,8 +25,8 @@ export function waitingForKey(machine: Machine): boolean {
 }
 
 // Only the keys in these acceptance programs, in physical order on IBM's 83-key keyboard.
-const makeCode = new Map([[" ", 0x39], ["\n", 0x1c], ["\b", 0x0e]]);
-const shiftKey = new Map([["+", "="], [">", "."], [":", ";"]]);
+const makeCode = new Map([[" ", 0x39], ["\n", 0x1c], ["\b", 0x0e], ["/", 0x35]]);
+const shiftKey = new Map([["+", "="], [">", "."], [":", ";"], ["$", "4"]]);
 for (const [first, row] of [[0x02, "1234567890-="], [0x10, "QWERTYUIOP"],
   [0x1e, "ASDFGHJKL;"], [0x2c, "ZXCVBNM,."]] as const) {
   [...row].forEach((key, index) => makeCode.set(key, first + index));
@@ -44,6 +44,7 @@ export function scanCodes(text: string): number[] {
 
 interface RunOptions {
   readonly onDiskByte?: (transfer: XtDisketteTransfer) => void;
+  readonly onFixedDiskByte?: (transfer: XtFixedDiskTransfer) => void;
   readonly batchSize?: number;
   readonly limit?: number;
   readonly until?: (boundaries: number, record: ReturnType<typeof stepTimedXtCpu>["record"]) => boolean;
@@ -59,6 +60,7 @@ export function runInput(machine: Machine, bytes: readonly number[], options: Ru
       if (offset < bytes.length && machine.io.offerScanCode(bytes[offset]!)) offset++;
       const { record, dma } = stepTimedXtCpu(machine); boundaries++;
       if (dma?.channel === 2) options.onDiskByte?.(dma);
+      if (dma?.channel === 3) options.onFixedDiskByte?.(dma);
       if (record.outcome === "accepted" && record.vector === 9) keyboardInterrupts++;
       if (record.outcome !== "executed" && record.outcome !== "accepted") {
         assert.fail(`Firmware ${record.outcome} at ${record.before.pc.toString(16)}`);

@@ -1,11 +1,11 @@
 # IBM PC/XT target
 
-The IBM PC/XT is the next historical machine after the first untimed CoCo
-laboratory. Use **dromaios-pc** as the primary implementation reference and
-IBM's hardware documentation as the authority. Retain Dromaios's generated
-[8088](../../src/components/cpus/specifications/8088.md); a new CPU is not required.
+The IBM PC/XT uses Dromaios's generated
+[8088](../../src/components/cpus/specifications/8088.md). **dromaios-pc**
+is the primary implementation reference. IBM's hardware documentation
+is the authority for the board and its adapters.
 
-**Status, 2026-11-02:** the first native
+The first native
 [keyboard-interrupt example](../../src/machines/8088/xt-keyboard.md) connects
 the generated 8088, PIC, PPI, and keyboard receiver. The
 [timer example](../../src/machines/8088/xt-timer.md) adds the 8253, saved
@@ -35,6 +35,8 @@ reaches the DOS prompt and runs `VER` and `DIR`. DOS also loads
 The browser laboratory displays the game's four-colour CGA title menu. The
 native XT can also [resume the party and walk in Britannia](pc-xt-ultima-v.md#journey-onward).
 The [EGA configuration](../../src/machines/8088/pc-xt-ega.md) cold-boots DOS and draws the [sixteen-colour title menu](pc-xt-ultima-v.md#native-ega-title-menu).
+The [fixed disk configuration](../../src/machines/8088/pc-xt-fixed.md) runs
+IBM's adapter ROM and boots MS-DOS 3.30 from C with the floppy drive empty.
 
 ## Selected first configuration
 
@@ -46,9 +48,8 @@ equipment switches. The disk milestone uses a **360 KiB drive**, with 40
 cylinders, two heads, nine 512-byte sectors per track, and the XT diskette adapter.
 
 CGA supports 40/80-column text and BIOS graphics mode `04h`. The second configuration replaces CGA with IBM’s 256 KiB EGA and Enhanced Color Display.
-No hard disk, 8087, AT keyboard controller, mouse, or later x86 extensions are
-part of this first profile. Speaker control and timer state must be observable;
-audible output can follow separately.
+The third configuration adds a 10 MB fixed disk to the CGA board.
+All three omit the 8087, AT keyboard controller, mouse and later x86 extensions.
 
 IBM's [April 1983 Technical Reference][ibm] describes the system board, port map,
 keyboard, CGA, diskette adapter, and BIOS listing. Its printed pages 1-3 through
@@ -77,13 +78,35 @@ not evidence of working 286 support.
 | PIC | Fixed-priority requests, masks, in-service state, and EOI, but initialization assumes a cascaded controller. | Implement the XT's single 8259A initialization and acknowledge/EOI behavior, including masked pending requests. |
 | PIT and time | Browser time advances channel 0; other channels are incomplete. Running and manual stepping use different interrupt paths. | Use one machine execution path and an explicit, saved emulated-time contract. Model the channels needed by POST, refresh, IRQ0, and speaker control. |
 | Video | EGA planes/latches and several display modes; text uses a host monospace font. Status port `3DA` is constant; cursor blinking uses browser time. | Preserve useful EGA algorithms for later checks, not as proof of CGA or retrace fidelity. Use the selected character set and pure display observation. |
-| Storage | Host INT 13h services copy CHS sectors directly; FAT12 helpers and IndexedDB manage images. No FDC/DMA disk-transfer path. | Disk access must pass through guest BIOS, the diskette controller, and DMA. Offline image inspection can remain a separate tool. |
+| Storage | Host INT 13h services copy CHS sectors directly. FAT12 helpers and IndexedDB manage images. | Guest BIOS code programs the diskette or fixed disk adapter and the 8237A. Offline image inspection remains a separate tool. |
 | Sessions | Disk persistence, but no complete machine snapshots. Reset clears RAM/device state without fully rebuilding the BIOS scaffold. | Distinguish CPU reset, fresh power-on, and firmware warm boot. Save the complete machine and input schedule, not just disk bytes. |
 
 Sources: [CPU][ref-cpu], [memory][ref-memory], [BIOS services][ref-bios],
 [PIC][ref-pic], [PIT][ref-pit], [EGA][ref-ega], [application][ref-main], and
 [reference architecture][ref-architecture]. These are comparison material,
 not authority for hardware behavior.
+
+### Fixed disk reference audit
+
+The pinned [BIOS implementation][ref-bios] provides a useful comparison
+for what DOS sees. Its disk loader recognizes a signed master boot record
+on drive `80h`, reads the first partition's boot sector and derives the
+geometry from its BIOS parameter block. It builds a fixed disk parameter
+table at `F000:E100`, points INT 41h there and writes one drive at physical
+`0475`. The host INT 13h handler translates cylinder, head and sector to
+an image offset and copies bytes between the image and guest memory.
+This path needs no adapter ROM, controller commands, DMA or IRQ5.
+
+An unpartitioned drive has no DOS geometry to read. The new configuration
+therefore starts with the [first IBM/Xebec adapter][xebec], the
+[5000059 host ROM][rom-inventory] and a single 306-cylinder drive.
+The card switches select the geometry before any partition exists.
+The [IBM Technical Reference][ibm], pp. 1-179 onward, describes the
+command and sense bytes and the reserved diagnostic cylinder. The
+[machine chapter](../../src/machines/8088/pc-xt-fixed.md#the-option-rom)
+identifies the interrupt vectors observed before DOS takes over.
+The acceptance check requires DOS itself to partition the blank drive,
+transfer the operating system and boot a fresh machine.
 
 ### Executed checks
 
@@ -138,6 +161,7 @@ identify exact bytes rather than accepting a filename as proof of version.
 | [IBM ROM BASIC C1.10][basic-image] | 32,768 | `3033d1a54c99d7e2aa1fc7c8c2e51a56ae1b61bf4e70e8aa580f43c43e37a63e` |
 | [IBM MDA/CGA character ROM][font-image] | 8,192 | `37527f661580e5a09710051cec67422abfadf31c61b841537a91e7f27be19304` |
 | [IBM EGA option ROM, 09/13/84](pc-xt-ultima-v.md#native-ega-acceptance) | 16,384 | `bf1583dd387d6e078ab3f5039bcb3f7020a66a63d5f0e57039883c5081dbbf9c` |
+| [IBM fixed disk adapter option ROM, 5000059][rom-inventory] | 8,192 | `63119ba238f27a602ef893f447fae96e138d3e59803a298ee678b7b4fbdfe2db` |
 | Microsoft MS-DOS 3.30 Disk 1 (`MS330PP01`) | 368,640 | `d79f283ebd2cd68e8dede44ed876da13c25024f7000bcb576177820388c424f4` |
 | Reference `disks/Dos3.3.img` (NEC MS-DOS 3.30) | 1,474,560 | `dcde53d1a4e4c1abed2d30f05a4674730eac14f4504924b83c97262d0f8c58d2` |
 
@@ -191,6 +215,10 @@ The first board needs these observable behaviors:
   owns controller command/result phases, reset, drive selection, timed seeks,
   and IRQ behavior. The board chapter covers [empty-drive BIOS timeouts](../../src/machines/8088/pc-xt.md#empty-diskette-drive)
   and [sector transfers through DMA](../../src/machines/8088/pc-xt.md#reading-a-diskette-through-int-13h).
+- **Fixed disk adapter:** the [controller chapter](../../src/components/devices/specifications/ibm-xt-fixed-disk.md)
+  defines the six-byte command protocol, status, sense and sector sequencing.
+  The [board](../../src/machines/8088/pc-xt-fixed.md#from-a-bios-request-to-a-sector)
+  connects ports `320–323`, DMA channel 3, its page latch and IRQ5.
 
 ### Time is a prerequisite for firmware acceptance
 
@@ -291,7 +319,18 @@ Britannia, and resume there from the exported Player disk after a fresh
 boot. The first westward step moves the party to (45,62) and redraws the
 map. [Save and resume walkthrough](pc-xt-ultima-v.md#save-export-and-resume).
 
+### 6. MS-DOS from a fixed disk
+
+The [three-boot test](../../src/machines/8088/pc-xt-fixed.md#booting-dos-from-c)
+uses `FDISK` and `FORMAT C: /S` from the Microsoft floppy. The third XT
+has only the exported fixed disk. Verify the two sector transfers into
+`0000:7C00` and the interrupt after each, then check `VER` and `DIR` at
+the root of C. This is a headless CGA configuration. Browser drive
+controls, persistent storage and combining both option ROMs remain separate.
+
 [ibm]: https://minuszerodegrees.net/manuals/IBM_5160_Technical_Reference_APR83.pdf
+[xebec]: https://minuszerodegrees.net/ibm_xebec/ibm_xebec.htm
+[rom-inventory]: https://www.minuszerodegrees.net/rom/rom.htm
 [rom-layout]: https://www.pcjs.org/machines/pcx86/ibm/5160/rom/
 [bios-image]: https://www.pcjs.org/machines/pcx86/ibm/5160/rom/bios/1982-11-08/XTBIOS-REV1.json5
 [basic-image]: https://www.pcjs.org/machines/pcx86/ibm/5160/rom/basic/BASIC110.json5

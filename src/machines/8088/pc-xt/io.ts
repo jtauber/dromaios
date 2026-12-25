@@ -13,6 +13,8 @@ import type { IbmXtSystemControlSnapshot } from "../../../components/devices/gen
 import { IbmXtDiskette } from "../../../components/devices/generated/ibm-xt-diskette.ts";
 import type { IbmXtDisketteSnapshot } from "../../../components/devices/generated/ibm-xt-diskette.ts";
 import { XtDisketteImage } from "./diskette-image.ts";
+import { XtFixedDisk } from "./fixed-disk.ts";
+import type { XtFixedDiskSnapshot } from "./fixed-disk.ts";
 import { XtClock } from "./clock.ts";
 import type { XtClockSnapshot } from "./clock.ts";
 import type { ByteMemoryConnection, MemoryConnection } from "../../../components/memory/connection.ts";
@@ -29,7 +31,8 @@ export interface XtDisketteTransfer {
   readonly terminal: boolean;
   readonly oscillatorTicks: number;
 }
-type XtDmaTransfer = XtDisketteTransfer | {
+export type XtFixedDiskTransfer = Omit<XtDisketteTransfer, "channel"> & { readonly channel: 3 };
+type XtDmaTransfer = XtDisketteTransfer | XtFixedDiskTransfer | {
   readonly channel: 0; readonly address: number; readonly value?: undefined; readonly oscillatorTicks: number;
 };
 
@@ -72,8 +75,10 @@ function restoreDiskette(state: XtIoSnapshot): IbmXtDiskette {
   return new IbmXtDiskette(Object.hasOwn(controller, "writable") ? controller : { ...controller, writable: false });
 }
 
+type XtReadPort = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 13 | 0x20 | 0x21 | 0x40 | 0x41 | 0x42 | 0x60 | 0x61 | 0x62 | 0xf4 | 0xf5;
+
 /** XT device wiring, driven by explicit oscillator intervals and bus grants. */
-export class XtIo implements MemoryConnection {
+abstract class XtBoardIo implements MemoryConnection {
   readonly #pic: I8259a;
   #intrRaisedDuringCpu: boolean;
   readonly #ppi: I8255a;
@@ -92,7 +97,10 @@ export class XtIo implements MemoryConnection {
   readonly #speakerObservers = new Set<(ticks: number, level: boolean) => void>();
   #observedSpeakerLevel = false;
 
-  constructor(state?: XtIoSnapshot) {
+  readonly #fixed?: XtFixedDisk;
+
+  protected constructor(state?: XtIoSnapshot, fixed?: XtFixedDisk) {
+    this.#fixed = fixed;
     if (state !== undefined && (!state.pic || !state.ppi || !state.keyboard || !state.pit || !state.clock || !state.dma || !state.system || !state.diskette
       || typeof state.refreshPending !== "boolean" || typeof state.intrRaisedDuringCpu !== "boolean")) {
       throw new TypeError("XT I/O state requires the board devices, clock, refresh latch, and INTR sample.");
@@ -120,14 +128,15 @@ export class XtIo implements MemoryConnection {
         || state.ppi.input_c !== this.#portCInputs() || Boolean(state.pic.levels & 2) !== this.#keyboard.irq()
         || Boolean(state.pic.levels & 1) !== this.#pit.output(0)
         || Boolean(state.pic.levels & 0x40) !== this.#diskette.irq()
-        || state.dma.levels !== (Number(state.refreshPending) | (this.#diskette.dreq() ? 4 : 0))
+        || (fixed && Boolean(state.pic.levels & 0x20) !== fixed.controller.irq())
+        || state.dma.levels !== (Number(state.refreshPending) | (this.#diskette.dreq() ? 4 : 0) | (fixed?.controller.dreq() ? 8 : 0))
         || state.system.control !== pins
         || !state.pit.channels[0].gate || !state.pit.channels[1].gate
         || state.pit.channels[2].gate !== Boolean(pins & 1)) {
         throw new RangeError("Stored device inputs do not match the XT wiring.");
       }
     }
-    this.#updateWiring();
+    this.updateWiring();
   }
 
   get size(): number { return 0x100; }
@@ -189,7 +198,7 @@ export class XtIo implements MemoryConnection {
       diskette: this.#diskette.snapshot(), diskettePage: this.#diskettePage, disketteImage: this.#disketteImage?.snapshot() ?? null };
   }
 
-  read(address: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 13 | 0x20 | 0x21 | 0x40 | 0x41 | 0x42 | 0x60 | 0x61 | 0x62 | 0xf4 | 0xf5): number;
+  read(address: XtReadPort): number;
   read(address: number): number | "bus-error";
   read(address: number): number | "bus-error" {
     checkUnsigned("XT I/O offset", address, 0xff);
@@ -197,6 +206,11 @@ export class XtIo implements MemoryConnection {
     if (address === 0x20 || address === 0x21) return this.#pic.read(address - 0x20);
     if (address >= 0x40 && address <= 0x43) return this.#pit.read(address - 0x40);
     if (address >= 0x60 && address <= 0x63) return this.#ppi.read(address - 0x60);
+    if (this.#fixed && address >= 0xd0 && address <= 0xd2) {
+      const byte = this.#fixed.controller.read(address - 0xd0);
+      this.updateWiring();
+      return byte;
+    }
     if (address === 0xf4) return this.#diskette.read(2);
     if (address === 0xf5) return this.#disketteAccess("read", 0, () => this.#diskette.read(3));
     return "bus-error";
@@ -210,10 +224,12 @@ export class XtIo implements MemoryConnection {
     else if (address >= 0x40 && address <= 0x43) this.#pit.write(address - 0x40, value);
     else if (address >= 0x60 && address <= 0x63) this.#ppi.write(address - 0x60, value);
     else if (address === 0x81) this.#diskettePage = value & 0x0f;
+    else if (this.#fixed && address === 0x82) this.#fixed.page = value & 0x0f;
+    else if (this.#fixed && address >= 0xd0 && address <= 0xd3) this.#fixed.controller.write(address - 0xd0, value);
     else if (address === 0xa0) this.#system.write(0, value);
     else if (address === 0xf2 || address === 0xf5) this.#disketteAccess(address === 0xf2 ? "control" : "write", value, () => this.#diskette.write(address - 0xf2, value));
     else return "bus-error";
-    this.#updateWiring();
+    this.updateWiring();
   }
 
   /** Insert a private copy of a raw disk (write-protected by default), or eject it. Validate a replacement before removing the old disk. */
@@ -223,7 +239,7 @@ export class XtIo implements MemoryConnection {
     if (this.#disketteImage !== null) this.#diskette.setMedia(false);
     this.#disketteImage = image;
     if (image !== null) this.#diskette.mountMedia(true, writable);
-    this.#updateWiring();
+    this.updateWiring();
   }
 
   /** Return the current raw sectors in a detached buffer suitable for a .img file. */
@@ -248,25 +264,26 @@ export class XtIo implements MemoryConnection {
 
   setCheckErrors(parity: boolean, channel: boolean): void {
     this.#system.setErrors(parity, channel);
-    this.#updateWiring();
+    this.updateWiring();
   }
 
   offerScanCode(byte: number): boolean {
     const accepted = this.#keyboard.offer(byte);
-    this.#updateWiring();
+    this.updateWiring();
     return accepted;
   }
 
   setInterruptLine(line: number, high: boolean): void {
     checkUnsigned("XT interrupt line", line, 7);
     if (line < 2 || line === 6) throw new RangeError("IRQ0/IRQ1/IRQ6 belong to the XT timer, keyboard receiver, and diskette adapter.");
+    if (line === 5 && this.#fixed) throw new RangeError("IRQ5 belongs to the XT fixed disk adapter.");
     this.#pic.setLine(line, high);
   }
 
   setEquipmentSwitches(value: number): void {
     checkUnsigned("XT equipment switches", value, 0xff);
     this.#equipmentSwitches = value;
-    this.#updateWiring();
+    this.updateWiring();
   }
 
   /** Advance devices only, from an explicit interval or a completed timed CPU boundary. */
@@ -286,7 +303,7 @@ export class XtIo implements MemoryConnection {
       status: this.#diskette.status(), dreq: this.#diskette.dreq(), irq: this.#diskette.irq() };
   }
 
-  /** Grant one single-mode transfer. Refresh has priority over the diskette adapter. */
+  /** Grant one single-mode transfer. Refresh precedes diskette, then fixed disk. */
   serviceDma(memory?: ByteMemoryConnection): XtDmaTransfer | undefined {
     const request = this.#dma.pending();
     if (!request) return undefined;
@@ -301,26 +318,30 @@ export class XtIo implements MemoryConnection {
       }
       transfer = { channel: 0, address, oscillatorTicks };
     } else {
-      const writing = this.#diskette.writing();
+      const fixed = request === 8 ? this.#fixed : undefined;
+      const controller = fixed?.controller ?? this.#diskette;
+      const image = fixed ?? this.#disketteImage;
+      const writing = controller.writing();
       const directionMatches = writing ? this.#dma.readTransfer() : this.#dma.writeTransfer();
-      if (request !== 4 || !this.#disketteImage || !memory || !this.#dma.transferReady() || !directionMatches) {
-        throw new RangeError("XT diskette DMA requires the memory bus and channel 2 in the command's transfer direction.");
+      const channel = fixed ? 3 : 2;
+      if (request !== 1 << channel || !image || !memory || !this.#dma.transferReady() || !directionMatches) {
+        throw new RangeError(`XT disk DMA requires the memory bus and channel ${channel} in the command's transfer direction.`);
       }
-      address |= this.#diskettePage << 16;
-      const offset = this.#diskette.mediaOffset(), terminal = this.#dma.terminalTransfer();
+      address |= (fixed?.page ?? this.#diskettePage) << 16;
+      const offset = controller.mediaOffset(), terminal = this.#dma.terminalTransfer();
       let value: number;
       if (writing) {
         value = memory.read(address);
-        this.#disketteImage.write(offset, value, terminal);
+        image.write(offset, value, terminal);
       } else {
-        value = this.#disketteImage.read(offset);
+        value = image.read(offset);
         memory.write(address, value);
       }
-      transfer = { channel: 2, address, value, direction: writing ? "memory-to-disk" : "disk-to-memory", offset, terminal, oscillatorTicks };
-      this.#diskette.acknowledgeByte(terminal);
+      transfer = { channel, address, value, direction: writing ? "memory-to-disk" : "disk-to-memory", offset, terminal, oscillatorTicks };
+      controller.acknowledgeByte(terminal);
     }
     this.#dma.completeTransfer();
-    this.#updateWiring(refresh);
+    this.updateWiring(refresh);
     this.#advance(oscillatorTicks, refresh);
     return transfer;
   }
@@ -329,8 +350,9 @@ export class XtIo implements MemoryConnection {
     this.#clock.advance(ticks, (microseconds, pitClock) => {
       this.#keyboard.advanceMicroseconds(microseconds);
       this.#diskette.advanceMicroseconds(microseconds);
+      this.#fixed?.controller.advanceMicroseconds(microseconds);
       if (pitClock) for (let channel = 0; channel < 3; channel++) this.#pit.clock(channel);
-      this.#updateWiring(refreshAcknowledged);
+      this.updateWiring(refreshAcknowledged);
     });
   }
 
@@ -341,7 +363,8 @@ export class XtIo implements MemoryConnection {
     this.#system.reset();
     this.#diskettePage = 0;
     this.#diskette.reset();
-    this.#updateWiring();
+    this.#fixed?.reset();
+    this.updateWiring();
   }
 
   #portCInputs(): number {
@@ -350,7 +373,7 @@ export class XtIo implements MemoryConnection {
     return switches | (this.#pit.output(2) ? 0x20 : 0) | this.#system.status();
   }
 
-  #updateWiring(refreshAcknowledged = false): void {
+  protected updateWiring(refreshAcknowledged = false): void {
     const pins = this.#ppi.driveB();
     this.#pit.setGate(0, true); this.#pit.setGate(1, true); this.#pit.setGate(2, Boolean(pins & 1));
     this.#keyboard.setControl(Boolean(pins & 0x40), Boolean(pins & 0x80));
@@ -358,13 +381,15 @@ export class XtIo implements MemoryConnection {
     this.#ppi.setPortInputs(this.#keyboard.data(), 0xff, this.#portCInputs());
     this.#pic.setLine(0, this.#pit.output(0));
     this.#pic.setLine(1, this.#keyboard.irq());
+    if (this.#fixed) this.#pic.setLine(5, this.#fixed.controller.irq());
     this.#pic.setLine(6, this.#diskette.irq());
     const refresh = this.#pit.output(1);
     // U73 (74LS74): OUT1 rising clocks in 1; active-low DACK0 holds CLEAR.
     if (refreshAcknowledged) this.#refreshPending = false;
     else if (refresh && !this.#refreshOutput) this.#refreshPending = true;
     this.#refreshOutput = refresh;
-    this.#dma.setRequests(this.#refreshPending, false, this.#disketteImage !== null && this.#diskette.dreq(), false);
+    this.#dma.setRequests(this.#refreshPending, false, this.#disketteImage !== null && this.#diskette.dreq(),
+      this.#fixed?.controller.dreq() ?? false);
     if (this.#speakerObservers.size) {
       const level = this.speakerLevel;
       if (level !== this.#observedSpeakerLevel) {
@@ -375,10 +400,42 @@ export class XtIo implements MemoryConnection {
   }
 }
 
+export class XtIo extends XtBoardIo {
+  constructor(state?: XtIoSnapshot) { super(state); }
+}
+
 /** IBM specifies SW1 positions 5 and 6 both on for the EGA's option ROM. */
 export class XtEgaIo extends XtIo {
   constructor(state?: XtIoSnapshot) {
     super(state);
     if (state === undefined) this.setEquipmentSwitches(0x0d);
+  }
+}
+
+interface XtFixedIoSnapshot extends XtIoSnapshot { readonly fixedDisk: XtFixedDiskSnapshot }
+
+export class XtFixedIo extends XtBoardIo {
+  readonly #drive: XtFixedDisk;
+
+  constructor(state?: XtFixedIoSnapshot) {
+    if (state && !state.fixedDisk) throw new TypeError("XT fixed disk adapter state required.");
+    const drive = new XtFixedDisk(state?.fixedDisk);
+    super(state, drive);
+    this.#drive = drive;
+  }
+
+  override read(address: XtReadPort | 0xd0 | 0xd1 | 0xd2): number;
+  override read(address: number): number | "bus-error";
+  override read(address: number) { return super.read(address); }
+
+  override snapshot(): XtFixedIoSnapshot { return { ...super.snapshot(), fixedDisk: this.#drive.snapshot() }; }
+  setFixedDisk(bytes: Uint8Array | null): void {
+    this.#drive.mount(bytes);
+    this.updateWiring();
+  }
+  exportFixedDisk(): Uint8Array | null { return this.#drive.export(); }
+  fixedDiskState() {
+    const { controller, page } = this.#drive;
+    return { page, controller: controller.snapshot(), status: controller.status(), irq: controller.irq(), dreq: controller.dreq() };
   }
 }

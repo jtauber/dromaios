@@ -96,7 +96,9 @@ examples add polling and consuming input reads with the same devices.
 - [IBM XT system control](../src/components/devices/specifications/ibm-xt-system-control.md):
   parity/channel-check latches and NMI enable.
 - [IBM XT diskette adapter](../src/components/devices/specifications/ibm-xt-diskette.md):
-  command/result phases, IRQ6, timed seeks, and the empty-drive profile.
+  command/result phases, IRQ6, timed seeks and channel 2 transfers.
+- [IBM XT fixed disk adapter](../src/components/devices/specifications/ibm-xt-fixed-disk.md):
+  six-byte commands, sense data, IRQ5 and channel 3 transfers.
 - [IBM CGA](../src/components/devices/specifications/ibm-cga.md): text registers,
   scan/status timing, RGBI attributes, cursor, and saved blink phase.
 - [MC6850 polling profile](../src/components/devices/specifications/mc6850-polling.md):
@@ -134,7 +136,9 @@ examples add polling and consuming input reads with the same devices.
   Try the [laboratory](../src/machines/z80/spectrum-48k.md#using-the-laboratory)
   or compare the result with the [reference audit](machines/zx-spectrum-48k.md).
 - [IBM PC/XT target](machines/pc-xt.md): pinned dromaios-pc audit, selected XT
-  firmware and hardware, and acceptance from ROM BASIC to native floppy DOS.
+  firmware and hardware, and acceptance from ROM BASIC to DOS on floppy and fixed disk.
+- [IBM PC/XT with fixed disk](../src/machines/8088/pc-xt-fixed.md):
+  the 5000059 option ROM, partitioning and a native boot from C.
 - [IBM PC/XT machine](../src/machines/8088/pc-xt.md): executable firmware map
   and native startup through POST, empty-drive bootstrap, and ROM BASIC keyboard input.
 - [XT keyboard-interrupt example](../src/machines/8088/xt-keyboard.md): an

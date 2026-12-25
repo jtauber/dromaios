@@ -1018670,6 +1018670,24 @@ ESC uses `1101 1 ooo` and ModR/M `mm ppp rrr`; `ooo:ppp` forms the six-bit copro
 overridden:u8 := input
 segmentOverride:u16 := input
 postbyte:u8 := fetch byte
+cost:u16 := source "register cost or memory cost plus EA" {
+  postbyte:u8 := postbyte
+  registerCost:u16 := 0002:u16
+  memoryCost:u16 := 000C:u16
+  ea:u16 := source "8088 effective-address calculation" {
+    postbyte:u8 := postbyte
+    mode := bitAnd(postbyte, C0:u8)
+    code := bitAnd(postbyte, 07:u8)
+    paired:flag := lessThan(code, 04:u8, unsigned)
+    slowerPair:flag := or(equal(code, 01:u8), equal(code, 02:u8))
+    base := select(paired, select(slowerPair, 0008:u16, 0007:u16), 0005:u16)
+    displaced := addWrap(base, select(isZero(mode), 0000:u16, 0004:u16))
+    direct:flag := and(isZero(mode), equal(code, 06:u8))
+    yield select(direct, 0006:u16, displaced)
+  }
+  yield select(equal(bitAnd(postbyte, C0:u8), C0:u8), registerCost, addWrap(memoryCost, ea))
+}
+instruction timing: cost CPU clocks
 highOpcode:u8 := source "0" {
   yield 00:u8
 }
@@ -1019324,6 +1019342,24 @@ ESC uses `1101 1 ooo` and ModR/M `mm ppp rrr`; `ooo:ppp` forms the six-bit copro
 overridden:u8 := input
 segmentOverride:u16 := input
 postbyte:u8 := fetch byte
+cost:u16 := source "register cost or memory cost plus EA" {
+  postbyte:u8 := postbyte
+  registerCost:u16 := 0002:u16
+  memoryCost:u16 := 000C:u16
+  ea:u16 := source "8088 effective-address calculation" {
+    postbyte:u8 := postbyte
+    mode := bitAnd(postbyte, C0:u8)
+    code := bitAnd(postbyte, 07:u8)
+    paired:flag := lessThan(code, 04:u8, unsigned)
+    slowerPair:flag := or(equal(code, 01:u8), equal(code, 02:u8))
+    base := select(paired, select(slowerPair, 0008:u16, 0007:u16), 0005:u16)
+    displaced := addWrap(base, select(isZero(mode), 0000:u16, 0004:u16))
+    direct:flag := and(isZero(mode), equal(code, 06:u8))
+    yield select(direct, 0006:u16, displaced)
+  }
+  yield select(equal(bitAnd(postbyte, C0:u8), C0:u8), registerCost, addWrap(memoryCost, ea))
+}
+instruction timing: cost CPU clocks
 highOpcode:u8 := source "1" {
   yield 01:u8
 }
@@ -1019978,6 +1020014,24 @@ ESC uses `1101 1 ooo` and ModR/M `mm ppp rrr`; `ooo:ppp` forms the six-bit copro
 overridden:u8 := input
 segmentOverride:u16 := input
 postbyte:u8 := fetch byte
+cost:u16 := source "register cost or memory cost plus EA" {
+  postbyte:u8 := postbyte
+  registerCost:u16 := 0002:u16
+  memoryCost:u16 := 000C:u16
+  ea:u16 := source "8088 effective-address calculation" {
+    postbyte:u8 := postbyte
+    mode := bitAnd(postbyte, C0:u8)
+    code := bitAnd(postbyte, 07:u8)
+    paired:flag := lessThan(code, 04:u8, unsigned)
+    slowerPair:flag := or(equal(code, 01:u8), equal(code, 02:u8))
+    base := select(paired, select(slowerPair, 0008:u16, 0007:u16), 0005:u16)
+    displaced := addWrap(base, select(isZero(mode), 0000:u16, 0004:u16))
+    direct:flag := and(isZero(mode), equal(code, 06:u8))
+    yield select(direct, 0006:u16, displaced)
+  }
+  yield select(equal(bitAnd(postbyte, C0:u8), C0:u8), registerCost, addWrap(memoryCost, ea))
+}
+instruction timing: cost CPU clocks
 highOpcode:u8 := source "2" {
   yield 02:u8
 }
@@ -1020632,6 +1020686,24 @@ ESC uses `1101 1 ooo` and ModR/M `mm ppp rrr`; `ooo:ppp` forms the six-bit copro
 overridden:u8 := input
 segmentOverride:u16 := input
 postbyte:u8 := fetch byte
+cost:u16 := source "register cost or memory cost plus EA" {
+  postbyte:u8 := postbyte
+  registerCost:u16 := 0002:u16
+  memoryCost:u16 := 000C:u16
+  ea:u16 := source "8088 effective-address calculation" {
+    postbyte:u8 := postbyte
+    mode := bitAnd(postbyte, C0:u8)
+    code := bitAnd(postbyte, 07:u8)
+    paired:flag := lessThan(code, 04:u8, unsigned)
+    slowerPair:flag := or(equal(code, 01:u8), equal(code, 02:u8))
+    base := select(paired, select(slowerPair, 0008:u16, 0007:u16), 0005:u16)
+    displaced := addWrap(base, select(isZero(mode), 0000:u16, 0004:u16))
+    direct:flag := and(isZero(mode), equal(code, 06:u8))
+    yield select(direct, 0006:u16, displaced)
+  }
+  yield select(equal(bitAnd(postbyte, C0:u8), C0:u8), registerCost, addWrap(memoryCost, ea))
+}
+instruction timing: cost CPU clocks
 highOpcode:u8 := source "3" {
   yield 03:u8
 }
@@ -1021286,6 +1021358,24 @@ ESC uses `1101 1 ooo` and ModR/M `mm ppp rrr`; `ooo:ppp` forms the six-bit copro
 overridden:u8 := input
 segmentOverride:u16 := input
 postbyte:u8 := fetch byte
+cost:u16 := source "register cost or memory cost plus EA" {
+  postbyte:u8 := postbyte
+  registerCost:u16 := 0002:u16
+  memoryCost:u16 := 000C:u16
+  ea:u16 := source "8088 effective-address calculation" {
+    postbyte:u8 := postbyte
+    mode := bitAnd(postbyte, C0:u8)
+    code := bitAnd(postbyte, 07:u8)
+    paired:flag := lessThan(code, 04:u8, unsigned)
+    slowerPair:flag := or(equal(code, 01:u8), equal(code, 02:u8))
+    base := select(paired, select(slowerPair, 0008:u16, 0007:u16), 0005:u16)
+    displaced := addWrap(base, select(isZero(mode), 0000:u16, 0004:u16))
+    direct:flag := and(isZero(mode), equal(code, 06:u8))
+    yield select(direct, 0006:u16, displaced)
+  }
+  yield select(equal(bitAnd(postbyte, C0:u8), C0:u8), registerCost, addWrap(memoryCost, ea))
+}
+instruction timing: cost CPU clocks
 highOpcode:u8 := source "4" {
   yield 04:u8
 }
@@ -1021940,6 +1022030,24 @@ ESC uses `1101 1 ooo` and ModR/M `mm ppp rrr`; `ooo:ppp` forms the six-bit copro
 overridden:u8 := input
 segmentOverride:u16 := input
 postbyte:u8 := fetch byte
+cost:u16 := source "register cost or memory cost plus EA" {
+  postbyte:u8 := postbyte
+  registerCost:u16 := 0002:u16
+  memoryCost:u16 := 000C:u16
+  ea:u16 := source "8088 effective-address calculation" {
+    postbyte:u8 := postbyte
+    mode := bitAnd(postbyte, C0:u8)
+    code := bitAnd(postbyte, 07:u8)
+    paired:flag := lessThan(code, 04:u8, unsigned)
+    slowerPair:flag := or(equal(code, 01:u8), equal(code, 02:u8))
+    base := select(paired, select(slowerPair, 0008:u16, 0007:u16), 0005:u16)
+    displaced := addWrap(base, select(isZero(mode), 0000:u16, 0004:u16))
+    direct:flag := and(isZero(mode), equal(code, 06:u8))
+    yield select(direct, 0006:u16, displaced)
+  }
+  yield select(equal(bitAnd(postbyte, C0:u8), C0:u8), registerCost, addWrap(memoryCost, ea))
+}
+instruction timing: cost CPU clocks
 highOpcode:u8 := source "5" {
   yield 05:u8
 }
@@ -1022594,6 +1022702,24 @@ ESC uses `1101 1 ooo` and ModR/M `mm ppp rrr`; `ooo:ppp` forms the six-bit copro
 overridden:u8 := input
 segmentOverride:u16 := input
 postbyte:u8 := fetch byte
+cost:u16 := source "register cost or memory cost plus EA" {
+  postbyte:u8 := postbyte
+  registerCost:u16 := 0002:u16
+  memoryCost:u16 := 000C:u16
+  ea:u16 := source "8088 effective-address calculation" {
+    postbyte:u8 := postbyte
+    mode := bitAnd(postbyte, C0:u8)
+    code := bitAnd(postbyte, 07:u8)
+    paired:flag := lessThan(code, 04:u8, unsigned)
+    slowerPair:flag := or(equal(code, 01:u8), equal(code, 02:u8))
+    base := select(paired, select(slowerPair, 0008:u16, 0007:u16), 0005:u16)
+    displaced := addWrap(base, select(isZero(mode), 0000:u16, 0004:u16))
+    direct:flag := and(isZero(mode), equal(code, 06:u8))
+    yield select(direct, 0006:u16, displaced)
+  }
+  yield select(equal(bitAnd(postbyte, C0:u8), C0:u8), registerCost, addWrap(memoryCost, ea))
+}
+instruction timing: cost CPU clocks
 highOpcode:u8 := source "6" {
   yield 06:u8
 }
@@ -1023248,6 +1023374,24 @@ ESC uses `1101 1 ooo` and ModR/M `mm ppp rrr`; `ooo:ppp` forms the six-bit copro
 overridden:u8 := input
 segmentOverride:u16 := input
 postbyte:u8 := fetch byte
+cost:u16 := source "register cost or memory cost plus EA" {
+  postbyte:u8 := postbyte
+  registerCost:u16 := 0002:u16
+  memoryCost:u16 := 000C:u16
+  ea:u16 := source "8088 effective-address calculation" {
+    postbyte:u8 := postbyte
+    mode := bitAnd(postbyte, C0:u8)
+    code := bitAnd(postbyte, 07:u8)
+    paired:flag := lessThan(code, 04:u8, unsigned)
+    slowerPair:flag := or(equal(code, 01:u8), equal(code, 02:u8))
+    base := select(paired, select(slowerPair, 0008:u16, 0007:u16), 0005:u16)
+    displaced := addWrap(base, select(isZero(mode), 0000:u16, 0004:u16))
+    direct:flag := and(isZero(mode), equal(code, 06:u8))
+    yield select(direct, 0006:u16, displaced)
+  }
+  yield select(equal(bitAnd(postbyte, C0:u8), C0:u8), registerCost, addWrap(memoryCost, ea))
+}
+instruction timing: cost CPU clocks
 highOpcode:u8 := source "7" {
   yield 07:u8
 }

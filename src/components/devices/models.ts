@@ -15,6 +15,8 @@ export const deviceModels = {
   "mac-floppy": { name: "MacFloppy", module: "../machines/68000/mac-128k/floppy", size: 32,
     reads: Array.from({ length: 32 }, (_, i) => i), writes: Array.from({ length: 32 }, (_, i) => i), output: false, selectors: [] },
   "xt-io": { ...xtIo, name: "XtIo" },
+  "xt-fixed-io": { ...xtIo, name: "XtFixedIo", reads: [...xtIo.reads, 0xd0, 0xd1, 0xd2],
+    writes: [...xtIo.writes, 0x82, 0xd0, 0xd1, 0xd2, 0xd3] },
   "xt-ega-io": { ...xtIo, name: "XtEgaIo" },
   "ibm-ega": { name: "IbmEga", module: "devices/ibm-ega", size: 0x20000, separatePorts: true,
     reads: [0x3ba, 0x3c2, 0x3da, 0x3b5, 0x3d5],

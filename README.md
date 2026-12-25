@@ -110,7 +110,9 @@ input edits, lists, and runs stored programs, with Ctrl-Break, firmware warm boo
 and repeatable [saved sessions](src/machines/8088/pc-xt.md#rom-basic-sessions).
 With a 360 KiB system disk, the XT
 [cold-boots MS-DOS 3.30](src/machines/8088/pc-xt.md#cold-booting-ms-dos-330)
-and runs `VER` and `DIR`. Its [laboratory](src/machines/8088/pc-xt.md#using-the-laboratory)
+and runs `VER` and `DIR`. A separate [fixed disk configuration](src/machines/8088/pc-xt-fixed.md)
+uses IBM's adapter ROM to partition, format and boot drive C under DOS.
+The [XT laboratory](src/machines/8088/pc-xt.md#using-the-laboratory)
 adds local firmware loading, CGA text and four-colour graphics, keyboard input, and a drive A whose
 mounted disk is included in session checkpoints.
 
