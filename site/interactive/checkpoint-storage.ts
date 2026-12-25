@@ -12,10 +12,12 @@ export function namedCheckpoints<State>(storage: () => StateStorage, key: string
     },
     async save(name: string, state: State): Promise<void> {
       const text = await encode(state);
-      const write = () => entries.save(name, text);
       // Two open laboratories can finish compressing a save with the same name together.
+      // Return a rejected promise on duplicate names. A synchronous throw inside
+      // the lock callback can leave the lock held on Node 24.
+      const write = async () => entries.save(name, text);
       if (globalThis.navigator?.locks) await navigator.locks.request(key, write);
-      else write();
+      else await write();
     },
   };
 }

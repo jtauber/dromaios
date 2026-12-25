@@ -6,6 +6,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 ALTAIR = ROOT / "src/machines/8080/altair-basic.md"
+ALTAIR_PANEL = ROOT / "src/machines/8080/altair-panel.md"
 APPLE2 = ROOT / "src/machines/6502/apple2.md"
 COCO = ROOT / "src/machines/6809/coco.md"
 XT = ROOT / "src/machines/8088/pc-xt.md"
@@ -15,6 +16,7 @@ GAME_BOY = ROOT / "src/machines/sm83/game-boy.md"
 GAME_BOY_COLOR = ROOT / "src/machines/sm83/game-boy-color.md"
 MACHINES = {
     ALTAIR: "machines/altair-8800/",
+    ALTAIR_PANEL: "machines/altair-8800/front-panel/",
     APPLE2: "machines/apple-ii-plus/",
     COCO: "machines/color-computer/",
     XT: "machines/ibm-pc-xt/",
@@ -32,6 +34,19 @@ def _chapter_table(source, header):
     if len(rows) < 3 or rows[:2] != ["", "| --- " * (header.count("|") - 1) + "|"]:
         raise ValueError(f"Expected a separator and at least one entry after {header}")
     return rows[2:]
+
+
+def altair_stops(source):
+    stops = []
+    for row in _chapter_table(source, "| Stop | PC | Test | What to look for |"):
+        match = re.fullmatch(r"\| ([^|]+) \| ([0-9A-F]{4}) \| ([AD])=([0-9A-F]{2}) \| ([^|]+) \|", row)
+        if not match:
+            raise ValueError(f"Invalid Altair laboratory stop: {row}")
+        name, pc, register, value, note = match.groups()
+        if any(stop["name"] == name for stop in stops):
+            raise ValueError(f"Duplicate Altair laboratory stop: {name}")
+        stops.append(dict(name=name, pc=int(pc, 16), register=register.lower(), value=int(value, 16), note=note))
+    return stops
 
 
 def game_boy_walkthrough(source):

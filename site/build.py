@@ -20,7 +20,7 @@ from check import check_site
 from diagrams import state_diagram
 from lessons import BASIC_LESSONS, LESSON_GROUPS
 from lesson_rendering import basic_lesson_catalogue, lesson_markdown
-from machines import ALTAIR, APPLE2, COCO, XT, MAC128K, SPECTRUM, GAME_BOY, GAME_BOY_COLOR, MACHINES, game_boy_walkthrough, mac_file_traps, mac_lab_stops, mac_toolbox_traps, media_record, rom_container_record, spectrum_lab_stops
+from machines import ALTAIR, ALTAIR_PANEL, APPLE2, COCO, XT, MAC128K, SPECTRUM, GAME_BOY, GAME_BOY_COLOR, MACHINES, altair_stops, game_boy_walkthrough, mac_file_traps, mac_lab_stops, mac_toolbox_traps, media_record, rom_container_record, spectrum_lab_stops
 from apple2_rom import APPLE2_ROM, explorer_catalogue, dos_walkthroughs
 from apple2_software import MYSTERY_HOUSE, ULTIMA_IV, software_walkthroughs
 from coco_rom import coco_annotations
@@ -83,6 +83,7 @@ def build(base):
     site.copy_to_output(browser, interactive)
     site.set_global("lesson_script", f"{interactive}/site/interactive/lessons.js")
     site.set_global("altair_script", f"{interactive}/site/interactive/altair-basic.js")
+    site.set_global("altair_lab_script", f"{interactive}/site/interactive/altair-laboratory.js")
     site.set_global("apple2_script", f"{interactive}/site/interactive/apple2-page.js")
     site.set_global("apple2_lab_script", f"{interactive}/site/interactive/apple2-laboratory.js")
     site.set_global("coco_lab_script", f"{interactive}/site/interactive/coco-laboratory.js")
@@ -93,6 +94,7 @@ def build(base):
     site.write_output("assets/highlight.css", HtmlFormatter(style="friendly").get_style_defs(".code-block"))
     site.add_hash("assets/style.css")
     site.add_hash("assets/laboratory.css")
+    site.add_hash("assets/altair.css")
     site.add_hash("assets/workspace.css")
     site.add_hash("assets/coco.css")
     site.add_hash("assets/spectrum.css")
@@ -136,6 +138,9 @@ def build(base):
         })
     site.set_global("altair_media", media_record(ALTAIR.read_text()))
     site.set_global("altair_url", MACHINES[ALTAIR])
+    site.set_global("altair_panel_url", MACHINES[ALTAIR_PANEL])
+    altair_lab = f"{MACHINES[ALTAIR]}laboratory/"
+    site.set_global("altair_lab_url", altair_lab)
     site.render_template("altair-basic.html", f"{MACHINES[ALTAIR]}index.html", render_guide(ALTAIR))
     apple2 = {
         **render_guide(APPLE2), "apple2_container": rom_container_record(APPLE2.read_text()),
@@ -163,6 +168,11 @@ def build(base):
         return json.loads(subprocess.run(["node", "site/z80-instructions.ts", cpu], cwd=ROOT, check=True,
                                          capture_output=True, text=True).stdout)
 
+    machine_guide(ALTAIR_PANEL, "Intel 8080", "Altair 8800",
+                  "Play Kill the Bit or enter your own program with the front panel.", laboratory=altair_lab)
+    site.render_template("altair-laboratory.html", f"{altair_lab}index.html",
+                         {"title": "Altair 8800 laboratory", "altair_instructions": z80_instructions("8080"),
+                          "stops": altair_stops(ALTAIR_PANEL.read_text())})
     game_boy_lab = machine_guide(GAME_BOY, "Sharp SM83", "Game Boy",
                                  "Press Left and follow four Tetris blocks from the joypad to the LCD.")
     site.render_template("game-boy-laboratory.html", f"{game_boy_lab}index.html",
@@ -236,7 +246,7 @@ def build(base):
         "hero_diagram": diagram(state_diagram(chapters[0]["state"], width=400), "8008-state-compact"),
     })
     check_site(site.output_dir, base)
-    print(f"Built home + lesson index + {len(lessons)} introductory lessons + {len(chapters)} CPU chapters + {len(MACHINES)} machine guides + Apple II, CoCo, XT, Macintosh, Spectrum and Game Boy laboratories in {site.output_dir} (base {base}).")
+    print(f"Built home + lesson index + {len(lessons)} introductory lessons + {len(chapters)} CPU chapters + {len(MACHINES)} machine guides + Altair, Apple II, CoCo, XT, Macintosh, Spectrum and Game Boy laboratories in {site.output_dir} (base {base}).")
 
 
 if __name__ == "__main__":

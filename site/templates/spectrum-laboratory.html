@@ -119,20 +119,7 @@
     </section>
     <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="debugger" data-panel-title="Debugger">
       <p data-debug-detail class="basic-message"></p>
-      {% for kind, label, hint in [
-        ('execute', 'Breakpoints', 'Before instruction fetch'),
-        ('read', 'Watch reads', 'Data reads from ROM or RAM'),
-        ('write', 'Watch writes', 'All RAM stores, including unchanged bytes')
-      ] %}
-      <div data-points-{{ kind }}>
-        <form class="basic-controls">
-          <label>{{ label }} <input name="address" placeholder="HHHH" aria-label="{{ label }} address" spellcheck="false" maxlength="6" size="6" required></label>
-          <button type="submit">Add</button><span data-stop-count></span>
-        </form>
-        <p class="lab-hint">{{ hint }}</p>
-        <div data-stop-rows></div><p data-stop-status class="basic-message" role="status"></p>
-      </div>
-      {% endfor %}
+      {% include "byte-points.html" %}
     </section>
     <section class="lab-tool lab-panel-body lab-scroll lab-machine-controls" data-workspace-panel="execution" data-panel-title="Execution">
       <div class="basic-controls" role="group" aria-label="Spectrum controls">

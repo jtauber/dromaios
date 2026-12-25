@@ -1,0 +1,87 @@
+/* The panel keeps the switches, address lamps and data bits on the same centres. */
+.altair-laboratory .workspace-dock { min-height: 880px; min-width: 1260px; }
+.altair-laboratory [data-workspace-panel=panel] { container-type: inline-size; }
+.alt-front { min-width: 710px; }
+.alt-face {
+  --white: #eff3e9;
+  color: var(--white); font: 600 11px/1.3 var(--mono);
+  background: linear-gradient(110deg, #155186, #174f87 52%, #10467e);
+  border: 2px solid #718398; border-radius: 6px; padding: 0 1.5% 13px;
+  box-shadow: inset 0 2px 0 #ffffff46, inset 0 -3px 4px #06224e, 0 3px 6px #0005;
+}
+.alt-nameplate {
+  display: flex; align-items: baseline; gap: .6em;
+  padding: 8px 0 5px; margin: 0 .8% 10px; border-bottom: 2px solid;
+  font: 500 15px/1 system-ui, sans-serif; letter-spacing: .12em; text-transform: uppercase;
+}
+.alt-nameplate strong { font: 800 24px/1 system-ui, sans-serif; text-transform: none; letter-spacing: -.055em; }
+.alt-nameplate b { margin-left: auto; font-size: 19px; font-style: italic; letter-spacing: .01em; }
+.alt-upper { display: grid; grid-template-columns: repeat(2, 1fr); }
+.alt-bank, .alt-buttons { display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; }
+.alt-legend { display: flex; align-items: center; gap: 8px; margin: 0 9px; text-transform: uppercase; letter-spacing: .16em; }
+.alt-legend::before, .alt-legend::after { content: ""; height: 1px; background: #e7eff0ab; flex: 1; }
+.alt-legend output { color: #fff1b1; background: #08284c; border-radius: 2px; padding: 2px 6px; letter-spacing: .06em; }
+.alt-lamp { display: grid; justify-items: center; gap: 5px; margin: 7px 0; }
+.alt-lamp i {
+  width: clamp(14px, 1.95cqw, 21px); aspect-ratio: 1; border-radius: 50%;
+  background: radial-gradient(circle at 36% 24%, #d5998b 1%, #75272a 18%, #42131c 55%, #1d0c16);
+  box-shadow: 0 0 0 2px #0e223c, 0 2px 1px 2px #86a4c5;
+}
+.alt-lamp[data-on] i {
+  background: radial-gradient(circle at 43% 35%, #fffaca, #ffae67 24%, #ff4520 56%, #ac1405);
+  box-shadow: 0 0 0 2px #30202a, 0 0 10px 3px #ff5b24a1;
+}
+.alt-switches { margin: 0 0 5px; padding: 0; background: #09284c70; border-radius: 3px; }
+.alt-switches button, .alt-switches button:hover:not(:disabled) {
+  display: grid; place-items: center; position: relative; border: 0;
+  background: transparent; height: clamp(52px, 6cqw, 68px);
+}
+.alt-switches button:hover:not(:disabled) { background: #ffffff19; }
+.alt-switches button::before {
+  content: ""; width: 23px; height: 23px; border-radius: 50%;
+  background: radial-gradient(circle, #131c2a 39%, #848e9c 42%, #d4d7d8 55%, #5e6572 62%, #bcc5d0 69%, #24354e 71%);
+  box-shadow: 0 2px 4px #041221;
+}
+.alt-switches button i {
+  position: absolute; width: 10px; height: 23px; margin-top: 17px;
+  border-radius: 3px 3px 5px 5px; border-bottom: 3px solid #7d858f;
+  background: linear-gradient(90deg, #596371, #fff 30%, #c3cdd7 61%, #677382);
+  box-shadow: 1px 3px 4px #0009;
+}
+.alt-switches button[aria-pressed=true] { background: #a4d8ff27; }
+.alt-switches button[aria-pressed=true] i { margin-top: -17px; transform: rotate(180deg); box-shadow: -1px -2px 3px #0008; }
+.alt-buttons { margin: 13px .8% 0; gap: 7px; }
+.alt-buttons button {
+  text-transform: uppercase; letter-spacing: .02em; font: 700 11px/1.5 var(--mono); white-space: nowrap;
+  color: #122541; background: linear-gradient(#f9f8ed, #c0c6c6);
+  padding: 6px 2px; border: 1px solid #0c2e55; box-shadow: 0 2px 0 #627387, 0 4px 4px #0006;
+}
+.alt-buttons button[data-run] { background: #a6e2d2; }
+.alt-buttons button[data-pause] { background: #ffb38f; }
+.alt-buttons button:disabled { opacity: .58; }
+.alt-buttons button:hover:not(:disabled) { color: #08274c; background: white; }
+.alt-buttons button:active:not(:disabled) { transform: translateY(2px); }
+.alt-strip { display: flex; justify-content: space-between; gap: 8px; padding: 12px 0 4px; font: 12px/1.3 var(--mono); }
+.alt-strip strong { color: #98e4c4; }
+.alt-front [data-message] { margin: 3px 0; }
+.altair-laboratory [data-workspace-panel=walkthrough] { font-size: 13px; line-height: 1.4; }
+.altair-laboratory [data-workspace-panel=walkthrough] p { margin: 8px 0 6px; }
+.altair-laboratory [data-workspace-panel=walkthrough] .basic-controls { align-items: center; }
+.altair-laboratory [data-load] { background: #1b4769; }
+.alt-stop { display: grid; grid-template-columns: 9em auto; gap: 10px; align-items: start; padding: 6px 0; border-top: 1px solid var(--line); }
+.alt-stop button { font-size: 12px; }
+.alt-stop b { color: #a4cefb; font: 600 12px var(--mono); }
+.altair-laboratory [data-workspace-panel=states] h2 { display: none; }
+.altair-laboratory .lab-state-form { margin-bottom: 5px; }
+.altair-laboratory [data-workspace-panel=states] .basic-controls { margin-top: 5px; }
+.altair-laboratory [data-workspace-panel=states] .lab-hint { margin: 5px 0 0; }
+.altair-laboratory [data-saved]:not(:empty) + .lab-hint { display: none; }
+.altair-laboratory [data-workspace-panel=debugger] > div { border-top: 1px solid var(--line); padding-block: 9px; }
+.altair-laboratory .lab-tool-registers .lab-registers { grid-template-columns: repeat(3, 1fr); gap: 2px 18px; font-size: 16px; }
+.altair-laboratory .lab-tool-registers .lab-flags { grid-template-columns: repeat(5, 1fr); margin-top: 7px; }
+.altair-laboratory .basic-readout { margin: 5px 0; font: 12px var(--mono); }
+.altair-laboratory .lab-code td:first-child { white-space: nowrap; min-width: 30px; }
+.altair-laboratory .lab-code tbody tr.is-executed { opacity: .75; }
+.altair-laboratory .lab-code :is(th,td):last-child { padding-left: 0; }
+.altair-laboratory .lab-code th { position: sticky; top: -10px; background: #18253b; }
+.altair-laboratory .lab-tool-memory .basic-controls { padding-top: 6px; }

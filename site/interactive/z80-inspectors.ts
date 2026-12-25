@@ -39,7 +39,8 @@ type ExecutedInstruction = FetchedInstruction & { readonly bank?: string };
 
 export function createZ80Code(panel: HTMLElement, catalogue: Z80Catalogue,
   memory: { readonly address: number; browse(address: number): void },
-  breaks: { at(address: number, bank?: string): { enabled: boolean } | undefined; toggle(address: number, bank?: string): void }) {
+  breaks: { at(address: number, bank?: string): { enabled: boolean } | undefined; toggle(address: number, bank?: string): void },
+  haltMessage = "HALT, awaiting interrupt") {
   const body = panel.querySelector<HTMLTableSectionElement>("[data-code-rows]")!;
   const status = panel.querySelector<HTMLElement>("[data-code-status]")!;
   let pc = 0, halted = false, image: Int16Array = new Int16Array(0x10000).fill(-1);
@@ -69,7 +70,7 @@ export function createZ80Code(panel: HTMLElement, catalogue: Z80Catalogue,
       decodeZ80(catalogue, address, at => image[at]! < 0 ? undefined : image[at]))];
     const bank = bankAt?.(start);
     const origin = (bank ? bank + ":" : "$") + hex(start, 4);
-    status.textContent = `${mode.value.toUpperCase()} · ${origin}` + (halted ? " · HALT, awaiting interrupt" : "");
+    status.textContent = `${mode.value.toUpperCase()} · ${origin}` + (halted ? " · " + haltMessage : "");
     views.forEach(({ row, marker, arrow, link, bytes, assembly, target }, i) => {
       const item = rows[i]; row.hidden = !item;
       if (!item) return;

@@ -164,9 +164,16 @@ The [serial session](runtime/serial-session.md) owns host tape/keyboard queues,
 captures raw output, and runs bounded batches around a generated machine.
 Its STOP/resume and reset/reload controls are separate from guest software commands.
 The [browser serial scheduler](../site/interactive/serial-execution.ts) yields
-between bounded batches for the full Altair machine, with a bounded printing
+between bounded batches for the 4 KiB Altair, with a bounded printing
 terminal and recent trace. The site publishes the executable machine chapter
 alongside these controls; the chapter also owns the selected media identity.
+
+The [64 KiB Altair](../src/machines/8080/altair-panel.md) shares the panel's
+PC controls and the sense-switch device. The laboratory derives status and
+held output from completed CPU accesses, so even output to an unconnected
+port can be inspected. Named checkpoints retain those observations alongside
+the machine snapshot.
+
 The site's [paced execution controller](../site/interactive/execution-controller.ts)
 adds cancellable scheduling between individual instructions and bounded recent
 records, independent of the DOM and CPU model. The

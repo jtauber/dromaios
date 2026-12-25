@@ -1,0 +1,106 @@
+{% extends "base.html" %}
+{% block description %}Play Kill the Bit, enter a program on the Altair 8800 front panel and follow the Intel 8080 through 64 KiB of RAM.{% endblock %}
+{% block body_class %}laboratory-page{% endblock %}
+{% block head %}<script type="module" src="{{ calc_url(altair_lab_script) }}"></script>{% endblock %}
+{% block styles %}
+<link rel="stylesheet" href="{{ calc_url('assets/laboratory.css') }}">
+<link rel="stylesheet" href="{{ calc_url('assets/workspace.css') }}">
+<link rel="stylesheet" href="{{ calc_url('assets/altair.css') }}">
+{% endblock %}
+{% block header %}
+<header class="laboratory-header">
+  <a class="laboratory-brand" href="{{ calc_url('') }}">microcomputer.world</a>
+  <h1>Altair 8800 <span>/ Laboratory</span></h1>
+  <div id="altair-layout-controls" class="workspace-toolbar" role="group" aria-label="Workspace layout"></div>
+</header>
+{% endblock %}
+{% block footer %}{% endblock %}
+{% macro lamps(count, name) %}
+  {% for n in range(count - 1, -1, -1) %}
+    <span class="alt-lamp" data-lamp-bit="{{ n }}"><i></i>{{ name }}{{ n }}<span data-lamp-value hidden></span></span>
+  {% endfor %}
+{% endmacro %}
+{% block main %}
+<main id="main" class="laboratory altair-laboratory" data-altair-laboratory>
+  <script type="application/json" data-instructions>{{ altair_instructions | tojson }}</script>
+  <script type="application/json" data-stops>{{ stops | tojson }}</script>
+  <noscript>Enable JavaScript to run the Altair. <a href="{{ calc_url(altair_panel_url) }}">Read the front panel guide</a>.</noscript>
+  <div class="workspace-scroll"><div class="workspace-dock" data-workspace-root aria-label="Altair laboratory workspace"></div></div>
+  <div data-workspace-panels hidden>
+    <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="panel" data-panel-title="Front panel" data-panel-detail="64 KiB RAM">
+      <div class="alt-front">
+        <div class="alt-face">
+          <div class="alt-nameplate"><strong>Altair 8800</strong><span>Computer</span><b>MITS</b></div>
+          <div class="alt-upper">
+            <div class="alt-legend">Data <output data-data></output></div>
+            <div class="alt-legend">Status</div>
+            <div class="alt-bank" data-data-lights>{{ lamps(8, "D") }}</div>
+            <div class="alt-bank">
+            {% for lamp, meaning in [('MEMR','Memory read'),('INP','Port input'),('M1','Opcode fetch'),('OUT','Port output'),
+              ('HLTA','Halted'),('STACK','Stack transfer'),('WO','Write'),('INTE','Interrupts enabled'),('WAIT','Stopped')] %}
+              <span class="alt-lamp" data-status="{{ lamp }}" title="{{ meaning }}"><i></i>{{ lamp }}</span>
+            {% endfor %}
+            </div>
+          </div>
+          <div class="alt-legend">Address <output data-address></output></div>
+          <div class="alt-bank" data-address-lights>{{ lamps(16, "A") }}</div>
+          <div class="alt-bank alt-switches">
+            {% for n in range(15, -1, -1) %}
+              <button type="button" aria-label="A{{ n }} · {{ 'Sense' if n >= 8 else 'Deposit' }} bit {{ n % 8 }}"
+                      title="A{{ n }} / {{ 'Sense' if n >= 8 else 'Deposit' }} bit {{ n % 8 }}" aria-pressed="false" data-switch="{{ n }}"><i></i></button>
+            {% endfor %}
+          </div>
+          <div class="alt-upper">
+            <div class="alt-legend">Sense <output data-sense></output></div>
+            <div class="alt-legend">Deposit <output data-low></output></div>
+          </div>
+          <div class="alt-buttons">
+            <button type="button" data-run>Run</button><button type="button" data-pause>Stop</button>
+            <button type="button" data-step>Step</button><button type="button" data-reset>Reset</button>
+            <button type="button" data-control="examine">Examine</button>
+            <button type="button" data-control="examineNext">Exam next</button>
+            <button type="button" data-control="deposit">Deposit</button>
+            <button type="button" data-control="depositNext">Dep next</button>
+          </div>
+        </div>
+        <div class="alt-strip"><strong data-machine-status></strong><span data-source></span><span data-input></span><span data-output></span></div>
+        <p data-message class="basic-message" role="status"></p>
+      </div>
+    </section>
+    <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="walkthrough" data-panel-title="Kill the Bit">
+      <div class="basic-controls"><button type="button" data-load>Load Kill the Bit</button>
+        <button type="button" data-blank>Blank RAM</button><a href="{{ calc_url(altair_panel_url) }}">Guide ↗</a></div>
+      <p>Run and raise the switch below a lit data bit, or follow these stops in order.</p>
+      <p class="basic-message" data-program-hint hidden>RAM differs from the example. Load Kill the Bit to use these stops.</p>
+      {% for stop in stops %}
+      <div class="alt-stop">
+        <button type="button" data-stop="{{ loop.index0 }}">{{ stop.name }}</button>
+        <span><b>${{ '%04X'|format(stop.pc) }}</b> {{ stop.note }}</span>
+      </div>
+      {% endfor %}
+      <p>At HALT, D is zero. The lights hold the last OUT.</p>
+      <p class="lab-hint">Load and Blank replace RAM and clear the switches. <a href="{{ calc_url(altair_url) }}">4K BASIC ↗</a></p>
+    </section>
+    <section class="lab-tool lab-panel-body lab-scroll lab-tool-registers" data-workspace-panel="registers" data-panel-title="Registers" data-panel-heading="Intel 8080" data-panel-live="true">
+      <div class="lab-registers"></div><div class="lab-flags"></div><p class="basic-readout" data-interrupts></p>
+    </section>
+    <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="code" data-panel-title="Disassembly" data-panel-live="true">
+      <p class="basic-readout" data-code-status></p>
+      <table class="lab-code"><thead><tr><th aria-label="Execution position"></th><th>Address</th><th>Bytes</th><th>Instruction</th></tr></thead><tbody data-code-rows></tbody></table>
+    </section>
+    <section class="lab-tool lab-tool-memory" data-workspace-panel="memory" data-panel-title="Memory" data-panel-live="true">
+      <div class="lab-panel-body"><div class="lab-memory-scroll" data-memory-scroll><div class="lab-memory-space" data-memory-space><pre data-memory-output aria-label="Observed memory"></pre></div></div>
+        <div class="basic-controls"><button type="button" data-watch-read>Watch reads</button><button type="button" data-watch-write>Watch writes</button></div>
+      </div>
+    </section>
+    <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="debugger" data-panel-title="Debugger">
+      <p data-debug-detail class="basic-message"></p>
+      {% include "byte-points.html" %}
+    </section>
+    <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="states" data-panel-title="Checkpoints">
+      {% include "checkpoint-controls.html" %}
+      <p class="lab-hint">Stop to save or restore CPU, RAM, switches and lights.</p>
+    </section>
+  </div>
+</main>
+{% endblock %}

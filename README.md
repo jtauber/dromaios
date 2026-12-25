@@ -89,8 +89,11 @@ historical-machine milestone, a [working Altair with BASIC](docs/machines/altair
 is complete at its declared fidelity. Its generated machine loads the original
 tape and runs BASIC headlessly and in the browser, with a terminal and front-panel
 memory and sense-switch controls. Literate BASIC lessons use that machine, with
-authored conversations checked against the interpreter. The earlier introductory
-lessons retain their teaching devices.
+authored conversations checked against the interpreter. The separate
+[64 KiB Altair laboratory](src/machines/8080/altair-panel.md) lets you enter
+a program by hand or follow *Kill the Bit* from the switches to the 8080
+and back to the data lights. The earlier introductory lessons retain their
+teaching devices.
 
 The [Apple II Plus](docs/machines/apple2.md) runs Applesoft BASIC and DOS 3.3.
 Its laboratory supports writable disk copies, paddle and button input, and

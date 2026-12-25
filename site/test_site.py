@@ -13,7 +13,7 @@ from markdown import Markdown
 from check import check_site
 from diagrams import state_diagram
 from rendering import CHAPTERS, REPOSITORY, ChapterRendering, chapter_link, github_slug
-from machines import ALTAIR, APPLE2, COCO, MAC128K, SPECTRUM, GAME_BOY, MACHINES, game_boy_walkthrough, mac_file_traps, mac_lab_stops, mac_toolbox_traps, media_record, rom_container_record, spectrum_lab_stops
+from machines import ALTAIR, ALTAIR_PANEL, APPLE2, COCO, MAC128K, SPECTRUM, GAME_BOY, MACHINES, altair_stops, game_boy_walkthrough, mac_file_traps, mac_lab_stops, mac_toolbox_traps, media_record, rom_container_record, spectrum_lab_stops
 from lessons import BASIC_LESSONS
 from lesson_rendering import basic_lesson_catalogue, lesson_markdown
 from apple2_rom import APPLE2_ROM, rom_annotations, explorer_catalogue, dos_walkthroughs
@@ -503,6 +503,19 @@ class PublishingTests(unittest.TestCase):
         for invalid in ("", source + '\n```json\n{}\n```', '```json\n{"bytes": -1, "sha256": "bad"}\n```'):
             with self.assertRaises(ValueError):
                 media_record(invalid)
+
+    def test_altair_front_panel_uses_the_chapter_stops_and_keeps_the_basic_guide(self):
+        source = ALTAIR_PANEL.read_text()
+        markdown = Markdown(extensions=["fenced_code", ChapterRendering(ALTAIR_PANEL, "/demo/", lambda *_: "")])
+        output = markdown.convert(source)
+        self.assertEqual(CpuBlocks(output, "machine").blocks, re.findall(r"^```machine\n(.*?)^```$", source, re.M | re.S))
+        self.assertIn(f'href="/demo/{MACHINES[ALTAIR]}"', output)
+        self.assertEqual([(stop["pc"], stop["register"], stop["value"]) for stop in altair_stops(source)],
+                         [(8, "d", 0x80), (8, "d", 1), (10, "a", 1), (11, "a", 0)])
+        with self.assertRaises(ValueError):
+            altair_stops(source.replace("| D=80 |", "| D=100 |"))
+        with self.assertRaises(ValueError):
+            altair_stops(source.replace("Next light", "First output"))
 
     def test_apple2_guide_publishes_machine_fences_and_container_identity(self):
         source = APPLE2.read_text()

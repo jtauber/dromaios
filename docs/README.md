@@ -169,6 +169,8 @@ examples add polling and consuming input reads with the same devices.
   composition that polls and echoes through the historical serial port pair.
 - [Altair BASIC chapter](../src/machines/8080/altair-basic.md): executable
   hardware composition, historical bootstrap, and real-tape acceptance.
+- [Altair 64 KiB front panel](../src/machines/8080/altair-panel.md) covers
+  manual entry, the status lights and checkpoint replay in *Kill the Bit*.
 - [Altair with BASIC](machines/altair-basic.md): the historical-machine
   target, literate authoring direction, implementation gaps, and acceptance criteria.
 - [Altair memory-controls lesson](machines/altair-memory.md): switches, lights,

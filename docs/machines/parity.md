@@ -16,7 +16,7 @@ area and still have gaps in another.
 
 | Machine | Running software | Inspection and controls | Evidence in Dromaios | Remaining reference work |
 | --- | --- | --- | --- | --- |
-| [Altair 8800][altair] | Partial | Partial | [Enter a program](altair-program.md) and [load 4K BASIC from tape](altair-basic.md) | Bring the 64 KiB panel, output lights, status indicators and live 8080 tools together for *Kill the Bit*. |
+| [Altair 8800][altair] | Met | Met | [64 KiB front panel](../../src/machines/8080/altair-panel.md), [Kill the Bit and checkpoint replay](../../src/machines/8080/altair-panel.md#follow-one-rotation) and [4K BASIC from tape](altair-basic.md) | No known blocker for the original workflows. |
 | [Apple II Plus][apple] | Met | Met | [DOS and Applesoft](apple2.md#replacement-progress), [paddles](../../src/machines/6502/apple2.md#the-game-port), [GOSUB timing](../software/apple2p-rom.md#profiling-applesoft-subroutines), [Mystery House](../software/mystery-house.md#save-a-game-and-resume-after-a-fresh-boot) and [Ultima IV](../software/ultima-iv.md#acceptance-and-independent-comparison) | No known blocker for the original workflows. |
 | [TRS-80 Color Computer][coco] | Met | Met | [ROM BASIC](coco.md#reference-audit), [Program Paks](../../src/machines/6809/coco.md#rom-cartridges) and [64 KiB software](../../src/machines/6809/coco.md#64-kib-ram) | No known blocker for the original workflows. |
 | [Macintosh 128K][mac] | Met | Met | [Finder](mac-128k.md), [MacPaint](../../src/machines/68000/mac-128k.md#saving-and-reopening-pencil-test) and [MacWrite](../../src/machines/68000/mac-128k.md#revising-sample-memo-in-macwrite) | No known blocker for the original workflows. Supply ROM and disk images locally. |
@@ -28,14 +28,8 @@ The [ZX Spectrum 48K](zx-spectrum-48k.md) is new to this platform. It has
 no predecessor in the six repositories. The two Game Boy rows share one
 repository and have distinct hardware requirements.
 
-## What would close each gap?
+## What would close the remaining gap?
 
-- **Altair.** The [BASIC panel](../../src/machines/8080/altair-basic.md#front-panel-and-execution-state)
-  shows memory at PC. The [original panel][panel] holds the last output
-  for its game. Verify that a switch press changes the moving pattern,
-  that the final bit can be cleared and that the halt is visible alongside
-  registers, disassembly and memory. Distinguish the held display from
-  instantaneous bus signals.
 - **PC/XT.** The [old implementation][pc-status] reports Windows 2.0 with
   a mouse using host BIOS services. The [reference audit](pc-xt.md#executed-checks)
   verified DOS separately. Boot a fixed disk through guest firmware,
@@ -61,7 +55,6 @@ record in the machine or software guide and remove the corresponding gap.
 Keep individual measurements and reproduction steps in those guides.
 
 [altair]: https://github.com/jtauber/dromaios-altair/blob/09e3fa0bc527e51a49db2ecdf98ff8014473e83d/index_panel.html
-[panel]: https://github.com/jtauber/dromaios-altair/blob/09e3fa0bc527e51a49db2ecdf98ff8014473e83d/js/panel.js
 [apple]: https://github.com/jtauber/dromaios-apple2/tree/569baf98006f61e80ed93c36aa4f8d9ae23011d3
 [coco]: https://github.com/jtauber/dromaios-coco/tree/099aeb7c54f0a3d27299bcad490ad883ead9fa6f
 [mac]: https://github.com/jtauber/dromaios-mac/tree/9fa206830687b3ccdec4943d7ea5e318d6ba05ee

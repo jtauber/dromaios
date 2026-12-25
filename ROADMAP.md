@@ -215,6 +215,10 @@ workflow has been exercised in the browser and through automated acceptance.
 Gentle programming lessons now build on this configuration. The earlier
 introductory lessons retain their simplified teaching devices.
 
+The [64 KiB front-panel laboratory](src/machines/8080/altair-panel.md)
+also runs the original Dromaios *Kill the Bit* example. Its walkthrough
+combines live 8080 inspection, switch input and replay from a named checkpoint.
+
 - Author a literate machine chapter that explains and declares its components,
   memory and port maps, reset behavior, panel connections, and loading setup.
   Use the existing machine language's executable Markdown fences;

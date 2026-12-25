@@ -237,6 +237,23 @@ Browser checks cover list/gutter toggles, remembered preferences, earlier stops
 during guided runs, and navigation while Disassembly is held. The Debugger tab
 is added beside Execution once, preserving existing layout choices.
 
+## Altair front-panel laboratory
+
+`/machines/altair-8800/laboratory/` starts the [64 KiB configuration](../src/machines/8080/altair-panel.md)
+with *Kill the Bit* in RAM. No external media are needed. The [session](interactive/altair-session.ts)
+holds output and switch state across named browser checkpoints. The
+[machine chapter](../src/machines/8080/altair-panel.md#follow-one-rotation)
+supplies the program and stop conditions. The 8080 chapter supplies the
+instruction names and lengths for the same disassembly viewer used by
+the Spectrum and Game Boy.
+
+The [laboratory tests](../tests/site/altair-laboratory.test.ts) exercise all
+256 opcode bytes, panel entry, switch sampling, debugger stops and recovery.
+In the browser, follow **First output** and **Next light**, save a checkpoint,
+then reload the page. Restore, raise A8, and follow **Sample switches** and
+**Cancel the bit**. Step and run to HALT. The final count is 655,373
+instructions, with PC at `001C` and the last output still `01`.
+
 ## Altair BASIC
 
 `/machines/altair-8800/` pairs the executable
