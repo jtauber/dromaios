@@ -1,7 +1,9 @@
 import type { CpuSm83Snapshot } from "../../src/components/cpus/generated/sm83-cpu.js";
 import type { Mbc3RtcSnapshot } from "../../src/components/devices/generated/mbc3-rtc.js";
 import type { CartridgeBanks } from "../../src/machines/sm83/cartridge.js";
-import { renderGameBoyScreen } from "../../src/machines/sm83/display.js";
+import { renderGameBoyColorScreen, renderGameBoyScreen } from "../../src/machines/sm83/display.js";
+import type { GameBoyColor } from "../../src/machines/sm83/color.js";
+import { rgb555, type DotBuffer } from "./game-boy-graphics.js";
 import { gameBoyButtons, type GameBoy, type GameBoyButton } from "../../src/machines/sm83/runtime.js";
 import type { BankSwitch } from "./game-boy-banks.js";
 import type { GameBoySession } from "./game-boy-session.js";
@@ -13,10 +15,11 @@ export const gameBoyShades = [[238, 245, 197], [171, 197, 115], [85, 120, 77], [
 export function shadeCanvas(canvas: HTMLCanvasElement, transparent = false) {
   const context = canvas.getContext("2d", { alpha: transparent })!;
   let image = context.createImageData(canvas.width, canvas.height);
-  return (shades: Uint8Array) => {
+  return (shades: DotBuffer) => {
     if (canvas.height !== image.height) image = context.createImageData(canvas.width, canvas.height);
     for (let n = 0; n < shades.length; n++) {
-      const rgb = gameBoyShades[shades[n]!];
+      const sample = shades[n]!;
+      const rgb = shades instanceof Uint16Array ? (sample < 0x8000 ? rgb555(sample) : undefined) : gameBoyShades[sample];
       const offset = n * 4;
       if (!rgb) { image.data[offset + 3] = 0; continue; }
       const [r, g, b] = rgb;
@@ -28,7 +31,8 @@ export function shadeCanvas(canvas: HTMLCanvasElement, transparent = false) {
 
 export function createGameBoyScreen(canvas: HTMLCanvasElement) {
   const draw = shadeCanvas(canvas);
-  return (machine: GameBoy) => draw(renderGameBoyScreen(machine));
+  return (machine: GameBoy | GameBoyColor) => draw("color" in machine
+    ? renderGameBoyColorScreen(machine) : renderGameBoyScreen(machine));
 }
 
 const keys: Readonly<Record<string, GameBoyButton>> = {
@@ -140,6 +144,8 @@ export function createSm83Registers(panel: HTMLElement) {
 export function createGameBoyHardware(panel: HTMLElement, browse: (address: number) => void) {
   const device = (name: string) => panel.querySelector<HTMLElement>(`[data-device="${name}"]`)!;
   const joypad = device("JOYP"), lcd = device("LCD"), dma = device("DMA");
+  const extra = panel.querySelector<HTMLElement>("[data-color-hardware]")!;
+  const speed = device("KEY1"), video = device("VBK"), work = device("SVBK"), transfer = device("HDMA5");
   const registers = panel.querySelector<HTMLElement>("[data-lcd-registers]")!;
   const names = ["LCDC", "STAT", "SCY", "SCX", "LY", "LYC", "DMA", "BGP", "OBP0", "OBP1", "WY", "WX"];
   const values = names.map((name, offset) => {
@@ -152,7 +158,8 @@ export function createGameBoyHardware(panel: HTMLElement, browse: (address: numb
   });
   const rows = ["Both rows", "Buttons", "Directions", "Neither row"];
   const modes = ["HBlank", "VBlank", "OAM search", "Pixel transfer"];
-  return ({ chip }: GameBoy) => {
+  return (machine: GameBoy | GameBoyColor) => {
+    const { chip } = machine;
     const state = chip.snapshot();
     const held = gameBoyButtons.filter((_, n) => state.keys & (1 << n));
     joypad.textContent = `$${hex(chip.read(0), 2)} · ${rows[state.rows >> 4]} · ${held.join(" + ") || "Released"}`;
@@ -162,6 +169,23 @@ export function createGameBoyHardware(panel: HTMLElement, browse: (address: numb
       ? `$${hex(chip.dmaAddress(), 4)} → $${hex(0xfe00 + state.index, 4)} · ${state.index}/160`
       : state.starting || state.written ? `Page $${hex(state.dma, 2)} · starting` : "Idle";
     values.forEach((value, i) => { value.textContent = "$" + hex(chip.read(0x40 + i) as number, 2); });
+    const color = "color" in machine ? machine.color : undefined;
+    extra.hidden = !color || color.compatibility();
+    if (!color || extra.hidden) return;
+    speed.textContent = (color.doubleSpeed() ? "2× · 8.389 MHz" : "1× · 4.194 MHz")
+      + (color.switching() ? " · switching" : color.armed() ? " · armed" : "");
+    video.textContent = `VRAM ${+color.highVideo()} · $8000–$9FFF`;
+    work.textContent = `WRAM ${color.workBank()} · $D000–$DFFF`;
+    const { blocks, horizontal, from } = color.snapshot();
+    if (!color.videoActive()) {
+      // Cancelling replaces the length bits. They no longer count bytes left.
+      transfer.textContent = blocks ? `Cancelled · $${hex(color.read(0x55) as number, 2)}` : "Idle";
+      return;
+    }
+    const remaining = blocks * 16 - (from & 15);
+    const mode = horizontal ? "HBlank" : "General";
+    const destination = 0x8000 + (color.videoDestination() & 0x1fff);
+    transfer.textContent = `${mode} · $${hex(from, 4)} → $${hex(destination, 4)} · ${remaining} B left`;
   };
 }
 export function createGameBoySound(panel: HTMLElement, browse: (address: number) => void) {

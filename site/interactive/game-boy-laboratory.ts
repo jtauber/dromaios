@@ -14,7 +14,7 @@ import { createBankHistory, createCartridgeInspector, createGameBoyCable, create
 import { gameBoyLibrary } from "./game-boy-library.js";
 import { gameBoyLibraryDatabase } from "./game-boy-library-db.js";
 import { createCartridgeLibraryView } from "./game-boy-library-view.js";
-import { createGameBoySession, gameBoyCheckpoints, readGameBoyStorage, type GameBoyWalkthrough } from "./game-boy-session.js";
+import { createGameBoySession, gameBoyCheckpoints, readGameBoyStorage, type GameBoyModel, type GameBoyWalkthrough } from "./game-boy-session.js";
 import { createGameBoyWalkthrough } from "./game-boy-walkthrough.js";
 import { mountInspectorWorkspace } from "./inspector-workspace.js";
 import { createSampledMachineSound } from "./machine-sound-view.js";
@@ -32,7 +32,7 @@ const column = (id: string, ...items: SplitItem[]): LayoutNode => ({ kind: "spli
 const layout: WorkspaceLayout = {
   root: { kind: "split", id: "gb-columns", axis: "horizontal", items: [
     { weight: .37, node: column("handheld", group(.68, "screen"), group(.32, "walkthrough", "serial", "debugger")) },
-    { weight: .29, node: column("processor", group(.25, "execution"), group(.20, "registers"), group(.55, "code", "tiles", "map", "sprites")) },
+    { weight: .29, node: column("processor", group(.25, "execution"), group(.20, "registers"), group(.55, "code", "tiles", "map", "sprites", "palettes")) },
     { weight: .34, node: column("storage", group(.225, "rom"), group(.27, "memory"), group(.215, "hardware", "sound"), group(.29, "states", "banks")) },
   ] },
 };
@@ -46,6 +46,7 @@ function mountGameBoy(root: HTMLElement): void {
   const frame = button("next-frame"), power = button("machine-power"), start = button("start-action");
   const file = at<HTMLInputElement>("rom-file"), load = button("rom-load"), browseLibrary = button("library-show");
   const romStatus = at("rom-status"), screen = at<HTMLCanvasElement>("game-boy-screen");
+  const model = at<HTMLSelectElement>("model"), vram = at<HTMLSelectElement>("memory-vram");
   const library = gameBoyLibrary(gameBoyLibraryDatabase(), () => localStorage);
   const connectBattery = gameBoyBatteries(() => localStorage);
   const connectPeer = gameBoyBatteries(() => localStorage, unixSeconds, 2);
@@ -83,9 +84,9 @@ function mountGameBoy(root: HTMLElement): void {
   execution.setDelay(1);
   const clock = () => session.machine.clock;
   const speed = createExecutionSpeedControls(root, {
-    clock, unit: "T-cycles", setPacing: execution.setPacing, changed: () => refresh("execution"),
+    clock, unit: "board clocks", setPacing: execution.setPacing, changed: () => refresh("execution"),
   });
-  const intervals = createExecutionIntervalView(root, clock, "T-cycles", clock().hertz);
+  const intervals = createExecutionIntervalView(root, clock, "board clocks", clock().hertz);
   function resume(target?: GameBoyTarget) {
     intervals.clearStep(); debug.run(target); execution.run();
   }
@@ -108,9 +109,12 @@ function mountGameBoy(root: HTMLElement): void {
   const walkthrough = createGameBoyWalkthrough(panel("walkthrough"), guide, () => session, debug, resume);
   const memory = createMemoryInspector(panel("memory"), "dromaios:game-boy:memory", () => { code.moved(); points.refresh(); },
     { initialAddress: 0xc010, selectOnClick: true });
-  function browse(address: number) {
+  vram.onchange = () => refresh("memory");
+  function browse(address: number, videoBank?: number) {
+    vram.value = videoBank === undefined || vram.hidden ? "" : String(videoBank);
     memory.browse(address);
     workspace.show("memory");
+    refresh("memory");
   }
   for (const link of root.querySelectorAll<HTMLButtonElement>("[data-address]")) {
     link.onclick = () => browse(parseInt(link.dataset.address!, 16));
@@ -126,17 +130,18 @@ function mountGameBoy(root: HTMLElement): void {
     restore: saved => replace(createGameBoySession(rom?.image ?? null, guide, saved, peerRom?.image), "checkpoint", "checkpoint"),
     refresh: () => refresh(),
   });
-  const storageKey = "dromaios:workspace:game-boy:5";
+  const storageKey = "dromaios:workspace:game-boy:6";
   try {
     if (!localStorage.getItem(storageKey)) {
-      for (const version of [4, 3, 2, 1]) {
+      for (const version of [5, 4, 3, 2, 1]) {
         const saved = localStorage.getItem(`dromaios:workspace:game-boy:${version}`);
         if (!saved) continue;
         let layout = decodeWorkspaceState(saved, panels.map(item => item.dataset.workspacePanel!));
         if (version < 2) layout = withTab(layout, "sound", "hardware");
         if (version < 3) layout = withTab(layout, "banks", "states");
         if (version < 4) layout = withTab(layout, "serial", "walkthrough");
-        for (const id of ["tiles", "map", "sprites"]) layout = withTab(layout, id, "code");
+        if (version < 5) for (const id of ["tiles", "map", "sprites"]) layout = withTab(layout, id, "code");
+        layout = withTab(layout, "palettes", "code");
         localStorage.setItem(storageKey, encodeWorkspaceState(layout));
         break;
       }
@@ -163,18 +168,25 @@ function mountGameBoy(root: HTMLElement): void {
     if (update("tiles")) graphics.tiles(machine);
     if (update("map")) graphics.map(machine);
     if (update("sprites")) graphics.sprites(machine);
+    if (update("palettes")) graphics.palettes(machine);
     run.disabled = step.disabled = frame.disabled = !runnable;
     power.disabled = unavailable || running;
-    linkToggle.disabled = !runnable || machine.clock.ticks !== 0 || !!peerBattery?.detached;
+    const color = "color" in machine ? machine.color : undefined;
+    model.value = session.model;
+    model.disabled = unavailable || running || !!session.peer || !!battery?.detached;
+    model.options[0]!.disabled = rom?.image.compatibility === "color-only";
+    vram.hidden = !color || color.compatibility();
+    linkToggle.disabled = !runnable || !!color || machine.clock.ticks !== 0 || !!peerBattery?.detached;
     linkToggle.textContent = session.peer ? "Unlink" : "Link two";
     linkToggle.setAttribute("aria-pressed", String(!!session.peer));
-    linkToggle.title = machine.clock.ticks ? "Power on first to change the cable"
+    linkToggle.title = color ? "Link two requires the original Game Boy" : machine.clock.ticks ? "Power on first to change the cable"
       : peerBattery?.detached ? "Keep the P2 preview or power on before unlinking" : "Connect or disconnect player two";
     nextBit.disabled = nextByte.disabled = !runnable || !session.peer;
     if (update("serial")) serial();
     pause.disabled = !running; load.disabled = browseLibrary.disabled = busy || running;
     const ticks = machine.clock.ticks;
     at("start").hidden = running || ticks !== 0 || !!error;
+    at("console-name").textContent = color ? "Game Boy Color" : "Game Boy";
     start.disabled = busy;
     start.textContent = rom ? "Run cartridge" : "Choose cartridge…";
     at("start-hint").textContent = selecting ? "Checking cartridge…" : rom?.name ?? "ROM-only, MBC1, MBC2, MBC3 or MBC5 cartridge";
@@ -183,7 +195,8 @@ function mountGameBoy(root: HTMLElement): void {
     p1.setAttribute("aria-pressed", String(player === 1));
     p2.setAttribute("aria-pressed", String(player === 2));
     at("rom-name").textContent = selectedRom()?.name ?? "Empty";
-    at("machine-status").textContent = `${running ? "Running" : "Paused"} · ${ticks.toLocaleString()} T-cycles · Frame ${session.frame.toLocaleString()}`;
+    const mode = !color ? "DMG" : color.compatibility() ? "CGB · DMG mode" : color.doubleSpeed() ? "CGB 2×" : "CGB 1×";
+    at("machine-status").textContent = `${running ? "Running" : "Paused"} · ${mode} · ${ticks.toLocaleString()} clocks · Frame ${session.frame.toLocaleString()}`;
     at("machine-error").textContent = error ?? "";
     at("debug-status").textContent = at("debug-detail").textContent = debuggerStatus(debug.stop, undefined, running, gameBoyLocation);
     joypad(running && !session.sequence);
@@ -208,7 +221,12 @@ function mountGameBoy(root: HTMLElement): void {
     const wantMemory = update("memory"), wantCode = update("code");
     if (wantMemory || wantCode) {
       const image = captureMemory(address => readGameBoyStorage(machine, address));
-      if (wantMemory) memory.refreshImage(image, cpu.pc);
+      if (wantMemory) {
+        // A pinned inspector bank must never change the debugger's instruction stream.
+        const pinned = vram.value && !vram.hidden ? Number(vram.value) : undefined;
+        const view = pinned === undefined ? image : captureMemory(address => readGameBoyStorage(machine, address, pinned));
+        memory.refreshImage(view, cpu.pc);
+      }
       if (wantCode) {
         const { banks } = machine.cartridge;
         code.refresh(cpu, image, debug.recent, address => gameBoyBank(banks, address));
@@ -222,12 +240,23 @@ function mountGameBoy(root: HTMLElement): void {
     peerBattery = next.peer && connectPeer(next.peer.cartridge, second);
     execution.reset(); debug.reset(); memory.reset(); intervals.clearStep();
     session = next;
+    vram.value = "";
     if (!session.peer) player = 1;
     romStatus.textContent = "";
   }
 
-  function fresh(first = rom, second = peerRom, linked = !!session.peer) {
-    return createGameBoySession(first?.image ?? null, guide, undefined, linked && first ? (second ?? first)?.image : undefined);
+  function preferred(file: GameBoyFile): GameBoyModel {
+    if (file.image.compatibility === "color-only") return "cgb";
+    try {
+      const saved = localStorage.getItem("dromaios:game-boy:model:" + file.image.sha256);
+      if (saved === "dmg" || saved === "cgb") return saved;
+    } catch { /* Run without a remembered model. */ }
+    return file.image.compatibility === "dual" ? "cgb" : "dmg";
+  }
+  function fresh(first = rom, second = peerRom, linked = !!session.peer, hardware?: GameBoyModel) {
+    const current = first && first === rom && session.machine.cartridge.loaded;
+    const choice = linked || !first ? "dmg" : hardware ?? (current ? session.model : preferred(first));
+    return createGameBoySession(first?.image ?? null, guide, undefined, linked && first ? (second ?? first)?.image : undefined, choice);
   }
 
   // Changing one slot restarts the pair. Keep the other player's unsaved
@@ -261,6 +290,14 @@ function mountGameBoy(root: HTMLElement): void {
   step.onclick = () => { intervals.begin("step"); debug.run(); execution.step(); };
   frame.onclick = () => resume({ kind: "frame", frame: (session.frame + 1) >>> 0 });
   power.onclick = () => { replace(fresh()); refresh(); };
+  model.onchange = () => {
+    if (!rom || model.disabled) return;
+    const hardware = model.value === "cgb" ? "cgb" : "dmg";
+    replace(fresh(rom, peerRom, false, hardware));
+    try { localStorage.setItem("dromaios:game-boy:model:" + rom.image.sha256, hardware); }
+    catch { romStatus.textContent = "Console selection is for this session only."; }
+    refresh();
+  };
   linkToggle.onclick = () => {
     if (!rom || linkToggle.disabled) return;
     changeSlot(fresh(rom, peerRom, !session.peer), undefined, 2);

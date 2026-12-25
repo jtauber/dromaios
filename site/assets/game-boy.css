@@ -69,6 +69,17 @@
 .gb-lab [data-workspace-panel=debugger] > div { padding: 9px 0; border-bottom: 1px solid var(--line); }
 .gb-lab [data-stop-rows] { font: 11px var(--mono); color: var(--muted); }
 .gb-addresses { display: flex; flex-wrap: wrap; gap: 4px; }
+.gb-lab [data-model], .gb-lab [data-memory-vram] { padding: 3px 5px; font-size: 11px; }
+.gb-lab [data-model] { color: #c4f297; }
+.gb-devices[data-color-hardware] { margin-top: 5px; border-top: 1px solid var(--line); padding-top: 5px; }
+.gb-palettes { display: grid; grid-template-rows: auto auto minmax(65px, 1fr); font: 12px/1.5 var(--mono); }
+.gb-palettes [data-colours] { padding: 2px; }
+.gb-palettes strong { color: #c4f297; font-weight: normal; }
+.gb-palettes p { color: var(--muted); margin: 3px 0 8px; }
+.gb-palettes [data-colours] > div { display: grid; grid-template-columns: 49px repeat(4, minmax(0, 1fr)); gap: 4px; align-items: center; margin-bottom: 4px; }
+.gb-palettes [data-colours] > div:nth-child(9) { border-top: 1px solid var(--line); padding-top: 9px; margin-top: 9px; }
+.gb-palettes [data-colours] button { padding: 3px 1px; min-width: 0; font: 11px/1.45 var(--mono); border: 1px solid #ffffff38; }
+.gb-palettes [data-colours] button[aria-pressed=true] { outline: 2px solid #ffbe52; outline-offset: 0; border-color: #121b2c; }
 .gb-addresses button { color: var(--accent); font-size: 11px; padding: 3px 5px; }
 .gb-addresses button[aria-pressed=true] { border-color: #ffcf66; color: #ffcf66; }
 .gb-devices { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; font: 12px/1.45 var(--mono); }

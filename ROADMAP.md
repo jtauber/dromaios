@@ -275,9 +275,11 @@ and verify each player’s independent battery save after a cold boot.
 The [Game Boy Color](src/machines/sm83/game-boy-color.md) shares the SM83
 and cartridge controllers. Its [hardware checks](docs/machines/game-boy-color.md)
 cover cartridge modes, banked RAM, double speed, colour rendering and
-video DMA. The title and main menu of *Pokémon Crystal* match the
-original emulator. Next bring Color into the laboratory and verify
-play, saving and reloading after a cold boot.
+video DMA. The [shared laboratory](src/machines/sm83/game-boy-color.md#using-the-laboratory)
+inspects both models and restores each checkpoint on its original hardware.
+In *Pokémon Crystal*, the title and main menu match the original emulator.
+The [starter and save walkthrough](docs/machines/game-boy-color.md#3-laboratory-and-software)
+continues after a cold boot. Link play still uses two original Game Boys.
 
 The [Sinclair ZX Spectrum 48K laboratory](src/machines/z80/spectrum-48k.md#using-the-laboratory)
 boots the original ROM and runs `PRINT 6*7` through interrupt-driven keyboard

@@ -38,6 +38,9 @@ export function createGameBoyDebugger(current: () => GameBoySession, catalogue: 
     const { machine } = current();
     const { pc, halted, stopped, ime } = cpu ??= machine.cpu.snapshot();
     if (stopped) return { address: pc, space: "STOP", fetch: false };
+    if ("color" in machine && machine.color.videoActive() && machine.color.videoCycle(machine.chip.mode(), halted)) {
+      return { address: pc, space: "Video DMA", fetch: false };
+    }
     if (ime || halted) {
       const pending = machine.chip.pending();
       if (ime && pending) return { address: pc, space: "INT", fetch: false };
@@ -99,8 +102,9 @@ export function createGameBoyDebugger(current: () => GameBoySession, catalogue: 
       const { x, y, shade } = target;
       const current = lcdShade(session.machine, x, y);
       if (current !== shade) {
+        const change = session.model === "cgb" ? `RGB555 ${address(shade)} → ${address(current)}` : `shade ${shade} → ${current}`;
         policy.event(location(cpu.pc, gameBoyBank(after, cpu.pc)),
-          `LCD (${x},${y}) · shade ${shade} → ${current} · frame ${session.frame.toLocaleString()}`);
+          `LCD (${x},${y}) · ${change} · frame ${session.frame.toLocaleString()}`);
       }
     }
     const shift = session.lastShift;

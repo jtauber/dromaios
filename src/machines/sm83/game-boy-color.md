@@ -272,18 +272,25 @@ or [LCDC bit 0][lcdc] is clear. Clearing that master priority bit
 leaves the scenery visible wherever no object covers it.
 
 ```device
-source pixel "Resolve priority before looking up the 15-bit colour" (master: flag, background: 8, tile: 8, sprite: 8, object: 8): 16 {
+source objectWins "Compare the winning object with this tile" (master: flag, background: 8, tile: 8, sprite: 8, object: 8): flag {
   priority: flag = or(bit(tile, 7), bit(object, 7))
   behind: flag = and(master, and(priority, not(zero(background))))
-  visible: flag = and(not(zero(sprite)), not(behind))
-  attributes = select(visible, object, tile)
-  colour = select(visible, sprite, background)
-  palette = shiftBits(and(attributes, u8(7)), left, 3)
-  base = or(select(visible, u8(64), u8(0)), palette)
+  return and(not(zero(sprite)), not(behind))
+}
+source paletteColour "Each of the sixteen palettes occupies eight bytes" (palette: 8, colour: 8): 16 {
+  base = shiftBits(and(palette, u8(15)), left, 3)
   address = or(base, add(colour, colour))
   low = array PALETTE[and(address, u8(126))]
   high = array PALETTE[and(or(address, u8(1)), u8(127))]
   return concat(and(high, u8($7F)), low)
+}
+source pixel "Resolve priority before looking up the 15-bit colour" (master: flag, background: 8, tile: 8, sprite: 8, object: 8): 16 {
+  visible = source objectWins(master, background, tile, sprite, object)
+  attributes = select(visible, object, tile)
+  colour = select(visible, sprite, background)
+  palette = or(select(visible, u8(8), u8(0)), and(attributes, u8(7)))
+  rgb = source paletteColour(palette, colour)
+  return rgb
 }
 ```
 
@@ -574,6 +581,8 @@ interface Cgb {
   view highVideo
   view pattern
   view tileY
+  view objectWins
+  view paletteColour
   view pixel
   view videoActive
   view videoCycle
@@ -846,9 +855,44 @@ map 10000 {
 }
 ```
 
+## Using the laboratory
+
+The two consoles share one laboratory and one cartridge library.
+Load a local `.gbc` or `.gb` file. The header selects the original
+Game Boy for monochrome games and Color for enhanced games. Change
+the console in **Cartridge** while paused to power on with the other
+hardware. The laboratory remembers the choice for that cartridge.
+Color-only games require Color. Link play uses two original Game Boys.
+
+Try **Inspect pixel** on the paused screen. Click a dot, then use
+the arrow keys to move one dot at a time. The LCD value is the colour
+last drawn. The links describe the current hardware. If those bytes
+have changed since the scan, a second value shows what they would
+draw now. **Run until this pixel changes** watches the LCD itself.
+
+- **Tile map** shows the map entry in bank 0 and its attributes in
+  bank 1. Follow the tile number into **Tiles** to see the pattern
+  before flipping, with the bank and palette already selected.
+- **Sprites** lists the objects in OAM order. The prefix before a
+  tile number identifies the bank. Choose the number to see its bytes.
+- **Palettes** shows eight rows for the background and eight for
+  objects. Select a swatch to read its byte offsets and RGB components.
+- **Memory** can show either video bank independently. Select
+  **VRAM · CPU** to return to the bank the game sees. The debugger
+  and disassembly always follow the CPU.
+- **LCD & joypad** shows the current speed, both bank selectors and
+  the video DMA counters. Execution measures board clocks. At double
+  speed two CPU clocks fit into one board clock.
+
+The battery save belongs to the cartridge and player. A checkpoint
+also remembers the console, the scanned dots and any unfinished DMA
+block. Restore it with the same cartridge loaded. If the restored
+battery is a preview, **Use this save** replaces the local save.
+**Power on** discards the preview.
+
 ## Limits of this model
 
-This native model starts after boot. We initialise both palette
+This model starts after boot. We initialise both palette
 memories to white and use neutral greys for monochrome games. We
 omit the boot animation, title-specific colourisation, special header
 modes and the physical LCD's colour response.

@@ -6,11 +6,12 @@ same address, or finishing twice as many instructions before the next
 scanline. The [Color chapter](../../src/machines/sm83/game-boy-color.md)
 defines the banks, register wiring, mode lock, clock switch, colour
 composition and video DMA. The [DMG chapter](../../src/machines/sm83/game-boy.md)
-supplies the shared
-timer, display timing, sprite DMA, serial and interrupt circuits.
+supplies the shared timer, display timing, sprite DMA, serial and
+interrupt circuits.
 
-The native checks below reach the main menu of *Pokémon Crystal*.
-The browser laboratory still runs the original Game Boy.
+The [laboratory](../../src/machines/sm83/game-boy-color.md#using-the-laboratory)
+runs both models. The checks below follow *Pokémon Crystal* from its
+first bank switches to a saved game in Professor Elm’s lab.
 
 ## What the reference does
 
@@ -220,11 +221,72 @@ the exact timing of this race on hardware.
 
 ## 3. Laboratory and software
 
-Repeat the menu comparison in the browser, select a new game and
-verify movement, saving and reloading after a fresh boot. Use the same
-cartridge library as the DMG laboratory. Distinguish machine modes
-when restoring a checkpoint. Expose both banks, colour palettes and
-the active clock rate in the inspectors.
+Open `/machines/game-boy/laboratory/` in a clean browser profile so
+the new game has its own battery. Load the USA cartridge above.
+**Cartridge** selects Game Boy Color and the clock starts at zero.
+Run at either speed. **Unlimited** shortens the opening sequence.
+
+### Inspect the title
+
+In Chromium the canvas matched all 23,040 dots of the independent
+*cgb-acid2* image at frame 5. Repeating the two Start presses above
+with *Crystal* matched every dot of the original emulator’s title and
+main menu after expanding each five-bit channel to eight bits.
+
+Pause at frame 600 and use **Inspect pixel** at (79,71). The LCD
+word is `$343F`. **Tile map** shows attribute `$01` in bank 1.
+Follow the pattern into **Tiles** to see tile 257 in bank 0. The dot
+uses colour 3 of BG 1. Select the palette link to see bytes
+`$0E–$0F` of background palette RAM and RGB (255, 8, 107).
+Opening the attribute in **Memory** selects VRAM 1 for inspection.
+**LCD & joypad** still shows the game using VRAM 0 and WRAM 5.
+
+Save the title at frame 600. Advance three frames without pressing
+a button. The dot stays `$343F`. Restore the checkpoint, choose
+**Run until this pixel changes** and press Start. In the browser
+replay, the LCD changed to white (`$7FFF`) during frame 602 at
+43,700,324 board clocks. The PC was `00:0460` at the stop.
+
+### Choose a starter and continue
+
+1. Select **NEW GAME**, choose the boy and use the name CHRIS.
+   Go downstairs, talk to Mom and leave the house. Walk west into
+   Professor Elm’s lab. Choose Cyndaquil and decline a nickname.
+2. Press Start and select **SAVE**. Wait for the game to finish
+   writing. Export the battery and save a checkpoint named **Elm**.
+3. Reload the page. Check for frame 0, then choose **CONTINUE**
+   in the game. Leave the checkpoint alone. Expect a level-5
+   Cyndaquil with 19/19 HP in the lab at (5,3).
+4. Load *Tetris* (World, Rev 1). The console switches to the
+   original Game Boy. Prepare the first piece at frame 600. Check
+   that the *Crystal* battery and **Elm** checkpoint are intact.
+
+The [joypad replay](../../tests/site/game-boy-pokemon-crystal.test.ts)
+finishes saving at frame 16,353. The exported 32,816 bytes contain
+32 KiB of RAM and a 48-byte clock trailer. Both copies of the 428
+party bytes at file offsets `$1A65` and `$2865` matched work bank 1
+at `$DCD7`. The sum of `$2009–$2D0C` modulo 65,536 matched the
+little-endian checksum at `$2D0D`. After Continue, frame 703 matched
+the saved scene, party and map bytes (`18 05 03 05` at `$DCB5`,
+in group, map, Y, X order). Chromium followed the same inputs with
+the same host clock and exported an identical save.
+
+With current compiled output, run the longer replay separately.
+
+```sh
+GAME_BOY_POKEMON_CRYSTAL=/path/to/crystal.gbc \
+GAME_BOY_TETRIS=/path/to/tetris.gb \
+node --test dist/tests/site/game-boy-pokemon-crystal.test.js
+```
+
+The [library checks](../../tests/site/game-boy-library.test.ts) also
+restore an older two-player checkpoint with a dual-mode cartridge.
+It resumes on two original Game Boys. For cartridges with a clock,
+the restored state stays separate from the current battery until
+you choose **Use this save**.
+The [debugger checks](../../tests/site/game-boy-laboratory.test.ts)
+restore Color halfway through a DMA block and stop at the pending
+instruction only after the remaining eight bytes arrive.
 
 [ref]: https://github.com/jtauber/dromaios-gameboy/tree/1de1b072de773bc866a25dfa8289ab73d8c72ede
 [page]: https://github.com/jtauber/dromaios-gameboy/blob/1de1b072de773bc866a25dfa8289ab73d8c72ede/index_cgb.html

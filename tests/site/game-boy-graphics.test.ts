@@ -10,7 +10,7 @@ import {
 import { createGameBoySession } from "../../site/interactive/game-boy-session.js";
 import { z80Catalogue } from "../../site/z80-instruction-catalogue.js";
 import { program, sha256, verifyCartridge } from "../machines/sm83/cartridge.js";
-import { gameBoyInput } from "./game-boy-replay.js";
+import { gameBoyInput, startGameBoy } from "./game-boy-replay.js";
 
 test("the sheet and both maps read physical tiles through LCD lockout without touching the CPU bus", () => {
   const board = createSm83GameBoy({ cartridge: null });
@@ -114,6 +114,44 @@ test("the pixel stop waits for the LCD to scan the new pattern while the CPU is 
   assert.match(debug.stop?.detail ?? "", /shade 0 → 1/);
   assert.equal(lcdShade(machine, 0, 0), 1);
   assert.equal(lcdShade(machine, 1, 0), 0);
+});
+
+test("a Color dot links the scanned word to its flipped tile, attribute byte and palette", async () => {
+  const rom = new Uint8Array(0x8000);
+  rom[0x100] = 0x76; // HALT
+  rom[0x143] = 0xc0;
+  const session = startGameBoy(await verifyCartridge(rom, "cgb"));
+  const board = session.machine;
+  const { memory, video, objects } = board;
+  memory.write(0xff40, 0x93);
+  video.write(0x1800, 1);
+  video.write(0x3800, 0xeb); // BG priority, both flips, VRAM 1, BG 3.
+  video.write(0x201e, 1);
+  memory.write(0xff68, 0x9a); // BG 3 colour 1, auto-increment.
+  memory.write(0xff69, 0x1f);
+  memory.write(0xff69, 0);
+  [16, 8, 2, 0x0a].forEach((value, i) => objects.write(i, value));
+  video.write(0x2020, 0x80);
+  memory.write(0xff6a, 0x92); // OBJ 2 colour 1.
+  memory.write(0xff6b, 0);
+  memory.write(0xff6b, 0x7c);
+  const before = board.snapshot();
+  const dot = inspectGameBoyPixel(board, 0, 0);
+  assert.equal(dot.cell?.attributes, 0xeb);
+  assert.deepEqual([dot.bank, dot.address, dot.palette, dot.index, dot.projected], [1, 0x801e, 3, 1, 31]);
+  assert.equal(dot.front, false);
+  assert.equal(tileMap(board, "background").shades[0], 31);
+  assert.equal(tileSheet(board, 3, 1).shades[7 * 128 + 15], 31);
+  const sprite = spritePreview(board, spriteEntry(board, 0));
+  assert.deepEqual([...sprite.slice(0, 2)], [0x7c00, 0x8000]);
+  assert.deepEqual(board.snapshot(), before);
+  const debug = createGameBoyDebugger(() => session, catalogue);
+  debug.run({ kind: "pixel", x: 0, y: 0, shade: dot.shade });
+  for (let i = 0; i < 130 && !debug.beforeStep(); i++) debug.step();
+  assert.match(debug.stop?.detail ?? "", /RGB555 .* → \$001F/);
+  memory.write(0xff40, 0x92); // Drop master priority without changing the displayed dot.
+  const now = inspectGameBoyPixel(board, 0, 0);
+  assert.deepEqual([now.shade, now.projected, now.front, now.palette, now.address], [31, 0x7c00, true, 10, 0x8020]);
 });
 
 const tetris = process.env.GAME_BOY_TETRIS;

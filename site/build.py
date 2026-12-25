@@ -150,9 +150,9 @@ def build(base):
         **render_guide(MYSTERY_HOUSE), "machine_url": apple2["apple2_url"], "lab_url": apple2["apple2_lab_url"],
         "machine_name": "Apple II Plus", "description": "Boot Mystery House and follow its first commands from the yard into the hall.",
     })
-    def machine_guide(source, processor, short_name, description, *, laboratory=True):
+    def machine_guide(source, processor, short_name, description, *, laboratory=None):
         url = MACHINES[source]
-        lab_url = f"{url}laboratory/" if laboratory else None
+        lab_url = laboratory or f"{url}laboratory/"
         site.render_template("machine-guide.html", f"{url}index.html", {
             **render_guide(source), "processor": processor, "short_name": short_name,
             "lab_url": lab_url, "description": description,
@@ -166,11 +166,11 @@ def build(base):
     game_boy_lab = machine_guide(GAME_BOY, "Sharp SM83", "Game Boy",
                                  "Press Left and follow four Tetris blocks from the joypad to the LCD.")
     site.render_template("game-boy-laboratory.html", f"{game_boy_lab}index.html",
-                         {"game_boy_url": MACHINES[GAME_BOY], "title": "Game Boy laboratory",
+                         {"game_boy_url": MACHINES[GAME_BOY], "color_url": MACHINES[GAME_BOY_COLOR], "title": "Game Boy laboratory",
                           "sm83_instructions": z80_instructions("sm83"),
                           "walkthrough": game_boy_walkthrough(GAME_BOY.read_text())})
     machine_guide(GAME_BOY_COLOR, "Sharp SM83", "Game Boy Color",
-                  "Switch RAM banks and double the CPU speed while the LCD keeps its own time.", laboratory=False)
+                  "Follow a dot from two banks of video RAM to the colour LCD.", laboratory=game_boy_lab)
     spectrum_lab = machine_guide(SPECTRUM, "Zilog Z80", "Spectrum",
                                  "Explore the Spectrum keyboard and display, then run Sinclair BASIC in the laboratory.")
     spectrum_source = SPECTRUM.read_text()

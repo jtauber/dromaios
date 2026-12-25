@@ -35,6 +35,7 @@ export function createGameBoyWalkthrough(panel: HTMLElement, guide: GameBoyWalkt
   const both = panel.querySelector<HTMLButtonElement>("[data-move-both]")!;
   const result = panel.querySelector<HTMLElement>("[data-match-result]")!;
   const link = panel.querySelector<HTMLAnchorElement>("[data-walkthrough-link]")!;
+  const colorLink = panel.querySelector<HTMLAnchorElement>("[data-color-link]")!;
   const { start, end } = guide.move;
 
   prepare.onclick = () => {
@@ -76,6 +77,14 @@ export function createGameBoyWalkthrough(panel: HTMLElement, guide: GameBoyWalkt
   return (runnable: boolean) => {
     const session = current();
     const { frame, machine, sequence, supported } = session;
+    const colorGuide = session.model === "cgb" && !supported;
+    link.hidden = prepare.hidden = colorGuide;
+    colorLink.hidden = !colorGuide;
+    if (colorGuide) {
+      solo.hidden = match.hidden = parties.hidden = true;
+      status.textContent = "Pause and choose Inspect pixel. Select a dot to follow its map entry, tile and palette. The LCD retains the last scanned colour even if the game has already changed the next frame.";
+      return;
+    }
     const ready = runnable && supported;
     solo.hidden = !!session.peer;
     match.hidden = !session.peer || !!session.trade;

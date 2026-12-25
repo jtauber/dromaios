@@ -139,9 +139,9 @@ to follow a two-player match one bit at a time.
 
 The [Game Boy Color](src/machines/sm83/game-boy-color.md) adds banked
 video and work RAM, a second CPU speed, colour palettes and video DMA.
-Its [native tests](docs/machines/game-boy-color.md#2-colour-display-and-video-dma)
-check every pixel of *cgb-acid2* and reach *Pokémon Crystal*’s main menu. The browser
-laboratory currently runs the original monochrome model.
+Both models share [one laboratory](src/machines/sm83/game-boy-color.md#using-the-laboratory).
+Follow a dot back to its tile and palette, [continue a saved game](docs/machines/game-boy-color.md#3-laboratory-and-software)
+in *Pokémon Crystal* or switch back to *Tetris* on the original hardware.
 
 All nine documented instruction sets use shared definitions that generate
 execution and explanations. [CPU implementation coverage](docs/cpus/coverage.md)

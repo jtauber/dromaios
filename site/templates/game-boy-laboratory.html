@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "execution-controls.html" import run_speed, sound_controls, clock_measurements %}
-{% block description %}Run a local Game Boy cartridge and trace a joypad press through the SM83, sprite memory and LCD.{% endblock %}
+{% block description %}Run a Game Boy or Game Boy Color cartridge and trace a dot through the tile map, sprites and palettes to the LCD.{% endblock %}
 {% block body_class %}laboratory-page{% endblock %}
 {% block head %}<script type="module" src="{{ calc_url(game_boy_lab_script) }}"></script>{% endblock %}
 {% block styles %}
@@ -40,7 +40,7 @@
   </dialog>
   <div class="workspace-scroll"><div class="workspace-dock" data-workspace-root aria-label="Game Boy laboratory workspace"></div></div>
   <div data-workspace-panels hidden>
-    <section class="lab-tool lab-tool-screen" data-workspace-panel="screen" data-panel-title="Screen" data-panel-heading="Game Boy" data-panel-detail="DMG · 160 × 144" data-panel-live="true">
+    <section class="lab-tool lab-tool-screen" data-workspace-panel="screen" data-panel-title="Screen" data-panel-heading="Game Boy" data-panel-detail="160 × 144" data-panel-live="true">
       <div class="lab-panel-body">
         <div class="gb-screens">
           <div class="lab-display-area">
@@ -49,7 +49,7 @@
               <span class="gb-marker" data-pixel-marker hidden></span>
               <div class="gb-start" data-start>
                 <div class="gb-shades" aria-hidden="true"></div>
-                <strong>Game Boy</strong>
+                <strong data-console-name>Game Boy</strong>
                 <span data-start-hint>ROM-only, MBC1, MBC2, MBC3 or MBC5 cartridge</span>
                 <button type="button" data-start-action disabled>Choose cartridge…</button>
               </div>
@@ -71,6 +71,7 @@
             <button type="button" class="lab-memory-link" data-dot-sprite></button>
             <button type="button" class="lab-memory-link" data-dot-tile></button>
             <button type="button" class="lab-memory-link" data-dot-row></button>
+            <button type="button" class="lab-memory-link" data-dot-palette hidden></button>
           </div>
         </div>
         <div class="gb-pads">
@@ -124,6 +125,7 @@
       <div class="gb-line">
         <button type="button" data-prepare disabled>Prepare first piece</button>
         <a data-walkthrough-link href="{{ calc_url(game_boy_url) }}#from-left-to-four-moving-blocks" target="_blank" rel="noopener">Read the guide ↗</a>
+        <a data-color-link href="{{ calc_url(color_url) }}#using-the-laboratory" target="_blank" rel="noopener" hidden>Color guide ↗</a>
       </div>
       <p data-guide-status role="status"></p>
       <table class="gb-parties" data-parties hidden aria-label="Compare the first party member and complete battery record">
@@ -188,6 +190,9 @@
         <input type="file" accept=".gb,.gbc,.rom,.bin" data-rom-file hidden>
         <button type="button" data-rom-load disabled>Load cartridge…</button>
         <button type="button" data-library-show disabled>Library…</button>
+        <select data-model aria-label="Console model" title="Changing the console powers it on with the current cartridge" disabled>
+          <option value="dmg">Game Boy</option><option value="cgb">Game Boy Color</option>
+        </select>
         <button type="button" data-show-banks hidden>Bank history</button>
         <span class="basic-readout" data-rom-name></span>
       </div>
@@ -224,6 +229,9 @@
     <section class="lab-tool lab-tool-memory" data-workspace-panel="memory" data-panel-title="Memory" data-panel-live="true">
       <div class="lab-panel-body"><div class="lab-memory-scroll" data-memory-scroll><div class="lab-memory-space" data-memory-space><pre data-memory-output aria-label="Physical memory"></pre></div></div>
         <div class="gb-addresses">
+          <select data-memory-vram hidden aria-label="Memory video bank" title="Inspect a physical bank without changing VBK. Watches and code follow the CPU.">
+            <option value="">VRAM · CPU</option><option value="0">VRAM 0</option><option value="1">VRAM 1</option>
+          </select>
           {% for label, address in [('ROM','0100'), ('VRAM','8000'), ('RAM','C000'), ('OAM','FE00'), ('I/O','FF00'), ('HRAM','FF80')] %}
           <button type="button" data-address="{{ address }}">{{ label }}</button>
           {% endfor %}
@@ -234,6 +242,9 @@
     <section class="lab-tool lab-panel-body gb-graphics" data-workspace-panel="tiles" data-panel-title="Tiles" data-panel-live="true">
       <div class="gb-line">
         <span>384 tiles · $8000–$97FF</span>
+        <select data-tile-bank hidden aria-label="Tile bank">
+          <option value="0">VRAM 0</option><option value="1">VRAM 1</option>
+        </select>
         <select data-tile-palette aria-label="Tile palette">
           <option value="bgp">BGP</option><option value="obp0">OBP0</option><option value="obp1">OBP1</option><option value="raw">Raw</option>
         </select>
@@ -275,10 +286,12 @@
         <div class="gb-cell">
           <strong data-cell-coords></strong>
           <button type="button" class="lab-memory-link" data-map-address></button>
+          <button type="button" class="lab-memory-link" data-map-attribute hidden></button>
           <canvas width="8" height="8" data-cell-zoom aria-label="Selected map cell"></canvas>
           <button type="button" class="lab-memory-link" data-map-tile></button>
           <button type="button" class="lab-memory-link" data-map-pattern></button>
           <span data-map-mode></span>
+          <span data-map-flags hidden></span>
         </div>
       </div>
       <div data-map-viewport></div>
@@ -300,9 +313,20 @@
         {% endfor %}</tbody>
       </table>
     </section>
+    <section class="lab-tool lab-panel-body lab-scroll gb-palettes" data-workspace-panel="palettes" data-panel-title="Palettes" data-panel-live="true">
+      <div class="gb-line"><strong data-colour-label></strong><output data-colour-value></output></div>
+      <p data-colour-detail></p>
+      <div class="lab-scroll" data-colours></div>
+    </section>
     <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="hardware" data-panel-title="LCD & joypad" data-panel-live="true">
       <div class="gb-devices">
         {% for label, address in [('JOYP','FF00'), ('LCD','FF40'), ('DMA','FF46')] %}
+        <button type="button" data-address="{{ address }}" class="lab-memory-link">{{ label }}</button>
+        <span data-device="{{ label }}"></span>
+        {% endfor %}
+      </div>
+      <div class="gb-devices" data-color-hardware hidden>
+        {% for label, address in [('KEY1','FF4D'), ('VBK','FF4F'), ('SVBK','FF70'), ('HDMA5','FF55')] %}
         <button type="button" data-address="{{ address }}" class="lab-memory-link">{{ label }}</button>
         <span data-device="{{ label }}"></span>
         {% endfor %}

@@ -12,13 +12,14 @@ export function renderGameBoyScreen({ chip, pixels }: GameBoy): Uint8Array {
   return screen;
 }
 
+export const neutralShades = [0x7fff, 0x56b5, 0x294a, 0] as const;
+
 /** Raw LCD colours in reading order. Bits 0–4 are red, 5–9 green and 10–14 blue. */
 export function renderGameBoyColorScreen({ chip, pixels, color }: GameBoyColor): Uint16Array {
   const screen = new Uint16Array(width * height);
   if (!chip.lcdEnabled()) return screen.fill(0x7fff);
   if (color.compatibility()) {
-    const neutral = [0x7fff, 0x56b5, 0x294a, 0];
-    for (let i = 0; i < screen.length; i++) screen[i] = neutral[pixels.read(i)]!;
+    for (let i = 0; i < screen.length; i++) screen[i] = neutralShades[pixels.read(i)]!;
   } else {
     for (let i = 0; i < screen.length; i++) screen[i] = pixels.read(i * 2) | (pixels.read(i * 2 + 1) << 8);
   }

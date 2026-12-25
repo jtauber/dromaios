@@ -1,4 +1,4 @@
-import { DmgCartridge, GameBoyImage, maximumCartridgeBytes } from "../../src/machines/sm83/cartridge.js";
+import { GameBoyCartridge, GameBoyImage, maximumCartridgeBytes } from "../../src/machines/sm83/cartridge.js";
 import type { StateStorage } from "./named-state-storage.js";
 import { sha256 } from "./rom-file.js";
 import { encodeMediaBytes, localMediaStorage } from "./rom-storage.js";
@@ -11,7 +11,7 @@ export async function readGameBoyFile(file: {
   if (file.size < 0x8000 || file.size > maximumCartridgeBytes) throw new RangeError("Choose a 32 KiB–8 MiB cartridge.");
   const bytes = new Uint8Array(await file.arrayBuffer());
   if (bytes.length !== file.size) throw new Error("The cartridge size changed while reading.");
-  return { name: file.name, image: await GameBoyImage.verify(bytes, sha256), bytes };
+  return { name: file.name, image: await GameBoyImage.verify(bytes, sha256, "cgb"), bytes };
 }
 
 // The original laboratory stored one complete, base64-encoded file per player.
@@ -44,7 +44,7 @@ export function unixSeconds(): number { return Math.floor(Date.now() / 1000); }
 export function gameBoyBatteries(storage: () => Pick<StateStorage, "getItem" | "setItem">, now = unixSeconds, player: 1 | 2 = 1) {
   // A full or disabled store must not erase the game on the next power cycle.
   const temporary = new Map<string, Uint8Array>();
-  return function connect(cartridge: DmgCartridge, source: BatterySource = "power") {
+  return function connect(cartridge: GameBoyCartridge, source: BatterySource = "power") {
     const restoring = source !== "power";
     const { image } = cartridge;
     if (!image?.battery) return;
@@ -57,7 +57,7 @@ export function gameBoyBatteries(storage: () => Pick<StateStorage, "getItem" | "
       const local = temporary.get(key);
       const stored = previous === null ? undefined : decode(previous, image.saveBytes);
       // A detached preview must also protect a damaged save it didn't load.
-      if (stored && image.timer && (restoring || local)) new DmgCartridge(image).loadBattery(stored);
+      if (stored && image.timer && (restoring || local)) new GameBoyCartridge(image).loadBattery(stored);
       const bytes = local ?? stored;
       if (bytes) status = local ? "Session only · export to keep" : "Loaded";
       if (restoring) {

@@ -55,6 +55,42 @@ const guide = (digest: string): GameBoyWalkthrough => ({
   ],
 });
 
+test("Color bank inspection and checkpoint replay leave the CPU breakpoint pending through video DMA", async () => {
+  const bytes = new Uint8Array(0x8000);
+  bytes[0x143] = 0xc0;
+  const image = await verifyCartridge(bytes, "cgb");
+  const route = guide("");
+  let session = createGameBoySession(image, route);
+  const { machine } = session;
+  const { memory } = machine;
+  memory.write(0xff40, 0);
+  memory.write(0xff4f, 1);
+  memory.write(0xff70, 5);
+  for (let i = 0; i < 16; i++) memory.write(0xd000 + i, 0xa0 + i);
+  assert.equal(readGameBoyStorage(machine, 0xf00f), 0xaf);
+  assert.equal(readGameBoyStorage(machine, 0xff70)! & 7, 5);
+  [0xd0, 0, 0, 0, 0].forEach((value, i) => memory.write(0xff51 + i, value));
+  for (let i = 0; i < 4; i++) session.step();
+  assert.equal(readGameBoyStorage(machine, 0x8007), 0xa7);
+  assert.equal(readGameBoyStorage(machine, 0x8007, 0), 0);
+  assert.equal(readGameBoyStorage(machine, 0x8008), 0);
+  const storage = memoryStorage(), saves = gameBoyCheckpoints(() => storage);
+  await saves.save("Transfer", session.snapshot());
+  const debug = createGameBoyDebugger(() => session, catalogue);
+  debug.setBreakpoints([{ address: 0x100, enabled: true }]);
+  function finish() {
+    debug.reset(); debug.run();
+    for (let i = 0; i < 10 && !debug.beforeStep(); i++) debug.step();
+    assert.equal(debug.stop?.kind, "breakpoint");
+    assert.equal(readGameBoyStorage(session.machine, 0x800f), 0xaf);
+    assert.equal(session.machine.cpu.snapshot().pc, 0x100);
+    return session.snapshot();
+  }
+  const expected = finish();
+  session = createGameBoySession(image, route, await saves.restore("Transfer"));
+  assert.deepEqual(finish(), expected);
+});
+
 test("physical memory exposes both copies through DMA, leaves holes and bypasses the CPU bus", () => {
   const machine = createSm83GameBoy({ cartridge: null });
   machine.work.write(0x11, 0x28); machine.objects.write(0x11, 0x30);

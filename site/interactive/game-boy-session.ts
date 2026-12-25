@@ -1,6 +1,7 @@
 import { createSm83GameBoy } from "../../src/machines/generated/sm83/game-boy.js";
 import { DmgSound } from "../../src/components/devices/generated/dmg-sound.js";
 import type { GameBoyImage } from "../../src/machines/sm83/cartridge.js";
+import { createGameBoyColor, type GameBoyColor, type GameBoyColorSnapshot } from "../../src/machines/sm83/color.js";
 import {
   gameBoyButtons, gameBoySampleClocks, setGameBoyButtons, stepGameBoy, type GameBoy, type GameBoyAudio, type GameBoyButton,
 } from "../../src/machines/sm83/runtime.js";
@@ -32,18 +33,20 @@ export interface GameBoyWalkthrough {
     stops: readonly { frame: number; label: string; note: string }[];
   };
 }
+export type GameBoyModel = "dmg" | "cgb";
 type Sequence = "prepare" | "move" | "trade";
 interface Checkpoint {
-  version: 6;
+  version: 7;
+  model: GameBoyModel;
   serial: readonly SerialByte[];
   peer: ReturnType<GameBoy["snapshot"]> | null;
-  machine: ReturnType<GameBoy["snapshot"]>;
+  machine: ReturnType<GameBoy["snapshot"]> | GameBoyColorSnapshot;
   sequence: Sequence | null;
 }
 
 export function gameBoyCheckpoints(storage: () => StateStorage) {
-  // Up to 167 KiB including 128 KiB cartridge RAM and screen shades, at most four JSON characters per byte.
-  const maximum = 2 * 720_000 + 100_000; // Two machines and a bounded wire trace.
+  // Two DMGs and a bounded wire trace also cover one Color with two-byte pixels and banked RAM.
+  const maximum = 2 * 720_000 + 100_000;
   return namedCheckpoints<Checkpoint>(storage, "dromaios:game-boy:checkpoint:1",
     state => compressCheckpoint(JSON.stringify(state)), async text => {
       const json = await expandCheckpoint(text, maximum);
@@ -87,15 +90,24 @@ export function gameBoyCheckpoints(storage: () => StateStorage) {
         }
         saved.version = 6;
       }
+      if (saved?.version === 6) {
+        saved.model = "dmg";
+        saved.version = 7;
+      }
       return saved;
     });
 }
 
 type MachineState = Checkpoint["machine"];
 
-function consoleFrom(cartridge: GameBoyImage | null, state?: MachineState) {
+function consoleFrom(cartridge: GameBoyImage | null, model: GameBoyModel, state?: MachineState): GameBoy | GameBoyColor {
   if (state && (!cartridge || cartridge.sha256 !== state.cartridge?.sha256)) {
     throw new Error("Load the same cartridge that was used to save this checkpoint.");
+  }
+  if (state && ("color" in state) !== (model === "cgb")) throw new Error("Checkpoint hardware does not match the model.");
+  if (model === "cgb") {
+    if (!cartridge) throw new Error("Load a cartridge before selecting Game Boy Color.");
+    return createGameBoyColor(cartridge, state && "color" in state ? state : undefined);
   }
   const machine = createSm83GameBoy({ cartridge }, state);
   if (state?.chip.color_serial) throw new Error("A monochrome Game Boy cannot use the Color serial clock.");
@@ -107,27 +119,32 @@ function consoleFrom(cartridge: GameBoyImage | null, state?: MachineState) {
 }
 
 // Only scheduled presses have a matching future release on a different host.
-function capture(machine: GameBoy, live: boolean): MachineState {
+function capture(machine: GameBoy | GameBoyColor, live: boolean): MachineState {
   const state = machine.snapshot();
   return live ? { ...state, chip: { ...state.chip, keys: 0 } } : state;
 }
 
 /** Scheduled presses follow the first LCD, even if the second stops its own LCD. */
 export function createGameBoySession(cartridge: GameBoyImage | null, guide: GameBoyWalkthrough,
-  saved?: Checkpoint, second?: GameBoyImage) {
+  saved?: Checkpoint, second?: GameBoyImage, model: GameBoyModel = cartridge?.compatibility === "color-only" ? "cgb" : "dmg") {
   if (saved !== undefined) {
-    checkMachineSnapshot(saved, ["version", "machine", "peer", "sequence", "serial"]);
-    if (saved.version !== 6) throw new Error("Unknown Game Boy checkpoint version.");
+    checkMachineSnapshot(saved, ["version", "model", "machine", "peer", "sequence", "serial"]);
+    if (saved.version !== 7) throw new Error("Unknown Game Boy checkpoint version.");
+    model = saved.model;
   }
-  const machine = consoleFrom(cartridge, saved?.machine);
+  if (model !== "dmg" && model !== "cgb") throw new Error("Invalid Game Boy model.");
+  const machine = consoleFrom(cartridge, model, saved?.machine);
   if (saved && saved.peer !== null && (!saved.peer || typeof saved.peer !== "object")) {
     throw new Error("Invalid Game Boy partner in checkpoint.");
   }
   const partner = saved ? saved.peer && (second ?? cartridge) : second;
+  if (partner && (model === "cgb" || partner.compatibility === "color-only")) {
+    throw new Error("The link cable requires two original Game Boys. Unlink before loading a Color cartridge.");
+  }
   if (saved?.peer && partner?.sha256 !== saved.peer.cartridge?.sha256) {
     throw new Error("Load the player two cartridge used by this checkpoint.");
   }
-  const peer = partner ? consoleFrom(partner, saved?.peer ?? undefined) : undefined;
+  const peer = partner ? consoleFrom(partner, "dmg", saved?.peer ?? undefined) : undefined;
   const serial = createSerialHistory(saved ? saved.serial : [], peer ? Math.max(machine.clock.ticks, peer.clock.ticks) : 0);
   let lastShift: LinkShift | undefined;
   const cable = peer && createGameBoyLink(machine, peer, shift => {
@@ -183,7 +200,7 @@ export function createGameBoySession(cartridge: GameBoyImage | null, guide: Game
   }
 
   return {
-    machine, peer, supported, trade, serial: serial.bytes,
+    model, machine, peer, supported, trade, serial: serial.bytes,
     get nextTradeStop() { return nextTradeStop(); },
     get lastShift() { return lastShift; },
     get frame() { return frame; },
@@ -225,7 +242,7 @@ export function createGameBoySession(cartridge: GameBoyImage | null, guide: Game
     snapshot(): Checkpoint {
       const held = live.size > 0;
       return {
-        version: 6, serial: serial.bytes.map(row => ({ ...row })), sequence,
+        version: 7, model, serial: serial.bytes.map(row => ({ ...row })), sequence,
         machine: capture(machine, held), peer: peer ? capture(peer, held) : null,
       };
     },
@@ -235,15 +252,23 @@ export function createGameBoySession(cartridge: GameBoyImage | null, guide: Game
 export type GameBoySession = ReturnType<typeof createGameBoySession>;
 
 /** Inspect physical storage without imposing CPU lockouts or inventing bytes for empty sockets. */
-export function readGameBoyStorage(machine: GameBoy, address: number): number | undefined {
+export function readGameBoyStorage(machine: GameBoy | GameBoyColor, address: number, videoBank?: number): number | undefined {
   if (address < 0x8000 || (address >= 0xa000 && address < 0xc000)) return machine.cartridge.inspect(address);
-  if (address < 0xa000) return machine.video.read(address - 0x8000);
-  if (address < 0xfe00) return machine.work.read(address & 0x1fff);
+  const color = "color" in machine ? machine.color : undefined;
+  if (address < 0xa000) {
+    const bank = color ? videoBank ?? +color.highVideo() : 0;
+    return machine.video.read(bank * 0x2000 + address - 0x8000);
+  }
+  if (address < 0xfe00) {
+    const bank = address & 0x1000 ? color?.workBank() ?? 1 : 0;
+    return machine.work.read(bank * 0x1000 + (address & 0xfff));
+  }
   if (address < 0xfea0) return machine.objects.read(address - 0xfe00);
   if (address < 0xff00) return undefined;
   if (address >= 0xff10 && address < 0xff30) return machine.sound.read(address - 0xff10);
   if (address >= 0xff30 && address < 0xff40) return machine.sound.waveByte(address - 0xff30);
   if (address >= 0xff80 && address !== 0xffff) return machine.high.read(address - 0xff80);
-  const byte = machine.chip.read(address & 0xff);
+  const device = color && address >= 0xff4d && address <= 0xff70 ? color : machine.chip;
+  const byte = device.read(address & 0xff);
   return byte === "bus-error" ? undefined : byte;
 }

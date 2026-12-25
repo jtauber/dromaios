@@ -5,7 +5,7 @@ import { sha256 } from "./rom-file.js";
 
 type Player = 1 | 2;
 type Source = Parameters<typeof readGameBoyFile>[0] | string;
-interface Entry { name: string; title: string; size: number }
+interface Entry { name: string; title: string; size: number; compatibility?: GameBoyImage["compatibility"] }
 export interface Catalogue {
   entries: Map<string, Entry>;
   slots: Partial<Record<Player, string>>;
@@ -23,7 +23,7 @@ export function gameBoyLibrary(store: CartridgeStore, legacy: () => StateStorage
   function remember(player: Player, { name, image }: GameBoyFile, bytes?: Uint8Array, shared?: string) {
     const digest = image.sha256;
     return store.update(({ entries, slots }) => {
-      if (bytes) entries.set(digest, { name, title: image.title, size: image.rom.size });
+      if (bytes) entries.set(digest, { name, title: image.title, size: image.rom.size, compatibility: image.compatibility });
       else if (!entries.has(digest)) throw new Error("This cartridge is no longer in the library.");
       if (shared && entries.has(shared)) slots[2] = shared;
       slots[player] = digest;
@@ -35,7 +35,7 @@ export function gameBoyLibrary(store: CartridgeStore, legacy: () => StateStorage
     if (!entry || !/^[0-9a-f]{64}$/.test(digest)) throw new Error("Missing cartridge. Load its file again.");
     const bytes = await store.read(digest);
     if (!bytes) throw new Error("Missing cartridge. Load its file again.");
-    const image = await GameBoyImage.verify(bytes, sha256);
+    const image = await GameBoyImage.verify(bytes, sha256, "cgb");
     if (image.sha256 !== digest) throw new Error("The stored cartridge has changed. Load its file again.");
     return { name: entry.name, image, bytes: undefined };
   }

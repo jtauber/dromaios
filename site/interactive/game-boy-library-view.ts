@@ -25,14 +25,17 @@ export function createCartridgeLibraryView(dialog: HTMLDialogElement, library: G
         const row = template.content.firstElementChild!.cloneNode(true) as HTMLLIElement;
         row.querySelector("strong")!.textContent = entry.name;
         const summary = row.querySelector("span")!;
-        summary.textContent = [entry.title, `${entry.size / 1024} KiB`, digest.slice(0, 8)].filter(Boolean).join(" · ");
+        const hardware = entry.compatibility === "color-only" ? "Color only"
+          : entry.compatibility === "dual" ? "DMG + Color" : entry.compatibility ? "DMG" : "";
+        summary.textContent = [entry.title, hardware, `${entry.size / 1024} KiB`, digest.slice(0, 8)].filter(Boolean).join(" · ");
         summary.title = `SHA-256 ${digest}`;
         for (const player of [1, 2] as const) {
           const button = row.querySelector<HTMLButtonElement>(`[data-insert="${player}"]`)!;
           button.hidden = player === 2 && !second;
-          button.disabled = digest === (player === 1 ? first : second);
+          const incompatible = second && entry.compatibility === "color-only";
+          button.disabled = !!incompatible || digest === (player === 1 ? first : second);
           button.textContent = second ? `P${player}` : button.disabled ? "Inserted" : "Insert";
-          button.title = button.disabled ? `In P${player}` : `Insert for P${player}`;
+          button.title = incompatible ? "Unlink to use Game Boy Color" : button.disabled ? `In P${player}` : `Insert for P${player}`;
           button.setAttribute("aria-label", `${button.title} · ${entry.name}`);
           button.onclick = () => { dialog.close(); actions.insert(player, digest); };
         }
