@@ -125,6 +125,10 @@ examples add polling and consuming input reads with the same devices.
   to replay one press of Left from a saved first piece. The
   [reference audit](machines/game-boy.md#3-draw-and-move) compares the
   rendered pictures and explains how LCD timing affects piece selection.
+- [Nintendo Game Boy Color](../src/machines/sm83/game-boy-color.md) explains
+  how a cartridge selects RAM banks and changes CPU speed. The
+  [reference audit](machines/game-boy-color.md) follows the first bank
+  changes in *Pokémon Gold* and *Crystal*.
 - [Sinclair ZX Spectrum 48K](../src/machines/z80/spectrum-48k.md) follows the
   first screen and five keystrokes through the Z80, ULA and Sinclair BASIC.
   Try the [laboratory](../src/machines/z80/spectrum-48k.md#using-the-laboratory)

@@ -10,7 +10,7 @@ following a sprite from memory to the screen.
 
 **Met** means the main reference workflows have working equivalents.
 **Partial** means a named capability is still missing. **Absent** means
-the hardware profile is unavailable. Follow the links for the tested
+that part of the reference has no equivalent yet. Follow the links for the tested
 configurations and limits. A machine can exceed the reference in one
 area and still have gaps in another.
 
@@ -22,7 +22,7 @@ area and still have gaps in another.
 | [Macintosh 128K][mac] | Met | Met | [Finder](mac-128k.md), [MacPaint](../../src/machines/68000/mac-128k.md#saving-and-reopening-pencil-test) and [MacWrite](../../src/machines/68000/mac-128k.md#revising-sample-memo-in-macwrite) | No known blocker for the original workflows. Supply ROM and disk images locally. |
 | [IBM PC/XT][pc] | Partial | Partial | [Original BIOS and DOS](pc-xt.md#acceptance-checkpoints), [Ultima V on CGA and EGA](pc-xt-ultima-v.md#journey-onward) | Hard disk, mouse, 640×350 EGA, Windows 2.0 and a persistent disk library. |
 | [Game Boy (DMG)][dmg] | Met | Met | [Tetris graphics](../../src/machines/sm83/game-boy.md#inspecting-tiles-maps-and-sprites), [cartridge library](game-boy.md#14-switch-cartridges-independently) and [Pokémon Red trade](game-boy.md#13-trade-between-two-trainers) | No known blocker for the original workflows. |
-| [Game Boy Color][cgb] | Absent | Absent | [Cartridge selection](../../src/machines/sm83/game-boy.md#what-this-machine-models) currently accepts dual-mode games in DMG mode. | Color hardware, colour-aware inspectors and a *Pokémon Crystal* session. |
+| [Game Boy Color][cgb] | Partial | Absent | [Cartridge entry, banked RAM, speed switching and the first eight bank writes in Pokémon Crystal](game-boy-color.md#1-banked-memory-and-two-cpu-rates) | Colour display, video DMA, laboratory inspectors and a playable *Pokémon Crystal* session. |
 
 The [ZX Spectrum 48K](zx-spectrum-48k.md) is new to this platform. It has
 no predecessor in the six repositories. The two Game Boy rows share one
@@ -47,8 +47,9 @@ repository and have distinct hardware requirements.
   exercise the mouse in Windows and reopen a saved file. Verify that
   the disk library retains edits across a browser reload.
 - **Game Boy Color.** The original core reached **NEW GAME / OPTION**
-  with *Pokémon Crystal* in a headless check. Repeat that check,
-  then verify colour output, input and a saved game after a cold boot.
+  with *Pokémon Crystal* in a headless check. Verify the [display and
+  video DMA](game-boy-color.md#2-colour-display-and-video-dma), reach
+  the menu and recover a saved game after a cold boot.
 
 ## Comparison boundaries
 

@@ -25,7 +25,8 @@ boot ROM. Call its starting point **cartridge entry** in the laboratory.
 A later boot-ROM configuration can test the overlay and its removal at
 `$FF50` against the same entry point. The [banked cartridge checks](#6-switch-banks-and-keep-a-game-save)
 extend this first configuration. A [Game Link Cable](#12-exchange-bits-between-two-game-boys)
-connects two such machines. Game Boy Color remains outside the model.
+connects two such machines. The [Game Boy Color audit](game-boy-color.md)
+compares the separate Color configuration with the same reference project.
 
 ## What the reference does
 

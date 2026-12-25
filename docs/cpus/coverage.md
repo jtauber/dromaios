@@ -1405,7 +1405,9 @@ vectors, wake-up with IME clear and the [HALT bug](../../src/components/cpus/spe
 [SingleStepTests](../../tests/components/cpus/sm83/vectors.test.ts) checks
 498,000 individual cases. The [Game Boy checks](../machines/game-boy.md#2-run-the-board-on-one-clock)
 cover interrupt selection, timer and display timing, and the first sprite
-transfer in *Tetris*. See the remaining [sleep and timing limits](../../src/components/cpus/specifications/sm83.md#limits).
+transfer in *Tetris*. The [Game Boy Color checks](../machines/game-boy-color.md#1-banked-memory-and-two-cpu-rates)
+cover an armed STOP and resumption at either CPU speed. See the remaining
+[sleep and timing limits](../../src/components/cpus/specifications/sm83.md#limits).
 
 ## CPUs and variants not started
 

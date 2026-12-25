@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { createSm83GameBoy } from "../../../src/machines/generated/sm83/game-boy.js";
+import { createGameBoyColor } from "../../../src/machines/sm83/color.js";
 import { createGameBoyLink, type LinkShift } from "../../../src/machines/sm83/link.js";
 import { stepGameBoy, type GameBoy } from "../../../src/machines/sm83/runtime.js";
 import { program, verifyCartridge } from "./cartridge.js";
@@ -137,23 +138,28 @@ for (const name of ["02-interrupts", "instr_timing"]) {
     assert.equal(text, name + "\n\n\nPassed");
   });
 }
-// In these cartridges the DMG result is the first _out suffix, even
-// when the CGB has a different result. The test jumps to $7000 with A set.
+// The test jumps to $7000 with A set. Read the _out suffix following
+// the model name. Some ROMs publish different results for each console.
 const gambatte = process.env.GAME_BOY_GAMBATTE_SERIAL;
-test("Gambatte serial timing, DIV resets and interrupt collisions on DMG", { skip: !gambatte }, async () => {
-  const cases = readdirSync(gambatte!).filter(name => name.includes("_dmg08") && name.endsWith(".gbc"));
-  assert.equal(cases.length, 36);
-  for (const name of cases.sort()) {
-    const bytes = readFileSync(join(gambatte!, name));
-    if (name.includes("_start83_")) {
-      // Four tests publish a DMG expectation despite a CGB-only header.
-      assert.equal(bytes[0x143], 0xc0);
-      bytes[0x143] = 0x80;
+for (const model of ["dmg", "cgb"] as const) {
+  test(`Gambatte serial timing, DIV resets and interrupt collisions on ${model}`, { skip: !gambatte }, async () => {
+    const cases = readdirSync(gambatte!).filter(name => name.includes("_dmg08") && name.endsWith(".gbc"));
+    assert.equal(cases.length, 36);
+    for (const name of cases.sort()) {
+      const bytes = readFileSync(join(gambatte!, name));
+      if (model === "dmg" && name.includes("_start83_")) {
+        // Four tests publish a DMG expectation despite a CGB-only header.
+        assert.equal(bytes[0x143], 0xc0);
+        bytes[0x143] = 0x80;
+      }
+      const cartridge = await verifyCartridge(bytes, model);
+      const board = model === "cgb" ? createGameBoyColor(cartridge) : createSm83GameBoy({ cartridge });
+      let state = board.cpu.snapshot();
+      while (state.pc !== 0x7000 && board.clock.ticks < 18_200) state = stepGameBoy(board).after;
+      assert.equal(state.pc, 0x7000, name);
+      const result = name.slice(name.indexOf(model)).match(/_out([0-9A-F]{2})/i);
+      assert.ok(result, name);
+      assert.equal(state.a, Number.parseInt(result[1]!, 16), name);
     }
-    const board = createSm83GameBoy({ cartridge: await verifyCartridge(bytes) });
-    let state = board.cpu.snapshot();
-    while (state.pc !== 0x7000 && board.clock.ticks < 18_200) state = stepGameBoy(board).after;
-    assert.equal(state.pc, 0x7000, name);
-    assert.equal(state.a, Number.parseInt(name.match(/_out([0-9A-F]{2})/i)![1]!, 16), name);
-  }
-});
+  });
+}

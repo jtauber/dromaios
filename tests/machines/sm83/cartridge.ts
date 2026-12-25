@@ -5,8 +5,8 @@ export function sha256(bytes: Uint8Array): string {
   return createHash("sha256").update(bytes).digest("hex");
 }
 
-export function verifyCartridge(bytes: Uint8Array) {
-  return GameBoyImage.verify(bytes, async data => sha256(data));
+export function verifyCartridge(bytes: Uint8Array, model: "dmg" | "cgb" = "dmg") {
+  return GameBoyImage.verify(bytes, async data => sha256(data), model);
 }
 
 export function program(...code: number[]) {

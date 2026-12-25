@@ -495,6 +495,25 @@ test("independent images restore in their own slots, including the first four bi
   assert.equal(saved.serial[0]!.bits, 4);
 });
 
+test("a version 5 link keeps both original serial clocks, the partial byte and its history", async () => {
+  const image = await program(0x76), route = guide("");
+  const session = createGameBoySession(image, route, undefined, image);
+  session.machine.memory.write(0xff02, 0x81);
+  session.peer!.memory.write(0xff02, 0x80);
+  while (session.machine.clock.ticks < 1900) session.step();
+  const old = session.snapshot();
+  for (const board of [old.machine, old.peer!]) Reflect.deleteProperty(board.chip, "color_serial");
+  const storage = memoryStorage();
+  storage.setItem("dromaios:game-boy:checkpoint:1", JSON.stringify({ ...old, version: 5 }));
+  const saved = await gameBoyCheckpoints(() => storage).restore("Previous checkpoint");
+  const restored = createGameBoySession(image, route, saved);
+  assert.equal(restored.machine.chip.serialBits(), 4);
+  assert.equal(restored.peer!.chip.serialBits(), 4);
+  assert.deepEqual(restored.snapshot(), session.snapshot());
+  Object.assign(saved.peer!.chip, { color_serial: true });
+  assert.throws(() => createGameBoySession(image, route, saved), /Color serial clock/);
+});
+
 test("a version 4 link checkpoint resumes a byte without inventing its missing history", async () => {
   const image = await program(0x76), route = guide("");
   const session = createGameBoySession(image, route, undefined, image);

@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { createSm83GameBoy } from "../../../src/machines/generated/sm83/game-boy.js";
+import { createGameBoyColor } from "../../../src/machines/sm83/color.js";
 import { stepGameBoy } from "../../../src/machines/sm83/runtime.js";
 import { verifyCartridge } from "./cartridge.js";
 
@@ -32,13 +33,13 @@ const mbc1 = [
 const mbc2 = ["bits_ramg", "bits_romb", "bits_unused", "ram", "rom_512kb", "rom_1Mb", "rom_2Mb"];
 const mbc5 = ["rom_512kb", "rom_1Mb", "rom_2Mb", "rom_4Mb", "rom_8Mb", "rom_16Mb", "rom_32Mb", "rom_64Mb"];
 
-function diagnostics(label: string, directory: string | undefined, names: readonly string[]) {
+function diagnostics(label: string, directory: string | undefined, names: readonly string[], model: "dmg" | "cgb" = "dmg") {
   test(label, { skip: !directory }, async t => {
     for (const name of names) {
       await t.test(name, async () => {
         const bytes = readFileSync(join(directory!, name + ".gb"));
-        const cartridge = await verifyCartridge(bytes);
-        const machine = createSm83GameBoy({ cartridge });
+        const cartridge = await verifyCartridge(bytes, model);
+        const machine = model === "cgb" ? createGameBoyColor(cartridge) : createSm83GameBoy({ cartridge });
         // bits_ramg checks the entire 8 KiB register window and runs past 20 million clocks.
         while (machine.clock.ticks < 30_000_000) {
           const step = stepGameBoy(machine);
@@ -56,6 +57,8 @@ function diagnostics(label: string, directory: string | undefined, names: readon
 }
 
 diagnostics("Game Boy passes the DMG timing cartridges from Mooneye", process.env.GAME_BOY_MOONEYE, cartridges);
+diagnostics("Game Boy Color passes Mooneye cartridge entry and divider timing", process.env.GAME_BOY_CGB_MOONEYE,
+  ["boot_regs-cgb", "boot_div-cgbABCDE"], "cgb");
 diagnostics("MBC1 passes the Mooneye bank and wiring diagnostics", process.env.GAME_BOY_MBC1, mbc1);
 diagnostics("MBC2 passes the Mooneye banking and four-bit RAM diagnostics", process.env.GAME_BOY_MBC2, mbc2);
 diagnostics("MBC5 passes the Mooneye ROM bank diagnostics", process.env.GAME_BOY_MBC5, mbc5);

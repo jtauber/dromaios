@@ -13,6 +13,11 @@ import { readRtcSave, rtcSaveBytes, writeRtcSave } from "./rtc-save.ts";
 const verified = Symbol("verified Game Boy board");
 export const maximumCartridgeBytes = 8 * 1024 * 1024;
 
+function compatibility(flag: number) {
+  if (!(flag & 0x80)) return "monochrome";
+  return flag & 0x40 ? "color-only" : "dual";
+}
+
 interface Board {
   readonly controller: "ROM only" | "MBC1" | "MBC2" | "MBC3" | "MBC5";
   /** A separate RAM chip with its size declared in the cartridge header. */
@@ -75,6 +80,9 @@ export class GameBoyImage {
     Object.freeze(this);
   }
 
+  get compatibility(): "monochrome" | "dual" | "color-only" {
+    return compatibility(this.rom.read(0x143));
+  }
   get rumble(): boolean { return boards.get(this.type)!.rumble === true; }
   get timer(): boolean { return boards.get(this.type)!.timer === true; }
   get ramBytes(): number { return this.controller === "MBC2" ? 256 : this.externalRamBytes; }
@@ -85,12 +93,14 @@ export class GameBoyImage {
     return this.multicart ? "MBC1M" : boards.get(this.type)!.controller;
   }
 
-  static async verify(bytes: Uint8Array, digest: (bytes: Uint8Array) => Promise<string>): Promise<GameBoyImage> {
+  static async verify(bytes: Uint8Array, digest: (bytes: Uint8Array) => Promise<string>,
+    model: "dmg" | "cgb" = "dmg"): Promise<GameBoyImage> {
     if (!(bytes instanceof Uint8Array) || bytes.length < 0x8000 || bytes.length > maximumCartridgeBytes) {
       throw new RangeError("Choose a Game Boy cartridge between 32 KiB and 8 MiB.");
     }
     const type = bytes[0x147]!, romCode = bytes[0x148]!, ramCode = bytes[0x149]!;
-    if (bytes[0x143] === 0xc0) throw new Error("This cartridge requires a Game Boy Color.");
+    const support = compatibility(bytes[0x143]!);
+    if (support === "color-only" && model !== "cgb") throw new Error("This cartridge requires a Game Boy Color.");
     const board = boards.get(type);
     if (!board) throw new Error("Unsupported Game Boy cartridge type. Choose ROM only, MBC1, MBC2, MBC3 or MBC5.");
     if (romCode > maxRomCode[board.controller]) throw new Error("Unsupported ROM size in cartridge header.");
@@ -101,7 +111,8 @@ export class GameBoyImage {
     const requirement = { size: 0x8000 << romCode, offset: 0x147, match: [type, romCode, ramCode] };
     // Newer headers share the last four title characters with a manufacturer code.
     const maker = String.fromCharCode(...bytes.subarray(0x13f, 0x143));
-    const end = bytes[0x14b] === 0x33 && /^[A-Z0-9]{4}$/.test(maker) ? 0x13f : bytes[0x143] === 0x80 ? 0x143 : 0x144;
+    const hasMaker = bytes[0x14b] === 0x33 && /^[A-Z0-9]{4}$/.test(maker);
+    const end = hasMaker ? 0x13f : support === "monochrome" ? 0x144 : 0x143;
     const title = String.fromCharCode(...bytes.subarray(0x134, end))
       .split("\0")[0]!.replace(/[^ -~]/g, "?").trim();
     const multi = board.controller === "MBC1" && multicart(bytes);
@@ -128,7 +139,7 @@ export interface CartridgeBanks {
 }
 
 /** The two ROM windows and the RAM window use the console's original addresses. */
-export class DmgCartridge implements MemoryConnection {
+export class GameBoyCartridge implements MemoryConnection {
   readonly size = 0xc000;
   readonly #controller: Controller | null;
   readonly #portShift: number;
@@ -292,5 +303,13 @@ export class DmgCartridge implements MemoryConnection {
         this.#revision++;
       }
     }
+  }
+}
+
+/** Recheck the socket even if the image was originally verified for a Color. */
+export class DmgCartridge extends GameBoyCartridge {
+  constructor(image: GameBoyImage | null, state?: CartridgeState) {
+    if (image?.compatibility === "color-only") throw new Error("This cartridge requires a Game Boy Color.");
+    super(image, state);
   }
 }

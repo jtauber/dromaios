@@ -34,7 +34,7 @@ export interface GameBoyWalkthrough {
 }
 type Sequence = "prepare" | "move" | "trade";
 interface Checkpoint {
-  version: 5;
+  version: 6;
   serial: readonly SerialByte[];
   peer: ReturnType<GameBoy["snapshot"]> | null;
   machine: ReturnType<GameBoy["snapshot"]>;
@@ -80,6 +80,13 @@ export function gameBoyCheckpoints(storage: () => StateStorage) {
         saved.serial = [];
         saved.version = 5;
       }
+      if (saved?.version === 5) {
+        // Both machines in a pre-Color link have the original serial clock.
+        for (const board of [saved.machine, saved.peer]) {
+          if (board?.chip) board.chip.color_serial = false;
+        }
+        saved.version = 6;
+      }
       return saved;
     });
 }
@@ -91,6 +98,7 @@ function consoleFrom(cartridge: GameBoyImage | null, state?: MachineState) {
     throw new Error("Load the same cartridge that was used to save this checkpoint.");
   }
   const machine = createSm83GameBoy({ cartridge }, state);
+  if (state?.chip.color_serial) throw new Error("A monochrome Game Boy cannot use the Color serial clock.");
   if (state && state.sound.samples !== machine.clock.ticks % gameBoySampleClocks / 4) {
     throw new Error("Game Boy sound and machine clocks disagree.");
   }
@@ -109,7 +117,7 @@ export function createGameBoySession(cartridge: GameBoyImage | null, guide: Game
   saved?: Checkpoint, second?: GameBoyImage) {
   if (saved !== undefined) {
     checkMachineSnapshot(saved, ["version", "machine", "peer", "sequence", "serial"]);
-    if (saved.version !== 5) throw new Error("Unknown Game Boy checkpoint version.");
+    if (saved.version !== 6) throw new Error("Unknown Game Boy checkpoint version.");
   }
   const machine = consoleFrom(cartridge, saved?.machine);
   if (saved && saved.peer !== null && (!saved.peer || typeof saved.peer !== "object")) {
@@ -217,7 +225,7 @@ export function createGameBoySession(cartridge: GameBoyImage | null, guide: Game
     snapshot(): Checkpoint {
       const held = live.size > 0;
       return {
-        version: 5, serial: serial.bytes.map(row => ({ ...row })), sequence,
+        version: 6, serial: serial.bytes.map(row => ({ ...row })), sequence,
         machine: capture(machine, held), peer: peer ? capture(peer, held) : null,
       };
     },

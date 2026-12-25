@@ -137,6 +137,11 @@ shows all four channels and the path from wave RAM to the stereo outputs.
 [Link two Game Boys](src/machines/sm83/game-boy.md#two-players-on-one-cable)
 to follow a two-player match one bit at a time.
 
+The [Game Boy Color](src/machines/sm83/game-boy-color.md) adds banked
+video and work RAM and a second CPU speed. Its [native tests](docs/machines/game-boy-color.md)
+trace the first bank changes in *Pokémon Gold* and *Crystal*. The browser
+laboratory currently runs the original monochrome model.
+
 All nine documented instruction sets use shared definitions that generate
 execution and explanations. [CPU implementation coverage](docs/cpus/coverage.md)
 tracks literate authoring, source footprint, supported features, and remaining

@@ -12,6 +12,7 @@ XT = ROOT / "src/machines/8088/pc-xt.md"
 MAC128K = ROOT / "src/machines/68000/mac-128k.md"
 SPECTRUM = ROOT / "src/machines/z80/spectrum-48k.md"
 GAME_BOY = ROOT / "src/machines/sm83/game-boy.md"
+GAME_BOY_COLOR = ROOT / "src/machines/sm83/game-boy-color.md"
 MACHINES = {
     ALTAIR: "machines/altair-8800/",
     APPLE2: "machines/apple-ii-plus/",
@@ -20,6 +21,7 @@ MACHINES = {
     MAC128K: "machines/macintosh-128k/",
     SPECTRUM: "machines/zx-spectrum-48k/",
     GAME_BOY: "machines/game-boy/",
+    GAME_BOY_COLOR: "machines/game-boy-color/",
 }
 
 

@@ -20,7 +20,7 @@ from check import check_site
 from diagrams import state_diagram
 from lessons import BASIC_LESSONS, LESSON_GROUPS
 from lesson_rendering import basic_lesson_catalogue, lesson_markdown
-from machines import ALTAIR, APPLE2, COCO, XT, MAC128K, SPECTRUM, GAME_BOY, MACHINES, game_boy_walkthrough, mac_file_traps, mac_lab_stops, mac_toolbox_traps, media_record, rom_container_record, spectrum_lab_stops
+from machines import ALTAIR, APPLE2, COCO, XT, MAC128K, SPECTRUM, GAME_BOY, GAME_BOY_COLOR, MACHINES, game_boy_walkthrough, mac_file_traps, mac_lab_stops, mac_toolbox_traps, media_record, rom_container_record, spectrum_lab_stops
 from apple2_rom import APPLE2_ROM, explorer_catalogue, dos_walkthroughs
 from apple2_software import MYSTERY_HOUSE, ULTIMA_IV, software_walkthroughs
 from coco_rom import coco_annotations
@@ -150,9 +150,9 @@ def build(base):
         **render_guide(MYSTERY_HOUSE), "machine_url": apple2["apple2_url"], "lab_url": apple2["apple2_lab_url"],
         "machine_name": "Apple II Plus", "description": "Boot Mystery House and follow its first commands from the yard into the hall.",
     })
-    def machine_guide(source, processor, short_name, description):
+    def machine_guide(source, processor, short_name, description, *, laboratory=True):
         url = MACHINES[source]
-        lab_url = f"{url}laboratory/"
+        lab_url = f"{url}laboratory/" if laboratory else None
         site.render_template("machine-guide.html", f"{url}index.html", {
             **render_guide(source), "processor": processor, "short_name": short_name,
             "lab_url": lab_url, "description": description,
@@ -169,6 +169,8 @@ def build(base):
                          {"game_boy_url": MACHINES[GAME_BOY], "title": "Game Boy laboratory",
                           "sm83_instructions": z80_instructions("sm83"),
                           "walkthrough": game_boy_walkthrough(GAME_BOY.read_text())})
+    machine_guide(GAME_BOY_COLOR, "Sharp SM83", "Game Boy Color",
+                  "Switch RAM banks and double the CPU speed while the LCD keeps its own time.", laboratory=False)
     spectrum_lab = machine_guide(SPECTRUM, "Zilog Z80", "Spectrum",
                                  "Explore the Spectrum keyboard and display, then run Sinclair BASIC in the laboratory.")
     spectrum_source = SPECTRUM.read_text()

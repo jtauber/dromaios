@@ -260,6 +260,7 @@ state {
   register IF: 8
   register SB: 8
   register SC: 8
+  latch COLOR_SERIAL
   register SHIFTED: 8
   latch HALF_BIT
   latch DIV_RESET
@@ -421,10 +422,12 @@ source setSerialData "Load the eight data stages" (value: 8): flag {
 }
 source serialControl "Only enable and clock selection are wired on DMG" : 8 {
   control = register SC
-  return or(control, u8($7E))
+  color = latch COLOR_SERIAL
+  return or(control, select(color, u8($7C), u8($7E)))
 }
 source setSerialControl "Arm a fresh byte or cancel the current transfer" (value: 8): flag {
-  SC <- and(value, u8($81))
+  color = latch COLOR_SERIAL
+  SC <- and(value, select(color, u8($83), u8($81)))
   SHIFTED <- u8(0)
   HALF_BIT <- 0
   return 1
@@ -455,6 +458,12 @@ unplugged the clock source receives ones and the receiver waits.
 On the eighth shift each participating console clears its own start
 bit and raises IF bit 3, even if its CPU is asleep.
 
+The [Color machine](game-boy-color.md#changing-speed) also uses this
+shift register. Only its enhanced mode connects SC bit 1. Selecting
+the fast link clock moves the transition from divider bit 7 to bit 2,
+giving a shift every 16 CPU clocks. At the original speed a byte
+therefore takes 128 clocks on the fast link instead of 4,096.
+
 ```device
 source serialPhase "Count T-cycles since the previous divider transition" : 8 {
   divider = register DIVIDER
@@ -462,15 +471,21 @@ source serialPhase "Count T-cycles since the previous divider transition" : 8 {
   low = lowByte(divider)
   return select(cleared, low, subtract(low, u8(52)))
 }
-source serialTransition "Divider bit 7 fell naturally or through a DIV write" : flag {
+source serialTransition "Detect the falling edge of the selected divider bit" : flag {
   phase = source serialPhase()
+  control = register SC
+  mask = select(bit(control, 1), u8(7), u8($FF))
   forced = latch SERIAL_FALL
-  return or(forced, zero(phase))
+  return or(forced, zero(and(phase, mask)))
+}
+source serialDriver "An armed internal clock drives the wire" : flag {
+  control = register SC
+  return equal(and(control, u8($81)), u8($81))
 }
 source serialClock "Supply a shift pulse at the next transition" : flag {
-  control = register SC
+  driver = source serialDriver()
   half = latch HALF_BIT
-  return and(equal(control, u8($81)), half)
+  return and(driver, half)
 }
 action shiftSerial "Latch a data bit and count toward the interrupt" (incoming: flag) {
   data = register SB
@@ -479,15 +494,15 @@ action shiftSerial "Latch a data bit and count toward the interrupt" (incoming: 
   SB <- shiftLeft(data, incoming)
   SHIFTED <- and(add(count, u8(1)), u8(7))
   when equal(count, u8(7)) {
-    SC <- and(control, u8(1))
+    SC <- and(control, u8(3))
     perform request(u8(8))
   }
 }
 action serialPulse "Toggle the local clock at a falling divider edge" (incoming: flag) {
   SERIAL_FALL <- 0
-  control = register SC
+  driver = source serialDriver()
   half = latch HALF_BIT
-  when equal(control, u8($81)) {
+  when driver {
     HALF_BIT <- not(half)
     when half {
       perform shiftSerial(incoming)
@@ -496,7 +511,7 @@ action serialPulse "Toggle the local clock at a falling divider edge" (incoming:
 }
 action serialReceive "Sample the wire on the partner's clock" (incoming: flag) {
   control = register SC
-  when equal(control, u8($80)) {
+  when equal(and(control, u8($81)), u8($80)) {
     perform shiftSerial(incoming)
   }
 }
@@ -504,9 +519,11 @@ source validSerial "Only an armed internal port can be halfway through a bit" : 
   control = register SC
   count = register SHIFTED
   half = latch HALF_BIT
-  wired: flag = zero(and(control, u8($7E)))
+  color = latch COLOR_SERIAL
+  driver = source serialDriver()
+  wired: flag = zero(and(control, select(color, u8($7C), u8($7E))))
   progress: flag = or(bit(control, 7), zero(count))
-  phase: flag = or(not(half), equal(control, u8($81)))
+  phase: flag = or(not(half), driver)
   return and(and(wired, phase), and(progress, lessThan(count, u8(8), unsigned)))
 }
 ```
@@ -570,7 +587,9 @@ source divider "Read the upper byte of the divider" : 8 {
 source clearDivider "Any DIV write resets the entire divider" (value: 8): flag {
   previous = source timerSignal()
   phase = source serialPhase()
-  SERIAL_FALL <- bit(phase, 7)
+  control = register SC
+  mask = select(bit(control, 1), u8(4), u8($80))
+  SERIAL_FALL <- not(zero(and(phase, mask)))
   DIV_RESET <- 1
   DIVIDER <- u16(0)
   perform countEdge(previous)
@@ -1147,6 +1166,7 @@ action initialize "Enter the cartridge with the LCD on and DMA idle" {
   IF <- u8(1)
   SB <- u8(0)
   SC <- u8(0)
+  COLOR_SERIAL <- 0
   SHIFTED <- u8(0)
   HALF_BIT <- 0
   DIV_RESET <- 0
@@ -1181,6 +1201,12 @@ action initialize "Enter the cartridge with the LCD on and DMA idle" {
   INDEX <- u8(160)
   WRITTEN <- 0
   STARTING <- 0
+}
+action colorEntry "Set the Color serial control and divider at cartridge entry" (enhanced: flag) {
+  COLOR_SERIAL <- enhanced
+  SC <- select(enhanced, u8(3), u8(1))
+  DIVIDER <- u16($2678)
+  DIV_RESET <- 1
 }
 action tick "Advance one machine cycle" {
   perform tickTimer()
@@ -1296,6 +1322,10 @@ interface Dmg {
   reset initialize
   validate validState
   input tick
+  input colorEntry
+  input tickTimer
+  input tickLcd
+  input tickDma
   view divider
   view lcdEnabled
   view frame
@@ -1928,7 +1958,8 @@ Unmapped reads give `$FF`. Writes to unmapped
 addresses and to ROM-only cartridges have no effect. The socket supports
 the monochrome console with types `$00–$03`, `$05–$06`, `$0F–$13` and
 `$19–$1E`. A `.gbc` file works when its cartridge also supports the
-original Game Boy.
+original Game Boy. The [Game Boy Color](game-boy-color.md) shares this
+socket design and adds a mode for Color-only games.
 
 [joy]: https://gbdev.io/pandocs/Joypad_Input.html
 [maps]: https://gbdev.io/pandocs/Tile_Maps.html

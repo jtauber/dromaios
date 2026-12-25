@@ -65,6 +65,8 @@ will be organized for learning, exploration, and reference as support develops.
   uses the existing CPU language to define both opcode pages and interrupt
   entry. The [Game Boy](../../src/machines/sm83/game-boy.md) checks cartridge
   startup against the [reference audit](../machines/game-boy.md).
+  The [Game Boy Color](../../src/machines/sm83/game-boy-color.md#changing-speed)
+  uses the same instruction set at two clock rates.
 - Choose implementation order independently of the microcomputer tutorial's
   historical teaching order.
 

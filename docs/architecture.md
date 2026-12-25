@@ -126,6 +126,11 @@ construction. The [cartridge controller](../src/machines/sm83/cartridge.ts)
 directs both CPU and DMA reads to the selected banks.
 Each snapshot identifies the installed image by its full
 digest, just as it does for [fixed firmware](machines/definitions.md#external-rom-images).
+The [Game Boy Color](../src/machines/sm83/game-boy-color.md#changing-speed)
+uses the same SM83 and cartridge controllers with a fixed board clock.
+The [shared runtime](../src/machines/sm83/runtime.ts) counts two or four
+LCD dots per CPU machine cycle, so changing speed leaves the LCD, audio
+and cartridge clock on the same timebase.
 The [serial ports](../src/machines/sm83/game-boy.md#one-clock-wire-and-two-data-wires)
 own the partially shifted bytes. The [link cable](../src/machines/sm83/link.ts)
 brings two CPUs to each scheduled shift on a common clock, samples both

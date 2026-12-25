@@ -272,6 +272,12 @@ connects two consoles. Restore a two-player *Tetris* match halfway through
 a byte and replay both players’ moves. [Trade two starters in Pokémon Red](docs/machines/game-boy.md#13-trade-between-two-trainers)
 and verify each player’s independent battery save after a cold boot.
 
+The [Game Boy Color](src/machines/sm83/game-boy-color.md) shares the SM83
+and cartridge controllers. Its [first hardware checks](docs/machines/game-boy-color.md#1-banked-memory-and-two-cpu-rates)
+cover cartridge modes, both RAM selectors and double speed. Next verify
+colour rendering and video DMA, then follow *Pokémon Crystal* into a
+playable session in the laboratory.
+
 The [Sinclair ZX Spectrum 48K laboratory](src/machines/z80/spectrum-48k.md#using-the-laboratory)
 boots the original ROM and runs `PRINT 6*7` through interrupt-driven keyboard
 scans on its own clock. Its walkthroughs trace [a keypress to the display](src/machines/z80/spectrum-48k.md#following-print-from-the-keyboard-to-the-screen)
