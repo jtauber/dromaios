@@ -305,6 +305,9 @@ class PublishingTests(unittest.TestCase):
                                                        "branchCondition": {"flag": "n", "set": False}})
         self.assertEqual(layouts["32"], {"name": "JSR absolute", "length": 3, "controlFlow": "unconditional"})
         self.assertEqual(layouts["0"], {"name": "BRK", "length": 2, "controlFlow": "unconditional"})
+        brk = catalogue["instructions"]["0"]
+        self.assertEqual(brk["accesses"], ["fetch", "fetch", "write", "write", "write", "read", "read"])
+        self.assertIn("NMI edge at vector selection", "\n".join(brk["calculations"]))
         self.assertEqual(layouts["234"], {"name": "NOP", "length": 1, "controlFlow": "sequential"})
         source = APPLE2_ROM.read_text()
         self.assertEqual(chapter_link("../software/apple2p-rom.md#rom-walkthrough", APPLE2_ROM.parent.parent / "machines/apple2.md", "/demo/"),

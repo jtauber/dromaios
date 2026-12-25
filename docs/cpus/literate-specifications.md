@@ -806,6 +806,39 @@ define their costs and limits, including the placement of work around waiting.
 and [timing-view tests](../../tests/components/cpus/semantics/literate-vector-timing-views.test.ts)
 verify costs, generated methods, source composition, and diagnostics.
 
+### Vector interrupt sampling
+
+A timed vector contract with `stopped none` can add a `poll before last`
+block. The [6502 chapter](../../src/components/cpus/specifications/6502.md#sampled-interrupts)
+uses the following clauses. The source and family names refer to declarations
+in the chapter. The compiler expands each family into its opcodes.
+
+| Clause | Meaning |
+| --- | --- |
+| `level irq` | Test the level against this source's flag mask at instruction start. |
+| `edge nmi redirect at 4` | Prioritise a latched edge, including a late edge at clock 4 of level entry. |
+| `family RTI updated mask` | Use the flag after the instruction instead. |
+| `family branch at 1, 3 when clocks 4` | Replace the default poll with clock 1. Also poll at 3 if the instruction took four clocks. |
+| `family BRK vector only` | Suppress ordinary recognition. The body samples only to select its own vector. |
+
+The default poll precedes the final clock, after including variable costs.
+A fixed schedule may give just one clock, as in `at 1`. Polls must be in
+increasing order before the end of the instruction. A recognised request
+survives a later inactive sample. The block requires exactly two sources,
+one flag-masked and one unconditional. Both have fixed entry costs beyond
+the redirection clock. Each family can have only one override.
+
+A `vector only` family includes one top-level `name = sample edge` statement.
+It captures a flag at the declared redirection clock. With ordinary stepping
+the flag is false. The family still specifies the frame and both vectors.
+
+This block generates `stepSampled(sample)` and the optional snapshot field
+`pendingInterrupt`. The sampler supplies a Boolean for each source at a
+one-based clock relative to the operation. One call executes one timed
+instruction or consumes a previously recognised entry. Keep the pending
+source when saving a checkpoint. Store device levels and edge latches
+with the machine.
+
 ### Decoded instruction clocks
 
 A decoded contract with `interrupt entries` can declare

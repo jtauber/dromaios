@@ -139,6 +139,7 @@ export type Statement =
   | { readonly kind: "report-clocks"; readonly clocks: NumberExpression; readonly available?: FlagExpression }
   | { readonly kind: "add-clocks"; readonly clocks: NumberExpression }
   | { readonly kind: "report-interrupt"; readonly vector: NumberExpression }
+  | { readonly kind: "sample-edge"; readonly name: string }
   | { readonly kind: "read-test"; readonly name: string }
   | ({ readonly kind: "send-escape" } & EscapeRequest)
   | { readonly kind: "write-choice"; readonly choice: Choice; readonly value: string | number }
@@ -336,5 +337,6 @@ export const reportClocks = (clocks: NumberExpression, available?: FlagExpressio
   ({ kind: "report-clocks", clocks, ...(available === undefined ? {} : { available }) });
 export const addClocks = (clocks: NumberExpression): Statement => ({ kind: "add-clocks", clocks });
 export const reportInterrupt = (vector: NumberExpression): Statement => ({ kind: "report-interrupt", vector });
+export const sampleEdge = (name: string): Statement => ({ kind: "sample-edge", name });
 export const readTest = (name: string): Statement => ({ kind: "read-test", name });
 export const sendEscape = (request: EscapeRequest): Statement => ({ kind: "send-escape", ...request });

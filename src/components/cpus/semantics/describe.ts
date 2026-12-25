@@ -156,6 +156,7 @@ export function describeInstruction(definition: InstructionDefinition): string {
         case "report-clocks": emit(`instruction timing: ${number(step.clocks)} CPU clocks${step.available ? ` when ${flag(step.available, {})}; otherwise timing unavailable` : ""}`); break;
         case "add-clocks": emit(`additional instruction timing: ${number(step.clocks)} CPU clocks`); break;
         case "report-interrupt": emit(`report completed software interrupt delivery, vector ${number(step.vector)}`); break;
+        case "sample-edge": emit(`${step.name}:flag := sample pending edge at vector selection, false without sampling`); break;
         case "read-test": emit(`${step.name}:flag := sample and record physical TEST level; high waits, low releases`); break;
         case "send-escape": emit(`send and record ESC opcode ${number(step.opcode)}, ModR/M ${number(step.modRM)}`
           + (step.memory ? `, captured memory ${number(step.memory.segment)}:${number(step.memory.offset)} at ${address(step.memory.address)} with word ${number(step.memory.value)}` : ", register selector only")

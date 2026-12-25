@@ -1,5 +1,5 @@
 import { divide, iterate, reject, alignmentFault, capture, commitAddressUpdates, deferInterrupt, notifyReti, exchangeFlags, fetchByte, fetchWord, fillArray, flagValue, highByte, lowByte, replaceFlags, not, perform, readElement,
-  readFlag, readLatch, readMemory, readProgramMemory, readPort, readRegister, readPendingRegister, stageRegister, readSource, readTest, reportClocks, addClocks, reportInterrupt, sendEscape, resolveAddress, readNextAddress, selectTarget, resetDevices, updateFlags,
+  readFlag, readLatch, readMemory, readProgramMemory, readPort, readRegister, readPendingRegister, stageRegister, readSource, sampleEdge, readTest, reportClocks, addClocks, reportInterrupt, sendEscape, resolveAddress, readNextAddress, selectTarget, resetDevices, updateFlags,
   testChoice, value, when, writeChoice, writeElement, writeLatch, writeMemory, writePort, writeRegister } from "../model.ts";
 import type { Choice, CpuDeclaration, Flag, FlagGroup, FlagExpression, FlagPolicy, InstructionDefinition, Latch, Register, RegisterArray, Statement, ValueSource, ValueType } from "../model.ts";
 import { statementValidator } from "../validate.ts";
@@ -264,7 +264,9 @@ export function chapterStatements(lines: readonly ChapterTokens[], symbols: Symb
             if (tokens.take("operand")) result.push(readPendingRegister(name, storedOperand(tokens)));
             else { tokens.expect("register"); result.push(readPendingRegister(name, tokens.lookup(registers, true))); }
           } else if (tokens.take("fetch")) result.push(tokens.take("word") ? fetchWord(name) : fetchByte(name));
-          else if (tokens.next === "sample" && tokens.peek(1) === "test") {
+          else if (tokens.next === "sample" && tokens.peek(1) === "edge") {
+            tokens.expect("sample"); tokens.expect("edge"); result.push(sampleEdge(name));
+          } else if (tokens.next === "sample" && tokens.peek(1) === "test") {
             tokens.expect("sample"); tokens.expect("test"); result.push(readTest(name));
           }
           else if (tokens.take("choice")) {

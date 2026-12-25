@@ -249,8 +249,9 @@ loading, interaction, and repeatable use. Agree those acceptance criteria before
 implementation, using existing emulators and hardware documentation as references.
 
 The [BBC Micro Model B audit](docs/machines/bbc-micro.md) sets the next
-target. Start with NMOS 6502 interrupt sampling, then boot BBC BASIC and
-exercise the keyboard, sound and cassette. Follow DFS through the 8271
+target. The NMOS 6502 now matches both [reference replays](docs/machines/bbc-micro.md#what-the-cpu-replay-establishes)
+with sampled interrupts. Connect the memory map and VIAs, boot BBC BASIC
+and exercise the keyboard, sound and cassette. Follow DFS through the 8271
 to launch *Elite*, trace a laser shot across the split screen and reload
 a saved commander after a cold boot.
 

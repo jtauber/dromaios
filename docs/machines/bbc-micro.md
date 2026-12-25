@@ -7,8 +7,8 @@ erases it a moment later. Looking only at RAM after the shot misses the dot.
 
 **Status.** The measurements below come from cold boots in [jsbeeb][ref].
 Dromaios's generated 6502 also ran the BASIC and flight instruction streams
-with external inputs supplied by the reference. That comparison exposed an
-[interrupt timing gap](#the-first-interrupt). The native board, devices
+with external inputs supplied by the reference. Both [CPU replays](#what-the-cpu-replay-establishes)
+match through the final instruction, including interrupt timing. The native board, devices
 and laboratory are acceptance targets. They must run from reset with their
 own clocks, without a reference trace, host filing calls or a preloaded game.
 
@@ -135,37 +135,48 @@ sets I. On completion of instruction 214,330 the processor takes the
 IRQ, stacking `F1 2E 25` at `$01E9` down to `$01E7`. At 724,204 clocks
 PC is `$DC1C`, SP is `$E6`, and the saved status has **I set**.
 
-The [6502 boundary API](../../src/components/cpus/specifications/6502.md#external-interrupt-delivery)
-correctly declines a newly offered IRQ with I set. It cannot express a
-request already sampled during the instruction. Model [NMOS polling][irq]
-in the CPU chapter. Test pending and withdrawn lines around `CLI`, `SEI`,
-`PLP` and `RTI`, including the stacked status, return address and
-checkpoint between sampling and delivery. Keep explicit boundary offers
-working for existing callers. No ROM addresses belong in that decision.
+An explicit offer after SEI correctly declines a new IRQ with I set.
+[Sampling](../../src/components/cpus/specifications/6502.md#sampled-interrupts)
+recognises the earlier request and preserves it through a checkpoint.
+This is the [NMOS CLI/SEI behaviour][irq] that the BBC OS relies on.
 
 ### What the CPU replay establishes
 
-A diagnostic harness ran the generated 6502 with separate RAM, the three
-ROMs and its own ROMSEL writes. Only device and empty-socket read values
-and the interrupt schedule came from jsbeeb. Compare PC, A, X, Y, SP and
-the six stored flags at each instruction boundary, then all 32,768 RAM
-bytes at the stop. Exclude dummy reads and repeated old-value RAM writes
-from bus comparisons. The two models expose different bus detail.
+With the pinned jsbeeb checkout prepared as above, run these commands from
+Dromaios with Node 24. The [comparison script](../../scripts/replay-bbc-micro.ts)
+runs both workloads. No ROMs or disc images need to be copied into Dromaios.
 
-With normal interrupt offers the first divergence was the IRQ above.
-For a second, diagnostic run only, when the reference took an IRQ that
-the boundary API declined, the probe invoked the generated entry action
-with vector `$FFFE` and charged seven clocks. No registers or RAM were
-corrected. Both runs below then matched every compared boundary and final RAM.
+```sh
+npm run generate:cpus
+node scripts/replay-bbc-micro.ts /path/to/jsbeeb
+```
 
-| Stop | Instructions | IRQs (already sampled) | NMIs | CPU clocks including entries | Extra bus clocks | Elapsed |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| BASIC answer | 2,230,423 | 907 (22) | 0 | 7,970,183 | 29,818 | 8,000,001 |
-| Laser shot | 14,030,359 | 3,210 (138) | 52,776 | 47,078,354 | 321,648 | 47,400,002 |
+Dromaios has separate RAM, reads the three ROMs and selects its own bank
+on ROMSEL writes. The reference supplies device and empty-socket reads,
+bus wait times and the **inputs** to interrupt polling. The probe records
+IRQ level and the NMI edge latch before [jsbeeb][cpu] tests I, plus the
+edge latch after four clocks of entry. The 6502 chapter chooses when
+to poll and which interrupt to take. The reference interrupt hook checks
+the result. No entry is forced.
 
-The first run needed that intervention at `$F12D` and `$E465`. The second
-needed it 3 times at `$F12D`, once at `$F0AD` and **134 times at the DFS
-`PLP` at `$AB6E`**. Both workloads used documented instructions throughout.
+At the first IRQ, reconstruct the CPU from a JSON snapshot and copy RAM
+after SEI but before delivery. Check the three stacked bytes, handler,
+SP and clock above. Holding Shift for the disc boot moves this checkpoint
+to instruction 214,338 and handler arrival to clock 724,220. Compare PC,
+A, X, Y, SP, six stored flags and elapsed clocks at every instruction
+boundary. Check writes in order and all 32,768 RAM bytes at each final
+stop. The models differ in dummy reads and repeated old-value RAM writes.
+
+| Stop | Instructions | IRQs | IRQs with I set at entry | NMIs | CPU clocks including entries | Extra bus clocks | Elapsed |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| BASIC answer | 2,230,423 | 907 | 22 | 0 | 7,970,183 | 29,818 | 8,000,001 |
+| Laser shot | 14,030,359 | 3,210 | 138 | 52,776 | 47,078,354 | 321,648 | 47,400,002 |
+
+In BASIC the mask changes at `$F12D` and `$E465`. In flight the corresponding
+IRQs follow three visits to `$F12D`, one to `$F0AD` and **134 executions
+of DFS's PLP at `$AB6E`**. Another **19** requests start as IRQs but an
+NMI edge redirects entry before vector selection. These count once each
+among the NMIs. Both workloads use documented instructions throughout.
 
 Measure slow accesses at the bus, including their phase. In the reference
 `$FC00–$FE1F`, `$FE40–$FE7F` and `$FEC0–$FEDF` stretch the access by one
@@ -347,7 +358,7 @@ copy separately and verify that failed writes leave the image intact.
 
 ## Implementation and laboratory checks
 
-- Start with interrupt sampling, the memory map and the two VIAs.
+- Connect the memory map and the two VIAs to the sampled CPU.
   [Macintosh VIA](../../src/components/devices/specifications/mac-via.md)
   models port direction, interrupt gating and Timer 2. The BBC needs
   Timer 1, keyboard CA2 and the board's addressable latch. Share

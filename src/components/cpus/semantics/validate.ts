@@ -435,6 +435,7 @@ function validation(cpu: CpuDeclaration, prefix: string) {
         case "reset-devices":
           if (!cpu.wordBoundary) fail(where, "device reset requires a word connection");
           return;
+        case "sample-edge": captured = "flag"; break;
         case "read-test":
           if (cpu.segmentedBoundary !== true) fail(where, "TEST sampling requires a segmented coprocessor connection");
           captured = "flag"; break;

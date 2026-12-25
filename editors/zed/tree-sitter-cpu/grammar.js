@@ -99,7 +99,7 @@ module.exports = grammar({
     capture: $ => seq(field('name', $._local_name), choice(
       seq(':', $._value_type, '=', $._expression), seq('=', choice($._read, $._expression)))),
     _read: $ => choice(
-      seq('fetch', optional('word')), seq('next', 'address'), $.pending_read, seq('program', 'memory', $.arguments), seq('sample', 'test'), $.choice_read, $.state_read, $.array_read, $.source_read, $.operand_read,
+      seq('fetch', optional('word')), seq('next', 'address'), $.pending_read, seq('program', 'memory', $.arguments), seq('sample', choice('test', 'edge')), $.choice_read, $.state_read, $.array_read, $.source_read, $.operand_read,
     ),
     pending_read: $ => seq('pending', choice(seq('register', $._state_name), $.operand_read)),
     choice_read: $ => seq('choice', $._state_name, '=', choice($.string, $.number)),
@@ -137,11 +137,16 @@ module.exports = grammar({
     )), '}'),
     execution_declaration: $ => seq('execution', optional(choice('segmented', 'word')), '{', repeat(choice(
       $.word_execution_policy, $.word_events, $.memory_policy, $.counter_policy, $.stopped_policy, $.word_policy,
-      $.timing_policy, $.segmentation_policy, $.prefix_policy, $.waiting_policy, $.pending_policy, $.fault_delivery_policy, $.unsupported_policy,
+      $.timing_policy, $.poll_policy, $.segmentation_policy, $.prefix_policy, $.waiting_policy, $.pending_policy, $.fault_delivery_policy, $.unsupported_policy,
       $.opcode_policy, $.pending_irq_policy, $.operand_policy, $.failure_policy, $.action_policy, $.retirement_policy, $.notification_policy, $.interrupt_policy,
     )), '}'),
     timing_policy: $ => seq('timing', optional(choice(seq('prefix', $.number, 'pending', $.number), seq('halt', $.number))), 'offers',
       commaSeparated(seq($.string, choice($.number, seq('view', $._state_name))))),
+    poll_policy: $ => seq('poll', 'before', 'last', '{', repeat(choice(
+      seq('level', $.identifier), seq('edge', $.identifier, 'redirect', 'at', $.number),
+      seq('family', $.identifier, choice(seq('vector', 'only'), seq('updated', 'mask'),
+        seq('at', $.number, optional(seq(',', $.number, 'when', 'clocks', $.number))))),
+    )), '}'),
     word_execution_policy: $ => choice(
       seq('fetch', choice('big', 'little'), 'advance', 'after', 'word'), seq('alignment', $.number),
       seq('terminal', $._state_name), seq('fetched', 'action', $.identifier),

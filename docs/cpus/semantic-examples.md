@@ -814074,8 +814074,10 @@ write SP:u8 := subtract(statusPointer, 01:u8)
 flags "write interrupt mask" simultaneously {
   I := 1:flag
 } // Preserve unlisted flags.
-vectorLow:u8 := read memory[FFFE:u16]
-vectorHigh:u8 := read memory[FFFF:u16]
+redirected:flag := sample pending edge at vector selection, false without sampling
+vector := select(redirected, FFFA:u16, FFFE:u16)
+vectorLow:u8 := read memory[vector]
+vectorHigh:u8 := read memory[addWrap(vector, 0001:u16)]
 write PC:u16 := concatHighLow(vectorHigh, vectorLow)
 ```
 

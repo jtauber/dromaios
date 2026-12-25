@@ -13,6 +13,15 @@ function fixture(code: readonly number[], changes: Partial<Cpu6502State> = {}) {
   return { ram, cpu: new Cpu6502(ram, state) };
 }
 
+function stepWithIdleLines(cpu: Cpu6502) {
+  const polls: number[] = [];
+  const record = cpu.stepSampled(clock => {
+    polls.push(clock);
+    return { irq: false, nmi: false };
+  });
+  return { polls, record };
+}
+
 // Independent opcode table checked against the Synertek/MOS manual, Appendices B/C:
 // https://syncopate.us/books/Synertek6502ProgrammingManual.html
 // Rows are the opcode's high nibble, columns its low nibble. Zero means undocumented.
@@ -58,6 +67,9 @@ test("all 151 documented 6502 forms have independent base clocks and identical u
     const { clocks, ...record } = timed.cpu.stepTimed();
     assert.equal(clocks, expected, `opcode $${opcode.toString(16)}`);
     assert.deepEqual(record, ordinary.cpu.step());
+    const sampled = stepWithIdleLines(fixture([opcode, 0x40, 0x30], { flags: initialFlags }).cpu);
+    assert.deepEqual(sampled.record, { ...record, clocks });
+    assert.deepEqual(sampled.polls, opcode === 0 ? [4] : [expected - 1]);
   }
 });
 
@@ -69,8 +81,11 @@ test("all eight branches charge taken and crossed-page paths from the post-opera
       [0xfffe, 0xff, 0xffff, 4], [0xfffd, 0x01, 0x0000, 4],
       [0x2ff, 0x00, 0x301, 3], [0xffff, 0x00, 0x0001, 3],
     ] as const) {
-      const { cpu } = fixture([opcode, offset], { pc, flags: { ...flags(), [flag]: taken ? set : !set } });
+      const { cpu, ram } = fixture([opcode, offset], { pc, flags: { ...flags(), [flag]: taken ? set : !set } });
       const record = cpu.stepTimed();
+      const sampled = stepWithIdleLines(new Cpu6502(ram, record.before));
+      assert.deepEqual(sampled.record, record);
+      assert.deepEqual(sampled.polls, taken && cost === 4 ? [1, 3] : [1]);
       assert.equal(record.clocks, taken ? cost : 2);
       assert.equal(record.after.pc, taken ? target : (pc + 2) & 0xffff);
       assert.equal(record.accesses.length, 2); // Timing adds no dummy reads.
@@ -89,7 +104,10 @@ test("every page-sensitive read charges once, including pointer and 16-bit wrapp
       if (indirect) { ram.write(0xff, base & 0xff); ram.write(0, base >>> 8); }
       const address = (base + index) & 0xffff;
       const record = cpu.stepTimed();
+      const sampled = stepWithIdleLines(new Cpu6502(ram, record.before));
+      assert.deepEqual(sampled.record, record);
       assert.equal(record.clocks, (indirect ? 5 : 4) + ((base >>> 8) === (address >>> 8) ? 0 : 1), `opcode $${opcode.toString(16)}`);
+      assert.deepEqual(sampled.polls, [record.clocks - 1]);
       assert.equal(record.accesses.at(-1)?.address, address);
       assert.equal(record.accesses.length, indirect ? 5 : 4);
     }

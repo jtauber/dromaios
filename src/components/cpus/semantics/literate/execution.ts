@@ -11,6 +11,9 @@ import { generateDecodedExecution } from "./decoded-execution.ts";
 import { chapterOfferTiming } from "./instruction-timing.ts";
 import type { OfferTiming } from "./instruction-timing.ts";
 import type { VectorEntry } from "./vector-execution.ts";
+import { chapterPolling } from "./vector-polling.ts";
+import type { ChapterPolling } from "./vector-polling.ts";
+import type { OpcodeEntry } from "../../opcodes.ts";
 import { chapterBody } from "./document.ts";
 import type { ChapterTokens } from "./document.ts";
 
@@ -44,6 +47,7 @@ export interface VectorExecution extends ExecutionBase {
   readonly waiting?: { readonly field: string; readonly unless?: string };
   readonly entries: readonly VectorEntry[];
   readonly timing?: OfferTiming;
+  readonly polling?: ChapterPolling;
 }
 interface DecodedBase extends ExecutionBase {
   readonly opcodeAdvance: "decode";
@@ -66,13 +70,20 @@ export function checkByteExecution(steps: readonly Statement[], options: {
   readonly memoryOnly?: boolean;
   readonly decoded?: { readonly notifyReti?: true };
   readonly timing?: boolean;
+  readonly sampleEdge?: boolean;
 } = {}): void {
   const { deferral, memoryOnly, decoded, timing } = options;
+  const family = steps;
+  let edgeAvailable = options.sampleEdge;
   const check = (steps: readonly Statement[]): void => {
     for (const step of steps) switch (step.kind) {
       case "capture": case "read-register": case "read-element": case "read-flag": case "read-latch": case "test-choice":
       case "write-register": case "write-element": case "fill-array": case "write-latch": case "write-choice": case "update-flags": case "replace-flags":
       case "fetch-byte": case "fetch-word": case "read-memory": case "write-memory": case "exchange-flags": break;
+      case "sample-edge":
+        if (!edgeAvailable || steps !== family) throw new Error("A 'vector only' family must sample the edge once at top level.");
+        edgeAvailable = false;
+        break;
       case "report-clocks": case "add-clocks":
         if (!timing) throw new Error("Instruction clocks require a timing contract.");
         break;
@@ -96,10 +107,12 @@ export function checkByteExecution(steps: readonly Statement[], options: {
     }
   };
   check(steps);
+  if (edgeAvailable) throw new Error("A 'vector only' family must sample the edge once.");
 }
 
 /** Resolve chapter references and reject policies that the shared runtime cannot faithfully execute. */
 export function chapterExecution(header: ChapterTokens, lines: readonly ChapterTokens[], symbols: {
+  readonly families: ReadonlyMap<string, readonly OpcodeEntry<InstructionDefinition>[]>;
   readonly views: ReadonlyMap<string, ValueSource>;
   readonly actions: ReadonlyMap<string, InstructionDefinition>;
   readonly latches: ReadonlyMap<string, Latch>;
@@ -107,12 +120,18 @@ export function chapterExecution(header: ChapterTokens, lines: readonly ChapterT
   readonly choices: ReadonlyMap<string, Choice>;
 }): ChapterExecution {
   const fields = new Map<string, ChapterTokens>();
+  let polls: readonly ChapterTokens[] | undefined;
   let vectorLines: readonly ChapterTokens[] | undefined, entryLines: readonly ChapterTokens[] | undefined;
   let external = false;
   for (let index = 0; index < lines.length; index++) {
     const tokens = lines[index]!, kind = tokens.word();
     if (fields.has(kind)) tokens.fail(`Duplicate execution field ${kind}.`);
     fields.set(kind, tokens);
+    if (kind === "poll") {
+      tokens.expect("before"); tokens.expect("last"); tokens.expect("{"); tokens.end();
+      const { body, end } = chapterBody(lines, index);
+      polls = body; index = end; continue;
+    }
     if (kind === "interrupt") {
       if (tokens.take("external")) { tokens.end(); external = true; continue; }
       const entries = tokens.take("entries"), vectors = !entries && tokens.take("vectors"); tokens.expect("{"); tokens.end();
@@ -224,10 +243,17 @@ export function chapterExecution(header: ChapterTokens, lines: readonly ChapterT
     if (retire !== undefined || retireDeferral !== undefined) retireAt.fail("Vector execution currently requires retire none.");
     const entries = chapterVectorEntries(header, vectorLines, symbols);
     const timing = fields.has("timing") ? chapterOfferTiming(required("timing"), entries, symbols.views) : undefined;
+    let polling;
+    if (polls) {
+      const poll = required("poll");
+      if (!timing || waiting) return poll.fail("Polling requires a timing contract and stopped none.");
+      polling = chapterPolling(poll, polls, entries, timing, symbols.families);
+    }
     for (const [name, tokens] of fields) tokens.fail(`Unknown execution field ${name}.`);
     const waitingPolicy = waiting && stopped !== undefined
       ? { field: stopped, ...(stoppedUnless === undefined ? {} : { unless: stoppedUnless }) } : undefined;
-    return { ...common, opcodeAdvance, interrupt: "vectors", entries, ...(timing ? { timing } : {}), ...(waitingPolicy === undefined ? {} : { waiting: waitingPolicy }) };
+    return { ...common, opcodeAdvance, interrupt: "vectors", entries, ...(timing ? { timing } : {}),
+      ...(polling ? { polling } : {}), ...(waitingPolicy === undefined ? {} : { waiting: waitingPolicy }) };
   }
   if (waiting || stoppedUnless !== undefined) stop.fail("A waiting outcome requires vector interrupts.");
   const stoppedLatch = stopped ?? stop.fail("Supplied-instruction execution requires a stopped latch or choice.");

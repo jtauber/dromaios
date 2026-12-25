@@ -3,10 +3,12 @@ import { readWordBE, readWordLE } from "./binary.ts";
 import { executeByteInstruction } from "./execute-byte-instruction.ts";
 import { executionBoundary } from "./execution-boundary.ts";
 import type { InstructionStep, StateTransition, WaitingStep } from "./execution-records.ts";
-import type { InstructionTimingContext, WordInstructionContext } from "./instruction-context.ts";
+import type { InstructionTimingContext, VectorSamplingContext, WordInstructionContext } from "./instruction-context.ts";
 import { InstructionClocks, InstructionTimingUnavailable, interruptClocks } from "./instruction-timing.ts";
 import { recordMemory } from "./memory-access.ts";
 import type { ByteMemory } from "./memory-access.ts";
+import { vectorPolling } from "./vector-polling.ts";
+import type { VectorPolling, VectorSampler } from "./vector-polling.ts";
 
 /** A declined entry can leave execution stopped or resume it without taking the interrupt. */
 export interface DeclinedVector<Source extends string> {
@@ -27,8 +29,9 @@ interface VectorExecutionPolicy<Source extends string, Declined extends Declined
   readonly opcodeAdvance: "dispatch" | "read";
   readonly waiting?: () => boolean;
   readonly reset: (memory: ByteMemory) => void;
-  readonly handlers: Readonly<Partial<Record<number, (context: WordInstructionContext & InstructionTimingContext) => void>>>;
+  readonly handlers: Readonly<Partial<Record<number, (context: WordInstructionContext & InstructionTimingContext & VectorSamplingContext) => void>>>;
   readonly timing?: Readonly<Record<Source, number | (() => number)>>;
+  readonly polling?: VectorPolling<Source>;
   readonly entries: Readonly<Record<Source, (memory: ByteMemory) => void>>;
   readonly decline?: (source: Source) => Declined | undefined;
 }
@@ -41,6 +44,17 @@ interface VectorExecution<Snapshot, Source extends string, Declined extends Decl
   interruptTimed(source: Source): VectorInterrupt<Snapshot, Source, Declined> & { readonly clocks: number };
 }
 
+type Accepted<Snapshot, Source extends string> = VectorInterrupt<Snapshot, Source, never>;
+interface SampledExecution<Snapshot, Source extends string, Step> {
+  readonly pendingInterrupt: Source | undefined;
+  stepSampled(sample: VectorSampler<Source>): (Step | Accepted<Snapshot, Source>) & { readonly clocks: number };
+}
+
+/** A sampled step executes one instruction or takes the interrupt selected by the previous one. */
+export function vectorExecution<Snapshot, Source extends string, Declined extends DeclinedVector<Source> = never>(cpu: string, ram: ByteMemoryConnection,
+  snapshot: () => Snapshot, policy: VectorExecutionPolicy<Source, Declined> & { readonly waiting?: never; readonly polling: VectorPolling<Source> },
+  pending?: Source): VectorExecution<Snapshot, Source, Declined, InstructionStep<Snapshot>> &
+    SampledExecution<Snapshot, Source, InstructionStep<Snapshot>>;
 /** A waiting policy adds waiting records; models without one always attempt an opcode. */
 export function vectorExecution<Snapshot, Source extends string, Declined extends DeclinedVector<Source> = never>(cpu: string, ram: ByteMemoryConnection,
   snapshot: () => Snapshot, policy: VectorExecutionPolicy<Source, Declined> & { readonly waiting: () => boolean }):
@@ -50,11 +64,19 @@ export function vectorExecution<Snapshot, Source extends string, Declined extend
   VectorExecution<Snapshot, Source, Declined, InstructionStep<Snapshot>>;
 /** Shared byte dispatch with memory-only reset and explicit, named external entry. */
 export function vectorExecution<Snapshot, Source extends string, Declined extends DeclinedVector<Source> = never>(cpu: string, ram: ByteMemoryConnection,
-  snapshot: () => Snapshot, policy: VectorExecutionPolicy<Source, Declined>) {
+  snapshot: () => Snapshot, policy: VectorExecutionPolicy<Source, Declined>, pending?: Source):
+  VectorExecution<Snapshot, Source, Declined, InstructionStep<Snapshot> | WaitingStep<Snapshot>> &
+  Partial<SampledExecution<Snapshot, Source, InstructionStep<Snapshot> | WaitingStep<Snapshot>>> {
   const atBoundary = executionBoundary(`${cpu} step, reset, and interrupt calls must not be reentrant.`);
   const readWord = policy.word === "little" ? readWordLE : readWordBE;
-  const runStep = (timing?: InstructionClocks): InstructionStep<Snapshot> | WaitingStep<Snapshot> => {
+  const polling = policy.polling && vectorPolling(policy.polling, pending);
+  const requireIdle = () => {
+    if (polling?.pending !== undefined) throw new Error(`${cpu} has a pending interrupt. Use stepSampled or reset.`);
+  };
+  const runStep = (timing?: InstructionClocks, sample?: VectorSampler<Source>): InstructionStep<Snapshot> | WaitingStep<Snapshot> => {
+    requireIdle();
     const before = snapshot();
+    const masked = sample && policy.polling?.masked();
     if (policy.waiting?.()) return { before, after: snapshot(), instruction: null, accesses: [], outcome: "waiting" };
     const initialPc = policy.counter.pc;
     const { instruction, accesses, executed } = executeByteInstruction(policy.counter, ram, opcode => {
@@ -64,33 +86,44 @@ export function vectorExecution<Snapshot, Source extends string, Declined extend
         policy.counter.pc = initialPc;
         throw new InstructionTimingUnavailable(cpu, initialPc, [opcode]);
       }
+      if (sample && polling && policy.polling?.rules[opcode] === "vector only") {
+        return context => handler({ ...context, reportClocks: timing.report, sampleEdge: () => polling.redirect(sample) });
+      }
       return context => handler({ ...context, reportClocks: timing.report });
     }, readWord,
       undefined, { opcodeAdvance: policy.opcodeAdvance });
     if (timing && !executed) throw new InstructionTimingUnavailable(cpu, initialPc, instruction.bytes);
+    if (sample && timing && masked !== undefined) polling?.poll(instruction.bytes[0]!, timing.clocks, masked, sample);
     const transition = { before, after: snapshot(), instruction, accesses };
     return executed ? { ...transition, outcome: policy.waiting?.() ? "waiting" : "executed" }
       : { ...transition, outcome: "unsupported", reason: "opcode" };
   };
+  const enter = (source: Source, before: Snapshot, timing?: { clocks: number }): Accepted<Snapshot, Source> => {
+    if (timing) timing.clocks = interruptClocks(requireTiming()[source]);
+    polling?.clear();
+    const memory = recordMemory(ram);
+    policy.entries[source](memory);
+    return { before, after: snapshot(), instruction: null, accesses: memory.accesses, source, outcome: "accepted" };
+  };
   const runInterrupt = (source: Source, timing?: { clocks: number }): VectorInterrupt<Snapshot, Source, Declined> => {
+    requireIdle();
     if (typeof source !== "string" || !Object.hasOwn(policy.entries, source)) {
       throw new RangeError(`${cpu} interrupt source must be ${Object.keys(policy.entries).join(" or ")}.`);
     }
     const before = snapshot();
     const declined = policy.decline?.(source);
     if (declined) return { before, after: snapshot(), instruction: null, accesses: [], ...declined };
-    if (timing) timing.clocks = interruptClocks(requireTiming()[source]);
-    const memory = recordMemory(ram);
-    policy.entries[source](memory);
-    return { before, after: snapshot(), instruction: null, accesses: memory.accesses, source, outcome: "accepted" };
+    return enter(source, before, timing);
   };
   const requireTiming = () => {
     if (!policy.timing) throw new Error(`${cpu} has no instruction timing contract.`);
     return policy.timing;
   };
   return {
+    get pendingInterrupt() { return polling?.pending; },
     reset: (): StateTransition<Snapshot> => atBoundary(() => {
       const before = snapshot(), memory = recordMemory(ram);
+      polling?.clear();
       policy.reset(memory);
       return { before, after: snapshot(), accesses: memory.accesses };
     }),
@@ -98,6 +131,13 @@ export function vectorExecution<Snapshot, Source extends string, Declined extend
     stepTimed: () => atBoundary(() => {
       requireTiming();
       const timing = new InstructionClocks(), record = runStep(timing);
+      return { ...record, clocks: timing.clocks };
+    }),
+    stepSampled: (sample: VectorSampler<Source>) => atBoundary(() => {
+      if (typeof sample !== "function") throw new TypeError("Expected an interrupt sampler.");
+      const source = polling?.select(sample);
+      const timing = new InstructionClocks();
+      const record = source === undefined ? runStep(timing, sample) : enter(source, snapshot(), timing);
       return { ...record, clocks: timing.clocks };
     }),
     interrupt: (source: Source) => atBoundary(() => runInterrupt(source)),

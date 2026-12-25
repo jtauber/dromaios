@@ -165,7 +165,7 @@ export function compileCpuChapter(markdown: string, target: { readonly name?: st
         const { body, end } = chapterBody(lines, index); index = end;
         execution = segmented ? chapterSegmentedExecution(header, body, { registers, views, actions, latches, flags })
           : word ? chapterWordExecution(header, body, { views, actions, sources, latches, flags })
-          : chapterExecution(header, body, { views, actions, latches, choices, flags });
+          : chapterExecution(header, body, { views, actions, latches, choices, flags, families });
         if (execution.mode === "byte" && execution.retireDeferral !== undefined) cpu = { ...cpu, irqDeferral: true };
         if (execution.mode === "byte" && execution.opcodeAdvance === "decode" && execution.notifyReti) cpu = { ...cpu, retiNotification: true };
         continue;
@@ -302,6 +302,7 @@ export function compileCpuChapter(markdown: string, target: { readonly name?: st
     } else tokens.checked(() => {
       const timed = "timing" in execution && execution.timing !== undefined;
       checkByteExecution(definition.steps, {
+        sampleEdge: execution.interrupt === "vectors" && execution.polling?.rules[opcode] === "vector only",
         deferral: execution.retireDeferral !== undefined, memoryOnly: execution.interrupt === "vectors",
         ...(execution.opcodeAdvance === "decode" ? { decoded: execution } : {}), timing: timed,
       });

@@ -29,3 +29,8 @@ export interface InterruptReportContext {
 export interface InstructionTimingContext {
   readonly reportClocks?: (clocks: number | undefined, additional?: boolean) => void;
 }
+
+/** A software interrupt can consult the edge latch while selecting its vector. */
+export interface VectorSamplingContext {
+  readonly sampleEdge?: () => boolean;
+}

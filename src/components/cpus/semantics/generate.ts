@@ -10,7 +10,7 @@ import { opcodeTable } from "../opcodes.ts";
 import type { OpcodeEntry } from "../opcodes.ts";
 
 const typeName = (type: ValueType): string => type === "flag" ? "boolean" : "number";
-type Capability = "fetchByte" | "readByte" | "writeByte" | "readPort" | "writePort" | "deferInterrupt" | "notifyReti" | "reportInterrupt" | "reportClocks" | "readTest" | "sendEscape"
+type Capability = "fetchByte" | "readByte" | "writeByte" | "readPort" | "writePort" | "deferInterrupt" | "notifyReti" | "reportInterrupt" | "reportClocks" | "sampleEdge" | "readTest" | "sendEscape"
   | "fetchWord" | "resolveAddress" | "commitAddressUpdates" | "readProgramByte" | "nextAddress" | "jump" | "resetDevices" | "readPendingRegister" | "stageRegister";
 
 interface Outcomes {
@@ -61,6 +61,7 @@ export function generateInstructions(cpu: string, definitions: Readonly<Record<s
     { name: "InterruptDeferralContext", type: `InterruptDeferralContext${irqDeferral ? '<"irq">' : ""}`, file: "instruction-context", capabilities: ["deferInterrupt"] },
     { name: "RetiNotificationContext", file: "instruction-context", capabilities: ["notifyReti"] },
     { name: "InstructionTimingContext", file: "instruction-context", capabilities: ["reportClocks"] },
+    { name: "VectorSamplingContext", file: "instruction-context", capabilities: ["sampleEdge"] },
     { name: "InterruptReportContext", file: "instruction-context", capabilities: ["reportInterrupt"] },
     { name: "CoprocessorContext", file: "coprocessor-access", capabilities: ["readTest", "sendEscape"] },
     { name: "WordInstructionContext", file: "instruction-context", capabilities: ["fetchWord"] },
@@ -273,6 +274,7 @@ export function generateInstructions(cpu: string, definitions: Readonly<Record<s
           case "write-element": emit(`${bank(step.array)}${field(step.array.field)}[${number(step.index, scope).code}] = ${number(step.value, scope).code};`); continue;
           case "fill-array": emit(`${bank(step.array)}${field(step.array.field)}.fill(${number(step.value, scope).code});`); continue;
           case "write-latch": emit(`${bank(step.latch)}${field(step.latch.field)} = ${typeof step.value === "boolean" ? step.value : flag(step.value, scope)};`); continue;
+          case "sample-edge": captured = { code: `${access("sampleEdge")}?.() ?? false`, type: "flag" }; break;
           case "read-test": captured = { code: `${access("readTest")}()`, type: "flag" }; break;
           case "report-clocks":
             emit(`${access("reportClocks")}?.(${step.available ? `(${flag(step.available, scope)}) ? ${number(step.clocks, scope).code} : undefined` : number(step.clocks, scope).code});`); continue;

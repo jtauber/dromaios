@@ -69,6 +69,7 @@ export function generateChapterInterface(module: string, state: StateFields, api
   if (execution.interrupt === "external") throw new Error("A public interface requires chapter-owned interrupt entry.");
   if (execution.mode === "word") return generateWordInterface(module, state, api, execution, reset);
   const vectors = execution.interrupt === "vectors", segmented = execution.mode === "segmented";
+  const sampled = vectors && execution.polling;
   const timed = "timing" in execution && execution.timing !== undefined;
   const stoppedStep = vectors ? execution.waiting === undefined ? undefined : "WaitingStep" : "HaltedStep";
   const name = api.name, schema = `${name[0]!.toLowerCase() + name.slice(1)}StateDescription`, quoted = JSON.stringify;
@@ -100,7 +101,7 @@ export function generateChapterInterface(module: string, state: StateFields, api
       `  ${method}(${interruptParameter}): ${record} { return this.#execution.${method}(${args}); }`,
     ].join("\n");
   }
-  const initialState = vectors ? `ReadonlyState<${name}State>` : `${name}State`;
+  const initialState = sampled ? `${name}Snapshot` : vectors ? `ReadonlyState<${name}State>` : `${name}State`;
   const snapshot = snapshotInterface(api, state);
   return `// Generated from the chapter's public interface. Do not edit.
 import { sourceReaders } from "./${module}-state.ts";
@@ -121,7 +122,7 @@ export type { ${[`${name}State`, `${name}StoredState`, ...aliases].join(", ")} }
 
 ${snapshot.types}
 export type ${name}Snapshot = ReadonlyState<${name}State> & {
-${snapshot.fields}
+${snapshot.fields}${sampled ? `  readonly pendingInterrupt?: ${name}InterruptSource;` : ""}
 };
 export type ${name}MemoryAccess = MemoryAccess;
 export type ${name}Access = MemoryAccess${vectors ? "" : " | PortAccess"}${segmented ? " | CoprocessorAccess" : ""};
@@ -133,7 +134,9 @@ export type ${name}StepRecord = ${segmented ? `ReturnType<ReturnType<typeof crea
 export type ${name}ResetRecord = StateTransition<${name}Snapshot>;
 ${timed ? `export type ${name}TimedStepRecord = ReturnType<ReturnType<typeof createExecution<${name}Snapshot>>["stepTimed"]>;
 export type ${name}TimedInterruptRecord = ReturnType<ReturnType<typeof createExecution<${name}Snapshot>>["interruptTimed"]>;` : ""}
-${interruptTypes}
+${interruptTypes}${sampled ? `
+export type ${name}Sampler = Parameters<ReturnType<typeof createExecution<${name}Snapshot>>["stepSampled"]>[0];
+export type ${name}SampledRecord = ReturnType<ReturnType<typeof createExecution<${name}Snapshot>>["stepSampled"]>;` : ""}
 export type ${name}InterruptRecord = ReturnType<ReturnType<typeof createExecution<${name}Snapshot>>["interrupt"]>;
 
 ${comment(api.description)}
@@ -144,18 +147,19 @@ export class ${name} {
   constructor(ram: ByteMemoryConnection, initialState: ${initialState}${segmented ? `, connections?: ${name}Connections` : vectors ? "" : ", ports?: BytePorts"}${notification ? ", onReti?: () => void" : ""}) {
     checkMemory(ram);
     this.#state = readState(${schema}, initialState);
-    this.#execution = createExecution(this.#state, ram, () => this.snapshot()${segmented ? ", () => connections?.ports, record => recordDevices(connections, record)" : vectors ? "" : ", ports"}${notification ? ", onReti" : ""});
+    this.#execution = createExecution(this.#state, ram, () => this.snapshot()${sampled ? ", initialState.pendingInterrupt" : segmented ? ", () => connections?.ports, record => recordDevices(connections, record)" : vectors ? "" : ", ports"}${notification ? ", onReti" : ""});
   }
 
   snapshot(): ${name}Snapshot {
     const state = this.#state${api.snapshots.length ? ", views = sourceReaders(state).views" : ""};
-    return ${snapshot.value};
+${sampled ? `    const snapshot = ${snapshot.value}, pendingInterrupt = this.#execution.pendingInterrupt;
+    return pendingInterrupt === undefined ? snapshot : { ...snapshot, pendingInterrupt };` : `    return ${snapshot.value};`}
   }
 
   reset(): ${name}ResetRecord { return this.#execution.reset(); }
   step(${pending ? "irqPending = false" : ""}): ${name}StepRecord { return this.#execution.step(${pending ? "irqPending" : ""}); }
 ${timed ? `  stepTimed(...args: Parameters<ReturnType<typeof createExecution<${name}Snapshot>>["stepTimed"]>): ${name}TimedStepRecord { return this.#execution.stepTimed(...args); }
-${interruptMethod("interruptTimed")}` : ""}
+${sampled ? `  stepSampled(sample: ${name}Sampler): ${name}SampledRecord { return this.#execution.stepSampled(sample); }\n` : ""}${interruptMethod("interruptTimed")}` : ""}
 ${interruptMethod("interrupt")}
 }
 `;

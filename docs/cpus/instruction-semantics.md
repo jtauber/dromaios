@@ -184,6 +184,10 @@ address sources. Clock expressions are width-checked like other expressions;
 the execution contract checks their placement and supported effects. Ordinary
 execution has no timing consumer.
 
+`sample-edge` captures the edge latch for a software interrupt's vector
+choice. The [polling contract](literate-specifications.md#vector-interrupt-sampling)
+selects the clock. Ordinary execution supplies false.
+
 Reset, fetching, dispatch, stopping, retirement, interrupt recognition, and
 exception delivery also have declarative contracts, described in the
 [language reference](literate-specifications.md#execution-contracts). Shared

@@ -114,7 +114,7 @@ export function chapterWordExecution(header: ChapterTokens, lines: readonly Chap
 /** Check effects transitively, so hidden byte fetches, ports, or undeclared exceptions cannot escape. */
 export function checkWordEffects(steps: readonly Statement[], exceptions: WordExecution["exceptions"], context: "instruction" | "address" = "instruction"): void {
   for (const step of steps) switch (step.kind) {
-    case "fetch-byte": case "read-port": case "write-port": case "defer-interrupt": case "notify-reti": case "report-interrupt": case "read-test": case "send-escape":
+    case "fetch-byte": case "read-port": case "write-port": case "defer-interrupt": case "notify-reti": case "report-interrupt": case "sample-edge": case "read-test": case "send-escape":
       throw new Error(`Word execution does not supply ${step.kind}.`);
     case "read-pending-register": case "stage-register":
       if (context !== "address") throw new Error("Word execution supplies staging inside its address source, not directly to instruction bodies.");

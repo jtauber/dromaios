@@ -88,6 +88,8 @@ ${resume === undefined ? "" : `            if (state[${q(resume.field)}] === ${q
           return undefined;`;
   }).join("\n");
   const waiting = policy.waiting;
+  const polling = policy.polling;
+  const sources = policy.entries.map(entry => q(entry.source)).join(" | ");
   const timing = policy.timing && generateOfferTiming(policy.timing);
   return `// Generated from the chapter's execution contract. Do not edit.
 import { checkByteMemory } from "../byte-execution.ts";
@@ -100,12 +102,15 @@ import { instructions as actions, sourceReaders } from "./${module}-state.ts";
 
 export const checkMemory = (ram: ByteMemoryConnection): void => checkByteMemory(${q(cpu)}, ram, ${policy.memoryBits});
 
-export function createExecution<Snapshot>(state: Parameters<typeof opcodeEntries>[0], ram: ByteMemoryConnection, snapshot: () => Snapshot) {
+export function createExecution<Snapshot>(state: Parameters<typeof opcodeEntries>[0], ram: ByteMemoryConnection, snapshot: () => Snapshot${polling ? `, pending?: ${sources}` : ""}) {
   const views = sourceReaders(state).views;
   return vectorExecution(${q(cpu)}, ram, snapshot, {
     counter: programCounter(views[${q(policy.counter)}], value => actions[${q(policy.writeCounter)}](state, value)),
     word: ${q(policy.word)}, opcodeAdvance: ${q(policy.opcodeAdvance)},
-${timing ? `    timing: ${timing},\n` : ""}${waiting === undefined ? "" : `    waiting: () => state[${q(waiting.field)}]${waiting.unless === undefined ? "" : ` !== ${q(waiting.unless)}`},\n`}    reset: memory => ${invoke(policy.reset, [], policy.resetMemory)},
+${timing ? `    timing: ${timing},\n` : ""}${polling ? `    polling: {
+      level: ${q(polling.level)}, edge: ${q(polling.edge)}, redirect: ${polling.redirect},
+      masked: () => state.flags[${q(polling.mask)}], rules: ${q(polling.rules)},
+    },\n` : ""}${waiting === undefined ? "" : `    waiting: () => state[${q(waiting.field)}]${waiting.unless === undefined ? "" : ` !== ${q(waiting.unless)}`},\n`}    reset: memory => ${invoke(policy.reset, [], policy.resetMemory)},
     handlers: opcodeTable(opcodeEntries(state)),
     entries: {
 ${policy.entries.map(entry => `      ${q(entry.source)}: memory => ${invoke(entry.action, entry.arguments, entry.memory)},`).join("\n")}
@@ -114,7 +119,7 @@ ${declines ? `    decline: source => {
       switch (source) {
 ${declines}
       }
-    },\n` : ""}  });
+    },\n` : ""}  }${polling ? ", pending" : ""});
 }
 `;
 }

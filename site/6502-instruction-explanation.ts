@@ -59,6 +59,10 @@ export function instructionExplanation6502(definition: InstructionDefinition) {
     for (const step of steps) switch (step.kind) {
       // Clock accounting adds no register, flag, or bus effect to the instruction preview.
       case "report-clocks": case "add-clocks": break;
+      case "sample-edge":
+        emit(`${step.name} = NMI edge at vector selection (0 with explicit interrupt offers)`);
+        names.set(step.name, step.name);
+        break;
       case "read-register": emit(`${step.name} = ${step.register.field.toUpperCase()}`); names.set(step.name, step.name); break;
       case "read-flag": emit(`${step.name} = ${step.flag.field.toUpperCase()}`); names.set(step.name, step.name); break;
       case "fetch-byte": emit(`${step.name} = next byte`); names.set(step.name, step.name); break;
