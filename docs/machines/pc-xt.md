@@ -325,8 +325,18 @@ The [three-boot test](../../src/machines/8088/pc-xt-fixed.md#booting-dos-from-c)
 uses `FDISK` and `FORMAT C: /S` from the Microsoft floppy. The third XT
 has only the exported fixed disk. Verify the two sector transfers into
 `0000:7C00` and the interrupt after each, then check `VER` and `DIR` at
-the root of C. This is a headless CGA configuration. Browser drive
-controls, persistent storage and combining both option ROMs remain separate.
+the root of C.
+
+### 7. Persistent disk library
+
+Repeat the [drive C exercise](../../src/machines/8088/pc-xt-fixed.md#drive-c-in-the-laboratory)
+in the browser. After a reload, verify that the original BIOS and adapter
+ROM boot the remembered image with A empty. Create a file, export C and
+read the file back after another reload. Restore the earlier checkpoint
+and compare both versions byte for byte. The [library tests](../../tests/site/xt-fixed-library.test.ts)
+also restore a write after 256 DMA grants and check that all 512 bytes
+reach the disk. Check that each XT configuration remembers its own floppy
+and write permission.
 
 [ibm]: https://minuszerodegrees.net/manuals/IBM_5160_Technical_Reference_APR83.pdf
 [xebec]: https://minuszerodegrees.net/ibm_xebec/ibm_xebec.htm

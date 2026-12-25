@@ -1,7 +1,6 @@
 import { Cpu8088, cpu8088StateDescription } from "../../src/components/cpus/generated/8088-cpu.js";
 import type { Cpu8088Snapshot } from "../../src/components/cpus/generated/8088-cpu.js";
 import { InstructionTimingUnavailable } from "../../src/components/cpus/instruction-timing.js";
-import { XtIo } from "../../src/machines/8088/pc-xt/io.js";
 import { decode8088, logical8088, physical8088, xtHex as hex } from "./8088-disassembly.js";
 import type { Row8088 } from "./8088-disassembly.js";
 import { readXtStorage } from "./xt-inspection.js";
@@ -52,7 +51,7 @@ export function previewXtInstruction(session: { readonly machine: XtMachine; rea
   });
   let record: ReturnType<typeof stepXtSessionCpu> | undefined, timingUnavailable = false;
   try {
-    record = memory.attempt(() => stepXtSessionCpu({ cpu, memory: memory.memory, ram: machine.ram, io: new XtIo(machine.io.snapshot()) },
+    record = memory.attempt(() => stepXtSessionCpu({ cpu, memory: memory.memory, ram: machine.ram, io: machine.io.forNextBoundary() },
       new XtKeyboard(session.keyboard.snapshot())));
   } catch (error) {
     if (error instanceof InstructionTimingUnavailable) timingUnavailable = true;

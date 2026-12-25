@@ -22,7 +22,7 @@ export function xtInstructionFetchCount(record: Pick<XtBoundary, "instruction">)
 export interface XtStorageRegion {
   readonly start: number;
   readonly size: number;
-  readonly component: "ram" | "video" | "bios" | "basic" | "ega" | "option";
+  readonly component: "ram" | "video" | "bios" | "basic" | "ega" | "option" | "adapter";
   readonly offset: number;
 }
 export interface XtCatalogue { readonly cpu: Catalogue8088; readonly storage: readonly XtStorageRegion[] }
@@ -42,6 +42,7 @@ export function readXtStorage(machine: XtMachine, regions: readonly XtStorageReg
   const offset = region.offset + address - region.start;
   if (region.component === "ega") return "ega" in machine ? machine.ega.peek(offset) : undefined;
   const storage = region.component === "video" ? ("video" in machine ? machine.video : undefined)
+    : region.component === "adapter" ? ("adapter" in machine ? machine.adapter : undefined)
     : region.component === "option" ? ("option" in machine ? machine.option : undefined) : machine[region.component];
   const value = storage?.read(offset);
   return typeof value === "number" ? value : undefined;

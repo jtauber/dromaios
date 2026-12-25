@@ -682,7 +682,7 @@ clusters are `2 → 5 → 4`. It requires these results:
 
 ### Saving a DOS file across a fresh boot
 
-At the `A>` prompt, wait for **Motor off**. Choose **Insert writable copy…**
+At the `A>` prompt, wait for **Motor off**. Choose **Writable copy…**
 in Drive A and select the [`DROMAIOS` data disk](#changing-disks-at-the-dos-prompt).
 DOS can now change the copy in the drive. The file you selected keeps its
 original bytes. If the file picker paused the XT, choose **Run**. Click the
@@ -699,11 +699,11 @@ for `SAVE.TXT` and allocates one 1,024-byte cluster. The file's seven bytes
 are `HELLO` followed by carriage return and line feed. Both copies of the FAT
 mark that cluster as the end of the file.
 
-1. Leave the XT running until **Motor off**, then choose **Export disk image**.
+1. Leave the XT running until **Motor off**, then choose **Export**.
    This downloads a raw 360 KiB `.img` containing the current sectors.
 2. Pause the XT. Choose **Insert…** and select the MS-DOS **system** disk.
    Choose **Fresh power-on**, then **Run**. Press Enter at the date and time prompts.
-3. At `A>`, wait for **Motor off**, then use **Insert writable copy…** to
+3. At `A>`, wait for **Motor off**, then use **Writable copy…** to
    mount the **exported data disk**. `DIR` shows three files and 359,424 bytes
    free. `TYPE SAVE.TXT` prints `HELLO` from the exported sectors.
 4. Type `DEL SAVE.TXT`, then `DIR`. The two original files remain and free
@@ -870,8 +870,17 @@ same vector with zeroed RAM/video, inactive devices, and oscillator time zero.
 
 ## Using the laboratory
 
-Choose **CGA** or **EGA** in the Firmware panel to open that adapter’s laboratory.
-Both use the same system BIOS, BASIC ROM and drive. Their checkpoints are separate.
+Choose **CGA**, **EGA** or **CGA + fixed disk** in Firmware. All three
+use the same system BIOS, BASIC ROM and disk library. Each remembers
+its own mounted disks and has a separate checkpoint list.
+
+For **CGA + fixed disk**, load the CGA firmware described below and the
+8 KiB IBM 5000059 fixed disk ROM. Pause the XT, choose **Mount…** beside
+C in **Drives** and select a raw 10,653,696-byte bootable disk. Leave A
+empty. Reload the page, check the mounted filename and choose **Fresh
+power-on**, then **Run**. Press Enter at the date and time prompts.
+At `C>`, type `VER` and `DIR`. The [fixed disk chapter](pc-xt-fixed.md#drive-c-in-the-laboratory)
+also explains how to start with a blank disk.
 
 For **EGA**, load the 16 KiB IBM 6277356 option ROM dated 09/13/84 in the third
 socket. Mount MS-DOS 3.30 Disk 1 in **Drive A**, choose **Fresh power-on**,
@@ -954,7 +963,7 @@ time and DMA refresh. No host oscillator substitutes for the guest PIT.
 ### Startup and saved sessions
 
 For a shorter startup, choose **Quick boot** in Execution. It starts fresh RAM
-and devices, keeps the mounted disk, and sets the BIOS warm-start word at
+and devices, keeps the mounted disks, and sets the BIOS warm-start word at
 `0040:0072` to `1234h` before running from the reset vector. The original
 BIOS then takes its own warm POST path, skipping the long RAM pattern test.
 **Fresh power-on** and **Run** perform the full diagnostic.
@@ -963,20 +972,35 @@ To [exchange disks at the DOS prompt](#changing-disks-at-the-dos-prompt), let
 the XT run until Drive A shows **Motor off**, then choose **Insert…** again.
 The motor light follows the XT's drive control register. Selecting a file of
 the wrong size leaves the current disk in place. **Insert…** mounts the file
-write-protected. Use **Insert writable copy…** and **Export disk image** to
+write-protected. Use **Writable copy…** and **Export** to
 [save files from DOS](#saving-a-dos-file-across-a-fresh-boot).
-**Eject** leaves the drive empty. **Fresh power-on** clears RAM and resets the
-controller while leaving the current disk in the drive.
+**Eject** leaves the drive empty. Connecting or disconnecting C requires
+a paused XT and an idle controller. Either action starts a fresh, paused
+machine with A unchanged.
+
+**Disk library** stores local copies in this browser. **Import…** adds
+one or more images without changing the drives. Loading a file directly
+into A or C imports a new copy too, even if a disk has the same name.
+Select a saved disk to reuse it. **Insert in A** protects a floppy and
+**Mount writable** allows changes. **Mount in C** always allows writes.
+Use **Duplicate** to keep a clean original. Eject a disk from every
+configuration before renaming or deleting it.
+
+The laboratory saves guest writes automatically. Wait for **Saved locally**
+before leaving. **Export** downloads the current raw image. Keep an
+export for anything you want to retain if you clear browser storage.
+If storage is unavailable, you can still load and export local images.
 
 To resume later, pause the XT, open **Session**, enter a name and choose
 **Save new checkpoint**. Each name keeps a separate compressed save in this
-browser. CGA and EGA have their own lists. If you used the earlier laboratory,
+browser. If you used the earlier laboratory,
 your save appears as **Previous checkpoint**. Older plain JSON saves work too.
-On a later visit, load the same three ROMs, select a saved checkpoint, and
+On a later visit, check the same ROMs are loaded, select a saved checkpoint and
 choose **Restore**. The XT returns to its saved instruction, paused, with its CPU, RAM, screen,
-board devices, and pending keyboard input restored. Drive A recovers the disk’s name,
-contents, and write permission, even if you have since ejected the disk
-or inserted another disk. A checkpoint saved with an empty drive restores it empty.
+board devices and pending keyboard input restored. Each drive recovers its
+contents and permissions, including an empty drive or a transfer in progress.
+If the mounted image has since changed, the laboratory gives the restored
+bytes a separate library entry so both versions remain available.
 
 From fresh power-on, **Disassembly** shows `EA 5B E0 00 F0` at `FFFF:0000`
 (physical `FFFF0`). The far jump takes its offset from the first word and its
@@ -1301,7 +1325,7 @@ does not report the old event again. A failed boundary reports its execution
 error, not a successful event stop, even if some bus effects already occurred.
 
 Up to 64 distinct conditions can be enabled, disabled or removed. They are
-browser preferences, shared by the CGA and EGA laboratories, and survive CPU
+browser preferences, shared by all three XT configurations, and survive CPU
 reset, power-on and checkpoint restoration. A restore discards the old stop,
 trace and call history while retaining the conditions for the restored hardware.
 Restoring a checkpoint does not restore an earlier set of debugger preferences.
@@ -1520,7 +1544,7 @@ a return instruction before establishing a working RAM stack.
   ],
   "walkthroughs": [{
     "id": "reset-post", "title": "From reset to the BIOS checksum",
-    "setup": "Load the three verified ROMs and choose Fresh power-on. Follow checkpoints in order. Disassembly, Instruction, Registers, and Memory explain each stop. Existing debugger stops may interrupt a run earlier.",
+    "setup": "Load the verified ROMs and choose Fresh power-on. Follow checkpoints in order. Disassembly, Instruction, Registers, and Memory explain each stop. Existing debugger stops may interrupt a run earlier.",
     "steps": [
       {"title": "The hardware entry", "address": "FFFF0", "execution": "FFFF:0000", "routine": "RESET_VECTOR",
        "prepare": "Choose Fresh power-on. Run to checkpoint is immediate at the reset address.",

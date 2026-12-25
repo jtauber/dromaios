@@ -29,7 +29,7 @@ export function createXtIoTrace(capacity = 1024) {
     entries(): readonly XtIoEntry[] { return [...entries.slice(cursor), ...entries.slice(0, cursor)]; },
     clear(): void { entries.length = 0; cursor = 0; total = 0; },
     observe(record: Boundary, ticks: number): void {
-      if (!recording || record.outcome !== "executed" && record.outcome !== "accepted") return;
+      if (!recording) return;
       const transfers = xtIoTransfers(record), bytes = record.instruction?.bytes ?? [];
       if (!transfers.length) return;
       const caller = xtDebugLocation(record.before), capturedBytes = [...bytes];

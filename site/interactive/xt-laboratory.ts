@@ -2,7 +2,7 @@ import { createXtDiskActivity } from "./xt-disk-activity.js";
 import { createXtDiskActivityView } from "./xt-disk-activity-view.js";
 import { createXtDiskFilesView } from "./xt-disk-files-view.js";
 import { createCheckpointView } from "./checkpoint-view.js";
-import { xtSavedCheckpoints } from "./xt-checkpoint-storage.js";
+import { xtFixedCheckpoints, xtSavedCheckpoints } from "./xt-checkpoint-storage.js";
 import { createXtDmaView } from "./xt-dma-view.js";
 import { createXtIoTrace } from "./xt-io-trace.js";
 import { createXtPaletteCapture } from "./xt-ega-palette.js";
@@ -12,13 +12,14 @@ import { createCallStack } from "./call-stack-view.js";
 import { createDebuggerStepControls } from "./debugger-step-controls.js";
 import { romImages } from "../../src/machines/generated/8088/pc-xt.js";
 import { romImages as egaRomImages } from "../../src/machines/generated/8088/pc-xt-ega.js";
-import { xtDisketteSize } from "../../src/machines/8088/pc-xt/io.js";
+import { romImages as fixedRomImages } from "../../src/machines/generated/8088/pc-xt-fixed.js";
 import { xtOscillatorHz } from "../../src/machines/8088/pc-xt/clock.js";
 import { createExecutionController } from "./execution-controller.js";
 import { createExecutionSpeedControls } from "./execution-speed-controls.js";
 import { createExecutionIntervalView } from "./execution-interval-view.js";
 import { createMachineSound } from "./machine-sound-view.js";
-import { downloadDiskImage } from "./disk-download.js";
+import { diskLibraryDatabase } from "./disk-library-db.js";
+import { createXtDiskView } from "./xt-disks-view.js";
 import { readRomFile } from "./rom-file.js";
 import { romFileStorage } from "./rom-storage.js";
 import { createWorkspace } from "./workspace/dock.js";
@@ -30,7 +31,7 @@ import { physical8088, xtHex as hex } from "./8088-disassembly.js";
 import { createMemoryInspector } from "./memory-inspector.js";
 import { parseXtAddress, readXtStorage } from "./xt-inspection.js";
 import type { XtCatalogue } from "./xt-inspection.js";
-import { createXtEgaSession, createXtSession } from "./xt-session.js";
+import { createXtEgaSession, createXtFixedSession, createXtSession } from "./xt-session.js";
 import type { XtRomSlot } from "./xt-session.js";
 import { xtKeySupported } from "./xt-keyboard.js";
 import { compareXtEgaScreens } from "./xt-ega-screen.js";
@@ -66,12 +67,14 @@ function mount(root: HTMLElement): void {
   const screen = at("screen"), message = at("message"), status = at("execution");
   const display = createXtScreen(root.querySelector("canvas")!, at("screen-text"), at("screen-notice"));
   const ega = root.dataset.xtLaboratory === "ega";
-  const session = ega ? createXtEgaSession() : createXtSession();
+  const fixed = root.dataset.xtLaboratory === "fixed";
+  const database = diskLibraryDatabase("dromaios:xt:disks");
+  const session = fixed ? createXtFixedSession() : ega ? createXtEgaSession() : createXtSession();
   const intervals = createExecutionIntervalView(root, () => session.machine.io.clock, "oscillator ticks");
   const sound = createMachineSound(root, () => ({ clock: session.machine.io.clock, level: Number(session.machine.io.speakerLevel) }));
   const observeSpeaker = () => session.machine.io.observeSpeaker((ticks, level) => sound.observeAt(ticks, Number(level)));
   let unobserveSpeaker = observeSpeaker();
-  const images = { ...romImages, ...egaRomImages };
+  const images = { ...romImages, ...egaRomImages, ...fixedRomImages };
   const registers = root.querySelector<HTMLElement>('[data-workspace-panel="registers"]')!;
   const code = root.querySelector<HTMLElement>('[data-workspace-panel="code"]')!;
   const instruction = root.querySelector<HTMLElement>('[data-workspace-panel="instruction"]')!;
@@ -150,9 +153,20 @@ function mount(root: HTMLElement): void {
       storage: romFileStorage(() => localStorage, "dromaios:xt-rom:" + id + ":v1", images[id].size,
         file => readRomFile(file, images[id])), remembered: false };
   });
-  const diskFile = at<HTMLInputElement>("disk-file"), diskName = at("disk-name"), motor = at("disk-motor");
-  const diskMessage = at("disk-message");
-  let loading = true, readingDisk = false, writableCopy = false, lastDraw = -Infinity;
+  let loading = true, lastDraw = -Infinity;
+  const disks = createXtDiskView(root, session, database.disks, {
+    refresh,
+    openLibrary: () => workspace.show("library"),
+    changed(drive) {
+      if (drive === "C") powerOn("cold");
+      else { diskActivity.reset(); diskFiles.reset(); diskActivityView.resetFilter(); dosFileLinks.reset(); }
+    },
+    suspend(): () => void {
+      const running = execution.running;
+      if (running) execution.stop();
+      return () => { if (running) execution.run(); };
+    },
+  });
   function observeBoundary(): ReturnType<typeof observeXtBoundary> {
     // CPU reset, power-on and checkpoint restore clear the records through resetTools().
     return observeXtBoundary(session.machine, execution.records.at(-1)?.after);
@@ -165,6 +179,7 @@ function mount(root: HTMLElement): void {
       const record = log.capture(() => debug.capture(() => paletteCapture && (portTrace.recording || debug.pixelTarget)
         ? paletteCapture.capture(step) : step()), observed);
       portTrace.observe(record, session.machine.io.clock.ticks);
+      if (record.dma) disks.observe(record.dma);
       sound.observe();
       watchHistory.observe(record, log.memoryWrites(record));
       return record;
@@ -260,7 +275,7 @@ function mount(root: HTMLElement): void {
   target.oninput = () => target.setCustomValidity("");
 
   function refresh(requested?: string): void {
-    const unavailable = loading || checkpoints.busy;
+    const unavailable = loading || checkpoints.busy || disks.busy;
     const running = execution.running, ready = session.ready && !unavailable, runnable = ready && !execution.error;
     speed.refresh(!ready);
     sound.refresh({ running, normal: speed.normal, unavailable: !ready });
@@ -269,27 +284,15 @@ function mount(root: HTMLElement): void {
     button("run").disabled = button("step").disabled = !runnable || running;
     button("run-to").disabled = target.disabled = !runnable || running;
     button("pause").disabled = !running;
-    button("reset").disabled = button("power").disabled = button("quick").disabled = !ready || running || readingDisk;
+    button("reset").disabled = button("power").disabled = button("quick").disabled = !ready || running;
     button("break").disabled = button("warm").disabled = !runnable;
-    checkpoints.refresh(ready && !running && !readingDisk, !unavailable && !running);
-    for (const slot of slots) { slot.load.disabled = unavailable || readingDisk || running; slot.forget.disabled = unavailable || running || !slot.remembered; }
+    checkpoints.refresh(ready && !running, !unavailable && !running);
+    for (const slot of slots) { slot.load.disabled = unavailable || running; slot.forget.disabled = unavailable || running || !slot.remembered; }
 
-    button("disk-insert").disabled = button("disk-writable").disabled = unavailable || readingDisk;
-    button("disk-eject").disabled = unavailable || readingDisk || session.diskName === null;
-    const name = session.diskName ?? "Empty";
-    if (diskName.textContent !== name) { diskName.textContent = name; diskName.title = name; }
-    const protection = at("disk-protection"), mode = session.machine.io.disketteWritable ? "Writable" : "Write-protected";
-    protection.hidden = session.diskName === null;
-    if (protection.textContent !== mode) protection.textContent = mode;
-    const motorOn = session.machine.io.disketteMotorOn;
-    button("disk-export").disabled = unavailable || readingDisk || session.diskName === null || motorOn;
-    if (motorOn !== motor.classList.contains("is-on")) {
-      motor.classList.toggle("is-on", motorOn);
-      motor.textContent = motorOn ? "Motor on" : "Motor off";
-    }
+    disks.refresh(loading || checkpoints.busy, running);
 
     const cpu = session.machine.cpu.snapshot(), seconds = session.machine.io.oscillatorTicks / xtOscillatorHz;
-    status.textContent = [checkpoints.busy ? "Saving or restoring checkpoint" : running ? "Running" : ready ? "Paused" : "Waiting for firmware",
+    status.textContent = [checkpoints.busy ? "Saving or restoring checkpoint" : disks.busy ? "Updating disk library" : running ? "Running" : ready ? "Paused" : "Waiting for firmware",
       `CS:IP ${hex(cpu.cs, 4)}:${hex(cpu.ip, 4)} · physical ${hex(cpu.pc, 5)}`,
       `${session.machine.io.oscillatorTicks.toLocaleString()} oscillator ticks · ${seconds.toFixed(2)} s on the XT`,
       session.keyboard.queuedBytes ? `${session.keyboard.queuedBytes} scan bytes queued` : "",
@@ -301,7 +304,7 @@ function mount(root: HTMLElement): void {
     const now = performance.now();
     if (requested || !running || now - lastDraw >= 65) {
       lastDraw = now;
-      if (screen.getClientRects().length) display(session.machine, ready);
+      if (screen.getClientRects().length) display(session.machine, session.ready);
       if (registers.getClientRects().length && (requested === "registers" || updates.shouldUpdate("registers", running))) {
         showRegisters(cpu, execution.error ? undefined : execution.records.at(-1)?.before);
       }
@@ -346,7 +349,7 @@ function mount(root: HTMLElement): void {
   }
   function run(): void { debug.run(); message.textContent = ""; execution.run(); screen.focus(); }
   function powerOn(start: "cold" | "quick"): void {
-    session.powerOn(start); diskMessage.textContent = ""; resetTools();
+    session.powerOn(start); at("disk-message").textContent = ""; resetTools();
     if (start === "quick") run();
   }
   button("run").onclick = run;
@@ -365,7 +368,7 @@ function mount(root: HTMLElement): void {
 
   screen.addEventListener("keydown", event => {
     if (pixelInspector?.handleKey(event)) return;
-    if (!session.ready || loading || checkpoints.busy || event.metaKey || event.code === "Tab" || event.ctrlKey && event.code === "KeyV") return;
+    if (!session.ready || loading || checkpoints.busy || disks.busy || event.metaKey || event.code === "Tab" || event.ctrlKey && event.code === "KeyV") return;
     if (!xtKeySupported(event.code)) return;
     event.preventDefault();
     if (!event.repeat) act(() => session.keyboard.down(event.code));
@@ -373,7 +376,7 @@ function mount(root: HTMLElement): void {
   screen.addEventListener("keyup", event => { session.keyboard.up(event.code); });
   screen.addEventListener("paste", event => {
     if (pixelInspector?.active) { event.preventDefault(); return; }
-    if (!session.ready || loading || checkpoints.busy) return;
+    if (!session.ready || loading || checkpoints.busy || disks.busy) return;
     event.preventDefault(); act(() => session.keyboard.paste(event.clipboardData?.getData("text/plain") ?? ""));
   });
   screen.addEventListener("blur", () => session.keyboard.releaseHeld());
@@ -391,7 +394,8 @@ function mount(root: HTMLElement): void {
     if (!pixelInspector.available) { at("saved").textContent = "Pause in mode 0Dh to inspect this dot."; return; }
     workspace.show("screen"); pixelInspector.select(x, y);
   });
-  const checkpoints = createCheckpointView(sessionPanel, xtSavedCheckpoints(() => localStorage, ega), {
+  const store = fixed ? xtFixedCheckpoints(database) : xtSavedCheckpoints(() => localStorage, ega);
+  const checkpoints = createCheckpointView(sessionPanel, store, {
     comparison: comparison && {
       clear: comparison.clear,
       show(name, { hardware }) {
@@ -403,30 +407,13 @@ function mount(root: HTMLElement): void {
       },
     },
     capture: () => session.snapshot(),
-    restore(state) {
-      session.restore(state); diskMessage.textContent = ""; resetTools();
+    async restore(state) {
+      const before = session.machine;
+      try { await disks.restore(state); }
+      finally { if (before !== session.machine) resetTools(); }
       message.textContent = "Session restored and paused.";
     },
     refresh,
-  });
-
-  button("disk-insert").onclick = () => { writableCopy = false; diskFile.click(); };
-  button("disk-writable").onclick = () => { writableCopy = true; diskFile.click(); };
-  diskFile.onchange = async () => {
-    const file = diskFile.files?.[0];
-    if (!file || loading || readingDisk) return;
-    readingDisk = true; diskMessage.textContent = ""; refresh();
-    try {
-      if (file.size !== xtDisketteSize) throw new Error("Choose a raw 360 KiB disk image (368,640 bytes).");
-      session.insertDisk(file.name, new Uint8Array(await file.arrayBuffer()), { writable: writableCopy }); diskActivity.reset(); diskFiles.reset(); diskActivityView.resetFilter();
-    } catch (cause) { diskMessage.textContent = cause instanceof Error ? cause.message : String(cause); }
-    finally { diskFile.value = ""; readingDisk = false; refresh(); }
-  };
-  button("disk-eject").onclick = () => act(() => { session.ejectDisk(); diskActivity.reset(); diskFiles.reset(); diskActivityView.resetFilter(); diskMessage.textContent = ""; });
-  button("disk-export").onclick = () => act(() => {
-    if (!session.diskName || session.machine.io.disketteMotorOn) return;
-    const filename = downloadDiskImage(session.diskName, ".img", session.machine.io.exportDiskette());
-    diskMessage.textContent = `Exported ${filename}.`;
   });
 
   for (const slot of slots) {
@@ -464,10 +451,10 @@ function mount(root: HTMLElement): void {
   });
   mountWorkspaceControls(controls, workspace, layoutStatus);
   refresh();
-  void Promise.all(slots.map(async slot => {
+  void Promise.all([disks.load(), ...slots.map(async slot => {
     try {
       const rom = await slot.storage.restore(); if (!rom) return;
       session.install(slot.id, rom.image); slot.remembered = true; slot.status.textContent = rom.name + " · verified";
     } catch { slot.status.textContent = "Remembered ROM unavailable. Choose the local file again."; }
-  })).then(() => { loading = false; refresh(); });
+  })]).then(() => { loading = false; refresh(); });
 }

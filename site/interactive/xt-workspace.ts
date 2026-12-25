@@ -28,8 +28,8 @@ function addInterruptTools(layout: WorkspaceLayout): WorkspaceLayout {
 export const xtDefaultLayout: WorkspaceLayout = addInterruptTools(addChanges({ root: { kind: "split", id: "xt-columns", axis: "horizontal", items: [
   area(.42, column("xt-console", area(.50, group("screen")), area(.22, group("execution")), area(.28, group("instruction")))),
   area(.36, tools),
-  area(.22, column("xt-session", area(.34, group("rom")), area(.18, group("drive")),
-    area(.30, { ...group("debugger"), panels: ["debugger", "walkthrough"], active: "walkthrough" }), area(.18, group("snapshot")))),
+  area(.22, column("xt-session", area(.31, { ...group("rom"), panels: ["rom", "library"] }), area(.25, group("drive")),
+    area(.26, { ...group("debugger"), panels: ["debugger", "walkthrough"], active: "walkthrough" }), area(.18, group("snapshot")))),
 ] } }));
 
 /** Add new tools once per version, preserving existing tabs, hidden panels and relative sizes. */

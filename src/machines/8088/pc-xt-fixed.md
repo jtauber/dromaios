@@ -242,6 +242,48 @@ copies. With eight sectors per cluster, `IO.SYS` occupies clusters 2–7,
 files match the floppy byte for byte. Only `COMMAND.COM` appears in the
 ordinary directory listing because DOS hides the two system files.
 
+### Drive C in the laboratory
+
+Choose **CGA + fixed disk** in Firmware. Load the same BIOS, BASIC and CGA
+character ROM as for the original XT, plus the 8 KiB IBM 5000059 adapter
+ROM. In **Drives**, mount the exported 10,653,696-byte image in C and
+leave A empty. Alternatively, choose **Blank 10 MB** in **Disk library**,
+mount it in C and follow the two preparatory floppy boots above.
+
+Reload the page and check the four verified sockets, the empty A drive
+and the name of the disk in C. Choose **Fresh power-on** and **Run**.
+Check the prompt, version and directory as above. Pause at the prompt
+and save a checkpoint. Resume, enter `ECHO DROMAIOS>CHECK.TXT` and wait for
+**Saved locally**. Export C. Reload, choose **Quick boot** and use
+`TYPE CHECK.TXT` to check the file. Restoring the checkpoint now gives
+the earlier disk back. Compare its export with the original and the
+other library entry with the edited export.
+
+**Port trace** distinguishes DMA3 controller-buffer traffic during POST
+from disk offsets. A **DMA channel 3** event stop at physical `07C00`
+can catch the first byte of either boot sector. **DMA / diskette** and
+its FAT12 file view still describe A alone.
+
+The laboratory adds these port names and the IRQ5 source to the
+[system board’s guide](pc-xt.md#using-the-laboratory) only for this configuration.
+
+```json
+{
+  "irq5": "Fixed disk",
+  "ports": [
+    {"address": "0006", "input": "8237A · channel 3 current address", "output": "8237A · channel 3 base/current address"},
+    {"address": "0007", "input": "8237A · channel 3 current count", "output": "8237A · channel 3 base/current count"},
+    {"address": "0082", "output": "DMA channel 3 · address page"},
+    {"address": "0320", "input": "Fixed disk · sense data / completion", "output": "Fixed disk · command / initialization"},
+    {"address": "0321", "input": "Fixed disk · status", "output": "Fixed disk · reset"},
+    {"address": "0322", "input": "Fixed disk · drive switches", "output": "Fixed disk · select"},
+    {"address": "0323", "output": "Fixed disk · DMA and IRQ enable"}
+  ]
+}
+```
+
+### Running the firmware test
+
 Run the check after `npm run build`. Set `XT_BIOS_ROM`, `XT_BASIC_ROM`,
 `XT_FIXED_ROM` and `XT_DOS_DISK` to local file paths. Optionally set
 `XT_FIXED_EXPORT` to a **new** file to retain the verified drive. The

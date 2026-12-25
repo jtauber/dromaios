@@ -31,7 +31,10 @@ export interface XtDisketteTransfer {
   readonly terminal: boolean;
   readonly oscillatorTicks: number;
 }
-export type XtFixedDiskTransfer = Omit<XtDisketteTransfer, "channel"> & { readonly channel: 3 };
+export type XtFixedDiskTransfer = Omit<XtDisketteTransfer, "channel"> & {
+  readonly channel: 3;
+  readonly bufferOnly: boolean;
+};
 type XtDmaTransfer = XtDisketteTransfer | XtFixedDiskTransfer | {
   readonly channel: 0; readonly address: number; readonly value?: undefined; readonly oscillatorTicks: number;
 };
@@ -337,7 +340,8 @@ abstract class XtBoardIo implements MemoryConnection {
         value = image.read(offset);
         memory.write(address, value);
       }
-      transfer = { channel, address, value, direction: writing ? "memory-to-disk" : "disk-to-memory", offset, terminal, oscillatorTicks };
+      const byte = { address, value, direction: writing ? "memory-to-disk" : "disk-to-memory", offset, terminal, oscillatorTicks } as const;
+      transfer = fixed ? { ...byte, channel: 3, bufferOnly: fixed.controller.bufferOnly() } : { ...byte, channel: 2 };
       controller.acknowledgeByte(terminal);
     }
     this.#dma.completeTransfer();
@@ -402,6 +406,7 @@ abstract class XtBoardIo implements MemoryConnection {
 
 export class XtIo extends XtBoardIo {
   constructor(state?: XtIoSnapshot) { super(state); }
+  forNextBoundary(): XtIo { return new XtIo(this.snapshot()); }
 }
 
 /** IBM specifies SW1 positions 5 and 6 both on for the EGA's option ROM. */
@@ -429,6 +434,10 @@ export class XtFixedIo extends XtBoardIo {
   override read(address: number) { return super.read(address); }
 
   override snapshot(): XtFixedIoSnapshot { return { ...super.snapshot(), fixedDisk: this.#drive.snapshot() }; }
+  /** Preview grants DMA once, before the CPU. Without DREQ3 only the PIC's captured IRQ5 can affect this boundary. */
+  forNextBoundary(): XtIo {
+    return this.#drive.controller.dreq() ? new XtFixedIo(this.snapshot()) : new XtIo(super.snapshot());
+  }
   setFixedDisk(bytes: Uint8Array | null): void {
     this.#drive.mount(bytes);
     this.updateWiring();

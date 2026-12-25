@@ -1,4 +1,4 @@
-import type { XtDisketteTransfer } from "../../src/machines/8088/pc-xt/io.js";
+import type { XtDisketteTransfer, XtFixedDiskTransfer } from "../../src/machines/8088/pc-xt/io.js";
 import type { stepXtSessionCpu } from "./xt-session.js";
 import type { DebugLocation } from "./instruction-debugger.js";
 import type { Cpu8088Delivery, Cpu8088InterruptSource } from "../../src/components/cpus/generated/8088-cpu.js";
@@ -8,7 +8,7 @@ import type { XtPaletteEntry } from "./xt-ega-palette.js";
 
 type Boundary = ReturnType<typeof stepXtSessionCpu>;
 export type XtInterruptSource = Cpu8088Delivery["source"] | Cpu8088InterruptSource;
-export type XtIoTransfer = ({ readonly kind: "dma" } & XtDisketteTransfer)
+export type XtIoTransfer = ({ readonly kind: "dma" } & (XtDisketteTransfer | XtFixedDiskTransfer))
   | { readonly kind: "input" | "output"; readonly port: number; readonly value: number }
   | XtPaletteEntry["transfer"]
   | { readonly kind: "acknowledge"; readonly value: number }
@@ -17,8 +17,9 @@ export type XtIoTransfer = ({ readonly kind: "dma" } & XtDisketteTransfer)
 
 /** Decode completed, captured events for both trace history and debugger conditions. No bus access. */
 export function xtIoTransfers(record: Boundary): readonly XtIoTransfer[] {
-  if (record.outcome !== "executed" && record.outcome !== "accepted") return [];
+  // DMA precedes the CPU boundary and can transfer a byte while the 8088 remains halted.
   const transfers: XtIoTransfer[] = record.dma ? [{ kind: "dma", ...record.dma }] : [];
+  if (record.outcome !== "executed" && record.outcome !== "accepted") return transfers;
   const palette = record.paletteWrite?.transfer;
   for (const access of record.accesses) {
     if (palette && access.kind === "output" && access.port === palette.port && access.value === palette.value) transfers.push(palette);

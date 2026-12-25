@@ -219,7 +219,7 @@ def _dos_services(record):
     return record
 
 
-def xt_annotations(source, catalogue):
+def xt_annotations(source, catalogue, fixed_disk=None):
     storage = catalogue["storage"]
     ram_end = next(r["size"] for r in storage if r["component"] == "ram")
     record = _guide_record(source, "XT chapter")
@@ -229,6 +229,14 @@ def xt_annotations(source, catalogue):
             or not isinstance(io["irqs"], list) or len(io["irqs"]) != 8
             or not all(isinstance(name, str) and name.strip() for name in io["irqs"])):
         raise ValueError("XT I/O labels need ports and eight IRQ sources.")
+    if fixed_disk is not None:
+        adapter = _guide_record(fixed_disk, "XT fixed disk chapter")
+        if (not isinstance(adapter, dict) or set(adapter) != {"irq5", "ports"}
+                or not isinstance(adapter["irq5"], str) or not adapter["irq5"].strip()
+                or not isinstance(adapter["ports"], list) or "adapter" not in catalogue["romImages"]):
+            raise ValueError("The fixed disk adapter needs an option ROM, IRQ5 source and port labels.")
+        io["irqs"][5] = adapter["irq5"]
+        io["ports"] = sorted(io["ports"] + adapter["ports"], key=lambda port: str(port.get("address", "")))
     previous = -1
     for port in io["ports"]:
         if (not isinstance(port, dict) or set(port) not in ({"address", "input"}, {"address", "output"}, {"address", "input", "output"})

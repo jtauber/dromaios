@@ -20,7 +20,7 @@ area and still have gaps in another.
 | [Apple II Plus][apple] | Met | Met | [DOS and Applesoft](apple2.md#replacement-progress), [paddles](../../src/machines/6502/apple2.md#the-game-port), [GOSUB timing](../software/apple2p-rom.md#profiling-applesoft-subroutines), [Mystery House](../software/mystery-house.md#save-a-game-and-resume-after-a-fresh-boot) and [Ultima IV](../software/ultima-iv.md#acceptance-and-independent-comparison) | No known blocker for the original workflows. |
 | [TRS-80 Color Computer][coco] | Met | Met | [ROM BASIC](coco.md#reference-audit), [Program Paks](../../src/machines/6809/coco.md#rom-cartridges) and [64 KiB software](../../src/machines/6809/coco.md#64-kib-ram) | No known blocker for the original workflows. |
 | [Macintosh 128K][mac] | Met | Met | [Finder](mac-128k.md), [MacPaint](../../src/machines/68000/mac-128k.md#saving-and-reopening-pencil-test) and [MacWrite](../../src/machines/68000/mac-128k.md#revising-sample-memo-in-macwrite) | No known blocker for the original workflows. Supply ROM and disk images locally. |
-| [IBM PC/XT][pc] | Partial | Partial | [Original BIOS and DOS](pc-xt.md#acceptance-checkpoints), [native fixed disk boot](../../src/machines/8088/pc-xt-fixed.md#booting-dos-from-c), [Ultima V on CGA and EGA](pc-xt-ultima-v.md#journey-onward) | Fixed disk in the lab, persistent disk library, mouse, 640×350 EGA and Windows 2.0. |
+| [IBM PC/XT][pc] | Partial | Partial | [Original BIOS and DOS](pc-xt.md#acceptance-checkpoints), [fixed disk boot and persistent library](pc-xt.md#7-persistent-disk-library), [Ultima V on CGA and EGA](pc-xt-ultima-v.md#journey-onward) | Combined EGA and fixed disk, mouse, 640×350 EGA and Windows 2.0. |
 | [Game Boy (DMG)][dmg] | Met | Met | [Tetris graphics](../../src/machines/sm83/game-boy.md#inspecting-tiles-maps-and-sprites), [cartridge library](game-boy.md#14-switch-cartridges-independently) and [Pokémon Red trade](game-boy.md#13-trade-between-two-trainers) | No known blocker for the original workflows. |
 | [Game Boy Color][cgb] | Met | Met | [Colour display and video DMA](game-boy-color.md#2-colour-display-and-video-dma), [colour inspectors](../../src/machines/sm83/game-boy-color.md#using-the-laboratory) and [saving and continuing Pokémon Crystal](game-boy-color.md#3-laboratory-and-software) | No known blocker for the original workflows. |
 
@@ -32,9 +32,8 @@ repository and have distinct hardware requirements.
 
 - **PC/XT.** The [old implementation][pc-status] reports Windows 2.0 with
   a mouse using host BIOS services. The [reference audit](pc-xt.md#executed-checks)
-  verified DOS separately. Bring the fixed disk to the browser and verify
-  that the library retains edits across a reload. Combine the two option
-  ROMs, exercise the mouse in Windows and reopen a saved file.
+  verified DOS separately. Combine the EGA and fixed disk option ROMs,
+  exercise the mouse in Windows and reopen a saved file.
 
 ## Comparison boundaries
 

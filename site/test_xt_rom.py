@@ -20,6 +20,19 @@ class XtRomTests(unittest.TestCase):
         cls.record = json.loads(re.search(r"```json\n(.*?)\n```", cls.source, re.S)[1])
         cls.ultima = (root / "docs/machines/pc-xt-ultima-v.md").read_text()
 
+    def test_fixed_disk_labels_extend_only_the_equipped_board(self):
+        root = Path(__file__).resolve().parents[1]
+        adapter = (root / "src/machines/8088/pc-xt-fixed.md").read_text()
+        board = json.loads(subprocess.run(["node", "site/xt-instructions.ts", "fixed"], cwd=root,
+                                          check=True, capture_output=True, text=True).stdout)
+        io = xt_annotations(self.source, board, adapter)["io"]
+        self.assertEqual(io["irqs"][5], "Fixed disk")
+        self.assertEqual(next(p for p in io["ports"] if p["address"] == "0321")["input"], "Fixed disk · status")
+        with self.assertRaises(ValueError):
+            xt_annotations(self.source, self.catalogue, adapter)
+        with self.assertRaises(ValueError):
+            xt_annotations(self.source, board, adapter.replace('"0321"', '"0320"'))
+
     def test_software_checkpoints_browse_ram_and_share_the_keyboard_poll(self):
         tours = {t["id"]: t for t in ultima_walkthroughs(self.ultima)}
         driver = tours["ultima-v-ega-driver"]

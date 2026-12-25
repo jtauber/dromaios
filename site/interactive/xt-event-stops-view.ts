@@ -31,7 +31,7 @@ export function createXtEventStopsView(root: HTMLElement, options: {
   });
   function fields(): void {
     const isPort = kind.value === "input" || kind.value === "output";
-    at("dma-fields").hidden = kind.value !== "dma"; address.disabled = kind.value !== "dma";
+    at("dma-fields").hidden = address.disabled = kind.value !== "dma" && kind.value !== "dma3";
     at("port-fields").hidden = !isPort; port.disabled = value.disabled = !isPort;
     at("interrupt-fields").hidden = kind.value !== "interrupt"; source.disabled = vector.disabled = kind.value !== "interrupt";
     at("dos-fields").hidden = kind.value !== "dos"; phase.disabled = service.disabled = filename.disabled = kind.value !== "dos";
@@ -43,7 +43,7 @@ export function createXtEventStopsView(root: HTMLElement, options: {
       if (kind.value === "iret") add({ kind: "iret" });
       else if (kind.value === "dos") add({ kind: "dos", phase: phase.value as "call" | "return" | "error",
         ...(service.value && { function: parseInt(service.value, 16) }), ...(filename.value && { filename: filename.value }) });
-      else if (kind.value === "dma") add({ kind: "dma", ...(address.value.trim() && { address: parseMemoryAddress(address.value, 0xfffff) }) });
+      else if (kind.value === "dma" || kind.value === "dma3") add({ kind: "dma", ...(kind.value === "dma3" && { channel: 3 }), ...(address.value.trim() && { address: parseMemoryAddress(address.value, 0xfffff) }) });
       else if (kind.value === "interrupt") add({ kind: "interrupt",
         ...(source.value && { source: xtInterruptSources.find(name => name === source.value)! }),
         ...(vector.value.trim() && { vector: parseMemoryAddress(vector.value, 0xff) }) });

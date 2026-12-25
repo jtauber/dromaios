@@ -170,7 +170,7 @@ export function createXtDiskActivity(current: () => XtIo, capacity = 64) {
       capturing = true;
       try {
         const record = step(), ticks = io!.clock.ticks;
-        if (record.dma) dma(record.dma, ticks);
+        if (record.dma?.channel === 2) dma(record.dma, ticks);
         for (const event of pending ?? []) access(event, xtDebugLocation(record.before), ticks);
         if (active && record.outcome === "accepted" && record.source === "intr" && (record.vector & 7) === 6) {
           active.irq6 = true; active.updated = ticks; revision++;

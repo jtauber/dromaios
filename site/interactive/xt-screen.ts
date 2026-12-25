@@ -18,7 +18,7 @@ function screenText(rows: number, columns: number, character: (row: number, colu
 }
 
 function monitor(machine: XtMachine, ready: boolean) {
-  if (!ready) return "Load the three ROMs in the Firmware panel.";
+  if (!ready) return "Load the required ROMs in the Firmware panel.";
   if ("ega" in machine) {
     const { ega } = machine;
     const frame = egaMonitorFrame(ega);

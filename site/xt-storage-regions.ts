@@ -15,7 +15,7 @@ export function xtStorageRegions(machine: CompositionDefinition): XtStorageRegio
     if (component?.kind === "ibm-ega") return [{ start: region.start, size: deviceModels["ibm-ega"].size, component: "ega", offset: 0 } satisfies XtStorageRegion];
     if (!component || !("size" in component)) return [];
     const { name } = component;
-    if (name !== "ram" && name !== "video" && name !== "bios" && name !== "basic" && name !== "option") throw new Error("Unknown XT storage: " + name);
+    if (name !== "ram" && name !== "video" && name !== "bios" && name !== "basic" && name !== "option" && name !== "adapter") throw new Error("Unknown XT storage: " + name);
     return [{ start: region.start, size: window?.size ?? component.size, component: name, offset: target.offset }];
   });
 }

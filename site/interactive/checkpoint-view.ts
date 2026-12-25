@@ -1,13 +1,13 @@
 /** The Session panel manages named saves. The laboratory owns the running machine. */
 export function createCheckpointView<State>(panel: HTMLElement, store: {
-  names(): string[];
+  names(): string[] | Promise<string[]>;
   save(name: string, state: State): Promise<void>;
   restore(name: string): Promise<State>;
-  remove(name: string): void;
+  remove(name: string): void | Promise<void>;
 }, actions: {
   comparison?: { show(name: string, saved: State): void; clear(): void };
   capture(): State;
-  restore(state: State): void;
+  restore(state: State): void | Promise<void>;
   refresh(): void;
 }) {
   const find = <T extends HTMLElement>(name: string) => panel.querySelector<T>(`[data-${name}]`)!;
@@ -17,8 +17,8 @@ export function createCheckpointView<State>(panel: HTMLElement, store: {
   const compare = panel.querySelector<HTMLButtonElement>("[data-checkpoint-compare]");
   let busy = false;
 
-  function list(selected = choice.value): void {
-    const names = store.names(), previous = choice.value;
+  async function list(selected = choice.value): Promise<void> {
+    const names = await store.names(), previous = choice.value;
     choice.replaceChildren(...names.map(name => new Option(name, name)));
     if (!names.length) choice.add(new Option("No saved checkpoints", ""));
     else if (names.includes(selected)) choice.value = selected;
@@ -39,14 +39,14 @@ export function createCheckpointView<State>(panel: HTMLElement, store: {
     if (save.disabled) return;
     const label = name.value.trim();
     void action("Saving", async () => {
-      await store.save(label, actions.capture()); list(label); name.value = "";
+      await store.save(label, actions.capture()); await list(label); name.value = "";
       return `Saved “${label}” in this browser.`;
     });
   };
   restore.onclick = () => {
     const label = choice.value;
     void action("Restoring", async () => {
-      actions.restore(await store.restore(label));
+      await actions.restore(await store.restore(label));
       return `Restored “${label}”. Execution is paused.`;
     });
   };
@@ -66,19 +66,19 @@ export function createCheckpointView<State>(panel: HTMLElement, store: {
   remove.onclick = () => {
     const label = choice.value;
     void action("Deleting", async () => {
-      store.remove(label); list();
+      await store.remove(label); await list();
       return `Deleted “${label}”.`;
     });
   };
 
-  function readList(): void {
-    try { list(); }
+  async function readList(): Promise<void> {
+    try { await list(); }
     catch { status.textContent = "Browser checkpoint storage is unavailable."; }
   }
   window.addEventListener("storage", event => {
-    if (event.storageArea === localStorage) { readList(); actions.refresh(); }
+    if (event.storageArea === localStorage) void readList().then(actions.refresh);
   });
-  readList();
+  void readList().then(actions.refresh);
   name.oninput = () => { save.disabled = name.disabled || !name.value.trim(); };
   return {
     get busy() { return busy; },

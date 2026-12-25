@@ -39,7 +39,7 @@ export function createXtChangeLog(machine: XtMachine, regions: readonly XtStorag
       if (firstWrite && dma?.direction === "disk-to-memory") {
         const window = regions.find(region => region.component === write.storage && dma.address >= region.start && dma.address < region.start + region.size);
         const base = regions.find(region => region.component === write.storage && region.offset === 0);
-        if (window && base && write.address === base.start + window.offset + dma.address - window.start) return `DMA2 · ${xtStorageLabel(write)}`;
+        if (window && base && write.address === base.start + window.offset + dma.address - window.start) return `DMA${dma.channel} · ${xtStorageLabel(write)}`;
       }
       return xtStorageLabel(write);
     },
@@ -72,7 +72,7 @@ export function createXtWatchHistory(capacity = 256) {
       let nextWrite = 0;
       if (dma?.direction === "disk-to-memory" && ram[0]?.address === dma.address) {
         const storage = ram[nextWrite++]!;
-        history.observe(() => ({ caller: xtDebugLocation(record.before), bytes: [], event: "DMA2 before CPU boundary" }), watches,
+        history.observe(() => ({ caller: xtDebugLocation(record.before), bytes: [], event: `DMA${dma.channel} before CPU boundary` }), watches,
           [{ kind: "write", address: storage.address, value: storage.after, storage }]);
       }
       const transfers: WatchTransfer<XtStorageWrite>[] = [];

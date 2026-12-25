@@ -11,13 +11,13 @@
 {% block header %}
 <header class="laboratory-header">
   <a class="laboratory-brand" href="{{ calc_url('') }}">microcomputer.world</a>
-  <h1>IBM PC/XT <span>/ Laboratory</span></h1>
+  <h1>IBM PC/XT <span>/ Laboratory{% if fixed %} · CGA + fixed disk{% endif %}</span></h1>
   <div class="workspace-toolbar" data-workspace-controls role="group" aria-label="Workspace layout"></div>
 </header>
 {% endblock %}
 {% block footer %}{% endblock %}
 {% block main %}
-<main id="main" class="laboratory xt-laboratory" data-xt-laboratory="{{ 'ega' if ega else 'cga' }}">
+<main id="main" class="laboratory xt-laboratory" data-xt-laboratory="{{ 'fixed' if fixed else 'ega' if ega else 'cga' }}">
   <script type="application/json" data-xt-catalogue>{{ xt_catalogue | tojson }}</script>
   <script type="application/json" data-xt-rom-guide>{{ xt_rom_guide | tojson }}</script>
   <script type="application/json" data-ultima-walkthroughs>{{ ultima_walkthroughs | tojson }}</script>
@@ -91,11 +91,11 @@
         <button type="button" data-io-all hidden>Show all events</button>
         <label><input type="checkbox" data-io-ports checked> Ports</label>
         <label><input type="checkbox" data-io-interrupts checked> Interrupts</label>
-        <label><input type="checkbox" data-io-dma checked> DMA2</label>
+        <label><input type="checkbox" data-io-dma checked> {{ "DMA2 / DMA3" if fixed else "DMA2" }}</label>
       </div>
       <p class="lab-hint" data-io-status></p>
       <div data-io-entries></div>
-      <details><summary>Reading the trace</summary><p class="lab-hint">Newest first. IN and OUT show each captured byte transfer; INTA shows the acknowledged vector. Entry and IRET link to their destinations. DMA2 links each transferred byte to RAM and names its disk-image offset. DMA runs before the CPU boundary, not as an instruction store; refresh grants are omitted. Times are oscillator ticks at the end of the complete CPU/board boundary, not individual bus-cycle timings. Record is independent of Live updates.</p>
+      <details><summary>Reading the trace</summary><p class="lab-hint">Newest first. IN and OUT show each captured byte transfer; INTA shows the acknowledged vector. Entry and IRET link to their destinations. Each disk DMA transfer links to memory and shows its disk or buffer offset. DMA runs before the CPU boundary, not as an instruction store; refresh grants are omitted. Times are oscillator ticks at the end of the complete CPU/board boundary, not individual bus-cycle timings. Record is independent of Live updates.</p>
         <p class="lab-hint">Reset and restore clear this history. Only completed boundaries are recorded; an execution error may leave partial effects outside the trace.</p></details>
     </section>
     <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="pic" data-panel-title="8259A PIC" data-panel-live="true">
@@ -205,7 +205,7 @@
       <div data-xt-event-stops>
         <h2>Event stops<span data-event-count></span></h2>
         <form class="basic-controls" data-event-form>
-          <label>Event <select data-event-kind aria-label="Event kind"><option value="input">Port read</option><option value="output">Port write</option><option value="interrupt">Interrupt entry</option><option value="iret">IRET</option><option value="dma">DMA channel 2</option><option value="dos">DOS service</option></select></label>
+          <label>Event <select data-event-kind aria-label="Event kind"><option value="input">Port read</option><option value="output">Port write</option><option value="interrupt">Interrupt entry</option><option value="iret">IRET</option><option value="dma">DMA channel 2</option>{% if fixed %}<option value="dma3">DMA channel 3</option>{% endif %}<option value="dos">DOS service</option></select></label>
           <span class="xt-event-fields" data-event-port-fields><label>Port <input data-event-port aria-label="Event port" placeholder="0060" spellcheck="false" maxlength="8"></label>
             <label>Value <input data-event-value aria-label="Event value" placeholder="Any byte" spellcheck="false" maxlength="6"></label></span>
           <span class="xt-event-fields" data-event-interrupt-fields hidden><label>Source <select data-event-source aria-label="Interrupt source"><option value="">Any source</option></select></label>
@@ -226,7 +226,7 @@
       <p class="lab-hint">Watches stop after a write to RAM 00000–9FFFF, including unchanged values. Segment:offset entries select a physical RAM byte.</p>
       <p class="basic-message" data-debugger-status></p>
       <button type="button" data-watchpoint-memory hidden>Show written byte in Memory</button>
-      {% with watch_history_help='Each address in either watch list keeps its latest 256 CPU data reads and conventional RAM writes, oldest first. Uncheck a stop to keep recording through it. History runs even with Live or Changes recording off. Instruction links open the fetched bytes. Stop on this access matches the instruction, direction and physical address. Choose This value to match the captured byte too. Interrupt entry and DMA2 stores identify their source. Removing the address from both lists clears its history. Reset, power-on and checkpoint restore clear all entries.' %}
+      {% with watch_history_help='Each address in either watch list keeps its latest 256 CPU data reads and conventional RAM writes, oldest first. Uncheck a stop to keep recording through it. History runs even with Live or Changes recording off. Instruction links open the fetched bytes. Stop on this access matches the instruction, direction and physical address. Choose This value to match the captured byte too. Interrupt entry and disk DMA stores identify their source. Removing the address from both lists clears its history. Reset, power-on and checkpoint restore clear all entries.' %}
         {% include "instruments/watch-history.html" %}
       {% endwith %}
     </section>
@@ -253,9 +253,14 @@
       {% include "instruments/change-log.html" %}
     {% endwith %}
     <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="rom" data-panel-title="Firmware">
-      <p>Display adapter · {% if ega %}<a href="{{ calc_url(xt_lab) }}">CGA</a> / <strong>EGA</strong>{% else %}<strong>CGA</strong> / <a href="{{ calc_url(xt_lab ~ 'ega/') }}">EGA</a>{% endif %}</p>
-      <p>Load the three ROMs, then choose <strong>Quick boot</strong> to start a fresh session. For the full 640 KiB RAM test, choose <strong>Fresh power-on</strong> and <strong>Run</strong>. An empty drive starts ROM BASIC.</p>
-      {% for id, name, size in [('bios','XT BIOS · 11/08/82','8 KiB'),('basic','IBM BASIC · C1.10','32 KiB'),('option','IBM EGA option ROM · 09/13/84','16 KiB') if ega else ('font','IBM MDA/CGA character ROM','8 KiB')] %}
+      <nav class="xt-profile" aria-label="XT configuration">
+        {% for path, label, active in [('', 'CGA', not ega and not fixed), ('ega/', 'EGA', ega), ('fixed/', 'CGA + fixed disk', fixed)] %}
+        {% if active %}<strong>{{ label }}</strong>{% else %}<a href="{{ calc_url(xt_lab ~ path) }}">{{ label }}</a>{% endif %}
+        {% endfor %}
+      </nav>
+      <p class="lab-hint">Load the {{ 'four' if fixed else 'three' }} ROMs{% if fixed %}, mount a bootable image in C and leave A empty{% endif %}. Choose <strong>Quick boot</strong> or use <strong>Fresh power-on</strong> and <strong>Run</strong> for the full memory test.</p>
+      {% set sockets = [('bios','XT BIOS · 11/08/82','8 KiB'),('basic','IBM BASIC · C1.10','32 KiB'),('option','IBM EGA option ROM · 09/13/84','16 KiB') if ega else ('font','IBM MDA/CGA character ROM','8 KiB')] %}
+      {% for id, name, size in sockets + ([('adapter','IBM fixed disk · 5000059','8 KiB')] if fixed else []) %}
       <div class="xt-socket" data-slot="{{ id }}">
         <h2>{{ name }} <small>{{ size }}</small></h2>
         <div class="basic-controls"><button type="button" data-load disabled aria-label="Load {{ name }}">Load…</button>
@@ -265,18 +270,50 @@
       {% endfor %}
       <p class="lab-hint">Verified files are remembered in this browser. <a href="{{ calc_url(xt_url) }}#physical-storage-and-firmware" target="_blank" rel="noopener">Firmware guide ↗</a></p>
     </section>
-    <section class="lab-tool lab-panel-body lab-scroll xt-drive" data-workspace-panel="drive" data-panel-title="Drive A" data-panel-detail="360 KiB">
-      <div class="xt-drive-status"><span data-disk-name>Empty</span><span class="xt-motor" data-disk-motor title="Wait for the motor to stop before exchanging DOS disks.">Motor off</span></div>
-      <div class="basic-controls"><button type="button" data-disk-insert disabled title="Mount a write-protected image">Insert…</button>
-        <button type="button" data-disk-writable disabled>Insert writable copy…</button>
+    <section class="lab-tool lab-panel-body lab-scroll xt-drive" data-workspace-panel="drive" data-panel-title="{{ 'Drives' if fixed else 'Drive A' }}">
+      <div class="xt-drive-status"><strong>A:</strong><span data-disk-name>Empty</span><span class="xt-motor" data-disk-motor>Motor off</span></div>
+      <div class="basic-controls"><button type="button" data-disk-insert disabled title="Import and mount a write-protected 360 KiB floppy">Insert…</button>
+        <button type="button" data-disk-writable disabled title="Import and mount a writable 360 KiB floppy">Writable copy…</button>
         <input type="file" hidden data-disk-file accept=".img,.ima,.dsk" aria-label="360 KiB drive A image">
-        <button type="button" data-disk-export disabled title="Download the mounted image when the drive motor is off">Export disk image</button>
+        <button type="button" data-disk-export disabled title="Export drive A when the motor is off">Export</button>
         <button type="button" data-disk-eject disabled>Eject</button><small data-disk-protection hidden>Write-protected</small></div>
+      {% if fixed %}
+      <div class="xt-drive-status"><strong>C:</strong><span data-fixed-name>Empty</span><span class="xt-motor" data-fixed-busy>Idle</span></div>
+      <div class="basic-controls">
+        <button type="button" data-fixed-insert disabled title="Mount a writable copy and power on">Mount…</button>
+        <input type="file" hidden data-fixed-file accept=".img,.ima,.dsk,.hdd" aria-label="10 MB drive C image">
+        <button type="button" data-fixed-export disabled title="Export drive C">Export</button>
+        <button type="button" data-fixed-eject disabled title="Disconnect drive C and power on">Disconnect</button>
+      </div>
+      {% endif %}
+      <div class="basic-controls xt-library-link"><button type="button" data-library-open>Disk library</button><small data-library-state role="status"></small></div>
       <p class="basic-message" data-disk-message role="status"></p>
+    </section>
+    <section class="lab-tool lab-panel-body lab-scroll xt-library" data-workspace-panel="library" data-panel-title="Disk library">
+      <div class="basic-controls">
+        <button type="button" data-library-import disabled>Import…</button>
+        <input type="file" hidden multiple data-library-file accept=".img,.ima,.dsk,.hdd" aria-label="Import disk images">
+        <button type="button" data-library-blank disabled>Blank 10 MB</button>
+        <button type="button" data-library-refresh>Refresh</button>
+      </div>
+      <label class="xt-library-list">Saved in this browser <select size="5" data-library-disks aria-label="Disk library"></select></label>
+      <p data-library-detail class="basic-readout"></p>
+      <div class="basic-controls">
+        <button type="button" data-library-mount disabled>Mount</button>
+        <button type="button" data-library-write disabled>Mount writable</button>
+        <button type="button" data-library-copy disabled>Duplicate</button>
+        <button type="button" data-library-export disabled>Export</button>
+        <button type="button" data-library-rename disabled>Rename</button>
+        <button type="button" data-library-remove disabled>Delete</button>
+      </div>
+      <p class="basic-message" data-library-message role="status"></p>
+      <p class="lab-hint">Import raw 360 KiB floppies or 10 MB fixed disks. Writable disks save automatically here. Export to keep a backup outside this browser.</p>
+      {% if fixed %}<p class="lab-hint">Changing C starts a fresh, paused XT. Leave A empty to boot from C.</p>
+      {% else %}<p class="lab-hint"><a href="{{ calc_url(xt_lab ~ 'fixed/') }}">Open CGA + fixed disk</a> to mount drive C.</p>{% endif %}
     </section>
     <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="snapshot" data-panel-title="Session">
       {% with compare_checkpoints=ega %}{% include "checkpoint-controls.html" %}{% endwith %}
-      <p class="lab-hint">Pause to save. Each checkpoint includes the mounted disk and its write permission.</p>
+      <p class="lab-hint">Pause to save. Each checkpoint includes the mounted disks and write permissions. Restoring different contents creates a separate library copy.</p>
       {% if ega %}
       <p class="lab-hint">Compare a checkpoint with the paused display. In mode 0Dh, select a highlighted dot to open Inspect pixel.</p>
       {% include "screen-comparison.html" %}

@@ -1,4 +1,5 @@
 import { xtDisketteSize } from "../../src/machines/8088/pc-xt/io.js";
+import { xtFixedDiskSize, xtFixedDiskTracks, xtFixedDiskTrackSize } from "../../src/machines/8088/pc-xt/fixed-disk.js";
 import { checkMachineSnapshot } from "../../src/machines/snapshot.js";
 import type { XtSessionState } from "./xt-session.js";
 
@@ -18,23 +19,29 @@ function unpack(value: unknown, size: number, field = "memory"): number[] {
 }
 
 /** RAM, video and the mounted disk each have one packed copy. */
-export function encodeXtCheckpoint({ hardware, keyboard, diskName }: XtSessionState): string {
+export function encodeXtCheckpoint({ hardware, keyboard, diskName, fixedDiskName }: XtSessionState): string {
   const { io } = hardware;
   const video = "ega" in hardware
     ? { ega: { ...hardware.ega, planes: pack(hardware.ega.planes) } } : { video: pack(hardware.video) };
-  return JSON.stringify({ version: 2, machine: "ega" in hardware ? "ibm-pc-xt-ega" : "ibm-pc-xt", keyboard, diskName, hardware: {
+  const fixed = "fixedDisk" in io ? io.fixedDisk : undefined;
+  const machine = fixed ? "ibm-pc-xt-fixed" : "ega" in hardware ? "ibm-pc-xt-ega" : "ibm-pc-xt";
+  return JSON.stringify({ version: 2, machine, keyboard, diskName, ...(fixed && { fixedDiskName }), hardware: {
     ...hardware, ram: pack(hardware.ram), ...video,
-    io: { ...io, disketteImage: io.disketteImage && pack(io.disketteImage) },
+    io: { ...io, disketteImage: io.disketteImage && pack(io.disketteImage),
+      ...(fixed && { fixedDisk: { ...fixed, tracks: fixed.tracks?.map(track => track && pack(track)) ?? null } }) },
   } });
 }
-export function decodeXtCheckpoint(text: string, ega = false): XtSessionState {
-  if (text.length > 1_100_000 + xtDisketteSize / 3 * 4 + (ega ? 350_000 : 0)) throw new Error("XT checkpoint is too large.");
+export function decodeXtCheckpoint(text: string, profile: boolean | "fixed" = false): XtSessionState {
+  const ega = profile === true, fixed = profile === "fixed";
+  const extra = fixed ? Math.ceil(xtFixedDiskSize / 3) * 4 + 30_000 : ega ? 350_000 : 0;
+  if (text.length > 1_100_000 + xtDisketteSize / 3 * 4 + extra) throw new Error("XT checkpoint is too large.");
   const data = JSON.parse(text);
-  const legacy = !ega && data?.version === 1;
-  if (data?.machine !== (ega ? "ibm-pc-xt-ega" : "ibm-pc-xt") || (!legacy && data.version !== 2)) {
+  const legacy = !profile && data?.version === 1;
+  const machine = fixed ? "ibm-pc-xt-fixed" : ega ? "ibm-pc-xt-ega" : "ibm-pc-xt";
+  if (data?.machine !== machine || (!legacy && data.version !== 2)) {
     throw new Error("This checkpoint belongs to a different machine or version.");
   }
-  checkMachineSnapshot(data, legacy ? ["version", "machine", "hardware", "keyboard"] : ["version", "machine", "hardware", "keyboard", "diskName"]);
+  checkMachineSnapshot(data, ["version", "machine", "hardware", "keyboard", ...(!legacy ? ["diskName"] : []), ...(fixed ? ["fixedDiskName"] : [])]);
   const hardware = { ...data.hardware, ram: unpack(data.hardware?.ram, 0xa0000), ...(ega
     ? { ega: { ...data.hardware?.ega, planes: unpack(data.hardware?.ega?.planes, 0x40000, "EGA planes") } }
     : { video: unpack(data.hardware?.video, 0x4000) }) };
@@ -42,5 +49,12 @@ export function decodeXtCheckpoint(text: string, ega = false): XtSessionState {
   if (legacy) return { hardware, keyboard: data.keyboard, diskName: null };
   const disk = hardware.io?.disketteImage;
   if (disk !== null) hardware.io = { ...hardware.io, disketteImage: unpack(disk, xtDisketteSize, "disk") };
-  return { hardware, keyboard: data.keyboard, diskName: data.diskName };
+  if (fixed) {
+    const drive = hardware.io.fixedDisk, tracks = drive?.tracks;
+    if (tracks !== null) {
+      if (!Array.isArray(tracks) || tracks.length !== xtFixedDiskTracks) throw new Error("Incorrect XT fixed disk geometry.");
+      drive.tracks = tracks.map(track => track === null ? null : unpack(track, xtFixedDiskTrackSize, "fixed disk track"));
+    }
+  }
+  return { hardware, keyboard: data.keyboard, diskName: data.diskName, ...(fixed && { fixedDiskName: data.fixedDiskName }) };
 }

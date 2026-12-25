@@ -36,3 +36,16 @@
 .xt-laboratory [data-dos-next], .xt-laboratory [data-dos-detail] { margin: .6rem 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .xt-laboratory .xt-dos-filename { display: flex; align-items: center; gap: 6px; margin: 6px 0; }
+
+.xt-profile { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: baseline; font-size: 13px; }
+.xt-drive .xt-drive-status { gap: 8px; margin-bottom: 4px; }
+.xt-drive .xt-drive-status > span:first-of-type { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; flex: 1; }
+.xt-drive .basic-controls, .xt-library .basic-controls { gap: 4px; margin: 0; align-items: center; }
+.xt-drive .basic-controls button, .xt-library .basic-controls button { padding: 3px 6px; font-size: 12px; }
+.xt-drive .basic-controls + .xt-drive-status, .xt-drive .xt-library-link { margin-top: 7px; }
+.xt-drive .xt-library-link { justify-content: space-between; }
+.xt-library-list { display: grid; gap: 5px; font-size: 12px; margin-top: 10px; color: var(--muted); }
+.xt-library-list select { width: 100%; min-width: 0; padding: 0; font: 12px var(--mono); }
+.xt-library-list option { padding: 4px 6px; }
+.xt-library [data-library-detail] { margin: 6px 0; overflow-wrap: anywhere; }
+.xt-drive [data-library-state].is-error { color: #ffb188; }

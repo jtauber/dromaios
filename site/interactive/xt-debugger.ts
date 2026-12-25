@@ -48,7 +48,7 @@ function writeReport(write: RamWrite, record: Boundary, caller: DebugLocation, c
   const change = `wrote RAM $${hex(write.address, 5)}: $${hex(write.before, 2)} → $${hex(write.after, 2)}`;
   const dma = record.dma;
   if (dma?.direction === "disk-to-memory" && dma.address === write.address) {
-    return { ...write, caller, record, instruction: null, detail: `DMA2 ${change} from disk offset $${hex(dma.offset, 5)}.` };
+    return { ...write, caller, record, instruction: null, detail: `DMA${dma.channel} ${change} from ${dma.channel === 3 && dma.bufferOnly ? "controller buffer" : "disk"} offset $${hex(dma.offset, 5)}.` };
   }
   return { ...write, caller, record, instruction: record.instruction,
     detail: `${boundaryName(record, cpu)} at ${formatXtDebugAddress(caller)} ${change}.` };

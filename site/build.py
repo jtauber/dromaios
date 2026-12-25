@@ -208,14 +208,15 @@ def build(base):
     xt_lab = machine_guide(XT, "Intel 8088", "XT",
                            "Explore the IBM PC/XT’s executable specification and boot its laboratory into ROM BASIC or DOS.")
     ultima = ultima_walkthroughs((ROOT / "docs/machines/pc-xt-ultima-v.md").read_text())
-    for profile in ("cga", "ega"):
+    for profile in ("cga", "ega", "fixed"):
         xt_catalogue = json.loads(subprocess.run(["node", "site/xt-instructions.ts", profile], cwd=ROOT,
                                                  check=True, capture_output=True, text=True).stdout)
-        lab = xt_lab if profile == "cga" else f"{xt_lab}ega/"
+        adapter = XT.with_name("pc-xt-fixed.md").read_text() if profile == "fixed" else None
+        lab = xt_lab if profile == "cga" else f"{xt_lab}{profile}/"
         site.render_template("xt-laboratory.html", f"{lab}index.html",
-                             {"xt_url": MACHINES[XT], "xt_lab": xt_lab, "ega": profile == "ega",
-                              "title": f"IBM PC/XT laboratory · {profile.upper()}", "xt_catalogue": xt_catalogue,
-                              "xt_rom_guide": xt_annotations(XT.read_text(), xt_catalogue),
+                             {"xt_url": MACHINES[XT], "xt_lab": xt_lab, "ega": profile == "ega", "fixed": profile == "fixed",
+                              "title": "IBM PC/XT laboratory · CGA + fixed disk" if profile == "fixed" else f"IBM PC/XT laboratory · {profile.upper()}", "xt_catalogue": xt_catalogue,
+                              "xt_rom_guide": xt_annotations(XT.read_text(), xt_catalogue, adapter),
                               "ultima_walkthroughs": [t for t in ultima if t.get("adapter", profile) == profile]})
     loading_source = SITE / "content/basic-loading.md"
     loading = Markup(lesson_markdown(loading_source, base).convert(loading_source.read_text()))

@@ -6,6 +6,7 @@ const sectorSize = 512;
 const trackSize = 17 * sectorSize;
 const tracks = 306 * 4;
 export const xtFixedDiskSize = tracks * trackSize;
+export { tracks as xtFixedDiskTracks, trackSize as xtFixedDiskTrackSize, sectorSize as xtFixedDiskSectorSize };
 
 export interface XtFixedDiskSnapshot {
   readonly controller: IbmXtFixedDiskSnapshot;

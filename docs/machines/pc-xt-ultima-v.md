@@ -360,7 +360,7 @@ same events by hand in the Debugger, use the addresses below.
    exchange disks. The empty playfield can appear while DOS is still reading
    the tiles from the Program disk. Before swapping disks, open **Session**,
    enter `Program disk exchange`, and choose **Save new checkpoint**.
-3. Use **Insert writable copy…** for `ULTIMA-PLAYER.IMG` and remove the
+3. Use **Writable copy…** for `ULTIMA-PLAYER.IMG` and remove the
    disk-exchange breakpoint. For the EGA check, set the [keyboard poll
    breakpoint](#one-ega-step-in-iolos-hut) before choosing **Run**. The
    game retries the open on drive A until DOS recognizes the Player disk.
@@ -598,7 +598,7 @@ map redraws, the command area reads **East**, and the party is at (46,62).
 
 1. At (46,62) outdoors, click the Screen panel and press **Q**. Answer **Y** to
    the **Save game?** prompt. The game displays **Saving...** followed by **Done.**
-2. Wait for **Motor off** in Drive A, then choose **Export disk image**.
+2. Wait for **Motor off** in Drive A, then choose **Export**.
    The laboratory downloads `ULTIMA-PLAYER-saved.img`. The original
    `ULTIMA-PLAYER.IMG` still starts in Iolo's hut.
 3. Pause and insert `ULTIMA-EGA-PROGRAM.IMG` on EGA or `ULTIMA-PROGRAM.IMG`
@@ -672,7 +672,7 @@ location, X and Y bytes in the loaded party record, in decimal.
     {
       "title": "Meet the party in Iolo’s hut",
       "execution": "0C6F:1D6C",
-      "prepare": "In Drive A choose Insert writable copy… and select the original Elwood Player disk. Run to this checkpoint while the game retries its open, reads the party and draws the hut.",
+      "prepare": "In Drive A choose Writable copy… and select the original Elwood Player disk. Run to this checkpoint while the game retries its open, reads the party and draws the hut.",
       "observe": "Elwood, Shamino and Iolo are on screen. The game is polling the keyboard. Inspect party bytes to see location 0D (Iolo’s hut) at $215C3 and X and Y at $215C6–215C7. Both coordinates are 0F (15). Save a second checkpoint named Iolo’s hut to replay one Down keypress.",
       "expect": { "party": [13, 15, 15] }
     },
