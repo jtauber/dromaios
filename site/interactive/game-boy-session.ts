@@ -5,6 +5,7 @@ import {
   gameBoyButtons, gameBoySampleClocks, setGameBoyButtons, stepGameBoy, type GameBoy, type GameBoyAudio, type GameBoyButton,
 } from "../../src/machines/sm83/runtime.js";
 import { createGameBoyLink, type LinkShift } from "../../src/machines/sm83/link.js";
+import { createSerialHistory, type SerialByte } from "./game-boy-serial.js";
 import { checkMachineSnapshot } from "../../src/machines/snapshot.js";
 import { compressCheckpoint, expandCheckpoint, namedCheckpoints } from "./checkpoint-storage.js";
 import type { StateStorage } from "./named-state-storage.js";
@@ -13,20 +14,28 @@ interface Press { button: GameBoyButton; start: number; end: number }
 export interface GameBoyStop {
   label: string; frame: number; pc: number; kind: "read" | "write"; address: number; value: number; note: string;
 }
+interface LinkInput { frame: number; first: GameBoyButton | null; second: GameBoyButton | null }
 export interface GameBoyWalkthrough {
   digest: string;
   prepare: readonly Press[];
   move: Press;
   stops: readonly GameBoyStop[];
   link?: {
-    inputs: readonly { frame: number; first: GameBoyButton | null; second: GameBoyButton | null }[];
+    inputs: readonly LinkInput[];
     pause: number;
     end: number;
   };
+  trade?: {
+    digest: string;
+    party: { ram: number; save: number; size: number; species: number; level: number; trainer: number };
+    inputs: readonly LinkInput[];
+    stops: readonly { frame: number; label: string; note: string }[];
+  };
 }
-type Sequence = "prepare" | "move";
+type Sequence = "prepare" | "move" | "trade";
 interface Checkpoint {
-  version: 4;
+  version: 5;
+  serial: readonly SerialByte[];
   peer: ReturnType<GameBoy["snapshot"]> | null;
   machine: ReturnType<GameBoy["snapshot"]>;
   sequence: Sequence | null;
@@ -34,7 +43,7 @@ interface Checkpoint {
 
 export function gameBoyCheckpoints(storage: () => StateStorage) {
   // Up to 167 KiB including 128 KiB cartridge RAM and screen shades, at most four JSON characters per byte.
-  const maximum = 2 * 720_000; // One or two machines.
+  const maximum = 2 * 720_000 + 100_000; // Two machines and a bounded wire trace.
   return namedCheckpoints<Checkpoint>(storage, "dromaios:game-boy:checkpoint:1",
     state => compressCheckpoint(JSON.stringify(state)), async text => {
       const json = await expandCheckpoint(text, maximum);
@@ -66,6 +75,11 @@ export function gameBoyCheckpoints(storage: () => StateStorage) {
         saved.peer = null;
         saved.version = 4;
       }
+      if (saved?.version === 4) {
+        checkMachineSnapshot(saved, ["version", "machine", "peer", "sequence"]);
+        saved.serial = [];
+        saved.version = 5;
+      }
       return saved;
     });
 }
@@ -92,18 +106,30 @@ function capture(machine: GameBoy, live: boolean): MachineState {
 
 /** Scheduled presses follow the first LCD, even if the second stops its own LCD. */
 export function createGameBoySession(cartridge: GameBoyImage | null, guide: GameBoyWalkthrough,
-  saved?: Checkpoint, linked = false) {
+  saved?: Checkpoint, second?: GameBoyImage) {
   if (saved !== undefined) {
-    checkMachineSnapshot(saved, ["version", "machine", "peer", "sequence"]);
-    if (saved.version !== 4) throw new Error("Unknown Game Boy checkpoint version.");
+    checkMachineSnapshot(saved, ["version", "machine", "peer", "sequence", "serial"]);
+    if (saved.version !== 5) throw new Error("Unknown Game Boy checkpoint version.");
   }
   const machine = consoleFrom(cartridge, saved?.machine);
-  const paired = saved ? saved.peer !== null : linked;
-  const peer = paired ? consoleFrom(cartridge, saved?.peer ?? undefined) : undefined;
+  if (saved && saved.peer !== null && (!saved.peer || typeof saved.peer !== "object")) {
+    throw new Error("Invalid Game Boy partner in checkpoint.");
+  }
+  const partner = saved ? saved.peer && (second ?? cartridge) : second;
+  if (saved?.peer && partner?.sha256 !== saved.peer.cartridge?.sha256) {
+    throw new Error("Load the player two cartridge used by this checkpoint.");
+  }
+  const peer = partner ? consoleFrom(partner, saved?.peer ?? undefined) : undefined;
+  const serial = createSerialHistory(saved ? saved.serial : [], peer ? Math.max(machine.clock.ticks, peer.clock.ticks) : 0);
   let lastShift: LinkShift | undefined;
-  const cable = peer && createGameBoyLink(machine, peer, shift => { lastShift = shift; });
-  const route = peer ? guide.link : undefined;
-  const inputs = route?.inputs.slice().reverse();
+  const cable = peer && createGameBoyLink(machine, peer, shift => {
+    lastShift = shift;
+    serial.capture(shift, (shift.driver === 1 ? machine : peer).chip.serialBits());
+  });
+  const sameGame = peer && cartridge?.sha256 === partner?.sha256;
+  const trade = sameGame && cartridge?.sha256 === guide.trade?.digest ? guide.trade : undefined;
+  const route = sameGame && cartridge?.sha256 === guide.digest ? guide.link : undefined;
+  const inputs = (trade ?? route)?.inputs.slice().reverse();
   const supported = cartridge?.sha256 === guide.digest && (!peer || !!route);
   const start = route?.pause ?? guide.move.start, end = route?.end ?? guide.move.end;
   let frame = machine.chip.frame(), sequence = saved?.sequence ?? null;
@@ -118,9 +144,11 @@ export function createGameBoySession(cartridge: GameBoyImage | null, guide: Game
     if (sequence === "move") return guide.move.button;
     return guide.prepare.find(p => frame >= p.start && frame < p.end)?.button;
   }
+  const nextTradeStop = () => trade?.stops.find(stop => stop.frame > frame);
   const preparing = sequence === "prepare" && frame < start;
   const moving = sequence === "move" && frame >= start && frame < end;
-  if (sequence !== null && (!supported || !(preparing || moving))) {
+  const trading = sequence === "trade" && nextTradeStop();
+  if (sequence !== null && !trading && !(supported && (preparing || moving))) {
     throw new Error("Invalid Game Boy input sequence.");
   }
   function checkKeys(state: MachineState, player: 1 | 2) {
@@ -147,7 +175,8 @@ export function createGameBoySession(cartridge: GameBoyImage | null, guide: Game
   }
 
   return {
-    machine, peer, supported,
+    machine, peer, supported, trade, serial: serial.bytes,
+    get nextTradeStop() { return nextTradeStop(); },
     get lastShift() { return lastShift; },
     get frame() { return frame; },
     get sequence() { return sequence; },
@@ -159,7 +188,11 @@ export function createGameBoySession(cartridge: GameBoyImage | null, guide: Game
     },
     release,
     schedule(action: Sequence) {
-      if (!supported || (action === "prepare" ? machine.clock.ticks !== 0 : frame !== start)) {
+      if (action === "trade") {
+        if (!nextTradeStop() || (machine.clock.ticks !== 0 && !trade?.stops.some(stop => stop.frame === frame))) {
+          throw new Error("Start from cartridge entry or a trade stop.");
+        }
+      } else if (!supported || (action === "prepare" ? machine.clock.ticks !== 0 : frame !== start)) {
         throw new Error("Start from cartridge entry or restore the prepared checkpoint.");
       }
       release();
@@ -173,7 +206,9 @@ export function createGameBoySession(cartridge: GameBoyImage | null, guide: Game
       if (next !== frame) {
         frame = next;
         if (sequence) {
-          if (frame === (sequence === "prepare" ? start : end)) sequence = null;
+          const pause = sequence === "trade" ? trade?.stops.some(stop => stop.frame === frame)
+            : frame === (sequence === "prepare" ? start : end);
+          if (pause) sequence = null;
           apply();
         }
       }
@@ -181,7 +216,10 @@ export function createGameBoySession(cartridge: GameBoyImage | null, guide: Game
     },
     snapshot(): Checkpoint {
       const held = live.size > 0;
-      return { version: 4, machine: capture(machine, held), peer: peer ? capture(peer, held) : null, sequence };
+      return {
+        version: 5, serial: serial.bytes.map(row => ({ ...row })), sequence,
+        machine: capture(machine, held), peer: peer ? capture(peer, held) : null,
+      };
     },
   };
 }

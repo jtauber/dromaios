@@ -107,3 +107,16 @@
 .gb-switches div span { color: var(--muted); float: right; }
 .gb-lab .gb-switches .lab-breakpoint-marker { padding: 0 3px; border: 0; background: transparent; color: #8294ae; font-size: 15px; margin-right: .5ch; }
 .gb-lab .gb-switches .lab-breakpoint-marker[aria-pressed=true] { color: #ff879c; }
+.gb-lab [data-players] button[aria-pressed=true] { color: #c4f297; background: #294536; border-color: #5e815c; }
+.gb-lab .gb-link button[data-show-serial] { font-size: 11px; padding: 3px 6px; }
+.gb-serial { font: 12px/1.6 var(--mono); width: 100%; text-align: right; border-collapse: collapse; }
+.gb-serial th { font-weight: normal; color: var(--muted); border-bottom: 1px solid var(--line); }
+.gb-serial td:nth-child(3) { color: #c4f297; }
+.gb-serial td:nth-child(4) { color: #aacbff; }
+.gb-serial tr:hover, .gb-serial tbody tr:first-child { background: #23334c; }
+.gb-lab .gb-cart button:disabled { opacity: 1; cursor: default; }
+.gb-parties { width: 100%; text-align: left; font: 11px/1.6 var(--mono); border-collapse: collapse; }
+.gb-parties th { color: var(--muted); font-weight: normal; }
+.gb-parties td { padding: 3px 4px 3px 0; border-top: 1px solid var(--line); }
+.gb-parties td:last-child { color: #c4f297; }
+.gb-parties .gb-differ td:last-child { color: #ffcf66; }

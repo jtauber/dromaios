@@ -1646,9 +1646,9 @@ the cartridge chooses.
 Load the same *Tetris* revision as above. At cartridge entry choose
 **Link two** in Execution. If you have already run the cartridge,
 choose **Power on** first. The laboratory uses two independent consoles,
-each with its own copy of the cartridge state. The first is the one
-you inspect, hear and step. The second keeps its own RAM in the paired
-checkpoint. Only the first uses the browser's battery save.
+each starting with the same game unless you selected another cartridge
+for P2. Each player keeps a separate battery save. The debugger and
+speaker follow P1. The cable inspector observes both players.
 
 Try **Prepare match** in the walkthrough. Both games offer `$55`
 and wait for a clock at the title screen. Pressing Right and then
@@ -1703,6 +1703,87 @@ The checkpoint contains both clocks, half-bit latches, bit counts,
 data registers, interrupt requests and scheduled presses. The cable
 has no hidden byte queue. At the second stop both clocks read
 54,018,052 even though the second LCD is one frame behind.
+
+## Trading over the cable
+
+With **Link two** selected, use **P1** and **P2** in Cartridge to
+choose each player's image and save. P2 initially uses P1's ROM.
+Loading a different cartridge or importing RAM starts both machines
+from cartridge entry. Each slot remembers its own battery by cartridge
+digest. Importing two different saves for the same game is safe.
+Leave **Use this save** alone to experiment without replacing the
+stored game. **Export .sav** always exports the selected player's RAM.
+
+Open **Serial history** under the two screens. One row follows eight
+pulses of the clock source. P1 and P2 show the bits each player *sent*.
+The two consoles sample each other simultaneously, so one side can
+receive a command while it is still sending the previous response.
+**Next byte** finishes the current byte or waits for the next one.
+The newest 1,024 exchanges, including a partial byte, travel with a
+paired checkpoint.
+
+### Two trainers at the counter
+
+The walkthrough uses two local copies of Pokémon Red with SHA-256
+`5ca7ba01642a3b27b0cc0b5349b52792795b62d3ed977e98a09390659af96b7b`.
+It expects the [prepared saves](../../../docs/machines/game-boy.md#13-trade-between-two-trainers)
+for RED and ASH, in that order. Both are in the Viridian Pokémon
+Center at (11,3), facing away from the Cable Club attendant after
+Continue. RED has Charmander and ASH has Squirtle.
+
+When paused, compare the first Pokémon in each player's party with
+the battery copy. The two records have the same layout. The lab checks
+the entire record, including unused slots, moves and original trainers.
+
+| Party in RAM | Save offset | Bytes | First species | First level | First trainer ID |
+| --- | --- | --- | --- | --- | --- |
+| `$D163` | `$2F2C` | 404 | `+$08` | `+$29` | `+$14` |
+
+A species byte of `$B0` means Charmander and `$B1` means Squirtle.
+The trainer ID uses two bytes, high byte first. It travels with the
+Pokémon, so RED should receive a starter with ASH's ID (`$5678`)
+and ASH should receive one with RED's (`$9434`).
+
+The two players face the counter. RED speaks first and supplies the
+clock. The first exchange sends `$01` from RED and `$02` from ASH.
+Both games ask to save. Choose Trade Center, face the other trainer
+and press A. Before either trainer offers a Pokémon, each game sends
+its party to the other so both can display the two lists.
+
+The laboratory reads these presses from the table. Each number in the
+first column is a P1 VBlank count. Release each button after the stated
+number of frames. A dash leaves that joypad alone.
+
+| Press at P1 VBlank | P1 | P2 | Frames held |
+| --- | --- | --- | --- |
+| 80, 168, 256, 324, 382, 440, 498 | Start | Start | 8 |
+| 556, 714, 842 | A | A | 8 |
+| 1050 | Up | Up | 5 |
+| 1075 | A | — | 7 |
+| 1100 | — | A | 7 |
+| 1237, 1273, 1309, 1345, 1381, 1417, 1453, 1489, 1525, 1561, 1597, 1633, 1669, 1705 | A | A | 6 |
+| 1741 | Right | Left | 9 |
+| 1790, 2177 | A | A | 7 |
+| 2254 | Right | Right | 6 |
+| 2275, 2422, 2549, 2636 | A | A | 7 |
+
+Pause at each of the following points. When a press starts on the
+same frame as a pause, it belongs to the next step.
+
+| Trade step | Stop at P1 VBlank | What to inspect |
+| --- | --- | --- |
+| Continue both games | 1050 | Check both trainers at the counter. After a fresh boot inspect the parties here. |
+| Exchange parties | 1991 | Save a checkpoint at the half-byte stop. Use Next byte in Serial history to finish the R in CHARMANDER. |
+| Offer both starters | 2636 | Both games ask for confirmation. Each trainer still has the original party. |
+| Confirm trade | 4043 | The parties have changed in RAM. The battery saves still contain the original Pokémon. |
+| Finish trade | 5753 | Check the swapped party lists. Export each player's save before powering on. |
+
+At frame 1,991 look back in Serial history for `$B0` (Charmander) and
+`$B1` (Squirtle). The species arrive one byte apart. The current row
+shows the prefixes `1001` and `0101`. **Next byte** completes `$91`
+and `$50` at 142,135,860 T-cycles. Restore the checkpoint and repeat.
+After confirmation the cartridge changes the party in work RAM. Let
+the entire animation finish so that the game also saves the party.
 
 ## What this machine models
 

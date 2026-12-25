@@ -8,6 +8,7 @@ import { createSm83GameBoy } from "../../src/machines/generated/sm83/game-boy.js
 import { gameBoyBank, gameBoyBreakpoints, gameBoyLocation } from "../../site/interactive/game-boy-banks.js";
 import { createGameBoyDebugger, type GameBoyTarget } from "../../site/interactive/game-boy-debugger.js";
 import { createGameBoySession, gameBoyCheckpoints, readGameBoyStorage, type GameBoyWalkthrough } from "../../site/interactive/game-boy-session.js";
+import { createSerialHistory } from "../../site/interactive/game-boy-serial.js";
 import { gameBoyFiles } from "../../site/interactive/game-boy-cartridge.js";
 import { decodeZ80 } from "../../site/interactive/z80-disassembly.js";
 import { z80Catalogue } from "../../site/z80-instruction-catalogue.js";
@@ -399,7 +400,7 @@ test("MBC5 breakpoints distinguish 00, 100 and 1FF at the same PC and history re
 
 test("Next bit resumes a paired checkpoint at the same pin sample, with both joypads released", async () => {
   const image = await program(0x76), route = guide("");
-  let session = createGameBoySession(image, route, undefined, true);
+  let session = createGameBoySession(image, route, undefined, image);
   const debug = createGameBoyDebugger(() => session, catalogue);
   const { machine, peer } = session;
   assert.ok(peer);
@@ -462,4 +463,111 @@ test("version 3 Game Boy checkpoints gain an idle port and keep the original sin
   assert.equal(restored.machine.memory.read(0xff02), 0x7e);
   Reflect.deleteProperty(saved.machine.chip, "sb");
   assert.throws(() => createGameBoySession(image, route, saved));
+});
+test("independent images restore in their own slots, including the first four bits of a byte", async () => {
+  const first = await program(0x76), second = await program(0x18, 0xfe);
+  const route = guide(first.sha256);
+  const session = createGameBoySession(first, route, undefined, second);
+  assert.equal(session.supported, false);
+  assert.equal(session.machine.memory.read(0x100), 0x76);
+  assert.equal(session.peer!.memory.read(0x100), 0x18);
+  session.machine.memory.write(0xff01, 0x91);
+  session.machine.memory.write(0xff02, 0x80);
+  session.peer!.memory.write(0xff01, 0x50);
+  session.peer!.memory.write(0xff02, 0x81);
+  while (session.machine.clock.ticks < 1900) session.step();
+  const saved = session.snapshot();
+  assert.deepEqual(saved.serial, [{ clock: 1844, driver: 2, first: 9, second: 5, bits: 4 }]);
+  assert.throws(() => createGameBoySession(first, route, saved, first), /player two cartridge/);
+  assert.throws(() => createGameBoySession(second, route, saved, first), /same cartridge/);
+  const corrupt = structuredClone(saved);
+  Object.assign(corrupt.serial[0]!, { first: 16 });
+  assert.throws(() => createGameBoySession(first, route, corrupt, second), /serial history/);
+  const restored = createGameBoySession(first, route, saved, second);
+  const debug = createGameBoyDebugger(() => restored, catalogue);
+  debug.run({ kind: "byte" });
+  for (let i = 0; i < 520 && !debug.beforeStep(); i++) debug.step();
+  assert.equal(debug.stop?.kind, "event");
+  assert.match(debug.stop!.detail!, /P2 clock · P1 sent \$91 · P2 sent \$50/);
+  assert.deepEqual(restored.serial, [{ clock: 3892, driver: 2, first: 0x91, second: 0x50, bits: 8 }]);
+  assert.equal(restored.machine.memory.read(0xff01), 0x50);
+  assert.equal(restored.peer!.memory.read(0xff01), 0x91);
+  assert.equal(saved.serial[0]!.bits, 4);
+});
+
+test("a version 4 link checkpoint resumes a byte without inventing its missing history", async () => {
+  const image = await program(0x76), route = guide("");
+  const session = createGameBoySession(image, route, undefined, image);
+  session.machine.memory.write(0xff02, 0x81);
+  while (session.machine.clock.ticks < 1900) session.step();
+  const { machine, peer, sequence } = session.snapshot();
+  const storage = memoryStorage();
+  storage.setItem("dromaios:game-boy:checkpoint:1", JSON.stringify({ version: 4, machine, peer, sequence }));
+  const saved = await gameBoyCheckpoints(() => storage).restore("Previous checkpoint");
+  const restored = createGameBoySession(image, route, saved);
+  assert.equal(restored.machine.chip.serialBits(), 4);
+  const debug = createGameBoyDebugger(() => restored, catalogue);
+  debug.run({ kind: "byte" });
+  for (let i = 0; i < 520 && !debug.beforeStep(); i++) debug.step();
+  assert.match(debug.stop!.detail!, /earlier bits unavailable/);
+  assert.equal(restored.machine.memory.read(0xff01), 0xff);
+  assert.deepEqual(restored.serial, []);
+});
+
+test("the trade guide releases both joypads at each stop and restores an interrupted one-sided press", async () => {
+  const image = await program(0x76);
+  const route: GameBoyWalkthrough = { ...guide(""), trade: {
+    digest: image.sha256,
+    party: { ram: 0xd163, save: 0x2f2c, size: 404, species: 8, level: 41, trainer: 20 },
+    inputs: [
+      { frame: 1, first: "A", second: null }, { frame: 3, first: null, second: null },
+      { frame: 4, first: "Right", second: "Left" }, { frame: 5, first: null, second: null },
+    ],
+    stops: [{ frame: 4, label: "Counter", note: "" }, { frame: 6, label: "Exchange", note: "" }],
+  } };
+  let session = createGameBoySession(image, route, undefined, image);
+  const keys = () => [session.machine.chip.snapshot().keys, session.peer!.chip.snapshot().keys];
+  session.schedule("trade");
+  while (session.frame < 1) session.step();
+  session = createGameBoySession(image, route, session.snapshot(), image);
+  assert.deepEqual(keys(), [16, 0]);
+  while (session.sequence) session.step();
+  assert.equal(session.frame, 4);
+  assert.deepEqual(keys(), [0, 0]);
+  session.schedule("trade");
+  assert.deepEqual(keys(), [1, 2]);
+  while (session.sequence) session.step();
+  assert.equal(session.frame, 6);
+  assert.deepEqual(keys(), [0, 0]);
+  assert.equal(session.nextTradeStop, undefined);
+});
+test("replacing or forgetting the remembered P2 cartridge leaves P1 alone", async () => {
+  const store = memoryStorage();
+  const slot = (player: 1 | 2) => gameBoyFiles(() => store, player);
+  for (const player of [1, 2] as const) {
+    const bytes = new Uint8Array(32768);
+    bytes[0x100] = player;
+    const file = { name: "same-name.gb", size: bytes.length, arrayBuffer: async () => bytes.buffer };
+    slot(player).remember((await slot(player).prepare(file)).stored);
+  }
+  assert.equal((await slot(2).restore())!.image.rom.read(0x100), 2);
+  slot(2).forget();
+  assert.equal(await slot(2).restore(), undefined);
+  assert.equal((await slot(1).restore())!.image.rom.read(0x100), 1);
+});
+
+test("restarting the clock keeps an interrupted byte separate and serial history is bounded", () => {
+  const history = createSerialHistory([], 0);
+  let clock = 0;
+  function pulse(bits: number) {
+    clock += 512;
+    history.capture({ clock, driver: 1, first: 1, second: 0 }, bits % 8);
+  }
+  pulse(1);
+  pulse(2);
+  for (let i = 1; i <= 8; i++) pulse(i);
+  assert.deepEqual(history.bytes.map(r => [r.first, r.bits]), [[255, 8], [3, 2]]);
+  for (let i = 1; i <= 1024 * 8; i++) pulse(i);
+  assert.equal(history.bytes.length, 1024);
+  assert.equal(history.bytes.at(-1)!.clock, 18 * 512);
 });

@@ -130,7 +130,9 @@ The [serial ports](../src/machines/sm83/game-boy.md#one-clock-wire-and-two-data-
 own the partially shifted bytes. The [link cable](../src/machines/sm83/link.ts)
 brings two CPUs to each scheduled shift on a common clock, samples both
 outputs and crosses the data lines. A paired checkpoint stores the two
-machine snapshots together.
+machine snapshots together. The laboratory retains a bounded trace of
+both data lines, including any partially observed byte. That trace is
+independent of the state that drives the cable.
 
 The language also supports explicit machine reset and 68000 device-reset lists. Host output
 callbacks are named factory arguments; input offers and execution remain host

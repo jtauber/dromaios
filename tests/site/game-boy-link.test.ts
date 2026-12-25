@@ -27,7 +27,7 @@ test("linked Tetris replays both players from four bits into the same byte", { s
       ],
     },
   };
-  let session = createGameBoySession(image, guide, undefined, true);
+  let session = createGameBoySession(image, guide, undefined, image);
   const consoles = () => [session.machine, session.peer!];
   const positions = () => consoles().map(m => [17, 21, 25, 29].map(i => m.objects.read(i) - 8));
   function runTo(frame: number, shifts: LinkShift[]) {

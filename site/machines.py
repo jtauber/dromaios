@@ -75,7 +75,42 @@ def game_boy_walkthrough(source):
     if [name for name, _ in pauses] != ["Half a byte", "Both pieces moved"] or pauses[-1][1] != inputs[-1]["frame"]:
         raise ValueError("Expected both linked Tetris pauses.")
     link = dict(inputs=inputs, pause=pauses[0][1], end=pauses[1][1])
-    return dict(digest=digest, prepare=presses, move=move, stops=stops, link=link)
+    return dict(digest=digest, prepare=presses, move=move, stops=stops, link=link,
+                trade=game_boy_trade(source))
+
+
+def game_boy_trade(source):
+    digest, = re.findall(r"Pokémon Red with SHA-256\s+`([a-f0-9]{64})`", source)
+    inputs, stops = [], []
+    for row in _chapter_table(source, "| Press at P1 VBlank | P1 | P2 | Frames held |"):
+        match = re.fullmatch(r"\| (\d+(?:, \d+)*) \| (Start|A|Up|Right|—) \| (Start|A|Up|Left|Right|—) \| ([1-9]\d*) \|", row)
+        if not match:
+            raise ValueError(f"Invalid trade input: {row}")
+        times, first, second, duration = match.groups()
+        for frame in map(int, times.split(", ")):
+            if (inputs and frame <= inputs[-1]["frame"]) or first == second == "—":
+                raise ValueError(f"Invalid trade input order: {row}")
+            inputs.append(dict(frame=frame, first=None if first == "—" else first, second=None if second == "—" else second))
+            inputs.append(dict(frame=frame + int(duration), first=None, second=None))
+    for row in _chapter_table(source, "| Trade step | Stop at P1 VBlank | What to inspect |"):
+        label, frame, note = row[2:-2].split(" | ")
+        frame = int(frame)
+        if (not label or not note or frame <= (stops[-1]["frame"] if stops else 0)
+                or any(start["frame"] < frame < end["frame"] for start, end in zip(inputs[::2], inputs[1::2]))):
+            raise ValueError(f"Invalid trade stop: {row}")
+        stops.append(dict(frame=frame, label=label, note=note))
+    if stops[-1]["frame"] <= inputs[-1]["frame"]:
+        raise ValueError("The trade must finish after the final button release.")
+    layout, = _chapter_table(source, "| Party in RAM | Save offset | Bytes | First species | First level | First trainer ID |")
+    match = re.fullmatch(r"\| `\$([A-F0-9]{4})` \| `\$([A-F0-9]{4})` \| (\d+) \|"
+                         r" `\+\$([A-F0-9]{2})` \| `\+\$([A-F0-9]{2})` \| `\+\$([A-F0-9]{2})` \|", layout)
+    if not match:
+        raise ValueError(f"Invalid party layout: {layout}")
+    ram, save, size, species, level, trainer = [int(n, 10 if i == 2 else 16) for i, n in enumerate(match.groups())]
+    if not (0xC000 <= ram < ram + size <= 0xE000 and save + size <= 0x8000 and max(species, level, trainer + 1) < size):
+        raise ValueError(f"Party layout out of range: {layout}")
+    party = dict(ram=ram, save=save, size=size, species=species, level=level, trainer=trainer)
+    return dict(digest=digest, inputs=inputs, stops=stops, party=party)
 
 
 def spectrum_lab_stops(source, command):

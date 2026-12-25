@@ -5,8 +5,11 @@ import { encodeMediaBytes, localMediaStorage } from "./rom-storage.js";
 
 export interface GameBoyFile { readonly name: string; readonly image: GameBoyImage }
 
-export function gameBoyFiles(storage: () => StateStorage) {
-  return localMediaStorage<GameBoyFile>(storage, "dromaios:game-boy:rom:1", maximumCartridgeBytes, async file => {
+// Player one keeps the original keys. Two copies of the same game
+// must never share a battery or write into each other's storage.
+export function gameBoyFiles(storage: () => StateStorage, player: 1 | 2 = 1) {
+  const key = player === 1 ? "dromaios:game-boy:rom:1" : "dromaios:game-boy:rom:1:p2";
+  return localMediaStorage<GameBoyFile>(storage, key, maximumCartridgeBytes, async file => {
     if (file.size < 0x8000 || file.size > maximumCartridgeBytes) throw new RangeError("Choose a 32 KiB–8 MiB cartridge.");
     const bytes = new Uint8Array(await file.arrayBuffer());
     if (bytes.length !== file.size) throw new Error("The cartridge size changed while reading.");
@@ -34,14 +37,14 @@ export type BatterySource = "power" | "checkpoint" | "import";
 
 export function unixSeconds(): number { return Math.floor(Date.now() / 1000); }
 
-export function gameBoyBatteries(storage: () => Pick<StateStorage, "getItem" | "setItem">, now = unixSeconds) {
+export function gameBoyBatteries(storage: () => Pick<StateStorage, "getItem" | "setItem">, now = unixSeconds, player: 1 | 2 = 1) {
   // A full or disabled store must not erase the game on the next power cycle.
   const temporary = new Map<string, Uint8Array>();
   return function connect(cartridge: DmgCartridge, source: BatterySource = "power") {
     const restoring = source !== "power";
     const { image } = cartridge;
     if (!image?.battery) return;
-    const key = "dromaios:game-boy:battery:1:" + image.sha256;
+    const key = "dromaios:game-boy:battery:1:" + (player === 2 ? "p2:" : "") + image.sha256;
     let previous: string | null = null, status = "No save yet", detached = false;
     let revision = cartridge.revision;
     let valid = false;

@@ -48,8 +48,12 @@ use the same disassembly view and breakpoint controls.
 See the [browser replay](../docs/machines/game-boy.md#4-replay-the-movement-in-the-laboratory)
 for the *Tetris* checkpoint comparison. Choose **Link two** at cartridge
 entry for the [two-player walkthrough](../src/machines/sm83/game-boy.md#two-players-on-one-cable).
-Both consoles use the same local image. Version 4 checkpoints store both
-machines together and still load earlier single-player saves. The
+P2 defaults to P1’s game and can load a separate image. Each player’s
+battery has its own storage key even when the cartridge digests match.
+The [Pokémon Red trade](../docs/machines/game-boy.md#13-trade-between-two-trainers)
+exercises two imports, two exports and cold boots. Version 5 checkpoints
+store both machines and their [serial history](interactive/game-boy-serial.ts).
+Earlier single-player and paired checkpoints remain readable. The
 [laboratory tests](../tests/site/game-boy-laboratory.test.ts)
 exercise the same timing and restore paths with a short local program.
 The **Sound** tab links the four channels and each wave sample to Memory.

@@ -1,5 +1,26 @@
 import type { GameBoyDebugger, GameBoyTarget } from "./game-boy-debugger.js";
+import { hex } from "./hex.js";
 import { readGameBoyStorage, type GameBoySession, type GameBoyWalkthrough } from "./game-boy-session.js";
+
+type PartyLayout = NonNullable<GameBoyWalkthrough["trade"]>["party"];
+
+function showParty(row: HTMLTableRowElement, board: GameBoySession["machine"], layout: PartyLayout) {
+  const { ram, save, size, species, level, trainer } = layout;
+  const live = Uint8Array.from({ length: size }, (_, i) => board.work.read(ram - 0xc000 + i));
+  const stored = board.cartridge.batteryBytes().subarray(save, save + size);
+  function member(bytes: Uint8Array) {
+    if (!bytes[0] || bytes[0] > 6) return "—";
+    const id = bytes[species]!;
+    const name = id === 0xb0 ? "Charmander" : id === 0xb1 ? "Squirtle" : "$" + hex(id, 2);
+    const ot = bytes[trainer]! * 256 + bytes[trainer + 1]!;
+    return `${name} Lv ${bytes[level]} · $${hex(ot, 4)}`;
+  }
+  row.cells[1]!.textContent = member(live);
+  row.cells[2]!.textContent = member(stored);
+  const same = live.every((value, i) => value === stored[i]);
+  row.cells[3]!.textContent = same ? `${size} match` : "Differ";
+  row.classList.toggle("gb-differ", !same);
+}
 
 export function createGameBoyWalkthrough(panel: HTMLElement, guide: GameBoyWalkthrough,
   current: () => GameBoySession, debug: GameBoyDebugger, resume: (target: GameBoyTarget) => void) {
@@ -10,6 +31,7 @@ export function createGameBoyWalkthrough(panel: HTMLElement, guide: GameBoyWalkt
   const buttons = [...panel.querySelectorAll<HTMLButtonElement>("[data-guide-stop]")];
   const solo = panel.querySelector<HTMLElement>("[data-solo]")!;
   const match = panel.querySelector<HTMLElement>("[data-match]")!;
+  const parties = panel.querySelector<HTMLTableElement>("[data-parties]")!;
   const both = panel.querySelector<HTMLButtonElement>("[data-move-both]")!;
   const result = panel.querySelector<HTMLElement>("[data-match-result]")!;
   const link = panel.querySelector<HTMLAnchorElement>("[data-walkthrough-link]")!;
@@ -17,6 +39,13 @@ export function createGameBoyWalkthrough(panel: HTMLElement, guide: GameBoyWalkt
 
   prepare.onclick = () => {
     const session = current();
+    if (session.trade) {
+      const stop = session.nextTradeStop;
+      if (!stop) return;
+      if (!session.sequence) session.schedule("trade");
+      resume({ kind: "frame", frame: stop.frame });
+      return;
+    }
     if (!session.sequence) session.schedule("prepare");
     resume({ kind: "frame", frame: session.peer ? guide.link!.pause : start });
   };
@@ -35,7 +64,7 @@ export function createGameBoyWalkthrough(panel: HTMLElement, guide: GameBoyWalkt
   finish.onclick = () => resume({ kind: "frame", frame: end });
 
   function hint({ supported, frame, sequence, machine }: GameBoySession) {
-    if (!supported) return "Load Tetris (World, Rev 1) to trace a single Left press.";
+    if (!supported) return "Load Tetris (World, Rev 1) to trace a Left press, or link two copies of Pokémon Red for a trade.";
     if (debug.reached) return debug.reached.note;
     if (sequence === "prepare") return `Sending Start at frames ${guide.prepare.map(p => p.start).join(", ")} · frame ${frame} of ${start}`;
     if (!machine.clock.ticks) return "Prepare plays three timed Start presses and pauses before the first move.";
@@ -49,7 +78,25 @@ export function createGameBoyWalkthrough(panel: HTMLElement, guide: GameBoyWalkt
     const { frame, machine, sequence, supported } = session;
     const ready = runnable && supported;
     solo.hidden = !!session.peer;
-    match.hidden = !session.peer;
+    match.hidden = !session.peer || !!session.trade;
+    parties.hidden = !session.trade || !runnable;
+    if (session.trade) {
+      if (runnable) {
+        const [first, second] = parties.tBodies[0]!.rows;
+        showParty(first!, machine, session.trade.party);
+        showParty(second!, session.peer!, session.trade.party);
+      }
+      const reached = session.trade.stops.find(stop => stop.frame === frame);
+      const next = session.nextTradeStop;
+      link.hash = "trading-over-the-cable";
+      prepare.disabled = !runnable || !next || (!sequence && !reached && machine.clock.ticks !== 0);
+      prepare.textContent = next?.label ?? "Trade completed";
+      if (sequence) status.textContent = `${next!.label} · frame ${frame} of ${next!.frame}`;
+      else if (reached) status.textContent = reached.note;
+      else status.textContent = machine.clock.ticks ? "Restore a trade stop or power on to start again."
+        : "Pokémon Red · Import the Viridian saves in Cartridge. RED goes in P1 and ASH in P2.";
+      return;
+    }
     link.hash = session.peer ? "two-players-on-one-cable" : "from-left-to-four-moving-blocks";
     prepare.disabled = !ready || (machine.clock.ticks !== 0 && sequence !== "prepare");
     prepare.textContent = sequence === "prepare" ? "Continue preparation" : session.peer ? "Prepare match" : "Prepare first piece";
@@ -57,7 +104,7 @@ export function createGameBoyWalkthrough(panel: HTMLElement, guide: GameBoyWalkt
       const { pause, end } = guide.link;
       both.disabled = !ready || (frame !== pause && sequence !== "move");
       both.textContent = sequence === "move" ? "Continue match" : "Move both";
-      if (!supported) status.textContent = "Load Tetris (World, Rev 1) to prepare a two-player match.";
+      if (!supported) status.textContent = "Use two copies of Tetris (World, Rev 1) or Pokémon Red for a linked walkthrough.";
       else if (sequence === "move") status.textContent = `Playing to frame ${end}. Watch the pieces move apart.`;
       else if (frame === pause && machine.chip.serialBits() === 4 && session.peer.chip.serialBits() === 4) {
         status.textContent = "Half a byte. Save a checkpoint for both players. Try Next bit or Move both.";

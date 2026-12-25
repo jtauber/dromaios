@@ -810,6 +810,109 @@ At 54,018,052 T-cycles the first LCD has reached frame 750 and the
 second frame 749. From starting X positions `40, 48, 56, 56`, the four
 blocks reach `32, 40, 48, 48` on one screen and `48, 56, 64, 64` on the other.
 
+### 13. Trade between two trainers
+
+Use the same [Pokémon Red cartridge](#8-save-a-party-in-pallet-town) in
+both slots. The [laboratory walkthrough](../../src/machines/sm83/game-boy.md#trading-over-the-cable)
+reads a schedule from the machine chapter. The [acceptance test](../../tests/site/game-boy-trade.test.ts)
+presses the two joypads independently of the site. Neither changes guest
+memory during the trade.
+
+**Prepared saves.** Keep both 32,768-byte files local. They are test
+fixtures for the Cable Club, not complete playthroughs. Start with a
+copy of RED’s Pallet Town save. Walk north to Viridian City and save at
+(11,3) inside the Pokémon Center, map `$29`. Use that position for both
+players. Set the Pokédex event (bit 5 of `$29F7`) in each test copy so
+the [receptionist](https://github.com/pret/pokered/blob/master/engine/link/cable_club_npc.asm)
+will admit both trainers. The second player’s name, party and Pokédex
+come from a separate start as ASH, choosing Squirtle in Oak’s lab.
+Assign ASH and his starter matching trainer IDs of `$5678`. Recompute
+the [save checksum](#8-save-a-party-in-pallet-town) in both copies.
+
+| Player | Input | Starter | Trainer ID |
+| --- | --- | --- | --- |
+| P1 | `trade-red.sav` | Charmander, level 6, 21 HP | `$9434` |
+| P2 | `trade-ash.sav` | Squirtle, level 5, 19 HP | `$5678` |
+
+<details>
+<summary>Reproduce the two local fixtures</summary>
+
+Use the [joypad helper](../../tests/site/game-boy-replay.ts). In the
+sequences below `L42+24` holds Left for 42 VBlanks then releases for
+24. `×3` repeats a press and release three times. A number alone waits
+that many frames. S means Start.
+
+1. Continue RED with the [existing title sequence](../../tests/site/game-boy-pokemon-red.test.ts)
+   through frame 1,050. Walk to the counter and save with the following
+   inputs. The timing avoids wild encounters.
+
+```text
+L42+24 U240+30 R12+20 U290+30 L26+15 U294+26 13 R62+16 U95+15
+L42+18 U185+30 R76+17 U55+20 L90+17 U200+20 R29+17 U145+20
+R62+17 U62+19 L61+20 U180+25 L12+12 U26+14 R59+15 U12+95
+U43+20 R122+20 U10+12 S8+75 B8+70 R12+20 U4+15 S8+75 D6+16×3 A8+150 A8+250
+```
+
+2. From empty RAM repeat the original new game through the player
+   name menu. Press Down twice instead of once for ASH. Continue the
+   original sequence through the 137 B presses in Oak’s lab. From
+   there use the following inputs to obtain Squirtle.
+
+```text
+D12+25 R12+26 U4+15 B8+5×65 D12+25 R29+26 U4+15 A8+80 B8+5×6
+110 A8+100 A8+110 B8+5×68
+```
+
+3. Copy ASH’s `$D158–$D162`, `$D163–$D2F6` and `$D2F7–$D31C` to
+   the second file at `$2598`, `$2F2C` and `$25A3` respectively.
+   Write `56 78` at `$2605` and `$2F40`. Apply the event and checksum
+   changes above. The input SHA-256 digests in P1, P2 order are
+
+```text
+5e9ad8ea2d3a695daee304e495f10b119fe2202471943068fa179c8c0bb97464
+e706126d025cc8b84ed3b8a3c5591f96d9859fd3ecd3093f8df40f046f2f24ef
+```
+
+</details>
+
+```sh
+GAME_BOY_POKEMON_RED=/path/to/pokemon-red.gb GAME_BOY_TRADE=/path/to/fixture-directory npm test
+```
+
+**Observe both directions.** Choose **Link two** and import each
+save in its slot. Leave both previews detached. Choose **Continue both
+games**, then **Exchange parties**. Compare these wire samples with
+the [game’s exchange routine](https://github.com/pret/pokered/blob/master/engine/link/cable_club.asm).
+T-cycles count from cartridge entry. The clock marks the last observed
+bit of that row.
+
+| T-cycle | P1 sent | P2 sent | Interpretation |
+| ---: | --- | --- | --- |
+| 80,911,412 | `$01` | `$02` | P1 supplies the clock |
+| 140,292,660 | `$00` | `$B1` | Squirtle in ASH’s party record |
+| 140,298,036 | `$B0` | `$00` | Charmander in RED’s party record |
+| 142,133,812 | `1001` | `0101` | Four bits of the final R and a string terminator |
+| 142,135,860 | `$91` | `$50` | The two completed bytes |
+
+Save a checkpoint on the four-bit row at frame 1,991. Both machine
+clocks read 142,134,168. SB holds `$15` and `$09`. Use **Next byte**,
+reload the page, restore the checkpoint and repeat. Compare the
+remaining 8,316 wire samples and both complete machine snapshots
+through frame 5,753 with uninterrupted play.
+
+**Distinguish work RAM from the battery.** At frame 2,636 the two
+trainers have offered their starters. Confirm. At frame 4,043 the two
+404-byte party records at `$D163` have exchanged places, but each raw
+save at offset `$2F2C` still contains its original party. Finish the
+animation. At frame 5,753 check that both party lists agree and both
+save records now match work RAM.
+
+Export P1 and P2 separately. In a clean browser load the two exports,
+choose **Use this save** in each slot, reload, link and continue. Both
+trainers must return to the counter. Compare the full party records,
+including level, HP, original trainer and nickname, against the opposite
+trainer’s starting record. Loading a checkpoint would bypass this check.
+
 [reference]: https://github.com/jtauber/dromaios-gameboy/tree/1de1b072de773bc866a25dfa8289ab73d8c72ede
 [controller]: https://github.com/jtauber/dromaios-gameboy/blob/1de1b072de773bc866a25dfa8289ab73d8c72ede/js/main_dmg.js
 [tests]: https://github.com/jtauber/dromaios-gameboy/blob/1de1b072de773bc866a25dfa8289ab73d8c72ede/test.js

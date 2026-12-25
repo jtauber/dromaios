@@ -540,11 +540,20 @@ class PublishingTests(unittest.TestCase):
         self.assertEqual(guide["move"], {"button": "Left", "start": 600, "end": 602})
         self.assertEqual((guide["link"]["pause"], guide["link"]["end"]), (640, 750))
         self.assertEqual(guide["link"]["inputs"][-3], {"frame": 740, "first": "Left", "second": "Right"})
+        trade = guide["trade"]
+        self.assertEqual(trade["digest"], "5ca7ba01642a3b27b0cc0b5349b52792795b62d3ed977e98a09390659af96b7b")
+        self.assertEqual([stop["frame"] for stop in trade["stops"]], [1050, 1991, 2636, 4043, 5753])
+        self.assertEqual(trade["party"], dict(ram=0xD163, save=0x2F2C, size=404, species=8, level=41, trainer=20))
+        self.assertEqual(len(trade["inputs"]), 70)
+        self.assertEqual(trade["inputs"][22:24], [
+            {"frame": 1075, "first": "A", "second": None}, {"frame": 1082, "first": None, "second": None}])
         self.assertEqual([(stop["frame"], stop["pc"], stop["kind"], stop["address"], stop["value"])
                           for stop in guide["stops"]],
                          [(600, 0x29AA, "read", 0xFF00, 0xED), (600, 0x2B4B, "write", 0xC011, 0x28),
                           (601, 0xFFB8, "write", 0xFF46, 0xC0)])
-        for old, new in [("640 | — | —", "640 | Start | —"), ("740 | Left", "600 | Left"),
+        for old, new in [("`$2F2C` | 404", "`$7FFF` | 404"), ("Exchange parties | 1991", "Exchange parties | 1791"),
+                         ("1100 | — | A", "1077 | — | A"), ("1741 | Right | Left", "1741 | — | —"),
+                         ("640 | — | —", "640 | Start | —"), ("740 | Left", "600 | Left"),
                          ("Half a byte |", "— |"), ("Left | 600 | 602", "Left | 600 | 600"), ("Start | 550", "Start | 522"),
                          ("Update sprite X |", "Read Left |"), ("DMA | 601", "DMA | 602"),
                          ("Read `$FF00` | `$ED`", "Read `$FF00` | `$0ED`")]:

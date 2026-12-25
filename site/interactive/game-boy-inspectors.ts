@@ -233,7 +233,9 @@ export function createCartridgeInspector(panel: HTMLElement, browse: (address: n
   panel.querySelector<HTMLButtonElement>("[data-clock-command]")!.onclick = () => browse(0x6000);
   const windows = [...panel.querySelectorAll<HTMLButtonElement>("[data-window]")];
   for (const button of windows) button.onclick = () => browse(parseInt(button.dataset.window!, 16));
-  return ({ cartridge }: GameBoy) => {
+  const links = [...info.querySelectorAll("button")];
+  return ({ cartridge }: GameBoy, inspect = true) => {
+    for (const link of links) link.disabled = !inspect;
     const { image, controller } = cartridge;
     info.hidden = !image;
     if (!image) return;
@@ -340,4 +342,38 @@ export function createBankHistory(panel: HTMLElement, browse: (address: number) 
       marker.setAttribute("aria-pressed", String(active));
     });
   };
+}
+/** A page of simultaneous wire samples. Short groups show just the bits observed. */
+export function createSerialInspector(panel: HTMLElement, current: () => GameBoySession) {
+  const count = panel.querySelector<HTMLElement>("[data-serial-count]")!;
+  const rows = panel.querySelector<HTMLTableSectionElement>("[data-serial-bytes]")!;
+  const newer = panel.querySelector<HTMLButtonElement>("[data-newer]")!;
+  const older = panel.querySelector<HTMLButtonElement>("[data-older]")!;
+  const size = 64;
+  let offset = 0, last: GameBoySession["serial"][number] | undefined;
+  let session: GameBoySession | undefined;
+  function show() {
+    const next = current();
+    if (session !== next) offset = 0;
+    else if (last === next.serial[0]) return;
+    session = next;
+    last = next.serial[0];
+    const { serial, peer } = next;
+    const end = Math.min(offset + size, serial.length);
+    count.textContent = !peer ? "Link two cartridges first" : !serial.length ? "Waiting for a clock"
+      : `${offset + 1}–${end} of ${serial.length} · newest first`;
+    newer.disabled = offset === 0;
+    older.disabled = end === serial.length;
+    rows.replaceChildren();
+    for (const { clock, driver, first, second, bits } of serial.slice(offset, end)) {
+      const row = rows.insertRow();
+      const data = (n: number) => bits === 8 ? "$" + hex(n, 2) : n.toString(2).padStart(bits, "0");
+      for (const text of [clock.toLocaleString(), `P${driver}`, data(first), data(second), `${bits}/8`]) {
+        row.insertCell().textContent = text;
+      }
+    }
+  }
+  newer.onclick = () => { offset -= size; last = undefined; show(); };
+  older.onclick = () => { offset += size; last = undefined; show(); };
+  return show;
 }

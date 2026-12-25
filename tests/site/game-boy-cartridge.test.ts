@@ -267,3 +267,35 @@ test("a full MBC5 battery fits browser storage and checkpoints preserve all sixt
   assert.equal(restored.read(0xbfff), 0x42);
   assert.deepEqual(restored.batteryBytes(), bytes);
 });
+test("two players with identical ROMs keep separate saves across reload and detached checkpoint previews", async () => {
+  const image = await verifyCartridge(bankedImage(1, 2, 0x13));
+  const storage = memoryStorage();
+  const slot = (player: 1 | 2) => gameBoyBatteries(() => storage, undefined, player);
+  const pair = () => createGameBoySession(image, guide, undefined, image);
+  const linked = pair();
+  function save(cartridge: DmgCartridge, player: 1 | 2, value: number) {
+    const battery = slot(player)(cartridge)!;
+    cartridge.write(0, 10);
+    cartridge.write(0xa000, value);
+    battery.flush();
+  }
+  save(linked.machine.cartridge, 1, 0xb0);
+  save(linked.peer!.cartridge, 2, 0xb1);
+  const checkpoint = linked.snapshot();
+  function read(player: 1 | 2) {
+    const cartridge = new DmgCartridge(image);
+    slot(player)(cartridge);
+    return cartridge.batteryBytes()[0];
+  }
+  assert.deepEqual([read(1), read(2)], [0xb0, 0xb1]);
+  save(linked.machine.cartridge, 1, 0xb1);
+  save(linked.peer!.cartridge, 2, 0xb0);
+  const old = createGameBoySession(image, guide, checkpoint, image);
+  const a = slot(1)(old.machine.cartridge, "checkpoint")!;
+  const b = slot(2)(old.peer!.cartridge, "checkpoint")!;
+  assert.ok(a.detached && b.detached);
+  a.flush(); b.flush();
+  assert.deepEqual([read(1), read(2)], [0xb1, 0xb0]);
+  b.useSave();
+  assert.deepEqual([read(1), read(2)], [0xb1, 0xb1]);
+});

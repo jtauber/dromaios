@@ -7,7 +7,7 @@ import { hex } from "./hex.js";
 import { createInstructionDebugger, type InstructionBreakpoint } from "./instruction-debugger.js";
 import { decodeZ80, type Z80Catalogue } from "./z80-disassembly.js";
 
-export type GameBoyTarget = GameBoyStop | { kind: "frame"; frame: number } | { kind: "bit" };
+export type GameBoyTarget = GameBoyStop | { kind: "frame"; frame: number } | { kind: "bit" | "byte" };
 const address = (n: number) => "$" + hex(n, 4);
 function location(pc: number, bank?: string) {
   if (bank) return { address: pc, space: bank };
@@ -18,8 +18,8 @@ function location(pc: number, bank?: string) {
 
 /** Break before a fetch, but only report a data access after observing it on the CPU bus. */
 export function createGameBoyDebugger(current: () => GameBoySession, catalogue: Z80Catalogue) {
-  // Even a four-clock instruction stream reaches the first piece inside this bound.
-  const policy = createInstructionDebugger(12_000_000);
+  // Allow the longest guided link step (1,710 VBlanks) even at four clocks per instruction.
+  const policy = createInstructionDebugger(32_000_000);
   const recent: (FetchedInstruction & { bank?: string })[] = [];
   const switches: BankSwitch[] = [];
   let reached: GameBoyStop | undefined;
@@ -98,7 +98,18 @@ export function createGameBoyDebugger(current: () => GameBoySession, catalogue: 
       policy.event(location(cpu.pc, gameBoyBank(after, cpu.pc)),
         `P${shift.driver} clock · P1 sent ${shift.first} · P2 sent ${shift.second} · ${shift.clock.toLocaleString()} T-cycles`);
     }
-    if (!policy.stop && session.frame !== frame && target && target.kind !== "bit") {
+    if (!policy.stop && target?.kind === "byte" && shift && shift !== previousShift) {
+      const sender = shift.driver === 1 ? session.machine : session.peer!;
+      if (sender.chip.serialBits() === 0) {
+        const byte = session.serial[0];
+        const data = byte?.clock === shift.clock && byte.bits === 8
+          ? `P1 sent $${hex(byte.first, 2)} · P2 sent $${hex(byte.second, 2)}`
+          : "Byte complete · earlier bits unavailable";
+        policy.event(location(cpu.pc, gameBoyBank(after, cpu.pc)),
+          `P${shift.driver} clock · ${data} · ${shift.clock.toLocaleString()} T-cycles`);
+      }
+    }
+    if (!policy.stop && session.frame !== frame && target && "frame" in target) {
       if (target.kind === "frame" && session.frame === target.frame) {
         policy.event(location(cpu.pc, gameBoyBank(after, cpu.pc)), `VBlank ${session.frame.toLocaleString()}`);
       } else if (target.kind !== "frame" && session.frame > target.frame) {

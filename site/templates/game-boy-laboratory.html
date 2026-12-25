@@ -72,21 +72,40 @@
           </table>
           <div class="gb-line">
             <span class="basic-readout" data-link-bit></span>
+            <button type="button" data-show-serial>Serial history</button>
             <button type="button" data-next-bit disabled>Next bit</button>
           </div>
         </div>
       </div>
     </section>
-    <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="walkthrough" data-panel-title="Tetris walkthrough">
+    <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="serial" data-panel-title="Serial history" data-panel-live="true">
+      <div class="gb-line">
+        <button type="button" data-next-byte disabled>Next byte</button>
+        <span class="basic-readout" data-serial-count></span>
+        <button type="button" data-newer disabled>Newer</button>
+        <button type="button" data-older disabled>Older</button>
+      </div>
+      <table class="gb-serial" aria-label="Serial exchanges, newest first">
+        <thead><tr><th>Last T-cycle</th><th>Clock</th><th>P1 sent</th><th>P2 sent</th><th>Bits</th></tr></thead>
+        <tbody data-serial-bytes></tbody>
+      </table>
+    </section>
+    <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="walkthrough" data-panel-title="Walkthrough">
       <div class="gb-line">
         <button type="button" data-prepare disabled>Prepare first piece</button>
         <a data-walkthrough-link href="{{ calc_url(game_boy_url) }}#from-left-to-four-moving-blocks" target="_blank" rel="noopener">Read the guide ↗</a>
       </div>
       <p data-guide-status role="status"></p>
+      <table class="gb-parties" data-parties hidden aria-label="Compare the first party member and complete battery record">
+        <thead><tr><th>Player</th><th>In RAM</th><th>In save</th><th>Party bytes</th></tr></thead>
+        <tbody>{% for player in [1, 2] %}
+          <tr><th>P{{ player }}</th><td></td><td></td><td></td></tr>
+        {% endfor %}</tbody>
+      </table>
       <div data-match hidden>
         <div class="gb-line"><button type="button" data-move-both disabled>Move both</button>
           <span class="basic-readout" data-match-result></span></div>
-        <p class="lab-hint">The debugger follows P1. Save one checkpoint for both players. P2 keeps its RAM in the checkpoint only.</p>
+        <p class="lab-hint">The debugger follows P1. Save one checkpoint for both players. Choose P1 or P2 in Cartridge to manage each save.</p>
       </div>
       <div data-solo>
         <div class="gb-stops">
@@ -132,6 +151,10 @@
     </section>
     <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="rom" data-panel-title="Cartridge" data-panel-live="true">
       <div class="basic-controls">
+        <span data-players hidden role="group" aria-label="Cartridge slot">
+          <button type="button" data-p1 aria-pressed="true">P1</button>
+          <button type="button" data-p2 aria-pressed="false">P2</button>
+        </span>
         <input type="file" accept=".gb,.gbc,.rom,.bin" data-rom-file hidden>
         <button type="button" data-rom-load disabled>Load cartridge…</button>
         <button type="button" data-rom-forget disabled>Forget</button>
