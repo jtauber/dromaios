@@ -48,7 +48,7 @@ for (const [first, row] of [[0x02, "1234567890-="], [0x10, "QWERTYUIOP"],
 export function scanCodes(text: string): number[] {
   return [...text].flatMap(key => {
     const shifted = shiftKey.get(key);
-    const make = makeCode.get(shifted ?? key);
+    const make = makeCode.get(shifted ?? key.toUpperCase());
     assert.notEqual(make, undefined, `No XT test key for ${JSON.stringify(key)}`);
     const press = [make!, make! | 0x80];
     return shifted || /[A-Z]/.test(key) ? [0x2a, ...press, 0xaa] : press;

@@ -68,6 +68,20 @@ test("FAT disagreements, cross-links, deleted slots, long names and subdirectori
   assert.match(d.warnings.join(" "), /long-name/);
 });
 
+test("the media builder can read a 720 KiB distribution disk without widening the XT drive", () => {
+  const disk = Buffer.alloc(720 * 1024);
+  disk.writeUInt16LE(512, 11); disk[13] = 2; disk.writeUInt16LE(1, 14); disk[16] = 2;
+  disk.writeUInt16LE(112, 17); disk.writeUInt16LE(1440, 19); disk[21] = 0xf9; disk.writeUInt16LE(3, 22);
+  for (const start of [512, 2048]) disk.set([0xf9, 0xff, 0xff, 0xff, 0x0f], start);
+  disk.write("SETUP   INF", 3584); disk.writeUInt16LE(2, 3584 + 26); disk.writeUInt32LE(3, 3584 + 28);
+  disk.write("DOS", 7168);
+  assert.throws(() => inspectFat12(disk), /360 KiB/);
+  const volume = inspectFat12(disk, 720);
+  assert.deepEqual([...readFat12File(disk, volume, volume.entries[0]!)], [68, 79, 83]);
+  disk[21] = 0xfd;
+  assert.throws(() => inspectFat12(disk, 720), /media descriptor/);
+});
+
 test("unsupported or corrupt BPBs are rejected before any FAT or directory walk", () => {
   assert.throws(() => inspectFat12(new Uint8Array(5)), /360 KiB/);
   for (const [at, value] of [[11, 256], [13, 3], [14, 0xffff], [16, 0], [17, 0xffff], [19, 0], [22, 0]]) {

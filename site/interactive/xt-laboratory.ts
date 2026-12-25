@@ -51,7 +51,7 @@ import { createXtRomAnnotations, xtCheckpointPosition } from "./xt-rom-guide.js"
 import { matchesUltimaObservation, ultimaPartyLocation } from "./xt-ultima-v.js";
 import { matchesXtDosObservation } from "./xt-dos-observation.js";
 import type { XtCheckpoint } from "./xt-rom-guide.js";
-import { describeXtEvent, matchesXtEvent } from "./xt-event-stops.js";
+import { describeXtEvent, matchesXtEvent, type XtEventCondition } from "./xt-event-stops.js";
 import { createXtChangeLog, createXtWatchHistory, xtHistoryAssembly, xtStorageLabel } from "./xt-history.js";
 import { createChangeLogView } from "./change-log-view.js";
 import { createMemoryWatchHistoryView } from "./memory-watch-history-view.js";
@@ -219,6 +219,10 @@ function mount(root: HTMLElement): void {
     else debug.runTo(parseXtDebugAddress(text), when ? { limit: step?.boundaryLimit ?? 10_000_000, when } : undefined);
     message.textContent = ""; execution.run();
   }
+  function transferAddress(point: XtEventCondition) {
+    const hit = debug.eventHit?.event;
+    return hit?.kind === "dma" && matchesXtEvent(point, hit) ? hit.address : undefined;
+  }
   const walkthrough = createRomWalkthrough(root, { routines: guide.routines, walkthroughs: [...guide.walkthroughs, ...software] }, {
     available: tour => tour.id !== "hello-com" || !ega,
     runTo: (text, step) => act(() => runTo(text, step)),
@@ -228,7 +232,10 @@ function mount(root: HTMLElement): void {
       const tools = file ? [
         { label: "Files · " + file, show: () => { workspace.show("dma"); diskMode("files"); diskFiles.select(file, fileRange); } },
       ] : [];
-      if (event?.kind === "access") {
+      if (event?.kind === "dma" && event.disk) {
+        return [{ label: "Inspect transferred byte", available: () => transferAddress(event) !== undefined,
+          show: () => { const at = transferAddress(event); if (at !== undefined) browseMemory(at); } }];
+      } else if (event?.kind === "access") {
         tools.push({ label: "Inspect memory", show: () => browseMemory(event.address) });
       } else if (file && address) {
         tools.push({ label: "Inspect memory", show: () => browseMemory(parseInt(address, 16)) },
@@ -249,7 +256,12 @@ function mount(root: HTMLElement): void {
         show: () => { workspace.show("screen"); pixelInspector.select(pixel.x, pixel.y); },
       }];
     },
-    readout: ({ expect }: XtCheckpoint) => {
+    readout: ({ expect, event }: XtCheckpoint) => {
+      if (event?.kind === "dma" && event.disk) {
+        const address = transferAddress(event);
+        const { offset } = event.disk;
+        return `Sector ${Math.floor(offset / 512)} + $${hex(offset % 512, 3)}` + (address === undefined ? "" : ` · RAM $${hex(address, 5)}`);
+      }
       if (!expect || !("bytes" in expect) || !("ega" in session.machine)) return;
       const { ramByte, egaPlane, egaPixel } = expect, { ram, ega } = session.machine, parts = [];
       if (ramByte) parts.push(`RAM $${ramByte.address} = $${hex(ram.read(parseInt(ramByte.address, 16)), 2)}`);

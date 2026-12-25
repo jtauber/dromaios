@@ -5,6 +5,17 @@ import type { XtEventCondition } from "./xt-event-stops.js";
 const buttons = ["up", "left", "right", "both"];
 const causes: Record<number, string> = { 0: "modem", 1: "none", 2: "transmit", 4: "receive", 6: "line status" };
 
+/** A click at the destination needs a movement report before its first button edge. */
+export function sendXtMouse(io: Pick<XtIo, "moveMouse">, dx: number, dy: number, action: string): void {
+  if (action !== "click" && action !== "double") return io.moveMouse(dx, dy, Number(action));
+  io.moveMouse(dx, dy, 0);
+  const clicks = action === "double" ? 2 : 1;
+  for (let i = 0; i < clicks; i++) {
+    io.moveMouse(0, 0, 1);
+    io.moveMouse(0, 0, 0);
+  }
+}
+
 /** Read the inspector from detached state. Reading RBR, IIR, LSR or MSR on the bus has side effects. */
 export function describeXtSerial(state: ReturnType<XtIo["serialState"]>) {
   const { uart, mouse, remainingUs, queue, divisor, cause, status, irq } = state;
@@ -91,7 +102,7 @@ export function createXtSerialControls(root: HTMLElement, board: () => XtIo, act
   at<HTMLFormElement>("mouse-form").onsubmit = event => {
     event.preventDefault();
     if (send.disabled) return;
-    board().moveMouse(dx.valueAsNumber, dy.valueAsNumber, Number(select.value));
+    sendXtMouse(board(), dx.valueAsNumber, dy.valueAsNumber, select.value);
     actions.changed();
   };
   up.onclick = () => { board().moveMouse(0, 0, 0); actions.changed(); };

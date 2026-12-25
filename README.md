@@ -117,7 +117,10 @@ shares a persistent disk library across CGA and EGA, each with or without a
 [fixed disk](src/machines/8088/pc-xt-ega-fixed.md).
 The [serial mouse walkthrough](src/machines/8088/pc-xt-ega.md#follow-a-mouse-packet)
 follows a movement through COM1 and a DOS driver to the EGA pointer.
-Checkpoints restore mounted images and transfers in progress, including a partial mouse packet.
+The [Windows 2.0 walkthrough](src/machines/8088/pc-xt-ega-fixed.md#a-page-in-windows-write)
+follows a line in Write to drive C and back after a cold boot. Checkpoints
+restore mounted images and transfers in progress, including a partial mouse
+packet or a sector being written.
 
 The [Macintosh 128K laboratory](src/machines/68000/mac-128k.md#using-the-laboratory)
 boots into Finder with one or two 400 KiB drives. Draw in MacPaint, paste the

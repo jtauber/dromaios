@@ -1,0 +1,145 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { prepareWindowsDisk } from "../../../../scripts/make-xt-windows.js";
+import { create8088PcXtEgaFixed as create, romImages } from "../../../../src/machines/generated/8088/pc-xt-ega-fixed.js";
+import { RomImage } from "../../../../src/machines/rom-image.js";
+import { renderEgaGraphicsFrame } from "../../../../src/machines/8088/pc-xt/video.js";
+import { matchesXtDosObservation, type XtDosObservation } from "../../../../site/interactive/xt-dos-observation.js";
+import { matchesXtEvent } from "../../../../site/interactive/xt-event-stops.js";
+import { sendXtMouse } from "../../../../site/interactive/xt-serial.js";
+import { xtSoftwareSteps } from "../../../helpers/xt-software-guide.js";
+import { runInput, scanCodes, screen } from "./rom-console.js";
+
+type Board = ReturnType<typeof create>;
+const { XT_BIOS_ROM, XT_BASIC_ROM, XT_EGA_ROM, XT_FIXED_ROM, XT_FIXED_DISK, XT_CTMOUSE, XT_WINDOWS } = process.env;
+const digest = async (data: Uint8Array) => createHash("sha256").update(data).digest("hex");
+
+function install(board: Board) {
+  function prompt(keys: number[], expected: RegExp, limit = 2_000_000) {
+    runInput(board, keys, { limit, until: count =>
+      count % 8192 === 0 && expected.test(screen(board).filter(Boolean).join("\n")) });
+    // Finish drawing the prompt and let Setup flush typeahead.
+    runInput(board, [], { limit: 380_000, until: count => count === 380_000 });
+  }
+  const enter = scanCodes("\n");
+  prompt([], /Continue Setup/, 34_000_000);
+  prompt(enter, /Install on a hard disk/);
+  prompt(enter, /C:\\WINDOWS/);
+  prompt(enter, /IBM PC, XT, AT/);
+  prompt([0x50, 0xd0, 0x50, 0xd0, ...enter], /EGA \(> 64K\)/);
+  const selected = screen(board).findIndex((_, row) => board.ega.attribute(row, 1) === 0x70);
+  assert.match(screen(board)[selected]!, /EGA \(> 64K\)/);
+  prompt(enter, /US keyboard/);
+  prompt(enter, /Microsoft Mouse \(Bus or Serial\)/);
+  prompt(enter, /No Change/);
+  prompt(enter, /Install a printer or plotter/, 12_000_000);
+  prompt(scanCodes("c"), /United States/);
+  prompt(enter, /Finish Setup/, 5_000_000);
+  prompt(scanCodes("f"), /Windows is now installed[\s\S]*C>$/);
+  return board.io.exportFixedDisk()!;
+}
+
+function drag(board: Board, dx: number, dy: number, buttons = 0, count = 130_000) {
+  board.io.moveMouse(dx, dy, buttons);
+  runInput(board, [], { limit: count, until: n => n === count });
+}
+
+function region(board: Board, x: number, y: number, width: number, height: number) {
+  const { pixels } = renderEgaGraphicsFrame(board.ega);
+  return Buffer.concat(Array.from({ length: height }, (_, row) => {
+    const start = (row + y) * 640 + x;
+    return pixels.subarray(start, start + width);
+  }));
+}
+
+// Pixels 29–120 contain every letter. The caret moves from 121–122 to 27–28 on reopen.
+const ink = (board: Board) => region(board, 29, 42, 92, 10);
+
+test("Windows 2.0: install on C, move and size windows, save in Write and double-click the cold-booted document", {
+  skip: !(XT_BIOS_ROM && XT_BASIC_ROM && XT_EGA_ROM && XT_FIXED_ROM && XT_FIXED_DISK && XT_CTMOUSE && XT_WINDOWS)
+    && "Set the four XT ROMs, XT_FIXED_DISK, XT_CTMOUSE and XT_WINDOWS.",
+}, async () => {
+  const bindings = {
+    bios: await RomImage.verify(readFileSync(XT_BIOS_ROM!), romImages.bios, digest),
+    basic: await RomImage.verify(readFileSync(XT_BASIC_ROM!), romImages.basic, digest),
+    option: await RomImage.verify(readFileSync(XT_EGA_ROM!), romImages.option, digest),
+    adapter: await RomImage.verify(readFileSync(XT_FIXED_ROM!), romImages.adapter, digest),
+  };
+  function boot(disk: Uint8Array) {
+    const board = create(bindings);
+    board.io.setFixedDisk(disk);
+    board.reset();
+    return board;
+  }
+  const steps = xtSoftwareSteps<XtDosObservation>("src/machines/8088/pc-xt-ega-fixed.md", "windows-write");
+  function stop(board: Board, index: number, input = "") {
+    const { execution, expect, event, boundaryLimit } = steps[index]!;
+    const [cs, ip] = execution.split(":").map(word => parseInt(word, 16));
+    let transfer: number | undefined;
+    runInput(board, scanCodes(input), {
+      limit: boundaryLimit ?? (event ? 2_000_000 : 10_000_000),
+      onFixedDiskByte: dma => {
+        if (event && matchesXtEvent(event, { kind: "dma", ...dma })) transfer = dma.address;
+      },
+      until: (_, { after }) => event ? transfer !== undefined
+        : after.cs === cs && after.ip === ip && matchesXtDosObservation(expect, board, after),
+    });
+    if (transfer !== undefined) {
+      const start = transfer - 13;
+      const text = Array.from("Hello Dromaios", (_, i) => board.ram.read(start + i));
+      assert.equal(Buffer.from(text).toString(), "Hello Dromaios");
+    }
+  }
+  const staged = prepareWindowsDisk(readFileSync(XT_FIXED_DISK!), readFileSync(XT_CTMOUSE!), XT_WINDOWS!);
+  const board = boot(install(boot(staged)));
+  stop(board, 0);
+  stop(board, 1);
+  assert.ok(board.io.mousePowered);
+  const desktop = board.snapshot();
+  const moved = create(bindings, desktop);
+  drag(moved, -100, -80);
+  drag(moved, 0, 0, 1);
+  drag(moved, 16, 10, 1);
+  drag(moved, 0, 0, 0, 650_000);
+  assert.equal(moved.ega.pixel(2, 2), 59);
+  assert.equal(moved.ega.pixel(34, 22), 0);
+  assert.deepEqual(region(moved, 252, 22, 180, 20), region(board, 220, 2, 180, 20));
+  const resized = create(bindings, desktop);
+  drag(resized, 79, 34);
+  drag(resized, 79, 33);
+  drag(resized, 0, 0, 1);
+  drag(resized, -40, -20, 1);
+  drag(resized, 0, 0, 0, 650_000);
+  assert.equal(resized.ega.pixel(600, 290), 59);
+  assert.equal(resized.ega.pixel(557, 70), 0);
+
+  sendXtMouse(board.io, -82, -27, "double");
+  stop(board, 2);
+  stop(board, 3, "Hello Dromaios");
+  const original = ink(board);
+  assert.equal(original.filter(pixel => pixel === 0).length, 199);
+  sendXtMouse(board.io, -62, -46, "click");
+  stop(board, 4);
+  sendXtMouse(board.io, 0, 19, "click");
+  stop(board, 5);
+  stop(board, 6, "xt.wri\n");
+  const replay = create(bindings, board.snapshot());
+  stop(board, 7);
+  stop(replay, 7);
+  assert.deepEqual(board.snapshot(), replay.snapshot());
+  const disk = Buffer.from(replay.io.exportFixedDisk()!);
+  // Follow the directory entry, not Write's earlier temporary copy of the text.
+  assert.equal(disk.toString("ascii", 0x33e840, 0x33e84b), "XT      WRI");
+  assert.equal(disk.readUInt16LE(0x33e840 + 26), 906);
+  assert.equal(disk.readUInt32LE(0x33e840 + 28), 640);
+  assert.equal(disk.readUInt16LE(0x390400), 0xbe31);
+  assert.equal(disk.toString("ascii", 0x390480, 0x39048e), "Hello Dromaios");
+  const cold = boot(disk);
+  stop(cold, 8);
+  sendXtMouse(cold.io, -87, -22, "double");
+  stop(cold, 9);
+  stop(cold, 10);
+  assert.deepEqual(ink(cold), original);
+});

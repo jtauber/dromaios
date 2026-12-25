@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-interface DiskFile { entry: Buffer; contents: Buffer }
+export interface DiskFile { entry: Buffer; contents: Buffer }
 const root = 5 * 512, data = 12 * 512, clusterSize = 1024;
 const clusterStart = (cluster: number) => data + (cluster - 2) * clusterSize;
 const sha256 = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
@@ -32,6 +32,12 @@ export function dosFile(name: string, contents: Buffer): DiskFile {
   return { entry, contents };
 }
 
+/** Adjacent 12-bit entries share the middle byte of a three-byte pair. */
+export function setFat12(fat: Buffer, cluster: number, next: number): void {
+  const slot = Math.floor(cluster * 3 / 2), pair = fat.readUInt16LE(slot);
+  fat.writeUInt16LE(cluster % 2 ? (pair & 15) | (next << 4) : (pair & 0xf000) | next, slot);
+}
+
 export function xtFloppyImage(boot: Buffer, files: readonly DiskFile[]): Buffer {
   const disk = Buffer.alloc(360 * 1024);
   boot.copy(disk, 0, 0, 512);
@@ -46,8 +52,7 @@ export function xtFloppyImage(boot: Buffer, files: readonly DiskFile[]): Buffer 
     contents.copy(disk, clusterStart(cluster));
     while (cluster < end) {
       const next = cluster + 1 === end ? 0xfff : cluster + 1;
-      const slot = Math.floor(cluster * 3 / 2), pair = fat.readUInt16LE(slot);
-      fat.writeUInt16LE(cluster % 2 ? (pair & 15) | (next << 4) : (pair & 0xf000) | next, slot);
+      setFat12(fat, cluster, next);
       cluster++;
     }
   }

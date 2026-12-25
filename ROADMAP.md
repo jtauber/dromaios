@@ -337,8 +337,10 @@ EGA graphics program from C. The [640×350 EGA exercise](docs/machines/pc-xt.md#
 checks every pixel and traces the instruction that changes the last one. The
 [persistent disk library](docs/machines/pc-xt.md#7-persistent-disk-library)
 retains images and edits across reloads. The [Microsoft mouse](docs/machines/pc-xt.md#10-microsoft-serial-mouse)
-drives a DOS application through COM1 and IRQ4. The remaining reference check
-is to boot Windows 2.0 from C and use the mouse to save and reopen a document.
+drives a DOS application through COM1 and IRQ4. The
+[Windows 2.0 walkthrough](src/machines/8088/pc-xt-ega-fixed.md#a-page-in-windows-write)
+brings those devices together. Microsoft Setup installs Windows on C, the
+mouse opens Write, and an exported disk reopens the document after a cold boot.
 The XT has reached its [playable Ultima V milestone](docs/machines/pc-xt-ultima-v.md#journey-onward)
 on CGA and EGA. Journey Onward loads the party from the Player disk, lets
 the player leave Iolo’s hut for Britannia, and resumes a saved game after a

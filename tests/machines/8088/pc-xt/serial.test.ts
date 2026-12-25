@@ -4,7 +4,7 @@ import { XtIo } from "../../../../src/machines/8088/pc-xt/io.js";
 import { xtOscillatorHz } from "../../../../src/machines/8088/pc-xt/clock.js";
 import { xtSessions } from "../../../../site/interactive/xt-session.js";
 import { encodeXtCheckpoint, decodeXtCheckpoint } from "../../../../site/interactive/xt-checkpoint.js";
-import { describeXtSerial } from "../../../../site/interactive/xt-serial.js";
+import { describeXtSerial, sendXtMouse } from "../../../../site/interactive/xt-serial.js";
 
 function configure(io: XtIo, modem = 11) {
   io.write(0x20, 0x13); io.write(0x21, 8); io.write(0x21, 9); io.write(0x21, 0xef);
@@ -68,6 +68,18 @@ test("XT mouse reports split long motion and retain both edges across a browser 
     assert.equal(board.serialState().remainingUs, 0);
   }
   assert.deepEqual(restored.machine.io.snapshot(), io.snapshot());
+});
+
+test("COM1 double-click moves first, then transmits four separate button edges", () => {
+  const io = new XtIo(); configure(io);
+  until(io, 7500); io.read(0xf8);
+  sendXtMouse(io, -82, -27, "double");
+  const report = [0x4e, 46, 37, 0x60, 0, 0, 0x40, 0, 0, 0x60, 0, 0, 0x40, 0, 0];
+  for (const [i, byte] of report.entries()) {
+    until(io, (i + 2) * 7500);
+    assert.equal(io.read(0xf8), byte);
+  }
+  assert.equal(io.serialState().remainingUs, 0);
 });
 
 test("serial operation continues independently of the driver, including overrun and reset during motion", () => {

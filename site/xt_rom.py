@@ -38,9 +38,20 @@ def _ultima_observation(expect):
     return isinstance(party, list) and len(party) == 3 and all(type(b) is int and 0 <= b <= 255 for b in party)
 
 
+def _fixed_transfer(event):
+    if not isinstance(event, dict) or set(event) != {"kind", "channel", "disk"}:
+        return False
+    disk = event["disk"]
+    return (event["kind"] == "dma" and event["channel"] == 3 and isinstance(disk, dict)
+            and set(disk) == {"offset", "direction", "value"}
+            and type(disk["offset"]) is int and 0 <= disk["offset"] < 306 * 4 * 17 * 512
+            and disk["direction"] in ("disk-to-memory", "memory-to-disk")
+            and type(disk["value"]) is int and 0 <= disk["value"] <= 255)
+
+
 def _software_tour(tour):
     """The software guide describes a particular DOS load layout in RAM."""
-    if not isinstance(tour, dict) or tour.get("adapter") not in (None, "ega", "cga"):
+    if not isinstance(tour, dict) or tour.get("adapter") not in (None, "ega", "cga", "ega-fixed"):
         raise ValueError("Invalid XT software walkthrough or adapter.")
     if not tour.get("steps") or not all(isinstance(tour.get(k), str) and tour[k].strip() for k in ("id", "title", "setup")):
         raise ValueError("The XT software walkthrough needs an introduction and checkpoints.")
@@ -55,8 +66,13 @@ def _software_tour(tour):
         step["address"] = f"{_physical_address(step.get('execution')):05X}"
         if "boundaryLimit" in step and (type(step["boundaryLimit"]) is not int or not 1 <= step["boundaryLimit"] <= 40_000_000):
             raise ValueError("Invalid checkpoint execution limit.")
+        if "event" in step:
+            if (tour.get("adapter") != "ega-fixed" or not _fixed_transfer(step["event"])
+                    or {"expect", "memory", "file", "fileRange", "access", "boundaryLimit"} & step.keys()):
+                raise ValueError("A fixed disk stop needs a channel 3 transfer, direction, image offset and byte.")
+            continue
         expect = step.get("expect")
-        if not (_ultima_observation(expect) or _dos_observation(expect, 0xa0000, ega=tour.get("adapter") == "ega")):
+        if not (_ultima_observation(expect) or _dos_observation(expect, 0xa0000, ega=tour.get("adapter") in ("ega", "ega-fixed"))):
             raise ValueError(f"Invalid guest observation at {step['execution']}.")
         address = step.get("memory")
         if {"file", "fileRange", "memory", "access"} & step.keys():

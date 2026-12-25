@@ -186,7 +186,7 @@ Author the machine composition and hardware explanation together in an
 executable chapter under `src/machines/8088/`, using the existing
 [machine](definitions.md) and [device](../devices/literate-specifications.md)
 guides. Move implemented contracts and acceptance programs there as they land;
-this document retains the reference comparison and remaining milestone criteria.
+this document retains the reference comparison and acceptance criteria.
 Prefer concrete device models and board wiring. Do not build a general
 peripheral language from the XT alone.
 
@@ -371,6 +371,27 @@ Set `XT_CTMOUSE` to the extracted driver alongside `XT_BIOS_ROM`, `XT_BASIC_ROM`
 ```sh
 node --test --test-name-pattern=POINT.COM dist/tests/machines/8088/pc-xt/rom-ega.test.js
 ```
+
+### 11. Windows 2.0
+
+Use the [five-disk installation](../../src/machines/8088/pc-xt-ega-fixed.md#install-windows-20)
+on a fresh copy of the preceding DOS fixed disk. Boot from C with A empty.
+Move and resize MS-DOS Executive from the same checkpoint. Use the
+[Write walkthrough](../../src/machines/8088/pc-xt-ega-fixed.md#a-page-in-windows-write)
+to double-click Write, type a line, and choose File → Save.
+
+Restore partway through the sector write. Require the same machine state
+and identical exported bytes. After a fresh boot of the export, double-click
+the saved document and check both the file bytes in RAM and all 920 pixels
+in the text rectangle. The browser check also reloads the laboratory before
+restoring the named checkpoint.
+
+For the [firmware test](../../tests/machines/8088/pc-xt/rom-windows.test.ts),
+set `XT_BIOS_ROM`, `XT_BASIC_ROM`, `XT_EGA_ROM`, `XT_FIXED_ROM`,
+`XT_FIXED_DISK` (the freshly formatted DOS disk), `XT_CTMOUSE` and
+`XT_WINDOWS` (the five-image directory). After building, run
+`node --test dist/tests/machines/8088/pc-xt/rom-windows.test.js`.
+All installation and document writes stay in private copies.
 
 [ibm]: https://minuszerodegrees.net/manuals/IBM_5160_Technical_Reference_APR83.pdf
 [xebec]: https://minuszerodegrees.net/ibm_xebec/ibm_xebec.htm

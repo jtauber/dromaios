@@ -1,4 +1,4 @@
-/** Read-only DOS 2+ BPB / FAT12 inspection for a whole 360 KiB XT diskette.
+/** Read-only DOS 2+ BPB / FAT12 inspection for a whole diskette.
  * Layout and packed entries follow Microsoft's FAT on-disk format specification.
  * No filesystem operations are substituted for guest DOS or BIOS calls.
  */
@@ -36,14 +36,15 @@ export interface Fat12Region {
 }
 const hex = (value: number) => value.toString(16).toUpperCase().padStart(3, "0");
 
-export function inspectFat12(bytes: Fat12Bytes): Fat12Volume {
+/** Only the offline Windows media builder reads 720 KiB distribution disks. */
+export function inspectFat12(bytes: Fat12Bytes, sizeKiB: 360 | 720 = 360): Fat12Volume {
   const invalid = (message: string): never => { throw new Error(`Cannot inspect FAT12: ${message}`); };
-  if (bytes.length !== 360 * 1024) invalid("expected a whole 360 KiB disk image.");
+  if (bytes.length !== sizeKiB * 1024) invalid(`expected a whole ${sizeKiB} KiB disk image.`);
   const word = (at: number) => bytes[at]! + bytes[at + 1]! * 256;
   const dword = (at: number) => word(at) + word(at + 2) * 65536;
   const sectorsPerCluster = bytes[13]!, reserved = word(14), copies = bytes[16]!;
   const rootEntries = word(17), totalSectors = word(19), fatBytes = word(22) * 512;
-  if (word(11) !== 512 || totalSectors !== 720) invalid("BPB must describe 720 sectors of 512 bytes.");
+  if (word(11) !== 512 || totalSectors !== sizeKiB * 2) invalid(`BPB must describe ${sizeKiB * 2} sectors of 512 bytes.`);
   if (!sectorsPerCluster || sectorsPerCluster > 128 || (sectorsPerCluster & (sectorsPerCluster - 1))) invalid("invalid sectors per cluster.");
   if (!reserved || copies < 1 || copies > 2 || !rootEntries || !fatBytes) invalid("invalid reserved, FAT or root-directory size.");
   const fatOffsets = Array.from({ length: copies }, (_, i) => reserved * 512 + i * fatBytes);
@@ -57,7 +58,8 @@ export function inspectFat12(bytes: Fat12Bytes): Fat12Volume {
     const pair = word(fatOffsets[0]! + Math.floor(cluster * 3 / 2));
     return cluster & 1 ? pair >>> 4 : pair & 0xfff;
   });
-  if (bytes[21] !== 0xfd || fat[0] !== 0xffd || fat[1]! < 0xff8) invalid("missing 360 KiB media descriptor or reserved FAT entries.");
+  const media = sizeKiB === 360 ? 0xfd : 0xf9;
+  if (bytes[21] !== media || fat[0] !== (0xf00 | media) || fat[1]! < 0xff8) invalid(`missing ${sizeKiB} KiB media descriptor or reserved FAT entries.`);
   const warnings: string[] = [];
   const copiesDiffer = fatOffsets.slice(1).some(offset => {
     for (let i = 0; i < fatBytes; i++) if (bytes[offset + i] !== bytes[fatOffsets[0]! + i]) return true;

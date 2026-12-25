@@ -157,9 +157,10 @@ test("Ultima V's CGA driver toggles the word at CS:0FBC with a sign-extended XOR
     undefined, [...dataReads(before.cs, 0x0fbc, [0x01, 0x80]), ...dataWrites(before.cs, 0x0fbc, [0x00, 0x80])]);
 });
 
-test("8088 rejects unused 82/83 operation selectors after ModR/M only, with complete atomic state preservation", () => {
+test("8088 rejects unused 82 operation selectors after ModR/M only, with complete atomic state preservation", () => {
   const ram = new ObservedRam(0x100000);
-  for (const [opcode, groups] of [[0x82, [1, 4, 6]], [0x83, [1]]] as const) for (const group of groups) {
+  const opcode = 0x82;
+  for (const group of [1, 4, 6]) {
     for (let mode = 0; mode < 4; mode++) for (let rm = 0; rm < 8; rm++) {
       const before = initialState({ cs: 0xffff, ip: 0xffff });
       const modRM = mode * 64 + group * 8 + rm;

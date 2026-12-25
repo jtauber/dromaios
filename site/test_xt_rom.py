@@ -39,6 +39,18 @@ class XtRomTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             xt_annotations(self.source, board, adapter.replace('"0321"', '"0320"'))
 
+    def test_windows_write_follows_the_same_byte_across_save_and_reopen(self):
+        source = (Path(__file__).resolve().parents[1] / "src/machines/8088/pc-xt-ega-fixed.md").read_text()
+        tour, = xt_software_walkthroughs(source)
+        self.assertEqual(tour["adapter"], "ega-fixed")
+        transfers = [step["event"]["disk"] for step in tour["steps"] if "event" in step]
+        self.assertEqual(transfers, [{"offset": 0x39048D, "direction": direction, "value": ord("s")}
+                                     for direction in ("memory-to-disk", "disk-to-memory")])
+        for invalid in [source.replace('"ega-fixed"', '"ega"'), source.replace('"channel": 3', '"channel": 2'),
+                        source.replace('3736717', '10653696'), source.replace('"memory-to-disk"', '"out"')]:
+            with self.assertRaises(ValueError):
+                xt_software_walkthroughs(invalid)
+
     def test_grid_checkpoints_reach_the_last_dot_only_on_the_350_line_raster(self):
         source = (Path(__file__).resolve().parents[1] / "src/machines/8088/pc-xt-ega.md").read_text()
         grid, mouse = xt_software_walkthroughs(source)

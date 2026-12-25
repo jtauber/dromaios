@@ -99,7 +99,10 @@
       <form class="basic-controls" data-mouse-form>
         <label>ΔX <input type="number" required min="-128" max="127" value="12" data-mouse-x></label>
         <label>ΔY <input type="number" required min="-128" max="127" value="-5" data-mouse-y></label>
-        <label>Buttons <select data-mouse-buttons><option value="0">Up</option><option value="1" selected>Left</option><option value="2">Right</option><option value="3">Both</option></select></label>
+        <label>Buttons <select data-mouse-buttons>
+          <option value="0">Up</option><option value="1" selected>Left</option><option value="2">Right</option><option value="3">Both</option>
+          <option value="click">Click</option><option value="double">Double-click</option>
+        </select></label>
         <button type="submit" data-mouse-send disabled>Send</button>
         <button type="button" data-mouse-up disabled>Release buttons</button>
       </form>

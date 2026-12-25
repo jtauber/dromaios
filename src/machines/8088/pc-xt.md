@@ -956,7 +956,10 @@ or **Floppy + fixed** for the drives. All four combinations share the
 system BIOS, BASIC ROM and disk library. Each remembers its own mounted
 disks and has a separate checkpoint list. Try the
 [two option ROMs together](pc-xt-ega-fixed.md#run-a-graphics-program-from-c)
-to run a sixteen-colour program from C.
+to run a sixteen-colour program from C. With the same hardware,
+[install Windows 2.0](pc-xt-ega-fixed.md#install-windows-20) and
+[follow a page in Write](pc-xt-ega-fixed.md#a-page-in-windows-write)
+from a mouse click through a save and a fresh boot.
 
 For **Floppy + fixed**, load the selected display firmware and the
 8 KiB IBM 5000059 fixed disk ROM. Pause the XT, choose **Mount…** beside

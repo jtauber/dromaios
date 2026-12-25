@@ -42,10 +42,14 @@ function pointProgram(): Buffer {
   return Buffer.concat([program, Buffer.from("POINT    Left: draw    Right: erase    Any key: return to DOS$")]);
 }
 
-export function makeXtMouseDisk(dos: Buffer, driver: Buffer): Buffer {
+export function checkCuteMouse(driver: Buffer): void {
   if (createHash("sha256").update(driver).digest("hex") !== "4899a873e73a072d8faa79f10f29175d25017d79969d9f51739fe1a3a6f63772") {
     throw new Error("Expected CTMOUSE.EXE from CuteMouse 1.9 (ctmous19.zip).");
   }
+}
+
+export function makeXtMouseDisk(dos: Buffer, driver: Buffer): Buffer {
+  checkCuteMouse(driver);
   const batch = Buffer.from("@ECHO OFF\r\nCTMOUSE /S1 /R1\r\nIF NOT ERRORLEVEL 1 POINT\r\n");
   return bootableXtDisk(dos, [dosFile("AUTOEXEC.BAT", batch), dosFile("CTMOUSE.EXE", driver), dosFile("POINT.COM", pointProgram())]);
 }

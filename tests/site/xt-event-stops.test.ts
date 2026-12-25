@@ -5,6 +5,22 @@ import type { XtEventStop } from "../../site/interactive/xt-event-stops.js";
 import type { XtIoTransfer } from "../../site/interactive/xt-io-events.js";
 
 const target = { address: 0xfe987, space: "CS:IP F000:E987" };
+
+test("a drive C byte stop follows the disk offset across RAM buffers and ignores controller-only transfers", () => {
+  const disk = { offset: 0x39048d, direction: "memory-to-disk", value: 0x73 } as const;
+  const stop = { kind: "dma", channel: 3, disk, enabled: true } as const;
+  const event = { kind: "dma", channel: 3, address: 0x3ead5, terminal: false, bufferOnly: false, oscillatorTicks: 15, ...disk } as const;
+  assert.deepEqual(decodeXtEventStops(JSON.stringify([stop])), [stop]);
+  assert.equal(describeXtEvent(stop), "DMA3 · write C: $39048D = $73");
+  assert.ok(matchesXtEvent(stop, event));
+  assert.ok(matchesXtEvent(stop, { ...event, address: 0xa44d }));
+  for (const change of [{ value: 0 }, { offset: 0 }, { bufferOnly: true }, { direction: "disk-to-memory" }] as const) {
+    assert.ok(!matchesXtEvent(stop, { ...event, ...change }));
+  }
+  assert.throws(() => validateXtEventStops([{ ...stop, channel: 2 }]));
+  assert.throws(() => validateXtEventStops([{ ...stop, disk: { ...disk, offset: 10_653_696 } }]));
+});
+
 test("trace conditions retain exact port/value or source/vector; INTA selects entry and IRET selects returns", () => {
   for (const event of [
     { kind: "input", port: 0x60, value: 0 }, { kind: "output", port: 0xffff, value: 0xff },
