@@ -21,7 +21,7 @@ area and still have gaps in another.
 | [TRS-80 Color Computer][coco] | Met | Met | [ROM BASIC](coco.md#reference-audit), [Program Paks](../../src/machines/6809/coco.md#rom-cartridges) and [64 KiB software](../../src/machines/6809/coco.md#64-kib-ram) | No known blocker for the original workflows. |
 | [Macintosh 128K][mac] | Met | Met | [Finder](mac-128k.md), [MacPaint](../../src/machines/68000/mac-128k.md#saving-and-reopening-pencil-test) and [MacWrite](../../src/machines/68000/mac-128k.md#revising-sample-memo-in-macwrite) | No known blocker for the original workflows. Supply ROM and disk images locally. |
 | [IBM PC/XT][pc] | Partial | Partial | [Original BIOS and DOS](pc-xt.md#acceptance-checkpoints), [Ultima V on CGA and EGA](pc-xt-ultima-v.md#journey-onward) | Hard disk, mouse, 640×350 EGA, Windows 2.0 and a persistent disk library. |
-| [Game Boy (DMG)][dmg] | Met | Partial | [Tetris graphics](../../src/machines/sm83/game-boy.md#inspecting-tiles-maps-and-sprites), [battery saves](game-boy.md#6-switch-banks-and-keep-a-game-save) and [Pokémon Red trade](game-boy.md#13-trade-between-two-trainers) | Remember and switch between multiple cartridges in a library. |
+| [Game Boy (DMG)][dmg] | Met | Met | [Tetris graphics](../../src/machines/sm83/game-boy.md#inspecting-tiles-maps-and-sprites), [cartridge library](game-boy.md#14-switch-cartridges-independently) and [Pokémon Red trade](game-boy.md#13-trade-between-two-trainers) | No known blocker for the original workflows. |
 | [Game Boy Color][cgb] | Absent | Absent | [Cartridge selection](../../src/machines/sm83/game-boy.md#what-this-machine-models) currently accepts dual-mode games in DMG mode. | Color hardware, colour-aware inspectors and a *Pokémon Crystal* session. |
 
 The [ZX Spectrum 48K](zx-spectrum-48k.md) is new to this platform. It has
@@ -46,11 +46,9 @@ repository and have distinct hardware requirements.
   verified DOS separately. Boot a fixed disk through guest firmware,
   exercise the mouse in Windows and reopen a saved file. Verify that
   the disk library retains edits across a browser reload.
-- **Game Boy.** Switch between remembered cartridges after a browser
-  reload and recover the right battery for each. For Color, the
-  original core reached **NEW GAME / OPTION** with *Pokémon Crystal*
-  in a headless check. Repeat that check, then verify colour output,
-  input and a saved game after a cold boot.
+- **Game Boy Color.** The original core reached **NEW GAME / OPTION**
+  with *Pokémon Crystal* in a headless check. Repeat that check,
+  then verify colour output, input and a saved game after a cold boot.
 
 ## Comparison boundaries
 

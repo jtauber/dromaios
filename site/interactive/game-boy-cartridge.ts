@@ -5,16 +5,20 @@ import { encodeMediaBytes, localMediaStorage } from "./rom-storage.js";
 
 export interface GameBoyFile { readonly name: string; readonly image: GameBoyImage }
 
-// Player one keeps the original keys. Two copies of the same game
-// must never share a battery or write into each other's storage.
+export async function readGameBoyFile(file: {
+  readonly name: string; readonly size: number; arrayBuffer(): Promise<ArrayBuffer>;
+}) {
+  if (file.size < 0x8000 || file.size > maximumCartridgeBytes) throw new RangeError("Choose a 32 KiB–8 MiB cartridge.");
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (bytes.length !== file.size) throw new Error("The cartridge size changed while reading.");
+  return { name: file.name, image: await GameBoyImage.verify(bytes, sha256), bytes };
+}
+
+// The original laboratory stored one complete, base64-encoded file per player.
 export function gameBoyFiles(storage: () => StateStorage, player: 1 | 2 = 1) {
   const key = player === 1 ? "dromaios:game-boy:rom:1" : "dromaios:game-boy:rom:1:p2";
-  return localMediaStorage<GameBoyFile>(storage, key, maximumCartridgeBytes, async file => {
-    if (file.size < 0x8000 || file.size > maximumCartridgeBytes) throw new RangeError("Choose a 32 KiB–8 MiB cartridge.");
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    if (bytes.length !== file.size) throw new Error("The cartridge size changed while reading.");
-    return { name: file.name, image: await GameBoyImage.verify(bytes, sha256) };
-  });
+  const files = localMediaStorage(storage, key, maximumCartridgeBytes, readGameBoyFile);
+  return { ...files, current: () => storage().getItem(key) };
 }
 
 /** Save files have no ROM identity. Check the board size before reading the optional clock trailer. */

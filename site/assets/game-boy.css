@@ -92,6 +92,22 @@
 .gb-wave [data-wave-samples] button:is(:hover, .gb-current) { color: #ffcf66; outline: 1px solid currentColor; }
 .gb-lab [data-workspace-panel=rom] .basic-controls { margin: 0 0 4px; }
 .gb-lab [data-workspace-panel=rom] .basic-readout { margin: 2px 0; }
+.gb-library { width: min(94vw, 600px); padding: 16px; border: 1px solid #435674; border-radius: 7px;
+  background: #18253b; color: var(--ink); box-shadow: 0 16px 48px #0006; }
+.gb-library::backdrop { background: #060c19aa; }
+.gb-library header, .gb-library li { display: flex; align-items: center; gap: 8px; }
+.gb-library h2 { margin: 0; font: 600 15px/1.5 system-ui, sans-serif; color: var(--ink); }
+.gb-library header { justify-content: space-between; }
+.gb-library ul { margin: 0; padding: 0; max-height: 55vh; }
+.gb-library li { padding: 12px 0; border-top: 1px solid var(--line); }
+.gb-library li div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.gb-library li strong { display: block; font: 600 13px/1.6 var(--mono); color: var(--ink); }
+.gb-library li span { font: 11px/1.5 var(--mono); color: var(--muted); }
+.gb-library p { margin: 8px 0 12px; font-size: 12px; color: var(--muted); }
+.gb-library [data-library-status] { color: #ffcf66; margin-bottom: 0; }
+.gb-library [data-library-status]:empty { display: none; }
+.gb-library button { font-size: 12px; }
+.gb-library [data-insert]:disabled { opacity: 1; color: #c4f297; background: #294536; border-color: #5e815c; }
 .gb-cart, .gb-battery { font: 11px/1.65 var(--mono); }
 .gb-cart [data-cart-header] { color: var(--ink); overflow-wrap: anywhere; }
 .gb-cart button { margin-right: 10px; white-space: nowrap; }

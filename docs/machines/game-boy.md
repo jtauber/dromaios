@@ -926,6 +926,50 @@ trainers must return to the counter. Compare the full party records,
 including level, HP, original trainer and nickname, against the opposite
 trainer’s starting record. Loading a checkpoint would bypass this check.
 
+### 14. Switch cartridges independently
+
+The [library](../../src/machines/sm83/game-boy.md#switching-cartridges)
+uses the whole ROM digest to identify a cartridge. Battery saves also
+identify the player. A paired checkpoint requires both ROM digests in
+the original order.
+
+For an upgrade check, start in the earlier laboratory at `6d7ecd7c`.
+Load *Pokémon Red*, link two consoles and keep the two [trainer saves](#13-trade-between-two-trainers)
+in their respective slots. Advance one frame and save **Two trainers**.
+Load *Tetris* for P2, advance one frame and save **Mixed pair**. Open the
+new version on the same origin. Check that the library has two entries
+and that both checkpoints and both battery records are unchanged.
+
+In Chromium and WebKit, reload after each change and choose **Link two**.
+Check both slot names. Whenever *Pokémon Red* is present, export its
+32,768 bytes and compare with the original file for that player.
+
+| Library action | P1 | P2 | Check |
+| --- | --- | --- | --- |
+| Import the original selections | Pokémon Red | Tetris | Restore **Mixed pair** |
+| Insert Red in P2 | Pokémon Red | Pokémon Red | Restore **Two trainers** and compare both saves |
+| Insert Tetris in P1 | Tetris | Pokémon Red | Refuse **Mixed pair** with the cartridges reversed |
+| Insert Tetris in P2 | Tetris | Tetris | Both slots use one ROM |
+| Insert Red in P1 | Pokémon Red | Tetris | Restore **Mixed pair** again |
+
+Both browsers reproduced the complete saved states on recapture.
+At the first VBlank after a fresh start, each console reached 65,668
+T-cycles with its own PC at `$0215` for Tetris or `$006D` for Red.
+Removing Red, reloading and adding the same file again preserved both
+trainer saves and the mixed checkpoint. The [8 MiB MBC5 diagnostic](#10-follow-the-ninth-mbc5-bank-bit)
+also survived a reload in P2 alongside Red in P1.
+
+For an in-game check in Chromium, put Tetris in both slots, reload,
+link and choose **Prepare match**. The cable paused four bits into
+the transfer at frame 640. Switch both slots to Red in the library,
+reload, link and continue both games. At frame 1,050 each player's
+404 party bytes in work RAM matched their own save. P1 still had
+Charmander and P2 still had Squirtle.
+
+The [library tests](../../tests/site/game-boy-library.test.ts) exercise
+duplicate filenames, content identity, interrupted migration, damaged
+images and recovery of a paired checkpoint without game files.
+
 [reference]: https://github.com/jtauber/dromaios-gameboy/tree/1de1b072de773bc866a25dfa8289ab73d8c72ede
 [controller]: https://github.com/jtauber/dromaios-gameboy/blob/1de1b072de773bc866a25dfa8289ab73d8c72ede/js/main_dmg.js
 [tests]: https://github.com/jtauber/dromaios-gameboy/blob/1de1b072de773bc866a25dfa8289ab73d8c72ede/test.js

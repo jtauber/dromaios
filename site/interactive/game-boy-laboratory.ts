@@ -7,10 +7,13 @@ import { createExecutionController } from "./execution-controller.js";
 import { createExecutionIntervalView } from "./execution-interval-view.js";
 import { createExecutionSpeedControls } from "./execution-speed-controls.js";
 import { gameBoyBank, gameBoyBreakpoints, gameBoyLocation } from "./game-boy-banks.js";
-import { gameBoyBatteries, gameBoyFiles, readGameBoySave, unixSeconds, type BatterySource, type GameBoyFile } from "./game-boy-cartridge.js";
+import { gameBoyBatteries, readGameBoySave, unixSeconds, type BatterySource, type GameBoyFile } from "./game-boy-cartridge.js";
 import { createGameBoyDebugger, type GameBoyTarget } from "./game-boy-debugger.js";
 import { createGameBoyGraphics } from "./game-boy-graphics-view.js";
 import { createBankHistory, createCartridgeInspector, createGameBoyCable, createGameBoyHardware, createGameBoyJoypad, createGameBoyScreen, createGameBoySound, createSerialInspector, createSm83Registers } from "./game-boy-inspectors.js";
+import { gameBoyLibrary } from "./game-boy-library.js";
+import { gameBoyLibraryDatabase } from "./game-boy-library-db.js";
+import { createCartridgeLibraryView } from "./game-boy-library-view.js";
 import { createGameBoySession, gameBoyCheckpoints, readGameBoyStorage, type GameBoyWalkthrough } from "./game-boy-session.js";
 import { createGameBoyWalkthrough } from "./game-boy-walkthrough.js";
 import { mountInspectorWorkspace } from "./inspector-workspace.js";
@@ -41,10 +44,9 @@ function mountGameBoy(root: HTMLElement): void {
   const button = (name: string) => at<HTMLButtonElement>(name);
   const run = button("machine-run"), pause = button("machine-pause"), step = button("machine-step");
   const frame = button("next-frame"), power = button("machine-power"), start = button("start-action");
-  const file = at<HTMLInputElement>("rom-file"), load = button("rom-load"), forget = button("rom-forget");
+  const file = at<HTMLInputElement>("rom-file"), load = button("rom-load"), browseLibrary = button("library-show");
   const romStatus = at("rom-status"), screen = at<HTMLCanvasElement>("game-boy-screen");
-  const files = gameBoyFiles(() => localStorage);
-  const peerFiles = gameBoyFiles(() => localStorage, 2);
+  const library = gameBoyLibrary(gameBoyLibraryDatabase(), () => localStorage);
   const connectBattery = gameBoyBatteries(() => localStorage);
   const connectPeer = gameBoyBatteries(() => localStorage, unixSeconds, 2);
   const p1 = button("p1"), p2 = button("p2");
@@ -162,7 +164,7 @@ function mountGameBoy(root: HTMLElement): void {
     if (update("map")) graphics.map(machine);
     if (update("sprites")) graphics.sprites(machine);
     run.disabled = step.disabled = frame.disabled = !runnable;
-    power.disabled = forget.disabled = unavailable || running;
+    power.disabled = unavailable || running;
     linkToggle.disabled = !runnable || machine.clock.ticks !== 0 || !!peerBattery?.detached;
     linkToggle.textContent = session.peer ? "Unlink" : "Link two";
     linkToggle.setAttribute("aria-pressed", String(!!session.peer));
@@ -170,7 +172,7 @@ function mountGameBoy(root: HTMLElement): void {
       : peerBattery?.detached ? "Keep the P2 preview or power on before unlinking" : "Connect or disconnect player two";
     nextBit.disabled = nextByte.disabled = !runnable || !session.peer;
     if (update("serial")) serial();
-    pause.disabled = !running; load.disabled = busy || running;
+    pause.disabled = !running; load.disabled = browseLibrary.disabled = busy || running;
     const ticks = machine.clock.ticks;
     at("start").hidden = running || ticks !== 0 || !!error;
     start.disabled = busy;
@@ -181,8 +183,6 @@ function mountGameBoy(root: HTMLElement): void {
     p1.setAttribute("aria-pressed", String(player === 1));
     p2.setAttribute("aria-pressed", String(player === 2));
     at("rom-name").textContent = selectedRom()?.name ?? "Empty";
-    forget.textContent = player === 2 ? "Use P1 ROM" : "Forget";
-    if (player === 2 && !peerRom) forget.disabled = true;
     at("machine-status").textContent = `${running ? "Running" : "Paused"} · ${ticks.toLocaleString()} T-cycles · Frame ${session.frame.toLocaleString()}`;
     at("machine-error").textContent = error ?? "";
     at("debug-status").textContent = at("debug-detail").textContent = debuggerStatus(debug.stop, undefined, running, gameBoyLocation);
@@ -293,53 +293,55 @@ function mountGameBoy(root: HTMLElement): void {
   };
   start.onclick = () => rom ? run.click() : load.click();
   load.onclick = () => file.click();
-  file.onchange = async () => {
+  file.onchange = () => {
     const chosen = file.files?.[0];
-    if (!chosen || load.disabled) return;
+    if (chosen) void insert(player, chosen);
+    file.value = "";
+  };
+  const showLibrary = createCartridgeLibraryView(at("library"), library, {
+    insert, removed(message) { romStatus.textContent = message; },
+  });
+  browseLibrary.onclick = () => showLibrary(rom?.image.sha256, session.peer?.cartridge.image?.sha256);
+
+  async function insert(slot: 1 | 2, source: File | string) {
+    if (load.disabled || (slot === 2 && !session.peer)) return;
     selecting = true; romStatus.textContent = "Checking cartridge…"; refresh();
     try {
-      const slot = player === 1 ? files : peerFiles;
-      const prepared = await slot.prepare(chosen);
-      if (player === 1) {
-        changeSlot(fresh(prepared.media));
-        rom = prepared.media;
-      } else {
-        changeSlot(fresh(rom, prepared.media));
-        peerRom = prepared.media;
+      const { file: next, remember } = await library.prepare(source);
+      // When the consoles started with one shared image, changing P1
+      // leaves that image inserted in P2, even across a reload.
+      const shared = slot === 1 && session.peer && !peerRom ? rom : undefined;
+      const first = slot === 1 ? next : rom;
+      const second = slot === 2 ? next : peerRom ?? shared;
+      changeSlot(fresh(first, second), undefined, slot);
+      rom = first;
+      peerRom = second;
+      player = slot;
+      try {
+        await remember(slot, shared?.image.sha256);
+        romStatus.textContent = "Remembered in this browser";
+      } catch {
+        romStatus.textContent = "Loaded for this session. Check the cartridge selections after a reload.";
       }
-      try { slot.remember(prepared.stored); romStatus.textContent = "Remembered in this browser"; }
-      catch { romStatus.textContent = "Loaded for this session. Reselect the cartridge after a page reload."; }
     } catch (error) { romStatus.textContent = (error as Error).message; }
-    finally { selecting = false; file.value = ""; refresh(); }
-  };
-  forget.onclick = () => {
-    try {
-      if (player === 1) {
-        files.forget();
-        rom = undefined;
-        replace(fresh());
-        romStatus.textContent = "Cartridge removed. Saves and checkpoints retained.";
-      } else {
-        peerFiles.forget();
-        peerRom = undefined;
-        changeSlot(fresh());
-        romStatus.textContent = "Using the P1 ROM with a separate P2 battery.";
-      }
-    } catch { romStatus.textContent = "Could not remove the cartridge from browser storage."; }
-    refresh();
-  };
+    finally { selecting = false; refresh(); }
+  }
+
   refresh();
   void (async () => {
+    const warnings = new Set<string>();
     try {
-      const remembered = await files.restore();
-      if (remembered) {
-        rom = remembered;
-        replace(fresh());
-        romStatus.textContent = "Remembered in this browser";
+      for (const slot of [1, 2] as const) {
+        try {
+          const restored = await library.restore(slot);
+          if (slot === 1) rom = restored.file;
+          else peerRom = restored.file;
+          if (restored.warning) warnings.add(restored.warning);
+        } catch { warnings.add(`Reselect the P${slot} cartridge.`); }
       }
-      try { peerRom = await peerFiles.restore(); }
-      catch { romStatus.textContent = "Reselect the P2 cartridge after linking."; }
-    } catch { romStatus.textContent = "Could not restore a saved cartridge. Choose your local file."; }
-    finally { selecting = false; refresh(); }
+      if (rom) replace(fresh());
+      if (warnings.size) romStatus.textContent = [...warnings].join(" ");
+      else if (rom) romStatus.textContent = "Remembered in this browser";
+    } finally { selecting = false; refresh(); }
   })();
 }

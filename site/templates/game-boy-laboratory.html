@@ -21,6 +21,23 @@
   <script type="application/json" data-sm83-instructions>{{ sm83_instructions | tojson }}</script>
   <script type="application/json" data-game-boy-guide>{{ walkthrough | tojson }}</script>
   <noscript><p>Enable JavaScript to run the Game Boy. <a href="{{ calc_url(game_boy_url) }}">Read the guide</a>.</p></noscript>
+  <dialog class="gb-library" data-library aria-labelledby="library-title">
+    <header>
+      <h2 id="library-title">Cartridge library</h2>
+      <button type="button" data-library-close autofocus>Close</button>
+    </header>
+    <p data-library-hint></p>
+    <ul class="lab-scroll" data-library-rows></ul>
+    <template data-library-row>
+      <li>
+        <div><strong></strong><span></span></div>
+        <button type="button" data-insert="1"></button>
+        <button type="button" data-insert="2"></button>
+        <button type="button" data-library-remove>Remove</button>
+      </li>
+    </template>
+    <p data-library-status role="status"></p>
+  </dialog>
   <div class="workspace-scroll"><div class="workspace-dock" data-workspace-root aria-label="Game Boy laboratory workspace"></div></div>
   <div data-workspace-panels hidden>
     <section class="lab-tool lab-tool-screen" data-workspace-panel="screen" data-panel-title="Screen" data-panel-heading="Game Boy" data-panel-detail="DMG · 160 × 144" data-panel-live="true">
@@ -170,7 +187,7 @@
         </span>
         <input type="file" accept=".gb,.gbc,.rom,.bin" data-rom-file hidden>
         <button type="button" data-rom-load disabled>Load cartridge…</button>
-        <button type="button" data-rom-forget disabled>Forget</button>
+        <button type="button" data-library-show disabled>Library…</button>
         <button type="button" data-show-banks hidden>Bank history</button>
         <span class="basic-readout" data-rom-name></span>
       </div>

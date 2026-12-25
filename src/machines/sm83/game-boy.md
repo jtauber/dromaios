@@ -1445,10 +1445,10 @@ the beginning of that pair.
 
 ## Using the laboratory
 
-Load a local ROM-only, MBC1, MBC2, MBC3 or MBC5 cartridge. The laboratory
-starts at `$0100`. It remembers the file if browser storage permits.
-You may need to reselect a large image after a reload. **Power on**
-returns to cartridge entry. **Run** gives the screen keyboard focus. Use
+Choose **Load cartridge** for a local ROM-only, MBC1, MBC2, MBC3 or MBC5
+image, or **Library** for a cartridge you have used before. The laboratory
+starts at `$0100`. **Power on** returns to cartridge entry.
+**Run** gives the screen keyboard focus. Use
 the arrow keys, X for A, Z for B, Enter for Start and Shift for Select.
 The controls below the LCD work with a mouse or touch. Pausing or
 leaving the screen releases live input.
@@ -1482,6 +1482,31 @@ display, chip registers, sound counters, partial stereo pair, filter
 charges, clock and scheduled button presses. The cartridge
 must still match after a reload. Live host keys have no matching release
 on another computer, so only scheduled presses travel with a checkpoint.
+
+### Switching cartridges
+
+Pause and open **Library** in the Cartridge panel. **Insert** starts
+the selected game from cartridge entry. The library stores one copy of
+each ROM in this browser. Two files with the same name can contain
+different games. Compare the title, size and first eight digits of
+the SHA-256 digest to tell them apart.
+
+At power-on, choose **Link two** and open **Library** again. Green
+marks the cartridge in each console. Choose **P1** or **P2** beside
+a game to change just that slot. Both consoles restart. Try loading
+*Tetris* for P1 and *Pokémon Red* for P2. Reload the page, then choose
+**Link two** again. Each console has its own game. Put *Pokémon Red*
+in both slots to see two independent battery saves for one ROM.
+
+**Remove** deletes the library copy and its remembered selections.
+An inserted cartridge stays in use until you switch or reload. The
+saved games and named checkpoints stay in this browser. To use them
+again, load the same file. For a paired checkpoint, match the original
+cartridge in each slot before restoring.
+
+The laboratory imports files remembered by earlier versions. If the
+browser cannot store a cartridge, you can still play it for this
+session. Keep the original file and export any saves you want to keep.
 
 ### Following a bank switch
 
@@ -1570,8 +1595,8 @@ has passed in the meantime.
 On a battery board the laboratory remembers the RAM by the digest of
 the entire ROM. **Power on** resets the controller and starts at `$0100`
 with the saved bytes in place. Select **$A000** to see physical RAM in
-Memory even when its gate is closed. **Forget** removes the remembered
-cartridge file and leaves the battery save behind.
+Memory even when its gate is closed. Each player keeps a separate
+battery for the same [library cartridge](#switching-cartridges).
 
 Changed RAM is saved locally during play and on pause. Use **Export .sav**
 to keep a separate copy of the raw bytes in bank order, especially if

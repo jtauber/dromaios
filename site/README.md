@@ -32,8 +32,12 @@ their individual templates. The index works without JavaScript.
 
 `/machines/game-boy/laboratory/` runs the [original Game Boy](../src/machines/sm83/game-boy.md#using-the-laboratory)
 from cartridge entry. Load a local ROM-only, MBC1, MBC2, MBC3 or MBC5 image.
-[Cartridge storage](interactive/game-boy-cartridge.ts) keeps battery RAM
-by image digest. Use Cartridge to [trace bank changes](../src/machines/sm83/game-boy.md#following-a-bank-switch)
+The [cartridge library](interactive/game-boy-library.ts) stores local files
+by digest in [IndexedDB](interactive/game-boy-library-db.ts). Each selection
+updates the catalogue and any new ROM bytes in one transaction. The old
+single-file entries are removed only after migration succeeds.
+[Battery RAM](interactive/game-boy-cartridge.ts) and checkpoints keep their
+existing local storage keys. Use Cartridge to [trace bank changes](../src/machines/sm83/game-boy.md#following-a-bank-switch)
 or [transfer a save](../src/machines/sm83/game-boy.md#keeping-a-game-save).
 The [Nineline replay](../docs/machines/game-boy.md#7-follow-nineline-into-the-next-puzzle)
 checks the same level after a fresh boot. The
