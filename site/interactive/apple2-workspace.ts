@@ -14,15 +14,15 @@ export const apple2DefaultLayout: WorkspaceLayout = {
         area(.35, split("execution-and-cpu", "vertical", area(.4, group("execution")), area(.35, group("registers")), area(.25, group("instruction")))),
         area(.65, group("code", "applesoft", "applesoft-history", "applesoft-events")))))),
     area(.2632, split("zero-and-memory", "vertical", area(.36, group("zero")), area(.352, group("memory", "watches")), area(.288, group("stack", "calls", "variables", "applesoft-stack")))),
-    area(.2968, group("rom", "walkthrough", "states", "trace", "log", "system", "activity", "disk"))),
+    area(.2968, group("rom", "walkthrough", "states", "trace", "log", "system", "game", "activity", "disk"))),
 };
 
-export const apple2WorkspaceKey = "dromaios:workspace:apple2:12";
+export const apple2WorkspaceKey = "dromaios:workspace:apple2:13";
 
 /** Introduce new instruments once, retaining the saved arrangement and later choices to hide them. */
 export function migrateApple2Workspace(storage: { getItem(key: string): string | null; setItem(key: string, value: string): void }, ids: readonly string[]): void {
   if (storage.getItem(apple2WorkspaceKey) !== null) return;
-  let version = 11;
+  let version = 12;
   let saved = storage.getItem(`dromaios:workspace:apple2:${version}`);
   while (saved === null && version > 1) {
     version--;
@@ -58,6 +58,7 @@ export function migrateApple2Workspace(storage: { getItem(key: string): string |
   if (version < 9) addTab("variables", "stack");
   if (version < 10) addTab("applesoft-stack", panelGroup(layout, "variables") ? "variables" : "stack");
   if (version < 11) addTab("applesoft-history", panelGroup(layout, "applesoft") ? "applesoft" : "code");
-  addTab("applesoft-events", panelGroup(layout, "applesoft") ? "applesoft" : "code");
+  if (version < 12) addTab("applesoft-events", panelGroup(layout, "applesoft") ? "applesoft" : "code");
+  addTab("game", panelGroup(layout, "system") ? "system" : "rom");
   storage.setItem(apple2WorkspaceKey, encodeWorkspaceState(layout));
 }

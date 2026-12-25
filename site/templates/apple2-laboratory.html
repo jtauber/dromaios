@@ -236,7 +236,8 @@
       <button type="button" data-basic-profile-clear disabled>Clear profile</button>
       <p class="lab-hint" data-basic-profile-status>No numbered GOSUB calls observed yet.</p>
       <table class="lab-hardware-map lab-basic-profile" data-basic-profile hidden>
-        <thead><tr><th scope="col">Target</th><th scope="col">Caller</th><th scope="col">Calls</th><th scope="col">Returned</th><th scope="col">Active</th></tr></thead>
+        <caption>CPU clocks for completed calls. Self excludes nested calls that returned.</caption>
+        <thead><tr><th scope="col">Last</th><th scope="col">Average</th><th scope="col">Total</th><th scope="col">Self</th></tr></thead>
         <tbody></tbody>
       </table>
       <p><a href="{{ calc_url(apple2_url ~ '#profiling-applesoft-subroutines') }}" target="_blank" rel="noopener">Follow nested subroutine calls ↗</a></p>
@@ -259,6 +260,44 @@
       </table>
       <div data-applesoft-arrays></div>
       <p><a href="{{ calc_url(apple2_url ~ '#inspecting-applesoft-variables') }}" target="_blank" rel="noopener">Inspecting Applesoft variables ↗</a></p>
+    </section>
+    <section class="lab-tool lab-panel-body lab-scroll lab-game-port" data-workspace-panel="game" data-panel-title="Game port">
+      <div class="basic-controls">
+        <label>Controls <select data-game-source>
+          <option value="manual">Manual</option><option value="keyboard">Keyboard</option><option value="gamepad">Gamepad</option>
+        </select></label>
+        <button type="button" data-game-centre>Centre stick</button>
+      </div>
+      <p class="lab-hint" data-game-help></p>
+      <h2>Paddle timers</h2>
+      <table class="lab-hardware-map">
+        <thead><tr><th>Read</th><th>Position</th><th>Bit 7</th><th>Clocks left</th></tr></thead>
+        <tbody>
+        {% for channel, axis in [('4', '0 · X'), ('5', '1 · Y'), ('6', '2'), ('7', '3')] %}
+          <tr data-game-paddle>
+            <td><button class="lab-memory-link" type="button" data-game-watch="C06{{ channel }}" title="Watch reads of $C06{{ channel }}">$C06{{ channel }}</button></td>
+            <td><label>PDL {{ axis }} <output></output>
+              <input type="range" min="0" max="255" step="1" aria-label="Paddle {{ axis }}">
+            </label></td>
+            <td data-game-bit></td><td data-game-left></td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      <div class="basic-controls">
+        <button type="button" data-game-watch="C070">Watch trigger read · $C070</button>
+      </div>
+      <h2>Push buttons</h2>
+      <div class="lab-game-buttons">
+        {% for channel in [1, 2, 3] %}
+        <div>
+          <button type="button" data-game-button aria-pressed="false">PB{{ channel - 1 }}</button>
+          <button type="button" class="lab-memory-link" data-game-watch="C06{{ channel }}" title="Watch reads of $C06{{ channel }}">$C06{{ channel }}</button>
+        </div>
+        {% endfor %}
+      </div>
+      <p class="lab-hint">Select an address to stop after the next read. Watching a timer leaves its pulse untouched.</p>
+      <a href="{{ calc_url(apple2_url ~ '#the-game-port') }}" target="_blank" rel="noopener">Measure a paddle in Applesoft ↗</a>
     </section>
     <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="system" data-panel-live="true" data-panel-title="System">
       <div data-hardware-inspect>

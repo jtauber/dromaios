@@ -92,8 +92,9 @@ memory and sense-switch controls. Literate BASIC lessons use that machine, with
 authored conversations checked against the interpreter. The earlier introductory
 lessons retain their teaching devices.
 
-The [Apple II Plus](docs/machines/apple2.md) also runs ROM BASIC and read-only
-DOS 3.3, with a separate laboratory for execution and inspection. The
+The [Apple II Plus](docs/machines/apple2.md) runs Applesoft BASIC and DOS 3.3.
+Its laboratory supports writable disk copies, paddle and button input, and
+[subroutine timing](docs/software/apple2p-rom.md#profiling-applesoft-subroutines). The
 [TRS-80 Color Computer](src/machines/6809/coco.md) has a clocked 32 or 64 KiB
 profile with ROM BASIC, keyboard and joystick input, sound, cassette, disk, and
 ROM cartridges. Its laboratory provides shared debugger tools, CPU/memory/device

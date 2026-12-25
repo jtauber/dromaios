@@ -141,6 +141,18 @@
 .lab-hardware-map th { text-align: left; color: var(--muted); font-weight: 400; }
 .lab-hardware-map td, .lab-hardware-map th { padding: 4px 5px; border-bottom: 1px solid #263750; }
 .lab-hardware-map td:first-child { white-space: nowrap; }
+.lab-game-port table { margin-bottom: 12px; }
+.lab-game-port .basic-controls label { display: flex; align-items: center; gap: 8px; }
+.lab-game-port td label { grid-template-columns: 1fr auto; gap: 2px; }
+.lab-game-port output { color: var(--ink); }
+.lab-game-port input[type=range] { grid-column: 1 / -1; width: 100%; min-width: 62px; accent-color: var(--accent); margin: 4px 0; padding: 0; }
+.lab-game-port th:nth-child(n+3), .lab-game-port td:nth-child(n+3) { text-align: right; }
+.lab-game-port td:nth-child(2) { width: 50%; }
+.lab-game-port [data-game-bit].high { color: #ffe0a2; }
+.lab-game-buttons { display: flex; flex-wrap: wrap; gap: 12px; }
+.lab-game-buttons > div { display: grid; gap: 4px; font: 12px/1.5 var(--mono); }
+.lab-game-buttons [aria-pressed=true] { color: #102037; background: #ffe0a2; }
+.lab-game-port a { font-size: 12px; }
 .lab-hardware-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(205px, 1fr)); gap: 10px; }
 .lab-hardware-card { border: 1px solid var(--line); border-radius: 4px; padding: 10px; }
 .lab-hardware-card h3 { margin: 0 0 9px; font: 600 12px/1.4 system-ui, sans-serif; color: var(--accent); }
@@ -218,7 +230,10 @@
 .lab-applesoft-history .lab-memory-link { text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; }
 .lab-basic-stack .lab-memory-link { text-align: left; }
 .lab-basic-profile .lab-memory-link { text-align: left; overflow-wrap: anywhere; }
-.lab-basic-profile td:nth-child(n+3) { text-align: right; }
+.lab-basic-profile caption { color: var(--muted); text-align: left; padding-top: 6px; }
+.lab-basic-profile th, .lab-basic-profile td:not([colspan]) { text-align: right; white-space: nowrap; }
+.lab-basic-profile td[colspan] { white-space: normal; border-bottom: 0; padding-top: 9px; }
+.lab-basic-profile td div { color: var(--muted); }
 .laboratory-page .lab-applesoft-source button[aria-current="true"] { color: #101c30; background: #ffda86; outline: 2px solid #ffda86; font-weight: 700; }
 .lab-reference-current { margin: 10px 0 14px; padding: 10px; background: #131f33; border: 1px solid var(--line); border-radius: 4px; }
 .lab-reference-current h3 { margin: 0; color: #ffd18a; font: 600 12px/1.5 var(--mono); }

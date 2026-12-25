@@ -26,7 +26,7 @@ async function capture(set: Apple2DiskSet, session: ReturnType<typeof createAppl
   const result = await encodeApple2SavedState({ machine: "apple2-plus", name: "Disk set", savedAt: "2026-11-08T00:00:00Z",
     diskName: set.entries.find(entry => entry.disk === mounted)?.name ?? null,
     flash: false, state: session.snapshot(), diskSet: set.snapshot(mounted) });
-  assert.equal(result.version, 6);
+  assert.equal(result.version, 7);
   return result;
 }
 
@@ -93,7 +93,12 @@ test("empty-drive and old single-disk checkpoints restore usable sets", async ()
   assert.deepEqual(restored.session.machine.disk.exportImage(), bytes);
   session.swapDisk(first);
   const current = await capture(set, session), { diskSet: omitted, ...envelope } = current;
-  const legacy = await prepareApple2SavedState({ ...envelope, version: 5 }, null, media);
+  const { game, ...hardware } = current.state.hardware;
+  const state = { ...current.state, hardware };
+  const previous = await prepareApple2SavedState({ ...current, state, version: 6 }, null, media);
+  assert.deepEqual(previous.session.snapshot(), current.state);
+  assert.equal(previous.diskSet.entries.length, 2);
+  const legacy = await prepareApple2SavedState({ ...envelope, state, version: 5 }, null, media);
   assert.equal(legacy.diskSet.entries.length, 1);
   assert.equal(legacy.diskSet.entries[0]!.disk, legacy.session.machine.disk.medium);
   const empty = await capture(new Apple2DiskSet(), createApple2Session());

@@ -880,10 +880,30 @@ two calls, two returned and zero active. Step to its `END`. With
 **Show counts** enabled, the listing now shows three visits to the `IF`.
 Step once more to reach the prompt.
 
+The time columns use the [machine clock](../../src/machines/6502/apple2.md#cpu-clocks).
+The upper number is in CPU clocks and the lower one in milliseconds
+at the rate declared in the machine chapter. For the program above,
+starting with `NEW` and no disk, the completed calls give these readings.
+
+| Caller → target | First | Last | Average | Total | Self |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 10 → 100 | 4,147 | 4,159 | 4,153 | 8,306 | 2,810 |
+| 100 → 200 | 2,742 | 2,754 | 2,748 | 5,496 | 5,496 |
+
+Line 100 spends 5,496 of its 8,306 clocks inside its two calls to
+line 200. Adding the two totals would count that time twice. **Self**
+subtracts completed direct children, each of which already includes
+its own children. This works for recursion because every active call
+has its own starting clock and child total.
+
 The profile observes successful numbered `GOSUB` calls, including the
 selected target of `ON … GOSUB`. At `$D93B` the ROM has found the
 destination line and saved its caller on the 6502 stack. `RETURN`
 finishes restoring that caller's text pointer at `$D993`.
+Measure just after each of those two instructions. Only a matching
+return contributes to Last, Average, Total and Self. Pausing the
+laboratory costs no clocks. A BASIC `STOP` followed by `CONT` includes
+the CPU time spent running the prompt while the call was suspended.
 `POP` discards the frame through `$D9C7` and leaves the returned count
 alone. Failed target lookups add no call. `STOP` and `END` can preserve
 active frames for `CONT`, so a call can remain active at the prompt.
@@ -1417,11 +1437,14 @@ within KEYIN, rather than a separate subroutine.
     {"address": "C05E", "name": "SETAN3", "description": "RW: annunciator 3 off (TTL high)", "scope": "hardware"},
     {"address": "C05F", "name": "CLRAN3", "description": "RW: annunciator 3 on (TTL low)", "scope": "hardware"},
     {"address": "C060", "name": "TAPEIN", "description": "R: cassette input", "scope": "hardware"},
+    {"address": "C061", "name": "PB0", "description": "R: push button 0 in bit 7", "scope": "hardware"},
+    {"address": "C062", "name": "PB1", "description": "R: push button 1 in bit 7", "scope": "hardware"},
+    {"address": "C063", "name": "PB2", "description": "R: push button 2 in bit 7", "scope": "hardware"},
     {"address": "C064", "name": "PADDL0", "description": "R: analog input 0", "scope": "hardware"},
     {"address": "C065", "name": "PADDL1", "description": "R: analog input 1", "scope": "hardware"},
     {"address": "C066", "name": "PADDL2", "description": "R: analog input 2", "scope": "hardware"},
     {"address": "C067", "name": "PADDL3", "description": "R: analog input 3", "scope": "hardware"},
-    {"address": "C070", "name": "PTRIG", "description": "RW: analog input reset (trigger)", "scope": "hardware"},
+    {"address": "C070", "name": "PTRIG", "description": "RW: trigger idle paddle timers", "scope": "hardware"},
     {"address": "CFFF", "name": "CLRROM", "description": "Disable slot C8 ROM", "scope": "hardware"},
     {"address": "F962", "name": "FMT1", "description": "Instruction format table 1", "scope": "rom"},
     {"address": "F9A6", "name": "FMT2", "description": "Instruction format table 2", "scope": "rom"},

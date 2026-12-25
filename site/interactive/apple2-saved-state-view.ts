@@ -47,7 +47,7 @@ export function createApple2SavedStateView(root: HTMLElement, actions: {
       try {
         const saved = store.read(choice.value);
         details.textContent = `Saved ${new Date(saved.savedAt).toLocaleString()} · ${saved.diskName ?? "no disk"}`;
-        if (saved.version === 6) details.textContent += ` · ${saved.diskSet.disks.length} disks in set`;
+        if ("diskSet" in saved) details.textContent += ` · ${saved.diskSet.disks.length} disks in set`;
       } catch (cause) { details.textContent = cause instanceof Error ? cause.message : String(cause); }
     }
   }

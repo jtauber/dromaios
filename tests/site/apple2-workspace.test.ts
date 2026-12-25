@@ -6,6 +6,19 @@ import type { WorkspaceLayout } from "../../site/interactive/workspace/layout.js
 import { decodeWorkspaceState, encodeWorkspaceState } from "../../site/interactive/workspace/state.js";
 
 const ids = ["screen", "execution", "rom", "code"];
+test("the Game port joins System once without reopening previously hidden tools", () => {
+  const tools = ["system", "game", "code", "applesoft-events"];
+  const layout: WorkspaceLayout = { root: { kind: "tabs", id: "tools", panels: ["code", "system"], active: "code", collapsed: true } };
+  const storage = preferences();
+  storage.setItem("dromaios:workspace:apple2:12", encodeWorkspaceState(layout));
+  migrateApple2Workspace(storage, tools);
+  const next = decodeWorkspaceState(storage.getItem(apple2WorkspaceKey)!, tools);
+  assert.deepEqual(next.root, { ...layout.root, panels: ["code", "system", "game"] });
+  storage.setItem(apple2WorkspaceKey, encodeWorkspaceState(closePanel(next, "game")));
+  migrateApple2Workspace(storage, tools);
+  assert.equal(panelGroup(decodeWorkspaceState(storage.getItem(apple2WorkspaceKey)!, tools), "game"), undefined);
+});
+
 const original: WorkspaceLayout = { root: { kind: "split", id: "column", axis: "vertical", items: [
   { weight: 60, node: { kind: "tabs", id: "screen", panels: ["screen"], active: "screen", collapsed: false } },
   { weight: 40, node: { kind: "tabs", id: "tools", panels: ["rom", "code"], active: "code", collapsed: true } },

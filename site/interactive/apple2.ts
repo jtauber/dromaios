@@ -9,6 +9,7 @@ import { createExecutionIntervalView } from "./execution-interval-view.js";
 import { createApple2Session, apple2ControlKey, apple2ScreenKey, apple2Input } from "./apple2-session.js";
 import { createApple2ScreenInspector } from "./apple2-screen-inspector-view.js";
 import { createApple2Screen } from "./apple2-screen-view.js";
+import { createApple2GamePortView } from "./apple2-game-port-view.js";
 import { readApple2Disk } from "./apple2-media.js";
 import type { Apple2RomFile, Apple2DiskMode } from "./apple2-media.js";
 import { downloadDiskImage } from "./disk-download.js";
@@ -122,6 +123,8 @@ export function mountApple2(root: HTMLElement, showPanel: (id: string) => void =
     refresh: id => refreshPanels([id]),
   });
   const changeLog = createApple2ChangeLogView(root, () => session.machine);
+  const gamePort = createApple2GamePortView(root, screen, () => session.machine.game,
+    address => inspection.watchMemory(address, "read", 1));
   const inputTarget = keyboard ?? screen;
   function observeBoundary(state: Cpu6502Snapshot | undefined = execution.records.at(-1)?.record.after): ReturnType<typeof observeApple2Boundary> {
     // Host edits, reset and replacement clear these records through resetExecutionHistory().
@@ -261,6 +264,7 @@ export function mountApple2(root: HTMLElement, showPanel: (id: string) => void =
   function refresh(): void {
     basicBreakpoints.reconnect();
     const available = session.hasFirmware && !selecting;
+    gamePort?.refresh(available && execution.running);
     run.disabled = !available || execution.running || execution.error !== undefined;
     pause.disabled = !execution.running;
     step.disabled = !available || execution.running || execution.error !== undefined;
@@ -474,6 +478,7 @@ export function mountApple2(root: HTMLElement, showPanel: (id: string) => void =
   keyboard?.addEventListener("paste", event => { event.preventDefault(); sendText(event.clipboardData?.getData("text/plain") ?? ""); });
   screen.addEventListener("keydown", event => {
     if (screenInspector?.active) { if (event.key !== "Tab") event.preventDefault(); return; }
+    if (gamePort?.keyDown(event)) { event.preventDefault(); return; }
     const byte = apple2ScreenKey(event);
     if (byte !== undefined) { event.preventDefault(); action(() => send([byte])); }
   });

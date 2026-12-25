@@ -111,6 +111,10 @@ function deviceInterface(header: ChapterTokens, body: readonly ChapterTokens[],
         views.push(target);
       } else {
         const action = actions.get(target) ?? tokens.fail(`Unknown action ${target}.`);
+        if (target === "advanceCpuClocks") {
+          const widths = Object.values(action.inputs ?? {});
+          if (widths.length !== 1 || widths[0] !== 16) tokens.fail("advanceCpuClocks requires one 16-bit count.");
+        }
         // Input methods return void: they cannot silently discard a rejection outcome.
         tokens.checked(() => checkStateEffects(action.steps, "state", false));
         inputs.push(target);

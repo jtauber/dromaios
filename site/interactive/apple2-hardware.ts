@@ -28,7 +28,7 @@ export function apple2HardwareState(machine: Machine) {
 export type Apple2HardwareState = ReturnType<typeof apple2HardwareState>;
 export const apple2ComponentNames: Readonly<Record<string, string>> = {
   ram: "Main RAM", firmware: "ROM", bank1: "LC bank 1", bank2: "LC bank 2", upper: "LC upper RAM",
-  keyboard: "Keyboard", speaker: "Speaker", video: "Display", language: "Language Card", disk: "Disk II",
+  keyboard: "Keyboard", speaker: "Speaker", video: "Display", game: "Game port", language: "Language Card", disk: "Disk II",
 };
 
 /** Evaluate the exported routing declarations against observed selector values, never the guest bus. */

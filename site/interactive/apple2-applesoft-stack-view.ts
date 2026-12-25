@@ -17,7 +17,7 @@ export function createApplesoftStackView(root: HTMLElement, listing: () => Apple
   let displayed: string | undefined;
   return (machine: Machine, running: boolean): void => {
     if (panel.hidden) return;
-    refreshProfile();
+    refreshProfile(machine.clock.hertz);
     const stack = running ? { frames: [], message: "Running. Stop at a BASIC statement to inspect the stack." } : applesoftStack(machine, listing());
     const key = JSON.stringify(stack);
     if (key === displayed) return;

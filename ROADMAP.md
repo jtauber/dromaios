@@ -338,7 +338,10 @@ Language Card banking, DOS 3.3, and a laboratory. Native DOS can
 [save an Applesoft program and run it after a fresh boot from the exported disk](src/machines/6502/apple2.md#saving-answer-across-a-fresh-boot).
 The laboratory’s drive controls run the same session with writable copies,
 downloaded disks, and checkpoints that retain disk edits. CPU clocks now drive
-Run pacing, speaker audio, and the Disk II byte stream. The selected
+Run pacing, speaker audio, the Disk II byte stream, and the
+[paddle timers](src/machines/6502/apple2.md#the-game-port). The Applesoft
+[subroutine profiler](docs/software/apple2p-rom.md#profiling-applesoft-subroutines)
+uses the same clock to separate a routine's own time from nested calls. The selected
 [Mystery House opening](docs/software/mystery-house.md) boots through DOS and
 reaches the entry hall, with independently checked pictures and checkpoint replay.
 Extend compatibility through complete software sessions, including game-level

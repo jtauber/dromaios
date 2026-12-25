@@ -288,7 +288,7 @@ export function compositionSyntax(syntax: MachineSyntax) {
       for (const target of clockDevices) {
         const value = component(target);
         if (!isDeviceKind(value.kind) || !("cpuClocks" in deviceModels[value.kind])) {
-          fail(target, "Clock target must accept CPU clocks (currently apple2-disk-ii)");
+          fail(target, "Clock target must accept CPU clocks through advanceCpuClocks");
         }
       }
       if (direct && mapSize !== undefined) fail(declarations.get("map")!, "Choose memory = component or map, not both");

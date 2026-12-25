@@ -17,7 +17,7 @@ area and still have gaps in another.
 | Machine | Running software | Inspection and controls | Evidence in Dromaios | Remaining reference work |
 | --- | --- | --- | --- | --- |
 | [Altair 8800][altair] | Partial | Partial | [Enter a program](altair-program.md) and [load 4K BASIC from tape](altair-basic.md) | Bring the 64 KiB panel, output lights, status indicators and live 8080 tools together for *Kill the Bit*. |
-| [Apple II Plus][apple] | Partial | Partial | [DOS and Applesoft](apple2.md#replacement-progress), [Mystery House](../software/mystery-house.md#save-a-game-and-resume-after-a-fresh-boot) and [Ultima IV](../software/ultima-iv.md#acceptance-and-independent-comparison) | Paddle timers, push buttons and elapsed clocks per Applesoft subroutine. |
+| [Apple II Plus][apple] | Met | Met | [DOS and Applesoft](apple2.md#replacement-progress), [paddles](../../src/machines/6502/apple2.md#the-game-port), [GOSUB timing](../software/apple2p-rom.md#profiling-applesoft-subroutines), [Mystery House](../software/mystery-house.md#save-a-game-and-resume-after-a-fresh-boot) and [Ultima IV](../software/ultima-iv.md#acceptance-and-independent-comparison) | No known blocker for the original workflows. |
 | [TRS-80 Color Computer][coco] | Met | Met | [ROM BASIC](coco.md#reference-audit), [Program Paks](../../src/machines/6809/coco.md#rom-cartridges) and [64 KiB software](../../src/machines/6809/coco.md#64-kib-ram) | No known blocker for the original workflows. |
 | [Macintosh 128K][mac] | Met | Met | [Finder](mac-128k.md), [MacPaint](../../src/machines/68000/mac-128k.md#saving-and-reopening-pencil-test) and [MacWrite](../../src/machines/68000/mac-128k.md#revising-sample-memo-in-macwrite) | No known blocker for the original workflows. Supply ROM and disk images locally. |
 | [IBM PC/XT][pc] | Partial | Partial | [Original BIOS and DOS](pc-xt.md#acceptance-checkpoints), [Ultima V on CGA and EGA](pc-xt-ultima-v.md#journey-onward) | Hard disk, mouse, 640×350 EGA, Windows 2.0 and a persistent disk library. |
@@ -36,11 +36,6 @@ repository and have distinct hardware requirements.
   that the final bit can be cleared and that the halt is visible alongside
   registers, disassembly and memory. Distinguish the held display from
   instantaneous bus signals.
-- **Apple II.** Read two axes and the push buttons through the guest's
-  game port. Check each timer after a trigger and checkpoint restore.
-  Compare nested GOSUB totals and averages with the [6502 clock](../../src/machines/6502/apple2.md#cpu-clocks).
-  The existing profiler counts calls and returns. Disk writing, export
-  and speaker output already go beyond the reference.
 - **PC/XT.** The [old implementation][pc-status] reports Windows 2.0 with
   a mouse using host BIOS services. The [reference audit](pc-xt.md#executed-checks)
   verified DOS separately. Boot a fixed disk through guest firmware,

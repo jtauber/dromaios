@@ -299,15 +299,20 @@ test("browser Apple II session boots real ROM, pastes BASIC, edits, pauses, brea
     };
     session.send(apple2Input("RUN\n"));
     stop(10); assert.deepEqual(summary(), []);
+    const times = () => profile.entries().map(p => [p.lastClocks, p.averageClocks, p.clocks, p.selfClocks]);
     for (let i = 1; i <= 2; i++) {
       stop(10, 1); stop(100); stop(200);
       assert.deepEqual(summary(), [[100, 10, 1, i, i - 1, 1], [200, 100, 0, i, i - 1, 1]]);
+      if (i === 1) assert.deepEqual(times(), [[undefined, undefined, 0, 0], [undefined, undefined, 0, 0]]);
+      else assert.deepEqual(times(), [[4147, 4147, 4147, 1405], [2742, 2742, 2742, 2742]]);
       const saved = session.snapshot(); profile.entries(); assert.deepEqual(session.snapshot(), saved);
       stop(210); stop(100, 1);
       assert.deepEqual(summary(), [[100, 10, 1, i, i - 1, 1], [200, 100, 0, i, i, 0]]);
       stop(10, 2);
     }
     stop(20); stop(200); stop(200, 1);
+    // Independent sums of the timed instruction trace between the two ROM boundaries.
+    assert.deepEqual(times(), [[4159, 4153, 8306, 2810], [2754, 2748, 5496, 5496]]);
     assert.deepEqual(summary(), [[100, 10, 1, 2, 2, 0], [200, 100, 0, 2, 2, 0]]);
     const conditional = pointsForHistory.listing().lines.find(line => line.number === 200)!.statements[0]!;
     assert.equal(history.count({ line: 200, index: 0, statement: conditional }), 3);
@@ -322,6 +327,7 @@ test("browser Apple II session boots real ROM, pastes BASIC, edits, pauses, brea
     }
     program(["10 ON 2 GOSUB 100,200:END", "100 RETURN", "200 POP:END"]);
     assert.deepEqual(summary(), [[200, 1, 0, 0]]);
+    assert.equal(profile.entries()[0]!.lastClocks, undefined);
     program(["10 GOSUB 100:END", "100 STOP:RETURN"]);
     assert.deepEqual(summary(), [[100, 1, 0, 1]]);
     command("CONT"); assert.deepEqual(summary(), [[100, 1, 1, 0]]);
@@ -330,6 +336,10 @@ test("browser Apple II session boots real ROM, pastes BASIC, edits, pauses, brea
     program(["10 I=0:GOSUB 100:END", "100 I=I+1:IF I=3 THEN STOP", "110 IF I<3 THEN GOSUB 100", "120 RETURN"]);
     assert.deepEqual(summary(), [[100, 1, 0, 1], [100, 2, 0, 2]]);
     command("CONT"); assert.deepEqual(summary(), [[100, 1, 1, 0], [100, 2, 2, 0]]);
+    const [outer, recursive] = profile.entries();
+    assert.equal(outer!.clocks - outer!.selfClocks, recursive!.lastClocks);
+    assert.equal(recursive!.selfClocks, recursive!.lastClocks);
+    assert.ok(recursive!.clocks > recursive!.selfClocks);
     program(["10 GOSUB 999:END"]);
     assert.deepEqual(summary(), []); assert.match(screen(), /UNDEF'D STATEMENT ERROR/);
     program(["10 GOSUB 100:END", "100 PRINT 1/0"]);
@@ -602,10 +612,11 @@ test("browser Apple II session boots real ROM, pastes BASIC, edits, pauses, brea
   });
 
   // The published program executes unchanged; expected blocks are independent of its drawing loops.
-  const examples = literateBlocks(chapter, "basic", line => { throw new Error(`Unclosed BASIC fence at ${line}`); });
-  assert.equal(examples.length, 2);
+  const example = literateBlocks(chapter, "basic", line => { throw new Error(`Unclosed BASIC fence at ${line}`); })
+    .find(block => block.lines[0]?.text === "10 GR");
+  assert.ok(example);
   command("NEW");
-  for (const line of examples[0]!.lines) command(line.text);
+  for (const line of example.lines) command(line.text);
   command("RUN");
   assert.match(screen(), /16 COLOURS/);
   const video = session.machine.video;

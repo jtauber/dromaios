@@ -24,6 +24,8 @@ C050–C057 display switches, interleaved display addresses, character attribute
 and low- and high-resolution colour decoding.
 The [speaker chapter](../../components/devices/specifications/apple2-speaker.md)
 owns the output latch toggled by reads or writes throughout C030–C03F.
+The [game port](../../components/devices/specifications/apple2-game-port.md)
+connects three push buttons and four paddle timers at C060–C07F.
 The [Language Card chapter](../../components/devices/specifications/apple2-language-card.md)
 owns C080–C08F selection and write-protection latches. Two 4 KiB RAM banks
 share D000–DFFF, followed by 8 KiB of common RAM at E000–FFFF. ROM supplies
@@ -40,6 +42,7 @@ components {
     keyboard = apple2-keyboard
     speaker = apple2-speaker
     video = apple2-video
+    game = apple2-game-port
     firmware = rom 3000
     language = apple2-language-card
     bank1 = ram 1000
@@ -53,6 +56,7 @@ map 10000 {
     C000 = keyboard
     C030 = speaker
     C050 = video
+    C060 = game
     C080 = language
     C0E0 = window 10 {
         read = disk
@@ -184,7 +188,7 @@ is mounted. Export individual .dsk files for use outside the laboratory.
 
 ## Construction, reset, and restoration
 
-Construction provides zero-filled RAM and deterministic CPU, keyboard, display,
+Construction provides zero-filled RAM and deterministic CPU, keyboard, game port, display,
 Language Card, and disk-controller state.
 It does not execute or reset the CPU. Call `reset()` to perform the processor's
 real reset-vector reads at FFFC and FFFD; at power-on these read ROM, which
@@ -199,10 +203,10 @@ cpu 6502 {
 }
 
 reset { cpu }
-clock cpu 1.023 MHz { disk }
+clock cpu 1.023 MHz { disk game }
 ```
 
-CPU reset preserves RAM, firmware, the keyboard and speaker latches, display switches, all
+CPU reset preserves RAM, firmware, the keyboard and speaker latches, game inputs and timers, display switches, all
 Language Card latches, and the disk controller, head, and stream position. It follows the
 [6502 reset contract](../../components/cpus/specifications/6502.md#reset-and-instruction-boundaries),
 including its stack-pointer and interrupt-mask changes. Firmware may then
@@ -238,11 +242,11 @@ steps add no time and preserve any completed CPU or device effects.
 
 The clock belongs to the hardware snapshot and restores exactly. It counts
 completed execution boundaries; it does not timestamp individual bus accesses or advance video by elapsed time.
-The explicit `{ disk }` connection advances Disk II after each completed boundary,
+The `{ disk game }` connection advances Disk II and the paddle timers after each completed boundary,
 including interrupts, by the same CPU-clock count. Browser Run pacing uses the declared nominal frequency; speaker
 audio samples the output latch at completed instruction boundaries.
 
-`snapshot()` captures CPU, all four RAM components, keyboard, speaker, display and Language Card latches,
+`snapshot()` captures CPU, all four RAM components, keyboard, speaker, game port, display and Language Card latches,
 the CPU clock, the disk controller with its bootstrap and media bytes, and the firmware digest
 (or `null` when not installed). Restoration requires a matching binding: the
 same verified image for a digest, or `null` for absence. It creates independent
@@ -287,6 +291,72 @@ its host-time budget at the current machine clock. Late callbacks retain at most
 16 milliseconds of clock budget. Speed is a view setting, preserved across reset
 and restoration but starting at Normal when the page opens; it is not saved in
 hardware checkpoints. CPU reset still adds no emulated time.
+
+### The game port
+
+The **Game port** panel in the laboratory lets you try the two ways
+the Apple II reads a controller. A button can be sampled directly.
+A paddle turns a position into a pulse. The 6502 has to count how
+long the pulse lasts. The [game port chapter](../../components/devices/specifications/apple2-game-port.md)
+defines the four timers and the common trigger.
+
+At the Applesoft prompt, choose **Manual** and set the four paddles
+to 32, 192, 0 and 255. Press PB0 and PB2. Enter each line separately.
+
+```basic
+PRINT PDL(0);",";PDL(1)
+PRINT PDL(2);",";PDL(3)
+PRINT PEEK(-16287);",";PEEK(-16286);",";PEEK(-16285)
+```
+
+The first two lines print `32,192` and `0,255`. The last prints `128,0,128`.
+Those three negative addresses select `$C061–$C063`. A pressed
+button drives bit 7 high, giving 128 in this model. Manual buttons
+stay down until you click them again. PDL 2 and 3 work independently.
+
+Now choose **Watch trigger read** and enter `PRINT PDL(1)`.
+The Monitor routine `PREAD` at `$FB1E` reads `$C070`. After the
+four-clock instruction the PC is `$FB21`. The four timers have
+348, 2,108, 0 and 2,801 clocks left. Save a state here. Run to the prompt,
+restore the state and run again. Both measurements should give 192.
+To watch the count itself, select `$C065` in **Game port**. The
+instruction at `$FB25` reads `$C064,X` with X set to 1. Y counts
+the high samples. Disable the read stop to finish the loop.
+
+The first sample comes ten clocks after the trigger. Each additional
+sample costs eleven clocks. At position 192 the pulse lasts 2,112
+clocks. The sample at 2,111 still sees bit 7 set and the one at
+2,122 sees it clear.
+
+For play, choose **Keyboard** and focus the running screen. Arrow
+keys move the first two paddles. Z, X and C operate the buttons.
+**Gamepad** uses the first standard controller's left stick or
+D-pad and its first three face buttons. Centre the stick and release
+the buttons before starting. Pausing or losing focus releases live
+controls. Restoring a saved state returns to **Manual** at the saved
+levels so a controller cannot change a restored measurement.
+
+#### Why can the second reading be short?
+
+Leave the first two paddles at 32 and 192 and disable the read stops.
+At the Applesoft prompt, enter these lines one at a time. The first
+enters the Monitor. The next deposits a short program at `$0300`.
+
+```text
+CALL -151
+300:A2 00 20 1E FB 8C 20 03 A2 01 20 1E FB 8C 21 03 60
+300G
+320.321
+E003G
+```
+
+The program calls `PREAD` twice, first with X = 0 and then with X = 1.
+Each `STY` saves the count in Y. Examine the two bytes with `320.321`.
+The Monitor prints `0320- 20 9C`, or 32 and **156** in decimal.
+The first trigger started both timers. The second trigger comes 387
+clocks later, while the second timer is still high. It ignores that
+trigger. The second call measures only the remaining 1,725 clocks.
+`E003G` returns to Applesoft.
 
 ### Speaker sound
 
@@ -605,7 +675,10 @@ to the workspace and are not part of the saved machine.
 
 **Restore** checks the saved machine version, complete component state, firmware
 identity, and any stored bootstrap/disk identities before replacing the current
-experiment. Version 6 includes the disk set. Unmounted images are stored as base64
+experiment. Version 7 adds the game port, including the remaining clocks
+of each paddle pulse. Versions 1–6 restore with the stick centred, the
+other two paddles at zero, buttons released and timers idle.
+Version 6 introduced the disk set. Unmounted images are stored as base64
 with individual SHA-256 digests; the mounted image appears only in the hardware
 snapshot, with its existing digest. Restoration validates every disk before
 replacing the experiment and connects the mounted entry to the restored medium

@@ -52,7 +52,7 @@ The reference repository requires access for its private source links.
 | Display and keyboard | Canvas text/graphics renderer; uppercase keyboard translation and strobe acknowledgement. | Preserve the useful interaction, with independently checked address/character decoding. |
 | Disk boot | Slot-6 bootstrap, DOS-order sector encoding into nibble streams, head/phase and Q6/Q7 state. DOS 3.3 boots. | Preserve execution through the controller and real boot software; do not substitute a DOS routine trap. |
 | Disk writes and drives | Write mode has no media-writing implementation. Drive 2 selects a label but continues using the same stream. Write-protect sense reports writable. | A read-only milestone must report write protection honestly. Saving and media export are separate required work. An absent drive must not alias drive 1. |
-| Sound and paddles | Speaker state toggles, but no audio output is connected. Two paddle values use a CPU counter. | Audible sound is new work; paddle support is outside the first configuration. |
+| Sound and paddles | Speaker state toggles, but no audio output is connected. Two paddle values use a CPU counter. | The laboratory plays speaker audio and models four independent paddle timers and three buttons. |
 | Time | CPU adds static instruction costs; disk advances on reads, and motor spin-down counts browser frames. | These are approximations, not an accurate clock contract. Keep device time independent of browser refresh. |
 | Inspection | Memory, disassembly, instruction explanations, stack, switches, and disk views. Applesoft listing, variables, execution state, stepping, breakpoints, history, and profiling hooks. | Use these as references for the current ROM/DOS understanding work. Inspection must not perform guest device accesses; software-specific interpretation belongs to a versioned guide. |
 | Software evidence | ROM and DOS 3.3 System Master are tracked. Ultima IV and Akalabeth names occur in the startup choices, but their images are absent from this revision. | Use the checked DOS fixture for the first disk acceptance. A named game is not a demonstrated working session. |
@@ -208,11 +208,21 @@ replay, and bounded cancellable audio. Sound is opt-in during Normal Run; Pause,
 reset, restore, and Unlimited are silent. This does not claim within-instruction
 edge timing or an electrical model of the speaker.
 
-These four checkpoints define the first usable Apple II Plus release. The first
-sound profile is now implemented; disk and bus-cycle timing remain approximate.
-Understanding the working ROM and DOS configuration still precedes games such
-as Mystery House and Ultima IV. Playing a game and explaining its software
-remain separate acceptance targets.
+### 5. Game port and subroutine timing
+
+Run the [game port example](../../src/machines/6502/apple2.md#the-game-port)
+using the Apple II Plus ROM. The Monitor returned every setting from 0 to
+255 on each of the four inputs. Save after the trigger and restore after a
+page reload. The same buttons should be down and the interrupted measurement
+should finish with the same count. The [timer tests](../../tests/machines/6502/apple2-game-port.test.ts)
+check simultaneous pulses and retriggering. The [Monitor replay](../../tests/site/apple2-saved-state.test.ts)
+also compares the rest of the measurement from the middle of the sampling loop.
+
+Run the [nested GOSUB example](../software/apple2p-rom.md#profiling-applesoft-subroutines)
+at both speeds. The outer call includes the time spent in the inner routine.
+Subtract that time once to get the outer routine's own cost. The
+[ROM tests](../../tests/site/apple2.test.ts) check the profile against
+the clocks consumed by the interpreter.
 
 ## Software exploration
 
@@ -260,9 +270,8 @@ paths before a shared peripheral-inspection abstraction is designed.
 
 ### Replacement progress
 
-Reviewed against the current implementation and the pinned reference on
-2026-11-06. This compares observable tools, not identical panel arrangements
-or unverified behavior in the reference.
+The [machine parity report](parity.md) compares working laboratory tools
+against the pinned reference.
 
 | Capability | Current Dromaios laboratory | Remaining reference parity |
 | --- | --- | --- |
@@ -273,7 +282,8 @@ or unverified behavior in the reference.
 | Saved experiments | Named browser states, validated paused restoration, and captured comparisons of CPU, physical RAM, device fields, and queued keys; workspace and stop preferences retained. | — |
 | Change history | Instruction-attributed before/after values for registers, flags, PC, and physical RAM, including Language Card banks; bounded history with recording and display filters, and explicitly identified user RAM edits. | — |
 | ROM and system | Searchable Monitor reference with PC/Memory following, mapping-aware context, and navigation to Disassembly and Memory; guide-owned routine contracts, byte-checked instruction comments, and five in-lab walkthroughs (reset/echo, carriage return, scrolling, cursor editing, and output-hook redirection) using versioned ROM-only stops; live read/write memory map and structured keyboard, display, and Language Card state with change highlights; bounded instruction-linked device-access history with specification descriptions; disk snapshots. | Further annotations driven by walkthroughs. |
-| Applesoft tools | Live listing with statement stepping, breakpoints, optional per-statement visit counts, keyword links to Memory, and highlights for the text pointer and LIST reads. Saved DATA cursor links to Memory and its containing statement, with a READ/RESTORE walkthrough. ONERR handler and saved error workspace link to source and Memory, with a division-by-zero/RESUME walkthrough. CONT workspace links to its saved cursor and next statement, with a STOP/CONT walkthrough through a loop and subroutine. Scalar variables and expandable arrays with Memory links to records, elements, and string contents. Memory layout shows program, scalar, array, free-space, and string-heap regions with byte counts and Memory links. FOR and GOSUB frames link to stack bytes and resuming statements. The last 32 numbered statement visits link back to the listing. Subroutine profiles link callers and targets with call, return, and active counts. The last 200 PEEK/POKE, completed READ assignments and explicit RESTORE events retain values, source and Memory links, with independent Record and Live controls; partial READ failures retain earlier assignments. Optional To/From links show literal branch and call destinations, ordered ON choices and ONERR handlers, with missing/unresolved targets and stale-link protection. | Elapsed-time profiling depends on a timing contract; current profiles count observed calls and returns. |
+| Game port | [Four paddle timers and three buttons](../../src/machines/6502/apple2.md#the-game-port), manual controls, keyboard and gamepad input, read watches and checkpoint replay. | — |
+| Applesoft tools | Live listing with statement stepping, breakpoints, optional per-statement visit counts, keyword links to Memory, and highlights for the text pointer and LIST reads. Saved DATA cursor links to Memory and its containing statement, with a READ/RESTORE walkthrough. ONERR handler and saved error workspace link to source and Memory, with a division-by-zero/RESUME walkthrough. CONT workspace links to its saved cursor and next statement, with a STOP/CONT walkthrough through a loop and subroutine. Scalar variables and expandable arrays with Memory links to records, elements, and string contents. Memory layout shows program, scalar, array, free-space, and string-heap regions with byte counts and Memory links. FOR and GOSUB frames link to stack bytes and resuming statements. The last 32 numbered statement visits link back to the listing. [Subroutine profiles](../software/apple2p-rom.md#profiling-applesoft-subroutines) link callers and targets, count calls and returns, and measure completed calls in CPU clocks and milliseconds. The last 200 PEEK/POKE, completed READ assignments and explicit RESTORE events retain values, source and Memory links, with independent Record and Live controls; partial READ failures retain earlier assignments. Optional To/From links show literal branch and call destinations, ordered ON choices and ONERR handlers, with missing/unresolved targets and stale-link protection. | — |
 | Disk tools | DOS-order disk insertion, writable copies, export and re-import, checkpoint restoration, controller state, file/sector inspection, committed-write history, and completed DOS read history with captured bytes and RAM links. Encoded-track snapshots expose address/data fields, physical-to-DOS sector mapping, checksums, whole-track bytes, and comparisons with captured transfers. A head-following stored-byte window, bounded instruction-linked read/write-shift history, and physical/DOS sector map distinguish observed address verification, consumed data/checksum verification, and DOS returns. Record and Live are independent. | — |
 | Software selection | Verified Applesoft ROM and pinned DOS System Master. | Explicit software/media profiles and acceptance for additional disks and programs. |
 
@@ -295,8 +305,6 @@ checkpoint replays the first move exactly; the game's own `SAVE GAME` survives
 disk export and a cold boot, and `RESTORE GAME` returns to the hall before a move
 to the library. The software guide owns this acceptance record; later play
 remains a concrete compatibility target.
-
-Use the remaining parity gaps above to choose concrete investigations:
 
 The [machine clock](../../src/machines/6502/apple2.md#cpu-clocks) now accumulates
 the 6502's instruction and interrupt clocks, with explicit pause, reset, and

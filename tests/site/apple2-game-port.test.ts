@@ -1,0 +1,65 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { Apple2GamePort } from "../../src/components/devices/generated/apple2-game-port.js";
+import { apple2GameControls } from "../../site/interactive/apple2-game-port.js";
+
+test("host keys only drive the selected stick and release without cancelling a pulse", () => {
+  let port = new Apple2GamePort();
+  const input = apple2GameControls(() => port);
+  port.setPaddles(8, 20, 72, 81);
+  port.setButtons(false, true, true);
+  assert.equal(input.key("ArrowRight", true), false);
+  input.release();
+  assert.equal(port.sense(2), 128);
+  input.select("keyboard");
+  assert.equal(input.key("Enter", true), false);
+  for (const key of ["ArrowRight", "ArrowUp", "KeyZ", "KeyC"]) assert.ok(input.key(key, true));
+  assert.deepEqual(port.snapshot().position, [255, 0, 72, 81]);
+  assert.deepEqual([1, 2, 3].map(i => port.sense(i)), [128, 0, 128]);
+  input.key("ArrowDown", true);
+  assert.equal(port.snapshot().position[1], 128);
+  input.key("ArrowDown", false);
+  port.read(16);
+  const old = port.snapshot();
+  input.release();
+  assert.deepEqual(port.snapshot().position, [128, 128, 72, 81]);
+  assert.deepEqual(port.snapshot().left, old.left);
+  assert.deepEqual([1, 2, 3].map(i => port.sense(i)), [0, 0, 0]);
+  input.key("KeyX", true);
+  port = new Apple2GamePort(old);
+  input.reset();
+  assert.equal(input.source, "manual");
+  assert.equal(input.key("KeyX", false), false);
+  assert.deepEqual(port.snapshot(), old);
+});
+
+test("the first standard gamepad must rest before play, including after focus loss and reconnection", () => {
+  const port = new Apple2GamePort(), input = apple2GameControls(() => port);
+  const pad = { index: 1, id: "Stick", connected: true, mapping: "standard",
+    axes: [1, -1], buttons: Array.from({ length: 16 }, () => ({ pressed: false })) };
+  input.select("gamepad");
+  const poll = () => input.poll([null, pad]);
+  poll();
+  assert.equal(input.armed, false);
+  pad.axes = [0.03, -0.02]; poll();
+  assert.equal(input.armed, true);
+  pad.axes = [1, -1];
+  for (const i of [1, 2, 14]) pad.buttons[i]!.pressed = true;
+  poll();
+  assert.deepEqual(port.snapshot().position, [0, 0, 0, 0]);
+  assert.deepEqual([1, 2, 3].map(i => port.sense(i)), [0, 128, 128]);
+  input.release(); poll();
+  assert.equal(input.armed, false);
+  assert.deepEqual(port.snapshot().position, [128, 128, 0, 0]);
+  for (const button of pad.buttons) button.pressed = false;
+  pad.axes = [0, 0]; poll();
+  pad.axes = [1, -1]; pad.buttons[0]!.pressed = true; poll();
+  assert.equal(port.sense(1), 128);
+  assert.deepEqual(port.snapshot().position, [255, 0, 0, 0]);
+  pad.connected = false; poll();
+  assert.equal(input.connected, false);
+  assert.equal(port.sense(1), 0);
+  assert.deepEqual(port.snapshot().position, [128, 128, 0, 0]);
+  pad.connected = true; poll();
+  assert.equal(input.armed, false);
+});

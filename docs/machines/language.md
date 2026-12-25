@@ -388,8 +388,9 @@ it is undefined for plain `clock cpu` and is not stored in snapshots.
 
 Host runners may use the frequency to pace execution; the generated machine
 never waits on host time. An optional target list connects completed CPU clocks
-to devices: `clock cpu 1.023 MHz { disk }`. Targets must be distinct, declared
-components with the `advanceCpuClocks` capability (currently Disk II). After
+to devices, as in `clock cpu 1.023 MHz { disk game }`. Targets must be distinct
+components with the `advanceCpuClocks` capability. A [device chapter](../devices/literate-specifications.md)
+declares that capability with `input advanceCpuClocks` taking one 16-bit count. After
 each successful instruction or interrupt, generation updates the machine clock
 and then calls each listed device with the elapsed count, in declaration order.
 Device effects during an instruction see the preceding boundary; there are no

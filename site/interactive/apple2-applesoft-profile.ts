@@ -11,8 +11,17 @@ interface Profile {
   target: ApplesoftSourcePosition;
   calls: number;
   returned: number;
+  clocks: number;
+  selfClocks: number;
+  lastClocks?: number;
 }
-interface Call { address: number; bytes: readonly number[]; profile: Profile }
+interface Call {
+  address: number;
+  bytes: readonly number[];
+  profile: Profile;
+  start: number;
+  childClocks: number;
+}
 
 /** Successful numbered GOSUBs and their stack records in the verified Apple II Plus ROM. */
 export function createApplesoftProfile(listing: () => ApplesoftListing) {
@@ -33,7 +42,10 @@ export function createApplesoftProfile(listing: () => ApplesoftListing) {
   }
   return {
     entries() {
-      return [...profiles.values()].map(profile => ({ ...profile, active: active.filter(call => call.profile === profile).length }));
+      return [...profiles.values()].map(profile => ({
+        ...profile, active: active.filter(call => call.profile === profile).length,
+        averageClocks: profile.returned ? profile.clocks / profile.returned : undefined,
+      }));
     },
     clear(): void { profiles.clear(); active = []; source = undefined; },
     observe(machine: Machine, before: DebugLocation, after: Pick<Cpu6502StepRecord["after"], "pc" | "sp">): void {
@@ -53,20 +65,32 @@ export function createApplesoftProfile(listing: () => ApplesoftListing) {
         const key = `${caller.line}:${caller.index}:${targetLine.number}`;
         let profile = profiles.get(key);
         if (!profile) {
-          profile = { caller, target: { line: targetLine.number, index: 0, statement }, calls: 0, returned: 0 };
+          profile = { caller, target: { line: targetLine.number, index: 0, statement },
+            calls: 0, returned: 0, clocks: 0, selfClocks: 0 };
           profiles.set(key, profile);
         }
         profile.calls++;
         // A new frame can reuse space abandoned by RUN, an error, or a stack reset.
         active = active.filter(call => call.address > address);
-        active.push({ address, bytes: Array.from({ length: 5 }, (_, i) => ram.read(address + i)), profile });
+        active.push({ address, bytes: Array.from({ length: 5 }, (_, i) => ram.read(address + i)),
+          profile, start: machine.clock.ticks, childClocks: 0 });
       }
       if (before.space === "rom" && (pc === 0xd993 || pc === 0xd9c7)) {
         // RETURN restores the caller's text pointer at D993. POP discards its final byte at D9C7.
         const address = 0x100 + after.sp - 4;
         const call = active.find(call => call.address === address);
-        if (call && pc === 0xd993 && call.bytes.every((byte, i) => ram.read(call.address + i) === byte)) call.profile.returned++;
         active = active.filter(call => call.address > address);
+        if (call && pc === 0xd993 && call.bytes.every((byte, i) => ram.read(call.address + i) === byte)) {
+          // Both observations follow the completed ROM instruction. Charge only
+          // the immediate parent, since elapsed already includes deeper calls.
+          const elapsed = machine.clock.ticks - call.start;
+          const parent = active.at(-1);
+          if (parent) parent.childClocks += elapsed;
+          call.profile.returned++;
+          call.profile.lastClocks = elapsed;
+          call.profile.clocks += elapsed;
+          call.profile.selfClocks += elapsed - call.childClocks;
+        }
       }
       if ((after.pc === applesoftDispatch || after.pc === applesoftLineInput) && !machine.language.ramRead()) {
         reconcile();

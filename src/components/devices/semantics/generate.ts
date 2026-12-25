@@ -32,6 +32,7 @@ ${[...api.reads].map(([address, { source }]) => `      case ${address}: return $
   const description = {
     name: api.name, module: `devices/generated/${stem}`, size: api.size,
     reads: [...api.reads.keys()], writes: [...api.writes.keys()], output,
+    ...(api.inputs.includes("advanceCpuClocks") ? { cpuClocks: true } : {}),
     selectors: api.views.filter(name => chapter.sources[name]!.type === "flag"
       && Object.keys(chapter.sources[name]!.inputs ?? {}).length === 0),
   };

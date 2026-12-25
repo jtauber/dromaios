@@ -12,7 +12,7 @@ import { Dos33Disk } from "../../src/components/devices/dos33-disk.js";
 const file = "src/machines/6502/apple2.md";
 const machine = parseMachine(machineChapterSource(readFileSync(file, "utf8"), file), file);
 assert.ok("connection" in machine);
-const chapters = Object.fromEntries(["apple2-keyboard", "apple2-speaker", "apple2-video", "apple2-language-card"].map(kind => {
+const chapters = Object.fromEntries(["apple2-keyboard", "apple2-speaker", "apple2-game-port", "apple2-video", "apple2-language-card"].map(kind => {
   const file = `src/components/devices/specifications/${kind}.md`;
   return [kind, compileDeviceChapter(readFileSync(file, "utf8"), file)];
 }));
@@ -29,6 +29,8 @@ test("the hardware catalogue covers every address and retains separate declared 
   assert.deepEqual(row(0xd000), { start: 0xd000, end: 0xdfff, read: "ROM absent · $00", write: "LC bank 2" });
   assert.equal(row(0xe000).write, "LC upper RAM");
   assert.equal(row(0xc020).read, "Unmapped · $00");
+  assert.deepEqual(row(0xc060), { start: 0xc060, end: 0xc07f, read: "Game port", write: "Game port" });
+  assert.equal(apple2DeviceAccess(catalogue, 0xc070, "read")?.device, "game");
   assert.equal(row(0xc600).read, "Disk II absent · $00");
   assert.equal(row(0xc600).write, "Discarded");
   assert.equal(apple2MemoryMap(catalogue, { ...state, firmware: true }).find(row => row.start === 0xd000)!.read, "ROM");

@@ -84,6 +84,11 @@ through nested calls. They do not become memory-window selectors or
 imply clocks, callbacks, queued events, or automatic connections between devices.
 The machine owns when inputs change and how it samples output views.
 
+The [Apple II game port](../../src/components/devices/specifications/apple2-game-port.md)
+declares `input advanceCpuClocks` with one unsigned 16-bit argument.
+This input makes a component eligible for a [CPU clock connection](../machines/language.md).
+Only devices named in the machine's clock declaration receive those calls.
+
 ## Generation and validation
 
 `npm run generate:devices` reads all chapters before replacing

@@ -19,7 +19,7 @@ export function createApplesoftProfileView(panel: HTMLElement, profile: Applesof
     });
     return button;
   }
-  function refresh(): void {
+  function refresh(hertz?: number): void {
     const entries = profile.entries(), current = listing(), key = JSON.stringify(entries);
     if (displayed === key && source === current) return;
     displayed = key; source = current;
@@ -27,10 +27,18 @@ export function createApplesoftProfileView(panel: HTMLElement, profile: Applesof
     status.hidden = !!entries.length;
     body.replaceChildren();
     for (const entry of entries) {
+      const call = body.insertRow().insertCell();
+      call.colSpan = 4;
+      call.append(link(entry.caller, true), " → ", link(entry.target, false));
+      const counts = call.appendChild(document.createElement("div"));
+      counts.textContent = `${entry.calls} ${entry.calls === 1 ? "call" : "calls"} · ${entry.returned} returned · ${entry.active} active`;
       const row = body.insertRow();
-      row.insertCell().append(link(entry.target, false));
-      row.insertCell().append(link(entry.caller, true));
-      for (const value of [entry.calls, entry.returned, entry.active]) row.insertCell().textContent = String(value);
+      for (const clocks of [entry.lastClocks, entry.averageClocks, entry.clocks, entry.selfClocks]) {
+        const cell = row.insertCell();
+        if (clocks === undefined || !entry.returned) { cell.textContent = "—"; continue; }
+        cell.textContent = clocks.toLocaleString("en-US", { maximumFractionDigits: 2 });
+        if (hertz) cell.appendChild(document.createElement("div")).textContent = `${(clocks * 1000 / hertz).toFixed(3)} ms`;
+      }
     }
   }
   clear.addEventListener("click", () => { profile.clear(); refresh(); });

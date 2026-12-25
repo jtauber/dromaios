@@ -57,10 +57,11 @@ test("the published high-resolution program draws through real Applesoft and sur
   }
   const command = (text: string): void => { session.send(apple2Input(text + "\n")); waitForInput(); };
   waitForInput();
-  const examples = literateBlocks(chapter, "basic", line => { throw new Error(`Unclosed BASIC fence at ${line}`); });
-  assert.equal(examples.length, 2);
+  const example = literateBlocks(chapter, "basic", line => { throw new Error(`Unclosed BASIC fence at ${line}`); })
+    .find(block => block.lines[0]?.text === "10 HGR");
+  assert.ok(example);
   command("NEW");
-  for (const line of examples[1]!.lines) command(line.text);
+  for (const line of example.lines) command(line.text);
   command("RUN");
   assert.match(screen(), /HIGH RESOLUTION/);
   assert.deepEqual(video.snapshot(), { text: false, mixed: true, page2: false, hires: true });

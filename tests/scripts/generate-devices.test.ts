@@ -22,6 +22,7 @@ interface Mc6850Polling {
 
 test("public device inputs bind actions with typed arguments and reject invalid declarations", () => {
   assert.deepEqual(compileDeviceChapter(pinSource).interface.inputs, ["setPins"]);
+  assert.throws(() => compileDeviceChapter(pinSource.replaceAll("setPins", "advanceCpuClocks")), /one 16-bit count/);
   for (const [binding, expected] of [
     ["input missing", /Unknown action/],
     ["input status", /Unknown action/],

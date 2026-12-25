@@ -98,10 +98,14 @@ test("subroutine profiles bind exact callers, follow relocated source, and rejec
   machine.memory.read = () => { throw new Error("Inspection cannot read the guest bus"); };
   profile.observe(machine, { ...call, space: "lc-bank1" }, entered); assert.deepEqual(summary(), []);
   profile.observe(machine, call, entered); assert.deepEqual(summary(), [[0, 1, 0, 1]]);
+  assert.equal(profile.entries()[0]!.averageClocks, undefined);
+  machine.clock.advance(321);
   profile.observe(machine, { address: 0xd993, space: "rom" }, { pc: 0xd995, sp: 0xf6 });
   storeWord(ram, address + 3, 0x80b); profile.observe(machine, call, entered);
   assert.deepEqual(summary(), [[0, 1, 1, 0], [1, 1, 0, 1]], "Two calls on one line have separate source links");
   profile.observe(machine, { address: 0xd9c7, space: "rom" }, { pc: 0xd9c8, sp: 0xf6 });
+  assert.deepEqual(profile.entries().map(row => [row.clocks, row.selfClocks, row.averageClocks]),
+    [[321, 321, 321], [0, 0, undefined]]);
   program(0x4001);
   const boundary = () => profile.observe(machine, { address: 0xd530, space: "rom" }, { pc: 0xfd6f, sp: 0xf4 });
   boundary(); assert.equal(profile.entries()[0]!.caller.statement.address, 0x4005);

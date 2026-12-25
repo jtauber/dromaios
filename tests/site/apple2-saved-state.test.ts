@@ -3,7 +3,8 @@ import { memoryStorage } from "../helpers/browser-storage.js";
 import { test } from "node:test";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { createApple2Session } from "../../site/interactive/apple2-session.js";
+import { apple2Input, createApple2Session } from "../../site/interactive/apple2-session.js";
+import { apple2TextFrame } from "../../site/interactive/apple2-screen.js";
 import { apple2SavedStates, encodeApple2SavedState, prepareApple2SavedState } from "../../site/interactive/apple2-saved-state.js";
 import type { Apple2SavedState } from "../../site/interactive/apple2-saved-state.js";
 import { compareApple2States } from "../../site/interactive/apple2-state-comparison.js";
@@ -11,17 +12,22 @@ import { editApple2Register } from "../../site/interactive/apple2-register-edit.
 import { Dos33Disk } from "../../src/components/devices/dos33-disk.js";
 import { readApple2Rom } from "../../site/interactive/apple2-media.js";
 import { romImages } from "../../src/machines/generated/6502/apple2.js";
+import { literateBlocks } from "../../src/literate.js";
 
 const bootstrap = Uint8Array.from({ length: 256 }, (_, index) => index);
 const diskBytes = new Uint8Array(Dos33Disk.size);
 const digest = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 const media = { bytes: 20480, offset: 8192, sha256: "0".repeat(64),
   bootstrap: { bytes: 256, offset: 0, sha256: digest(bootstrap) }, disk: { bytes: diskBytes.length, sha256: digest(diskBytes) } };
-function saved(session = createApple2Session(), name = "Before echo"): Extract<Apple2SavedState, { version: 5 }> {
-  const bytes = session.machine.disk.snapshot().media;
-  return { version: 5, diskSha256: bytes === null ? null : digest(Uint8Array.from(bytes)),
-    machine: "apple2-plus", name, savedAt: "2026-10-07T12:00:00.000Z",
+function experiment(session = createApple2Session(), name = "Before echo") {
+  return { machine: "apple2-plus" as const, name, savedAt: "2026-10-07T12:00:00.000Z",
     diskName: session.machine.disk.inspect().loaded ? "test.dsk" : null, flash: true, state: session.snapshot() };
+}
+function saved(session = createApple2Session(), name = "Before echo"): Extract<Apple2SavedState, { version: 5 }> {
+  const { state, ...details } = experiment(session, name);
+  const { game, ...hardware } = state.hardware;
+  const bytes = hardware.disk.media;
+  return { ...details, version: 5, diskSha256: bytes === null ? null : digest(Uint8Array.from(bytes)), state: { ...state, hardware } };
 }
 test("disk exchange preserves the running machine and input; checkpoints and power-on retain the replacement medium", () => {
   const original = new Dos33Disk(diskBytes);
@@ -116,14 +122,14 @@ test("named storage survives fresh readers, avoids silent replacement, and prese
 test("damaged entries remain deletable and incompatible machine versions are rejected", async () => {
   const memory = memoryStorage(), store = apple2SavedStates(() => memory), first = saved(); store.save(first);
   const key = [...memory.values.keys()][0]!;
-  for (const value of ["{", "null", "{}", JSON.stringify({ ...first, version: 7 }),
+  for (const value of ["{", "null", "{}", JSON.stringify({ ...first, version: 8 }),
     JSON.stringify({ ...first, machine: "other" }), JSON.stringify({ ...first, name: "wrong name" }),
     JSON.stringify({ ...first, savedAt: "bad" }), " ".repeat(1_000_001)]) {
     memory.values.set(key, value); assert.throws(() => store.read(first.name));
     assert.deepEqual(store.names(), [first.name]);
   }
   store.remove(first.name); assert.deepEqual(store.names(), []);
-  await assert.rejects(prepareApple2SavedState({ ...first, version: 7 } as unknown as Apple2SavedState, null, media), /version/);
+  await assert.rejects(prepareApple2SavedState({ ...first, version: 8 } as unknown as Apple2SavedState, null, media), /version/);
 });
 
 test("preparation rechecks saved bootstrap and disk identities and never changes the original session", async () => {
@@ -144,7 +150,7 @@ test("new checkpoints restore a local disk's bytes, name and permission after ej
   const memory = memoryStorage(), bytes = diskBytes.slice(); bytes[0x12600] = 42;
   for (const writable of [true, false]) {
     const session = createApple2Session(null, { bootstrap: [...bootstrap], image: new Dos33Disk(bytes, { writable }) });
-    const state = await encodeApple2SavedState({ ...saved(session), name: String(writable), diskName: "answer.dsk" });
+    const state = await encodeApple2SavedState({ ...experiment(session), name: String(writable), diskName: "answer.dsk" });
     apple2SavedStates(() => memory).save(state);
     session.eject();
     const stored = apple2SavedStates(() => memory).read(state.name);
@@ -158,7 +164,7 @@ test("new checkpoints restore a local disk's bytes, name and permission after ej
     (stored.state.hardware.disk.media as number[])[0x12600] = 0;
     await assert.rejects(prepareApple2SavedState(stored, null, media), /digest/);
   }
-  const empty = await encodeApple2SavedState(saved());
+  const empty = await encodeApple2SavedState(experiment());
   assert.equal((await prepareApple2SavedState(empty, null, media)).diskName, null);
 });
 
@@ -166,11 +172,11 @@ test("new checkpoints preserve speaker and clocks; older formats supply only the
   const session = createApple2Session();
   session.machine.ram.write(0, 0xea); session.machine.step();
   session.machine.speaker.read(0);
-  const current = await encodeApple2SavedState(saved(session));
-  assert.equal(current.version, 6);
+  const current = await encodeApple2SavedState(experiment(session));
+  assert.equal(current.version, 7);
   assert.equal((await prepareApple2SavedState(current, null, media)).session.machine.clock.ticks, 2);
   assert.equal((await prepareApple2SavedState(current, null, media)).session.machine.speaker.level(), true);
-  const { clock: omitted, speaker: omittedSpeaker, disk: currentDisk, ...rest } = session.snapshot().hardware;
+  const { game, clock: omitted, speaker: omittedSpeaker, disk: currentDisk, ...rest } = session.snapshot().hardware;
   const { byteClocks, writeStart, ...disk } = currentDisk;
   const hardware = { ...rest, disk };
   const state = { ...session.snapshot(), hardware };
@@ -180,7 +186,7 @@ test("new checkpoints preserve speaker and clocks; older formats supply only the
     { ...details, state: { ...state, hardware: { ...hardware, clock: { ticks: 2 }, speaker: { level: true } } }, version: 4, diskSha256 }] as const) {
     const restored = await prepareApple2SavedState(legacy, null, media);
     assert.deepEqual(restored.session.snapshot(), { ...state, hardware: { ...hardware,
-      disk: currentDisk, clock: { ticks: legacy.version >= 3 ? 2 : 0 }, speaker: { level: legacy.version === 4 } } });
+      game, disk: currentDisk, clock: { ticks: legacy.version >= 3 ? 2 : 0 }, speaker: { level: legacy.version === 4 } } });
     await assert.rejects(prepareApple2SavedState({ ...legacy, state: session.snapshot() }, null, media), /snapshot/);
   }
   await assert.rejects(prepareApple2SavedState({ ...current, state } as Apple2SavedState, null, media), /snapshot/);
@@ -216,16 +222,93 @@ test("comparison sees a changed mounted disk and write permission in either dire
   }
 });
 
-test("a saved real-ROM session repeats queued-key execution exactly after restoration", {
-  skip: process.env.APPLE2_ROM === undefined ? "Set APPLE2_ROM to the externally supplied Apple II Plus ROM" : false,
-}, async () => {
+test("a named checkpoint preserves the four timer tails and buttons, and rejects an impossible pulse", async () => {
+  const session = createApple2Session(), { machine } = session;
+  machine.game.setPaddles(0, 1, 60, 255);
+  machine.game.setButtons(true, false, true);
+  machine.memory.read(0xc070);
+  machine.game.advanceCpuClocks(47);
+  machine.game.setPaddles(0, 1, 0, 0);
+  const memory = memoryStorage(), states = () => apple2SavedStates(() => memory);
+  const point = await encodeApple2SavedState(experiment(session));
+  states().save(point);
+  session.powerOn();
+  const copy = await prepareApple2SavedState(states().read(point.name), null, media);
+  assert.deepEqual(copy.session.snapshot(), point.state);
+  assert.deepEqual(copy.session.machine.game.snapshot().left, [0, 0, 613, 2758]);
+  const differences = compareApple2States(session.snapshot(), point.state).devices.map(item => item.name);
+  assert.deepEqual(differences, ["game.position", "game.left", "game.pb0", "game.pb2"]);
+  const { hardware } = point.state;
+  await assert.rejects(prepareApple2SavedState({ ...point, state: { ...point.state,
+    hardware: { ...hardware, game: { ...hardware.game, left: [0, 0, 0, 2806] } } } }, null, media));
+});
+
+async function bootMonitor() {
   const chapter = readFileSync("src/machines/6502/apple2.md", "utf8");
   const media = JSON.parse(chapter.match(/```json\n([\s\S]*?)```/)![1]!);
   const bytes = new Uint8Array(readFileSync(process.env.APPLE2_ROM!));
   const rom = await readApple2Rom({ name: "apple2p.rom", size: bytes.length, async arrayBuffer() { return bytes.buffer; } }, romImages.firmware, media);
   const session = createApple2Session(rom.image);
-  for (let count = 0; count < 100_000 && session.machine.cpu.snapshot().pc !== 0xfd21; count++) session.step();
-  assert.equal(session.machine.cpu.snapshot().pc, 0xfd21);
+  const { machine } = session;
+  for (let i = 0; i < 100_000 && machine.cpu.snapshot().pc !== 0xfd21; i++) session.step();
+  assert.equal(machine.cpu.snapshot().pc, 0xfd21);
+  return { session, chapter, rom, media };
+}
+
+test("the Apple II Monitor resumes a paddle measurement at the same sample after a browser save", {
+  skip: !process.env.APPLE2_ROM,
+}, async () => {
+  const { session, chapter, rom, media } = await bootMonitor();
+  const { machine } = session;
+  const example = literateBlocks(chapter, "basic", () => assert.fail("Unclosed BASIC fence"))
+    .find(block => block.lines[0]?.text.startsWith("PRINT PDL"));
+  assert.ok(example);
+  machine.game.setPaddles(32, 192, 0, 255);
+  machine.game.setButtons(true, false, true);
+  session.send(apple2Input("PRINT PDL(1)\n"));
+  for (let i = 0; i < 100_000 && machine.cpu.snapshot().pc !== 0xfb1e; i++) session.step();
+  const trigger = machine.clock.ticks;
+  assert.equal(session.step().after.pc, 0xfb21);
+  assert.deepEqual(machine.game.snapshot().left, [348, 2108, 0, 2801]);
+  // Save just before the 97th sample. The X pulse has already ended.
+  for (let i = 0; i < 500; i++) {
+    const { pc, y } = machine.cpu.snapshot();
+    if (pc === 0xfb25 && y === 96) break;
+    session.step();
+  }
+  assert.equal(machine.clock.ticks - trigger, 10 + 96 * 11);
+  assert.deepEqual(machine.game.snapshot().left, [0, 1046, 0, 1739]);
+  const storage = memoryStorage();
+  apple2SavedStates(() => storage).save(await encodeApple2SavedState(experiment(session, "Halfway")));
+  const point = apple2SavedStates(() => storage).read("Halfway");
+  const restored = await prepareApple2SavedState(point, rom.image, media);
+  for (const replay of [session, restored.session]) {
+    const { ram, video, clock } = replay.machine;
+    const samples = [];
+    for (let i = 0; i < 100_000; i++) {
+      const start = clock.ticks, record = replay.step();
+      if (record.before.pc === 0xfb25) samples.push([start - trigger, record.after.a]);
+      if (record.after.pc === 0xfd21) break;
+    }
+    assert.equal(samples.length, 97);
+    assert.deepEqual(samples.slice(-2), [[2111, 128], [2122, 0]]);
+    const screen = () => apple2TextFrame(ram, video, false).map(row => row.map(c => c.character).join("").trimEnd()).join("\n");
+    assert.match(screen(), /\]PRINT PDL\(1\)\n192\n/);
+    for (const { text } of example.lines) {
+      replay.send(apple2Input(text + "\n"));
+      for (let i = 0; i < 200_000; i++) {
+        if (replay.step().after.pc === 0xfd21 && !replay.pendingInput && !replay.machine.keyboard.snapshot().strobe) break;
+      }
+    }
+    assert.match(screen(), /\n32,192\n[\s\S]*\n0,255\n[\s\S]*\n128,0,128\n/);
+  }
+  assert.deepEqual(restored.session.snapshot(), session.snapshot());
+});
+
+test("a saved real-ROM session repeats queued-key execution exactly after restoration", {
+  skip: process.env.APPLE2_ROM === undefined ? "Set APPLE2_ROM to the externally supplied Apple II Plus ROM" : false,
+}, async () => {
+  const { session, rom, media } = await bootMonitor();
   assert.ok(session.machine.clock.ticks > 0);
   session.send([65, 13]); const initial = saved(session);
   const records = Array.from({ length: 500 }, () => session.step()), after = session.snapshot();
