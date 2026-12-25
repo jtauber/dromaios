@@ -9,7 +9,8 @@ Apple II, Macintosh, IBM PC, and microcomputer tutorial projects. Each machine
 will be built primarily by configuring and connecting reusable components.
 The eventual aim is for this platform to replace the separate emulators.
 
-The intended scope also includes the BBC Micro. See
+The [BBC Micro Model B reference audit](docs/machines/bbc-micro.md)
+sets out the path from BBC BASIC to *Elite*. See
 [CPU and machine scope](docs/cpus/scope.md#intended-eventual-scope) for the
 full target list and selected software targets.
 

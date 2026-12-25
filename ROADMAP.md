@@ -248,6 +248,12 @@ of representative software for each machine, then carry it through boot,
 loading, interaction, and repeatable use. Agree those acceptance criteria before
 implementation, using existing emulators and hardware documentation as references.
 
+The [BBC Micro Model B audit](docs/machines/bbc-micro.md) sets the next
+target. Start with NMOS 6502 interrupt sampling, then boot BBC BASIC and
+exercise the keyboard, sound and cassette. Follow DFS through the 8271
+to launch *Elite*, trace a laser shot across the split screen and reload
+a saved commander after a cold boot.
+
 The original [Nintendo Game Boy](src/machines/sm83/game-boy.md) now runs
 *Tetris* from cartridge entry through [moving the first piece](src/machines/sm83/game-boy.md#from-left-to-four-moving-blocks).
 Its four-shade display matches [dmg-acid2](docs/machines/game-boy.md#3-draw-and-move).

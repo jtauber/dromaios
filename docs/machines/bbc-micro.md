@@ -1,0 +1,385 @@
+# BBC Micro Model B reference audit and acceptance specification
+
+Press **A** in *Elite* and follow a single dot of the laser. The keyboard
+returns `$C1` instead of `$41`. At `$17F1` the 6502 sets bit 7 of `$7727`,
+lighting **(32,191)** just above the colour dashboard. The same instruction
+erases it a moment later. Looking only at RAM after the shot misses the dot.
+
+**Status.** The measurements below come from cold boots in [jsbeeb][ref].
+Dromaios's generated 6502 also ran the BASIC and flight instruction streams
+with external inputs supplied by the reference. That comparison exposed an
+[interrupt timing gap](#the-first-interrupt). The native board, devices
+and laboratory are acceptance targets. They must run from reset with their
+own clocks, without a reference trace, host filing calls or a preloaded game.
+
+## One machine and one disc
+
+Use a UK Model B with 32 KiB of RAM, a 2 MHz NMOS 6502, four sideways ROM
+sockets, two 6522 VIAs, a 6845, Video ULA, SAA5050 Teletext, keyboard,
+SN76489 sound, cassette interface and an Intel 8271 with one 80-track drive.
+Leave out sideways RAM, Tube, Econet, speech and the later 1770 controller.
+The [Acorn service manual][service], section 1, §§3.1–3.10, describes the
+connections. Use the [Disc System User Guide][dfs], chapter 11, for the
+catalogue and boot option.
+
+Use [jsbeeb 3.6.0][ref] at `3e4fb79f160f8edbf4b89030672b7ef10143d4a7`.
+Choose [`B-stock`][models] explicitly. Its four sockets are selected by
+the low two bits of ROMSEL. The similarly named `B-DFS1.2` models 16 banks
+including eight RAM banks. It also reaches the BASIC prompt, but takes a
+different path through the ROM scan.
+
+| File under jsbeeb's `public/` | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `roms/os.rom` (OS 1.20) | 16,384 | `2d9fea69017864f6962704481829f95fee08446c8c3a13826d5d4e44000ac9de` |
+| `roms/BASIC.ROM` (BASIC II) | 16,384 | `45bd55dc0f6f0f8f1fe9e2481de7def206565eec8f600ba3068b849ca4132079` |
+| `roms/b/DFS-1.2.rom` | 16,384 | `e745e34895225a6650b712c1dd0656cb0b0b15f072a8ae6d9ea8d1ac257eb3d6` |
+| `discs/elite.ssd` | 115,456 | `548dc8f36378d4f216bb882e465a4fa07474724fae2de8f3af4d08727019d6e6` |
+
+This is the [repaired Ian Bell disc][image]. Its repair concerns precisely
+the change between docked and flight code. Keep the cassette, HFE and
+other releases separate. Use the [annotated disc disassembly][elite] for
+names and algorithms, checking addresses against the running image.
+Keep all external images local. Verify firmware size and digest before
+power-on, use a writable copy for saving and leave the input disc unchanged.
+
+## Repeating the reference runs
+
+Use Node 24.15 or later in a separate checkout of the pinned jsbeeb
+revision. Run `npm ci --omit=dev --omit=optional --ignore-scripts` there.
+Save this example as `flight.mjs` at its root and run `node flight.mjs`.
+The example uses [video and sound-register events][bench] and the
+[keyboard matrix][keys]. It boots the game from drive 0.
+
+```js
+import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import { createHash } from "node:crypto"
+import { newBenchmarkMachine } from "./src/benchmark-machine.js"
+import { BBC } from "./src/keymap.js"
+
+const sound = []
+const machine = await newBenchmarkMachine("B-stock", {}, {
+  drainKind: "js",
+  onSoundEvent(event) { if (event.kind === "poke") sound.push(event) }
+})
+const cpu = machine.processor
+const run = clocks => machine.runFor(clocks)
+async function press(key, down, up) {
+  cpu.sysvia.keyDownRaw(BBC[key])
+  await run(down)
+  cpu.sysvia.keyUpRaw(BBC[key])
+  await run(up)
+}
+
+machine.loadDiscData(readFileSync("public/discs/elite.ssd"), "elite.ssd")
+await press("SHIFT", 2_000_000, 24_000_000)
+await press("N", 400_000, 4_000_000)
+await press("F0", 400_000, 16_000_000)
+const flight = machine.snapshot()
+async function fire() {
+  sound.length = 0
+  await press("A", 600_000, 0)
+  const ram = cpu.ramRomOs.subarray(0, 0x8000)
+  const digest = createHash("sha256").update(ram).digest("hex")
+  return { clocks: machine.elapsedCycles, pc: cpu.pc, digest, writes: sound.slice() }
+}
+const shot = await fire()
+console.log(shot.clocks, shot.pc.toString(16), shot.writes.length, shot.digest)
+machine.restore(flight)
+assert.deepEqual(await fire(), shot)
+```
+
+All intervals are **budgets** in 2 MHz clocks. The [runner][runner] carries
+instruction overshoot into the next interval. Read elapsed clocks at the
+completed boundary. Count instructions from 1, separately from interrupts.
+Observe `debugInstruction` before execution, `debugInterrupt` after entry
+and `debugRead` / `debugWrite` with `instructionPc` for the bus access.
+Sample completed fields in `cpu.video.paint_ext`. The working framebuffer
+can already be cleared when an instruction budget expires.
+
+## 1. From reset to the BASIC prompt
+
+Start with no disc and no keys. For this comparison only, fill zero page
+with zero and the remaining RAM with `$FF`, matching [jsbeeb's reset][cpu].
+The initial A, X and Y are zero, SP is `$FD` after reset and I is set.
+Start the clock at the first opcode fetch. Test a second RAM pattern
+separately so the ROM must still initialise the machine.
+
+| Addresses | Wiring to prove |
+| --- | --- |
+| `$0000–$7FFF` | Main RAM, also read by the display. Writes to video memory must remain ordinary RAM writes. |
+| `$8000–$BFFF` | ROMSEL values ending in binary `00` and `01` select BASIC and DFS, shown as banks 12 and 13 in jsbeeb. The other two sockets are empty. Check aliases and ensure writes cannot change ROM. |
+| `$C000–$FBFF`, `$FF00–$FFFF` | OS ROM, including the three vectors. Decode the intervening I/O pages ahead of ROM. |
+| `$FC00–$FEFF` | FRED, JIM and SHEILA. Probe unused expansion reads, including the OS Tube probe at `$FEE0`. Preserve the distinction between empty sockets and device reads. |
+
+Within SHEILA, test the 6845 at `$FE00/01`, ACIA at `$FE08/09`, serial
+ULA at `$FE10`, Video ULA at `$FE20/21` and ROMSEL at `$FE30`. The system
+and user VIAs occupy `$FE40–$FE5F` and `$FE60–$FE7F` respectively. Test
+both copies of each register and keep their interrupt sources separate.
+The 8271 starts at `$FE80`. Include the ADC at `$FEC0` in the boot probes.
+
+The reset vector `CD D9` selects `$D9CD`. The seventh instruction at
+`$D9D7` reads `$80` from the system VIA's interrupt enable register
+`$FE4E`. Its four nominal clocks take five. The OS writes ROMSEL at
+`$FE30` from `$DC18`, probes ROM headers, starts DFS, then enters BASIC
+at `$8000` on instruction 222,845 (752,554 clocks). The first visit to
+the OS input loop at `$E581` is instruction 223,814 (755,700 clocks).
+
+### The first interrupt
+
+The OS briefly opens a window for a pending IRQ. With no keys or disc,
+the reference reaches `CLI` at `$F12C` followed immediately by `SEI` at
+`$F12D`. At entry to `SEI`, I is clear, SP is `$E9` and the system
+VIA reports IFR `$C2` and IER bits `$72`. IRQ is sampled before `SEI`
+sets I. On completion of instruction 214,330 the processor takes the
+IRQ, stacking `F1 2E 25` at `$01E9` down to `$01E7`. At 724,204 clocks
+PC is `$DC1C`, SP is `$E6`, and the saved status has **I set**.
+
+The [6502 boundary API](../../src/components/cpus/specifications/6502.md#external-interrupt-delivery)
+correctly declines a newly offered IRQ with I set. It cannot express a
+request already sampled during the instruction. Model [NMOS polling][irq]
+in the CPU chapter. Test pending and withdrawn lines around `CLI`, `SEI`,
+`PLP` and `RTI`, including the stacked status, return address and
+checkpoint between sampling and delivery. Keep explicit boundary offers
+working for existing callers. No ROM addresses belong in that decision.
+
+### What the CPU replay establishes
+
+A diagnostic harness ran the generated 6502 with separate RAM, the three
+ROMs and its own ROMSEL writes. Only device and empty-socket read values
+and the interrupt schedule came from jsbeeb. Compare PC, A, X, Y, SP and
+the six stored flags at each instruction boundary, then all 32,768 RAM
+bytes at the stop. Exclude dummy reads and repeated old-value RAM writes
+from bus comparisons. The two models expose different bus detail.
+
+With normal interrupt offers the first divergence was the IRQ above.
+For a second, diagnostic run only, when the reference took an IRQ that
+the boundary API declined, the probe invoked the generated entry action
+with vector `$FFFE` and charged seven clocks. No registers or RAM were
+corrected. Both runs below then matched every compared boundary and final RAM.
+
+| Stop | Instructions | IRQs (already sampled) | NMIs | CPU clocks including entries | Extra bus clocks | Elapsed |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| BASIC answer | 2,230,423 | 907 (22) | 0 | 7,970,183 | 29,818 | 8,000,001 |
+| Laser shot | 14,030,359 | 3,210 (138) | 52,776 | 47,078,354 | 321,648 | 47,400,002 |
+
+The first run needed that intervention at `$F12D` and `$E465`. The second
+needed it 3 times at `$F12D`, once at `$F0AD` and **134 times at the DFS
+`PLP` at `$AB6E`**. Both workloads used documented instructions throughout.
+
+Measure slow accesses at the bus, including their phase. In the reference
+`$FC00–$FE1F`, `$FE40–$FE7F` and `$FEC0–$FEDF` stretch the access by one
+clock if its nominal end is even and two if odd. The 8271 and Video ULA
+stay fast. Counting the extensions in [`polltimeAddr`][cpu] gave 3,358
+single and 13,230 double waits in BASIC, 38,210 single and 141,719 double
+in flight. The table gives reference targets for native scheduling.
+A fixed surcharge per instruction cannot reproduce them.
+
+## 2. Type a calculation and hear the machine
+
+Run to a budget of 4,000,000 clocks without pressing Shift. The MODE 7
+screen shows `BBC Computer 32K`, `Acorn DFS`, `BASIC` and `>`. Hashing
+`$7C00–$7FFF` in order, including the 24 bytes after the 40 × 25 cells,
+gives `c6ade955d0b9d69c8c3381b1fb969aed7932ec5692c86f4e398dca6d5c2cad67`
+(SHA-256). Verify the actual Teletext display and cursor independently.
+
+Hold each switch for 140,000 clocks and release for 120,000. Enter
+`PRINT 6*7` and Return. Use `K6`, Shift with `COLON_STAR`, and `K7`
+for the expression. Run another 1,400,000 clocks.
+
+- **Scan P.** At `$F10B`, the read of `$FE4F` returns `$B7` at
+  4,000,623 clocks. Column 7 and row 3 select P. Bit 7 is the key.
+- **Write 42.** At `$CFE6` the ROM writes `$34` to `$7D48` and `$32`
+  to `$7D49`. These are columns 8 and 9 of row 8, counting from zero.
+  The next prompt appears at `$7D68`. The same screen hash is now
+  `c9dc2fd2fa7deddc5eb7cea5d09b1c2f2ed00da743be0e7dfc9546234c927b5a`.
+- **Listen.** Exercise the shared slow data bus and addressable latch
+  with a BASIC `SOUND` command. Check pitch, silence after the duration
+  and identical remaining samples after restoring a mid-tone checkpoint.
+  Repeat with the laser below. The reference audit measured chip writes only.
+
+For the sound check, enter `SOUND 1,-10,101,10` in place of the calculation
+on a fresh boot. The observed sound writes were `D5 CA 0E DF DF DF`.
+The first `$DF` silenced the channel 979,896 clocks after `$D5`.
+
+## 3. Round-trip a BBC BASIC program on tape
+
+On another cold boot enter `*TAPE`, `10 PRINT 6*7` and `SAVE "ANSWER"`,
+each followed by Return. Press Return at the recording prompt. The ROM
+controls the motor through the serial ULA at `$FE10` and writes the block
+via the ACIA at `$FE09` from `$F5A5`. These are the 41 bytes from the
+synchronisation byte through the data CRC, excluding carrier and padding.
+
+```text
+2A 41 4E 53 57 45 52 00  00 19 FF FF 23 80 FF FF
+00 00 0C 00 80 00 00 00  00 C8 4D
+0D 00 0A 0A 20 F1 20 36  2A 37 0D FF 01 DE
+```
+
+For the independent playback check the probe wrapped those bytes in a
+UEF 0.10 image. Use carrier chunk `$0110` with count 7,500, implicit
+data chunk `$0100` with the block and carrier chunk `$0110` with count
+1,200. A new [jsbeeb tape reader][tape] and fresh ROM boot accepted
+`*TAPE`, `LOAD "ANSWER"` and `RUN`. The 12 bytes at `$1900–$190B` matched
+the program above and BASIC printed **42**. This checks the logical
+block. The probe supplied the carrier lengths.
+
+For native acceptance record through the emulated cassette interface,
+export, then load the export after power-on. Check the motor, data-ready
+interrupts and the ROM's handling of an invalid data CRC. Restore during
+both transfers and compare the remaining bytes and final tape position.
+
+## 4. Boot the disc and follow the two versions of the game
+
+Use drive 0. A single-sided DFS disc has ten 256-byte sectors per track.
+The catalogue declares 800 sectors, boot option 3 and 26 files. The
+input SSD ends after sector 450. Supply zeros for the unrecorded tail
+and allow writes through sector 799 on a copy. Reject a partial sector.
+Keep file names, allocation and boot logic in the guest. The laboratory
+can decode the catalogue independently for inspection.
+
+First boot without Shift and use `*CAT` to check the catalogue. The
+reference displayed `Elite (05)` and `Option 3 (EXEC)`. Then start
+from reset with Shift held as in the example. Follow [8271][fdc] requests
+through NMI at `$0D00`. Early NMIs precede the first catalogue byte.
+The trace distinguishes the command, the byte at the controller and its
+destination in RAM.
+
+| Stop | Reference observation |
+| --- | --- |
+| Read catalogue | At `$ACA0` DFS sends `$53` to `$FE80`. At `$AC8E` it sends parameters `00 00 22` to `$FE81` for two sectors starting at track 0, sector 0. |
+| First byte | At 2,246,615 clocks `$0D0A` reads `$45` (E of Elite) from `$FE84`. At 2,246,633 clocks `$0D1B` stores it at `$0E00`. At 2,314,362 clocks all 512 bytes at `$0E00–$0FFF` match the catalogue. |
+| Execute `$.!BOOT` | `53 00 02 21` reads sector 2. Its 14-byte script selects BASIC and chains `$.LOAD` from sectors 449–450. |
+| Enter the docked program | `T.CODE` starts in sector 267 (track 26, sector 7). The first visit to `$11E6` at 19,189,400 clocks jumps to `$11FB`. Compare **19,997 bytes** starting at `$11E3` with image offset `$10B00`. |
+| Launch | Answer **N** to start with Jameson at Lave. Press **f0**. DFS reads `D.CODE` from sector 198 (track 19, sector 8) over the docked program. At 39,173,186 clocks `$11E3` jumps to `$1201`. Compare **17,437 bytes** at the same RAM address with image offset `$C600`. |
+
+Both complete file comparisons passed at entry. Later the docked code
+alters two bytes in its first sector. Sampling at the status screen is
+too late. Breakpoints in the overlapping area should identify the
+resident code by its bytes. The processor's ROM bank alone cannot do so.
+
+## 5. Fly, fire and recover a checkpoint
+
+Save **Docked** after N at 30,400,002 clocks. View `$87` is `$08` and
+the docked flag `$8E` is `$FF`. Save **Flight** after f0 at 46,800,002
+clocks. Both bytes are zero, PC is `$1782` and the main loop counter at
+`$8A` is `$F6`. Check that it continues changing.
+
+### Two modes in one field
+
+The [split screen][split] uses a 32-column, 31-row CRTC layout starting
+at character address `$0C00` (RAM `$6000`). Check registers R0–R13
+against `3F 20 2D 24 26 00 1F 22 01 07 20 08 0C 00`. The top 192 lines
+use monochrome pixels and the dashboard below uses wider colour pixels.
+
+| Clock | Instruction | Observable effect |
+| ---: | --- | --- |
+| 46,818,225 | `$1120` | Write `$1E` to system VIA Timer 1 low at `$FE44`. |
+| 46,818,233 | `$1125` | Write `$39` to `$FE45`, starting the counter at `$391E`. |
+| 46,818,245 | `$112F` | Write `$08` to Video ULA control at `$FE20` for the space view. |
+| 46,847,533 | `$1159` | Write `$04` to the same register for the dashboard. |
+
+Trace vertical sync to CA1, then Timer 1 to the second IRQ. Preserve
+pixels already scanned when the ULA changes mode. A renderer that uses
+one mode for the entire field cannot pass this check.
+
+### A key, a dot and a sound
+
+From **Flight**, run 600,000 clocks with A held and again with no keys.
+The coordinates below count from the top left of the active picture.
+
+1. At 47,012,007 clocks `LDX $FE4F` at `$4447` reads `$C1` for A held and
+   `$41` for A released. Both reads select row 4, column 1.
+2. At 47,017,595 clocks `STA ($07),Y` at `$17F1` changes `$7727` from
+   `$00` to `$80`. For (32,191) the byte is
+   `$6000 + 23 × 256 + 4 × 8 + 7`. Bit 7 is the leftmost dot.
+3. In the completed field around 47,058,000 clocks that dot is white,
+   and is black in the idle run. In jsbeeb's 1,024-wide buffer sample (328,462).
+   The first sound write is `$BE` at 47,048,915 clocks. Count 19 sound
+   writes during the shot and zero during the idle run.
+4. At 47,239,979 clocks the same store clears the bit. The idle run
+   never wrote that byte. The shot ends at 47,400,002 clocks, PC
+   `$285C`, with SHA-256 over `$0000–$7FFF` of
+   `24277ffe352989e4e00cee5bc27a27562fe67c9f9e87d42a46e99d8358187eea`.
+
+Restoring **Flight** and repeating A reproduced all RAM, the last completed
+field and every timestamped sound write. For the native laboratory also
+check steering and acceleration, then reload the page with a checkpoint
+mid-shot. Require identical CPU and device state, screen and remaining
+audio samples. Releasing keys or losing focus must stop held input.
+
+## 6. Save a changed commander and start again
+
+Use a fresh writable copy. From **Docked** buy one tonne of food for
+3.6 Cr, then save as **BEEB**. This distinguishes a successful load from
+a new commander with a familiar name. The following reference schedule
+uses units of 100,000 clocks. Each pair gives time pressed and released.
+
+| Action | Keys and budgets |
+| --- | --- |
+| Buy food and return to status | f1 (2,6), 1 (2,6), Return (2,35), f8 (2,10) |
+| Save commander | @ (2,6), 2 (2,6), B E E B (each 1.4,1.2), Return (2,6), 0 (2,120) |
+| Cold boot the export | Hold Shift as before. At the title use Y (2,12), 1 (2,6), B E E B (each 1.4,1.2), Return (2,6), 0 (2,70), Space (2,8), f9 (2,8). |
+
+DFS writes the catalogue with `4B 00 00 22`, then the data with
+`4B 2D 01 21`. Compare the export with the zero-extended original.
+Only sectors **0, 1 and 451** changed. The new entry `E.BEEB` is 256
+bytes at track 45, sector 1, image offset `$1C300`. This is the first
+sector beyond the original file. At 44,040,000 budgeted clocks the
+directory entry was already present but the sector was still zero.
+Require the data transfer to finish before accepting the export.
+
+| [Commander data][save] | Live RAM | Offset within file | Before → after |
+| --- | --- | --- | --- |
+| Cash in tenths of a credit, high byte first | `$0361–$0364` | `$09–$0C` | `00 00 03 E8` → `00 00 03 C4` |
+| Food in hold | `$036F` | `$17` | 0 → 1 |
+| Food on market | `$038D` | `$35` | 16 → 15 |
+
+The 204,800-byte export from [`toSsdOrDsd`][disc] preserved the original
+program files. The new sector's SHA-256 was
+`aff8c270867c7f17f6aecbef92ecf9c9d5d28865718ebb5d23f8c6c8254cb62a`.
+A fresh reference machine read all 256 bytes back to `$0B00`. The first
+75 matched `$0358–$03A2`. The name at `$0350` came from the filename.
+Verify **BEEB**, Lave, 96.4 Cr and one tonne of food on the status and
+inventory screens. In the native lab also restore halfway through the
+sector write and compare both exports byte for byte. Test a protected
+copy separately and verify that failed writes leave the image intact.
+
+## Implementation and laboratory checks
+
+- Start with interrupt sampling, the memory map and the two VIAs.
+  [Macintosh VIA](../../src/components/devices/specifications/mac-via.md)
+  models port direction, interrupt gating and Timer 2. The BBC needs
+  Timer 1, keyboard CA2 and the board's addressable latch. Share
+  independently tested register behaviour. Keep the two boards' pins,
+  wiring and clock sources in their own chapters.
+- Compare the [CGA 6845](../../src/components/devices/specifications/ibm-cga.md)
+  register masks and latches before extracting common behaviour. The BBC
+  uses its own RAM addressing, Teletext path, ULA and sync connections.
+  Keep display timing observable from the first BASIC screen.
+- Bring up BASIC, sound and cassette, then DFS reads, writes and *Elite*.
+  Use the shared debugger for instruction, memory and I/O stops. Give
+  ROM stops a socket identity. Make inspection side-effect free, especially
+  for interrupt acknowledgement and data registers.
+- Provide walkthrough stops for **Scan P**, **Write 42**, **Read catalogue**,
+  **Launch**, **Read A**, **Light the laser** and **Save BEEB**. Link the
+  selected byte to Memory and the relevant switch, dot or disc sector.
+  Accept the machine when the browser can repeat the native sessions
+  from local media and restore the checkpoints across a reload.
+
+[service]: https://acorn.huininga.nl/pub/docs/manuals/Acorn/BBC%20B/BBC%20Microcomputer%20Service%20Manual.pdf
+[dfs]: https://chrisacorns.computinghistory.org.uk/docs/Acorn/Manuals/Acorn_DiscSystemUG.pdf#page=81
+[irq]: https://www.modelb.bbcmicro.com/tech-6502interrupts.html
+[ref]: https://github.com/mattgodbolt/jsbeeb/tree/3e4fb79f160f8edbf4b89030672b7ef10143d4a7
+[models]: https://github.com/mattgodbolt/jsbeeb/blob/3e4fb79f160f8edbf4b89030672b7ef10143d4a7/src/models.js
+[image]: https://github.com/mattgodbolt/jsbeeb/blob/3e4fb79f160f8edbf4b89030672b7ef10143d4a7/public/discs/README.elite
+[bench]: https://github.com/mattgodbolt/jsbeeb/blob/3e4fb79f160f8edbf4b89030672b7ef10143d4a7/src/benchmark-machine.js
+[keys]: https://github.com/mattgodbolt/jsbeeb/blob/3e4fb79f160f8edbf4b89030672b7ef10143d4a7/src/keymap.js
+[runner]: https://github.com/mattgodbolt/jsbeeb/blob/3e4fb79f160f8edbf4b89030672b7ef10143d4a7/src/test-machine.js
+[cpu]: https://github.com/mattgodbolt/jsbeeb/blob/3e4fb79f160f8edbf4b89030672b7ef10143d4a7/src/6502.js
+[fdc]: https://github.com/mattgodbolt/jsbeeb/blob/3e4fb79f160f8edbf4b89030672b7ef10143d4a7/src/intel-fdc.js
+[disc]: https://github.com/mattgodbolt/jsbeeb/blob/3e4fb79f160f8edbf4b89030672b7ef10143d4a7/src/disc.js
+[tape]: https://github.com/mattgodbolt/jsbeeb/blob/3e4fb79f160f8edbf4b89030672b7ef10143d4a7/src/tapes.js
+[elite]: https://github.com/markmoxon/elite-source-code-bbc-micro-disc
+[split]: https://elite.bbcelite.com/deep_dives/the_split-screen_mode.html
+[save]: https://elite.bbcelite.com/deep_dives/commander_save_files.html

@@ -90,7 +90,8 @@ they are selected.
 | Intel x86 | 8088 / 8086, 80286, 80386 | PC/XT, PC AT, later DOS machines |
 | ARM | ARM2, ARM7TDMI | Archimedes, Game Boy Advance |
 
-The BBC Micro's chosen software target is **Elite**.
+The [BBC Micro Model B](../machines/bbc-micro.md) targets the disc
+version of **Elite**.
 
 The [pedagogical roadmap](../pedagogy.md#7-understand-substantial-software-through-guided-execution)
 also includes detailed software studies, with Ultima IV and Elite as examples
