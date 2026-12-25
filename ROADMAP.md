@@ -333,7 +333,8 @@ accepts local disks and includes the mounted disk in its checkpoints. DOS can
 The [fixed disk adapter](src/machines/8088/pc-xt-fixed.md) boots DOS
 from C through IBM's ROM and DMA channel 3 with either display. The
 [combined configuration](src/machines/8088/pc-xt-ega-fixed.md) runs an
-EGA graphics program from C. The
+EGA graphics program from C. The [640×350 EGA exercise](docs/machines/pc-xt.md#9-640350-ega)
+checks every pixel and traces the instruction that changes the last one. The
 [persistent disk library](docs/machines/pc-xt.md#7-persistent-disk-library)
 retains images and edits across reloads.
 The XT has reached its [playable Ultima V milestone](docs/machines/pc-xt-ultima-v.md#journey-onward)

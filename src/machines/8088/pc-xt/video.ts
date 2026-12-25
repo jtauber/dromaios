@@ -71,12 +71,12 @@ export function renderEgaTextFrame(ega: IbmEga): XtVideoFrame {
 }
 
 export function renderEgaGraphicsFrame(ega: IbmEga): XtVideoFrame {
-  if (!ega.graphicsSupported) throw new RangeError("EGA graphics rendering requires 320 × 200 planar mode (0Dh).");
+  if (!ega.graphicsSupported) throw new RangeError("EGA graphics rendering requires planar mode 0Dh or 10h.");
   return renderEgaRaster(ega, ega.videoEnabled);
 }
 
 function renderEgaRaster(ega: IbmEga, enabled: boolean): XtVideoFrame {
-  const width = ega.columns * ega.cellWidth, height = ega.displayLines;
+  const width = ega.displayWidth, height = ega.displayLines;
   const pixels = new Uint8Array(width * height);
   if (enabled) {
     for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) pixels[y * width + x] = ega.pixel(x, y);

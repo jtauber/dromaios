@@ -24,7 +24,7 @@ from machines import ALTAIR, ALTAIR_PANEL, APPLE2, COCO, XT, MAC128K, SPECTRUM, 
 from apple2_rom import APPLE2_ROM, explorer_catalogue, dos_walkthroughs
 from apple2_software import MYSTERY_HOUSE, ULTIMA_IV, software_walkthroughs
 from coco_rom import coco_annotations
-from xt_rom import ultima_walkthroughs, xt_annotations
+from xt_rom import xt_annotations, xt_software_walkthroughs
 from rendering import CHAPTERS, MYSTERY_HOUSE, REPOSITORY, ChapterRendering, github_slug
 
 SITE = Path(__file__).resolve().parent
@@ -207,7 +207,8 @@ def build(base):
                                                                    check=True, capture_output=True, text=True).stdout)})
     xt_lab = machine_guide(XT, "Intel 8088", "XT",
                            "Explore the IBM PC/XT’s executable specification and boot its laboratory into ROM BASIC or DOS.")
-    ultima = ultima_walkthroughs((ROOT / "docs/machines/pc-xt-ultima-v.md").read_text())
+    software = xt_software_walkthroughs(XT.with_name("pc-xt-ega.md").read_text(),
+                                        (ROOT / "docs/machines/pc-xt-ultima-v.md").read_text())
     profiles = {("cga", False): "cga", ("ega", False): "ega",
                 ("cga", True): "fixed", ("ega", True): "ega-fixed"}
 
@@ -227,7 +228,7 @@ def build(base):
                               "floppy_url": xt_path(display, False), "fixed_url": xt_path(display, True),
                               "title": f"IBM PC/XT laboratory · {label}", "xt_catalogue": xt_catalogue,
                               "xt_rom_guide": xt_annotations(XT.read_text(), xt_catalogue, adapter),
-                              "ultima_walkthroughs": [t for t in ultima if t.get("adapter", profile) == profile]})
+                              "software_walkthroughs": [t for t in software if t.get("adapter", profile) == profile]})
     loading_source = SITE / "content/basic-loading.md"
     loading = Markup(lesson_markdown(loading_source, base).convert(loading_source.read_text()))
     for index, lesson in enumerate(lessons):

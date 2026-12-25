@@ -22,9 +22,9 @@ function monitor(machine: XtMachine, ready: boolean) {
   if ("ega" in machine) {
     const { ega } = machine;
     const frame = egaMonitorFrame(ega);
-    if (!frame) return "Waiting for EGA text or 320 × 200 sixteen-colour graphics.";
+    if (!frame) return "Waiting for EGA text or sixteen-colour graphics.";
     return { ...frame, description: ega.textEnabled ? screenText(ega.rows, ega.columns, (row, col) => ega.character(row, col))
-      : "320 × 200 sixteen-colour EGA graphics." };
+      : `${frame.width} × ${frame.height} sixteen-colour EGA graphics.` };
   }
   const { cga, video } = machine;
   if (!cga.videoEnabled()) return "Waiting for the BIOS to enable CGA video.";

@@ -1,5 +1,6 @@
 import type { IbmEga } from "../../src/components/devices/ibm-ega.js";
-import { describeXtPixel, describeXtPixelStore, egaPixelAt, xtEgaPixelReadout, xtVideoDma } from "./xt-ega-pixel.js";
+import { describeXtPixel, describeXtPixelStore, xtEgaPixelReadout, xtVideoDma } from "./xt-ega-pixel.js";
+import { rasterPixelAt } from "./raster-pixel.js";
 import { planeByteLabel } from "./xt-ega-plane-watch.js";
 import { logical8088, xtHex, type Catalogue8088 } from "./8088-disassembly.js";
 import type { XtPaletteEntry } from "./xt-ega-palette.js";
@@ -29,7 +30,8 @@ export function createXtEgaPixelInspector(panel: HTMLElement, debug: Pick<Return
   const transfer = store.querySelector<HTMLElement>("[data-pixel-transfer]")!;
   const sourceWatch = result.querySelector<HTMLElement>("[data-pixel-source-watch]")!, watchSource = sourceWatch.querySelector("button")!;
   const help = panel.querySelector<HTMLElement>("#xt-input-help")!, typingHelp = help.textContent;
-  let selected = { x: 160, y: 100 }, enabled = false;
+  let selected = { x: 0, y: 0 }, enabled = false;
+  let width = 0, height = 0;
   let pausedDisplay: IbmEga | undefined;
 
   function render(): void {
@@ -47,8 +49,8 @@ export function createXtEgaPixelInspector(panel: HTMLElement, debug: Pick<Return
     const showHit = active && hit?.x === selected.x && hit.y === selected.y;
     result.hidden = !showHit; readout.hidden = !active || showHit;
     if (!active) return;
-    marker.style.left = `${(selected.x + 0.5) / 320 * 100}%`;
-    marker.style.top = `${(selected.y + 0.5) / 200 * 100}%`;
+    marker.style.left = `${(selected.x + 0.5) / width * 100}%`;
+    marker.style.top = `${(selected.y + 0.5) / height * 100}%`;
     if (showHit) {
       const caller = xtDebugLocation(hit.record.before), bytes = hit.record.instruction?.bytes;
       const assembly = bytes ? xtHistoryAssembly(cpu, caller, bytes) : xtBoundaryEvent(hit.record);
@@ -77,8 +79,11 @@ export function createXtEgaPixelInspector(panel: HTMLElement, debug: Pick<Return
     }
   }
 
+  function canSelect(x: number, y: number): boolean {
+    return Boolean(pausedDisplay) && x >= 0 && x < width && y >= 0 && y < height;
+  }
   function select(x: number, y: number): void {
-    if (!pausedDisplay) return;
+    if (!canSelect(x, y)) return;
     selected = { x, y }; enabled = true;
     render(); screen.focus({ preventScroll: true });
   }
@@ -103,16 +108,22 @@ export function createXtEgaPixelInspector(panel: HTMLElement, debug: Pick<Return
   paletteLink.onclick = () => { if (debug.pixelHit?.paletteWrite) showPaletteWrite(debug.pixelHit.paletteWrite); };
   canvas.addEventListener("click", event => {
     if (!enabled || !pausedDisplay) return;
-    const dot = egaPixelAt(canvas.getBoundingClientRect(), event.clientX, event.clientY);
+    const dot = rasterPixelAt(canvas.getBoundingClientRect(), event.clientX, event.clientY, width, height);
     if (dot) select(dot.x, dot.y);
   });
 
   return {
     get available() { return Boolean(pausedDisplay); },
     get active() { return enabled && Boolean(pausedDisplay); },
+    canSelect,
     select,
     refresh(ega: IbmEga | undefined, runnable: boolean): void {
       pausedDisplay = ega?.videoEnabled && ega.graphicsSupported ? ega : undefined;
+      if (pausedDisplay && (width !== pausedDisplay.displayWidth || height !== pausedDisplay.displayLines)) {
+        width = pausedDisplay.displayWidth;
+        height = pausedDisplay.displayLines;
+        selected = { x: width / 2, y: height / 2 };
+      }
       toggle.disabled = !pausedDisplay;
       until.disabled = !runnable || !pausedDisplay;
       render();
@@ -122,9 +133,9 @@ export function createXtEgaPixelInspector(panel: HTMLElement, debug: Pick<Return
       switch (event.key) {
         case "Escape": enabled = false; break;
         case "ArrowLeft": selected.x = Math.max(0, selected.x - 1); break;
-        case "ArrowRight": selected.x = Math.min(319, selected.x + 1); break;
+        case "ArrowRight": selected.x = Math.min(width - 1, selected.x + 1); break;
         case "ArrowUp": selected.y = Math.max(0, selected.y - 1); break;
-        case "ArrowDown": selected.y = Math.min(199, selected.y + 1); break;
+        case "ArrowDown": selected.y = Math.min(height - 1, selected.y + 1); break;
         default: return true;
       }
       event.preventDefault(); render(); return true;

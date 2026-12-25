@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { ultimaSteps } from "../helpers/ultima-v-guide.js";
+import { ultimaSteps } from "../helpers/xt-software-guide.js";
 import { test } from "node:test";
 import { createXtSession } from "../../site/interactive/xt-session.js";
 import { matchesXtDosObservation } from "../../site/interactive/xt-dos-observation.js";

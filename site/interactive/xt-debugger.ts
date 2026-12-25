@@ -237,7 +237,7 @@ export function createXtDebugger(machine: () => XtMachine, budget = 2_000_000, d
           if (pixelWatch) {
             const change = pixelWatch.observe(record);
             if (change === "mode-ended") {
-              if (!policy.stop) policy.pause(xtDebugLocation(record.after), "Pixel watch ended when the EGA left mode 0Dh.");
+              if (!policy.stop) policy.pause(xtDebugLocation(record.after), "Pixel watch ended when the EGA changed display mode.");
             } else if (change) {
               pixelHit = change;
               if (!policy.stop) policy.event(xtDebugLocation(record.after),

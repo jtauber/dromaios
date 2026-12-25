@@ -347,6 +347,14 @@ through both option ROMs. Restore the first sector read halfway through,
 then run `BARS.COM` from C with A empty. Replay the drawing from a second
 checkpoint and compare the entire image and oscillator count.
 
+### 9. 640×350 EGA
+
+Boot [GRID.COM](../../src/machines/8088/pc-xt-ega.md#try-gridcom) and follow
+the IBM BIOS into mode `10h`. Check all 224,000 dots against the expected
+swatches and grid lines using the 5154's six colour inputs. Restore the
+checkpoint before the latch read and watch (639,349). Verify that `STOSB`
+at `0C5F:0184` turns only that dot from purple to white, then return to DOS.
+
 [ibm]: https://minuszerodegrees.net/manuals/IBM_5160_Technical_Reference_APR83.pdf
 [xebec]: https://minuszerodegrees.net/ibm_xebec/ibm_xebec.htm
 [rom-inventory]: https://www.minuszerodegrees.net/rom/rom.htm

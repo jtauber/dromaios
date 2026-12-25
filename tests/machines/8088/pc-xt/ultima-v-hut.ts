@@ -5,7 +5,7 @@ import { stepTimedXtCpu } from "../../../../src/machines/8088/pc-xt/interrupts.j
 import { createXtDebugger, parseXtDebugAddress } from "../../../../site/interactive/xt-debugger.js";
 import { matchesXtDosObservation } from "../../../../site/interactive/xt-dos-observation.js";
 import { matchesUltimaObservation } from "../../../../site/interactive/xt-ultima-v.js";
-import { ultimaSteps } from "../../../helpers/ultima-v-guide.js";
+import { ultimaSteps } from "../../../helpers/xt-software-guide.js";
 import { runInput } from "./rom-console.js";
 
 type EgaXt = ReturnType<typeof create8088PcXtEga>;

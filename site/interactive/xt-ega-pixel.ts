@@ -4,12 +4,6 @@ import type { XtBoundary } from "./xt-session.js";
 import type { XtPaletteEntry } from "./xt-ega-palette.js";
 import { xtHex } from "./8088-disassembly.js";
 import { opcode8088Index } from "./8088-encoding.js";
-import { rasterPixelAt } from "./raster-pixel.js";
-
-/** Map a click on the stretched 4:3 picture to its native mode 0Dh raster. */
-export function egaPixelAt(rect: { left: number; top: number; width: number; height: number }, clientX: number, clientY: number) {
-  return rasterPixelAt(rect, clientX, clientY, 320, 200);
-}
 
 function monitorColour(ega: IbmEga, pins: number): string {
   return "#" + egaRgb(pins, ega.rgbiOutput).map(v => xtHex(v, 2)).join("");
@@ -52,8 +46,9 @@ export function describeXtPixel(dot: PixelSample): string {
 }
 
 export function xtEgaPixelReadout(ega: IbmEga, x: number, y: number): string {
-  const dot = sample(ega, x, y);
-  return `Pixel (${x},${y}) · ${dot ? describeXtPixel(dot) : "waiting for an enabled mode 0Dh display."}`;
+  // A walkthrough may refer to a point outside the current raster while DOS changes modes.
+  const dot = x < ega.displayWidth && y < ega.displayLines ? sample(ega, x, y) : undefined;
+  return `Pixel (${x},${y}) · ${dot ? describeXtPixel(dot) : "waiting for EGA graphics."}`;
 }
 
 export function describeXtPixelStore({ write, source, operand }: XtPixelStore): string {
@@ -119,16 +114,17 @@ export function xtVideoDma({ dma }: XtBoundary) {
 
 export function watchXtEgaPixel(ega: IbmEga, x: number, y: number) {
   const initial = sample(ega, x, y);
-  if (!initial) throw new Error("Select a visible dot in mode 0Dh first.");
+  if (!initial) throw new Error("Select a visible dot in EGA graphics first.");
+  const width = ega.displayWidth, height = ega.displayLines;
   let previous = initial, blanked = false;
   let paletteWrite: XtPaletteEntry | undefined;
   const writes: EgaMemoryWrite[] = [];
   const onWrite = (write: EgaMemoryWrite) => { writes.push(write); };
   let detach = ega.observePlaneWrites(initial.offset, onWrite);
   function observe(record: XtBoundary): XtPixelChange | "mode-ended" | undefined {
-    // Mode 0Dh has no blinking dots. Only this plane offset or a display register can change the sample.
+    // Only this plane offset or a display register can change the sample in these modes.
     if (!writes.length && !record.accesses.some(a => a.kind === "output" && a.port >= 0x3b0 && a.port <= 0x3df)) return;
-    if (!ega.graphicsSupported) return "mode-ended";
+    if (!ega.graphicsSupported || ega.displayWidth !== width || ega.displayLines !== height) return "mode-ended";
     const entry = record.paletteWrite;
     if (entry && entry.transfer.paletteIndex === previous.paletteIndex && entry.transfer.before !== entry.transfer.after) paletteWrite = entry;
     const next = sample(ega, x, y);

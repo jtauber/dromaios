@@ -1,4 +1,4 @@
-"""Publish the BIOS annotations and the Ultima V walkthrough from their respective chapters."""
+"""Publish the BIOS annotations and DOS software walkthroughs from their chapters."""
 
 import json
 import re
@@ -38,16 +38,16 @@ def _ultima_observation(expect):
     return isinstance(party, list) and len(party) == 3 and all(type(b) is int and 0 <= b <= 255 for b in party)
 
 
-def _ultima_tour(tour):
+def _software_tour(tour):
     """The software guide describes a particular DOS load layout in RAM."""
     if not isinstance(tour, dict) or tour.get("adapter") not in (None, "ega", "cga"):
-        raise ValueError("Invalid Ultima V walkthrough or adapter.")
+        raise ValueError("Invalid XT software walkthrough or adapter.")
     if not tour.get("steps") or not all(isinstance(tour.get(k), str) and tour[k].strip() for k in ("id", "title", "setup")):
-        raise ValueError("The Ultima V walkthrough needs an introduction and checkpoints.")
+        raise ValueError("The XT software walkthrough needs an introduction and checkpoints.")
     titles = [step.get("title") for step in tour["steps"]]
     for step in tour["steps"]:
         if not all(isinstance(step.get(k), str) and step[k].strip() for k in ("title", "prepare", "observe")):
-            raise ValueError("Each Ultima V checkpoint needs preparation and observations.")
+            raise ValueError("Each XT software checkpoint needs preparation and observations.")
         if "relatedCheckpoint" in step:
             related = step["relatedCheckpoint"]
             if related == step["title"] or titles.count(related) != 1:
@@ -61,14 +61,14 @@ def _ultima_tour(tour):
         address = step.get("memory")
         if {"file", "fileRange", "memory", "access"} & step.keys():
             if not isinstance(address, str) or not re.fullmatch(r"[0-9A-F]{5}", address) or int(address, 16) >= 0xa0000:
-                raise ValueError("The Ultima V memory link must identify a byte in conventional RAM.")
+                raise ValueError("The XT software memory link must identify a byte in conventional RAM.")
         has_access = "access" in step
         if has_access:
             access = step.pop("access")
             if (not isinstance(access, dict) or set(access) != {"direction", "value"}
                     or access["direction"] not in ("read", "write")
                     or not isinstance(access["value"], str) or not re.fullmatch(r"[0-9A-F]{2}", access["value"])):
-                raise ValueError("An Ultima V access stop needs a read or write direction and a hex byte.")
+                raise ValueError("An XT software access stop needs a read or write direction and a hex byte.")
             cs, ip = (int(part, 16) for part in step["execution"].split(":"))
             step["event"] = {"kind": "access", "cs": cs, "ip": ip, "address": int(address, 16),
                              "direction": access["direction"], "value": int(access["value"], 16)}
@@ -80,7 +80,7 @@ def _ultima_tour(tour):
                     or type(span["length"]) is not int or not 1 <= span["length"] <= 32
                     or not isinstance(name, str) or not re.fullmatch(r"[A-Z0-9_]{1,8}(?:\.[A-Z0-9_]{1,3})?", name)
                     or int(address, 16) + (1 if "ramByte" in expect else span["length"]) > 0xA0000):
-                raise ValueError("Invalid file or memory range in the Ultima V walkthrough.")
+                raise ValueError("Invalid file or memory range in the XT software walkthrough.")
         if "bytes" in expect:
             signature = expect["bytes"]
             if signature["address"] != step["address"]:
@@ -94,10 +94,11 @@ def _ultima_tour(tour):
     return tour
 
 
-def ultima_walkthroughs(source):
-    tours = [_ultima_tour(json.loads(block)) for block in re.findall(r"^```json\n(.*?)^```$", source, re.M | re.S)]
+def xt_software_walkthroughs(*sources):
+    tours = [_software_tour(json.loads(block)) for source in sources
+             for block in re.findall(r"^```json\n(.*?)^```$", source, re.M | re.S)]
     if not tours or len({t["id"] for t in tours}) != len(tours):
-        raise ValueError("Expected distinct Ultima V walkthroughs.")
+        raise ValueError("Expected distinct XT software walkthroughs.")
     return tours
 
 
@@ -129,8 +130,11 @@ def _dos_observation(expect, ram_end, *, ega=False):
             return False
     if "egaPixel" in expect:
         pixel = expect["egaPixel"]
-        bounds = {"x": 320, "y": 200, "index": 16, "pins": 64}
-        return (isinstance(pixel, dict) and pixel.keys() == bounds.keys()
+        if not isinstance(pixel, dict) or pixel.get("mode", "0Dh") not in ("0Dh", "10h"):
+            return False
+        width, height = (640, 350) if pixel.get("mode") == "10h" else (320, 200)
+        bounds = {"x": width, "y": height, "index": 16, "pins": 64}
+        return (pixel.keys() - {"mode"} == bounds.keys()
                 and all(type(pixel[k]) is int and 0 <= pixel[k] < bound for k, bound in bounds.items()))
     if "screen" not in expect:
         return True

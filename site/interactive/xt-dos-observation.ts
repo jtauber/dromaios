@@ -13,7 +13,7 @@ export interface XtDosObservation {
   readonly bytes: { readonly address: string; readonly value: string };
   readonly ramByte?: { readonly address: string; readonly value: string };
   readonly registers?: XtRegisterValues;
-  readonly egaPixel?: { readonly x: number; readonly y: number; readonly index: number; readonly pins: number };
+  readonly egaPixel?: { readonly mode?: "0Dh" | "10h"; readonly x: number; readonly y: number; readonly index: number; readonly pins: number };
   readonly egaPlane?: { readonly plane: number; readonly offset: string; readonly value: string };
   readonly screen?: { readonly contains: string; readonly lastLine: string };
 }
@@ -32,8 +32,9 @@ export function matchesXtDosObservation(expect: XtDosObservation, machine: XtMac
     if (!("ega" in machine) || machine.ega.planeByte(plane, parseInt(offset, 16)) !== parseInt(value, 16)) return false;
   }
   if (expect.egaPixel) {
-    const { x, y, index, pins } = expect.egaPixel;
-    const pixel = "ega" in machine && machine.ega.inspectGraphicsPixel(x, y);
+    const { mode, x, y, index, pins } = expect.egaPixel;
+    if (!("ega" in machine) || machine.ega.displayLines !== (mode === "10h" ? 350 : 200)) return false;
+    const pixel = machine.ega.inspectGraphicsPixel(x, y);
     if (!pixel || pixel.index !== index || pixel.pins !== pins) return false;
   }
   if (!expect.screen) return true;

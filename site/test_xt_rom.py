@@ -7,7 +7,7 @@ import re
 import subprocess
 import unittest
 
-from xt_rom import ultima_walkthroughs, xt_annotations
+from xt_rom import xt_annotations, xt_software_walkthroughs
 
 
 class XtRomTests(unittest.TestCase):
@@ -39,8 +39,18 @@ class XtRomTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             xt_annotations(self.source, board, adapter.replace('"0321"', '"0320"'))
 
+    def test_grid_checkpoints_reach_the_last_dot_only_on_the_350_line_raster(self):
+        source = (Path(__file__).resolve().parents[1] / "src/machines/8088/pc-xt-ega.md").read_text()
+        grid, = xt_software_walkthroughs(source)
+        self.assertEqual(grid["adapter"], "ega")
+        self.assertEqual([s["address"] for s in grid["steps"]], ["0C703", "0C76F", "0C774"])
+        for invalid in [source.replace('"x": 639', '"x": 640'), source.replace('"y": 349', '"y": 350'),
+                        source.replace('"mode": "10h"', '"mode": "0Dh"'), source.replace('"mode": "10h"', '"mode": "13h"')]:
+            with self.assertRaises(ValueError):
+                xt_software_walkthroughs(invalid)
+
     def test_software_checkpoints_browse_ram_and_share_the_keyboard_poll(self):
-        tours = {t["id"]: t for t in ultima_walkthroughs(self.ultima)}
+        tours = {t["id"]: t for t in xt_software_walkthroughs(self.ultima)}
         driver = tours["ultima-v-ega-driver"]
         self.assertEqual(driver["adapter"], "ega")
         self.assertEqual([s["address"] for s in driver["steps"]], ["9D273", "9DAE6", "9EBED", "9EE8A"])
@@ -80,7 +90,7 @@ class XtRomTests(unittest.TestCase):
                        self.ultima.replace('"x": 152', '"x": 320'), self.ultima.replace('"pins": 0', '"pins": 64'),
                        self.ultima.replace('"plane": 0', '"plane": 4'), self.ultima.replace('"offset": "8013"', '"offset": "A8013"')]:
             with self.assertRaises(ValueError):
-                ultima_walkthroughs(source)
+                xt_software_walkthroughs(source)
 
     def test_dos_services_validate_arguments_buffers_and_return_contracts(self):
         services = self.record["dos"]["services"]

@@ -16,6 +16,6 @@ export function egaMonitorFrame(ega: IbmEga) {
 /** Reconstruct the saved adapter alone. Neither frame reads through the CPU aperture. */
 export function compareXtEgaScreens(saved: IbmEgaSnapshot, current: IbmEga) {
   const before = egaMonitorFrame(new IbmEga(saved)), after = egaMonitorFrame(current);
-  if (!before || !after) throw new Error("Both screens must show EGA text or mode 0Dh graphics.");
+  if (!before || !after) throw new Error("Both screens must show EGA text or supported planar graphics.");
   return compareScreenFrames(before, after);
 }

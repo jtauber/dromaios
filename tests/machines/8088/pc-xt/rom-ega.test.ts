@@ -7,18 +7,19 @@ import { create8088PcXtEga, romImages } from "../../../../src/machines/generated
 import { RomImage } from "../../../../src/machines/rom-image.js";
 import { stepTimedXtCpu } from "../../../../src/machines/8088/pc-xt/interrupts.js";
 import { renderEgaGraphicsFrame, renderEgaTextFrame } from "../../../../src/machines/8088/pc-xt/video.js";
-import { makeXtEgaBarsDisk } from "../../../../scripts/make-xt-ega-bars.js";
+import { makeXtEgaBarsDisk, makeXtEgaGridDisk } from "../../../../scripts/make-xt-ega-bars.js";
 import type { XtDisketteTransfer } from "../../../../src/machines/8088/pc-xt/io.js";
 import { inspectFat12, fat12FileRegions, fat12FileSectors, readFat12File } from "../../../../site/interactive/fat12.js";
 import { matchesUltimaObservation } from "../../../../site/interactive/xt-ultima-v.js";
 import { xtEgaPixelReadout } from "../../../../site/interactive/xt-ega-pixel.js";
-import { compareXtEgaScreens } from "../../../../site/interactive/xt-ega-screen.js";
+import { compareXtEgaScreens, egaMonitorFrame } from "../../../../site/interactive/xt-ega-screen.js";
+import { matchesXtDosObservation, type XtDosObservation } from "../../../../site/interactive/xt-dos-observation.js";
 import { pixelColour } from "../../../../site/interactive/screen-comparison.js";
 import { createXtDebugger } from "../../../../site/interactive/xt-debugger.js";
 import { createXtPaletteCapture } from "../../../../site/interactive/xt-ega-palette.js";
 import { createXtIoTrace } from "../../../../site/interactive/xt-io-trace.js";
 import type { UltimaObservation } from "../../../../site/interactive/xt-ultima-v.js";
-import { ultimaSteps } from "../../../helpers/ultima-v-guide.js";
+import { ultimaSteps, xtSoftwareSteps } from "../../../helpers/xt-software-guide.js";
 import { ultimaVParty } from "./ultima-v-party.js";
 import { traceHutStep } from "./ultima-v-hut.js";
 import { traceTableTile } from "./ultima-v-table-tile.js";
@@ -30,13 +31,17 @@ const { XT_BIOS_ROM, XT_BASIC_ROM, XT_EGA_ROM, XT_DOS_DISK, XT_ULTIMA_EGA_PROGRA
 const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 const hasFirmware = XT_BIOS_ROM && XT_BASIC_ROM && XT_EGA_ROM;
 
-async function bootEga(disk: Uint8Array, quick = false) {
+async function egaFirmware() {
   const digest = async (bytes: Uint8Array) => sha256(bytes);
-  const m = create8088PcXtEga({
+  return {
     bios: await RomImage.verify(readFileSync(XT_BIOS_ROM!), romImages.bios, digest),
     basic: await RomImage.verify(readFileSync(XT_BASIC_ROM!), romImages.basic, digest),
     option: await RomImage.verify(readFileSync(XT_EGA_ROM!), romImages.option, digest),
-  });
+  };
+}
+
+async function bootEga(disk: Uint8Array, quick = false) {
+  const m = create8088PcXtEga(await egaFirmware());
   if (quick) { m.ram.write(0x472, 0x34); m.ram.write(0x473, 0x12); }
   m.io.setDiskette(disk); m.reset();
   return m;
@@ -155,6 +160,67 @@ test("a DOS program queries the EGA, selects mode 0Dh and draws sixteen bands wi
 });
 
 type EgaXt = ReturnType<typeof create8088PcXtEga>;
+
+/** Expected monitor colours, independent of the card's palette decoder and plane addressing. */
+function checkGrid({ ega }: EgaXt) {
+  const frame = egaMonitorFrame(ega)!;
+  assert.deepEqual([frame.width, frame.height, frame.pixels.length], [640, 350, 224_000]);
+  const rgb = [
+    0x000000, 0xff0055, 0xff5500, 0xffaa00, 0xffff55, 0x55ff00, 0x00ff55, 0x00ffaa,
+    0x00ffff, 0x00aaff, 0x5555ff, 0xaa00ff, 0x550055, 0xff00ff, 0xff55aa, 0xffffff,
+  ];
+  for (let y = 0; y < 350; y++) for (let x = 0; x < 640; x++) {
+    const swatch = (Math.floor(x / 40) + Math.floor(y / 25)) % 16;
+    const gridLine = x % 40 === 0 || y % 25 === 0;
+    const index = x === 639 && y === 349 ? 15 : gridLine ? 0 : swatch;
+    assert.equal(pixelColour(frame, y * 640 + x), rgb[index], `Pixel (${x},${y})`);
+  }
+}
+
+test("GRID.COM: the IBM BIOS sets mode 10h and the last STOSB changes one of 224,000 dots", {
+  skip: !(hasFirmware && XT_DOS_DISK) && "Set XT_BIOS_ROM, XT_BASIC_ROM, XT_EGA_ROM and XT_DOS_DISK.",
+}, async () => {
+  const firmware = await egaFirmware();
+  const machine = create8088PcXtEga(firmware);
+  machine.io.setDiskette(makeXtEgaGridDisk(readFileSync(XT_DOS_DISK!)));
+  machine.reset();
+  const stops = xtSoftwareSteps<XtDosObservation>("src/machines/8088/pc-xt-ega.md", "ega-grid");
+  function reach(board: EgaXt, index: number) {
+    const stop = stops[index]!;
+    const [cs, ip] = stop.execution.split(":").map(word => parseInt(word, 16));
+    runInput(board, [], { limit: stop.boundaryLimit ?? 500_000, until: (_, { after }) => after.cs === cs && after.ip === ip });
+    assert.ok(matchesXtDosObservation(stop.expect, board), stop.title);
+  }
+  reach(machine, 0);
+  assert.equal(machine.ram.read(0x449), 3);
+  reach(machine, 1);
+  assert.equal(machine.ram.read(0x449), 0x10);
+  assert.equal(machine.ega.rgbiOutput, false);
+  const saved = machine.snapshot();
+  const debug = createXtDebugger(() => machine, 10);
+  debug.runUntilPixelChanges(639, 349);
+  while (!debug.beforeStep()) debug.capture(() => stepTimedXtCpu(machine).record);
+  assert.equal(debug.stop?.kind, "event");
+  const hit = debug.pixelHit!;
+  assert.deepEqual([hit.record.before.cs, hit.record.before.ip, hit.record.instruction?.bytes], [0x0c5f, 0x0184, [0xaa]]);
+  assert.deepEqual([hit.before.colour, hit.after.colour, hit.after.bit], ["#550055", "#FFFFFF", 0]);
+  assert.deepEqual(hit.store, { source: "CPU", operand: { kind: "register", name: "AL", value: 15 }, write: {
+    address: 0x6d5f, offset: 0x6d5f, value: 15, writeMode: 2, enabledPlanes: 15, bitMask: 1,
+    before: [0, 0, 255, 255], after: [1, 1, 255, 255],
+  } });
+  debug.dispose();
+  assert.deepEqual(compareXtEgaScreens(saved.ega, machine.ega).changed, [223_999]);
+  checkGrid(machine);
+  const replay = create8088PcXtEga(firmware, saved);
+  reach(replay, 2);
+  stepTimedXtCpu(replay);
+  assert.deepEqual(replay.cpu.snapshot(), machine.cpu.snapshot());
+  assert.equal(replay.io.clock.ticks, machine.io.clock.ticks);
+  assert.deepEqual(replay.ega.snapshot(), machine.ega.snapshot());
+  runInput(replay, []);
+  runInput(replay, scanCodes(" "), { limit: 1_000_000, until: n => n % 2048 === 0 && screen(replay).filter(Boolean).at(-1) === "A>" });
+  assert.equal(replay.ram.read(0x449), 3);
+});
 
 function filenameAt(machine: EgaXt, ds: number, dx: number) {
   let name = "";

@@ -77,7 +77,7 @@ function mount(root: HTMLElement): void {
   const memoryPanel = root.querySelector<HTMLElement>('[data-workspace-panel="memory"]')!;
   const catalogue: XtCatalogue & { romImages: Partial<Record<XtRomSlot, RomIdentity>> } = JSON.parse(at("xt-catalogue").textContent!);
   const guide: RomGuide & { readonly io: XtIoLabels; readonly dos: DosServices } = JSON.parse(at("xt-rom-guide").textContent!);
-  const ultima: RomWalkthrough[] = JSON.parse(at("ultima-walkthroughs").textContent!);
+  const software: RomWalkthrough[] = JSON.parse(at("software-walkthroughs").textContent!);
   const annotations = createXtRomAnnotations(guide);
   const showRegisters = createXtRegisterView(registers);
   const showCode = createXtCodeView(code, catalogue, annotations, () => refresh("code"));
@@ -214,7 +214,7 @@ function mount(root: HTMLElement): void {
     else debug.runTo(parseXtDebugAddress(text), when ? { limit: step?.boundaryLimit ?? 10_000_000, when } : undefined);
     message.textContent = ""; execution.run();
   }
-  const walkthrough = createRomWalkthrough(root, { routines: guide.routines, walkthroughs: [...guide.walkthroughs, ...ultima] }, {
+  const walkthrough = createRomWalkthrough(root, { routines: guide.routines, walkthroughs: [...guide.walkthroughs, ...software] }, {
     available: tour => tour.id !== "hello-com" || !ega,
     runTo: (text, step) => act(() => runTo(text, step)),
     browse: (address, step) => { showCode.browse({ address, space: "CS:IP " + step.execution }); workspace.show("code"); },
@@ -240,7 +240,7 @@ function mount(root: HTMLElement): void {
       }
       if (!pixel || !pixelInspector) return tools;
       return [...tools, {
-        label: `Inspect pixel (${pixel.x},${pixel.y})`, available: () => pixelInspector.available,
+        label: `Inspect pixel (${pixel.x},${pixel.y})`, available: () => pixelInspector.canSelect(pixel.x, pixel.y),
         show: () => { workspace.show("screen"); pixelInspector.select(pixel.x, pixel.y); },
       }];
     },
@@ -389,7 +389,7 @@ function mount(root: HTMLElement): void {
 
   const sessionPanel = root.querySelector<HTMLElement>('[data-workspace-panel="snapshot"]')!;
   const comparison = pixelInspector && createScreenComparisonView(sessionPanel, (x, y) => {
-    if (!pixelInspector.available) { at("saved").textContent = "Pause in mode 0Dh to inspect this dot."; return; }
+    if (!pixelInspector.available) { at("saved").textContent = "Pause in EGA graphics to inspect this dot."; return; }
     workspace.show("screen"); pixelInspector.select(x, y);
   });
   const store = profile === "fixed" || profile === "ega-fixed"

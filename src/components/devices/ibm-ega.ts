@@ -141,7 +141,7 @@ export class IbmEga {
       this.#attrData = false;
       const line = Math.floor(this.#phase / this.#lineTicks);
       const dot = Math.floor((this.#phase % this.#lineTicks) * (this.#crt[0]! + 2) * this.cellWidth / this.#lineTicks);
-      const active = line < this.displayLines && dot < this.columns * this.cellWidth;
+      const active = line < this.displayLines && dot < this.displayWidth;
       const colour = active ? this.pixel(dot, line) : 0;
       const [low, high] = diagnosticPins[(this.#attr[0x12]! >> 4) & 3]!;
       return 4 | (active ? 0 : 1) | (this.#retrace(line) ? 8 : 0)
@@ -280,15 +280,18 @@ export class IbmEga {
   get textEnabled(): boolean { return this.videoEnabled && !(this.#attr[0x10]! & 1); }
   get rgbiOutput(): boolean { return !(this.#misc & 0x80); } // Positive vertical sync selects 5154 mode 1.
   get graphicsSupported(): boolean {
-    // Mode 0Dh: eight serial dots from each plane, one byte address per character clock.
+    // Both BIOS layouts shift eight dots per plane byte and advance the address every scan line.
+    const height = this.displayLines;
+    if (!(this.columns === 40 && height === 200 || this.columns === 80 && height === 350)) return false;
     const lineCompare = this.#crt[0x18]! | ((this.#crt[7]! & 0x10) << 4);
     return Boolean(this.#attr[0x10]! & 1) && Boolean(this.#gc[6]! & 1) && !(this.#gc[5]! & 0x20)
-      && (this.#crt[0x17]! & 0x4f) === 0x43 && this.#crt[8] === 0 && lineCompare >= 199
-      && this.columns === 40 && this.cellWidth === 8 && this.displayLines === 200 && this.cellHeight === 1;
+      && (this.#crt[0x17]! & 0x4f) === 0x43 && this.#crt[8] === 0 && lineCompare >= height - 1
+      && this.cellWidth === 8 && this.cellHeight === 1;
   }
   get columns(): number { return this.#crt[1]! + 1; }
   get cellHeight(): number { return (this.#crt[9]! & 31) + 1; }
   get cellWidth(): number { return this.#seq[1]! & 1 ? 8 : 9; }
+  get displayWidth(): number { return this.columns * this.cellWidth; }
   get displayLines(): number { return (this.#crt[0x12]! | ((this.#crt[7]! & 2) << 7)) + 1; }
   get rows(): number { return Math.floor(this.displayLines / this.cellHeight); }
 
@@ -334,7 +337,8 @@ export class IbmEga {
   /** Inspect the displayed dot without reading the CPU aperture or disturbing its latches. */
   inspectGraphicsPixel(x: number, y: number) {
     if (!this.graphicsSupported || !this.videoEnabled) return undefined;
-    checkUnsigned("EGA pixel X", x, 319); checkUnsigned("EGA pixel Y", y, 199);
+    checkUnsigned("EGA pixel X", x, this.displayWidth - 1);
+    checkUnsigned("EGA pixel Y", y, this.displayLines - 1);
     const dot = this.#graphicsDot(x, y), offset = dot >>> 3, bit = 7 - (dot & 7);
     const planeBytes = this.#planeBytes(offset);
     const index = this.graphicsIndex(x, y), paletteIndex = this.graphicsPaletteIndex(index);

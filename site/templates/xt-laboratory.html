@@ -20,7 +20,7 @@
 <main id="main" class="laboratory xt-laboratory" data-xt-laboratory="{{ xt_profile }}">
   <script type="application/json" data-xt-catalogue>{{ xt_catalogue | tojson }}</script>
   <script type="application/json" data-xt-rom-guide>{{ xt_rom_guide | tojson }}</script>
-  <script type="application/json" data-ultima-walkthroughs>{{ ultima_walkthroughs | tojson }}</script>
+  <script type="application/json" data-software-walkthroughs>{{ software_walkthroughs | tojson }}</script>
   <noscript><p>Enable JavaScript to use the laboratory. <a href="{{ calc_url(xt_url) }}">Read the machine guide</a>.</p></noscript>
   <div class="workspace-scroll"><div class="workspace-dock" data-workspace-root aria-label="XT laboratory workspace"></div></div>
   <div hidden data-workspace-panels>
@@ -35,7 +35,7 @@
       </div><div class="lab-display-footer">
         <p class="basic-readout" id="xt-input-help">Click the screen to type or paste. Enter submits a line.</p>
         {% if ega %}
-        <button type="button" data-screen-inspect disabled aria-pressed="false" title="Select a dot while paused in 320 × 200 EGA graphics.">Inspect pixel</button>
+        <button type="button" data-screen-inspect disabled aria-pressed="false" title="Select a dot while paused in 320 × 200 or 640 × 350 EGA graphics.">Inspect pixel</button>
         <button type="button" data-pixel-until hidden>Run until this pixel changes</button>
         <span data-pixel-plane-controls hidden>
           <select aria-label="Pixel plane" data-pixel-plane>{% for p in range(4) %}<option value="{{ p }}">P{{ p }}</option>{% endfor %}</select>
@@ -318,7 +318,7 @@
       {% with compare_checkpoints=ega %}{% include "checkpoint-controls.html" %}{% endwith %}
       <p class="lab-hint">Pause to save. Each checkpoint includes the mounted disks and write permissions. Restoring different contents creates a separate library copy.</p>
       {% if ega %}
-      <p class="lab-hint">Compare a checkpoint with the paused display. In mode 0Dh, select a highlighted dot to open Inspect pixel.</p>
+      <p class="lab-hint">Compare a checkpoint with the paused display. In EGA graphics, select a highlighted dot to open Inspect pixel.</p>
       {% include "screen-comparison.html" %}
       {% endif %}
       <p><a href="{{ calc_url(xt_url) }}#rom-basic-sessions" target="_blank" rel="noopener">Try the three-line BASIC program ↗</a></p>

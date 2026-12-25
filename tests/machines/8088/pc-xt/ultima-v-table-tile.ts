@@ -5,7 +5,7 @@ import { stepTimedXtCpu } from "../../../../src/machines/8088/pc-xt/interrupts.j
 import { inspectFat12, readFat12File } from "../../../../site/interactive/fat12.js";
 import { matchesXtDosObservation } from "../../../../site/interactive/xt-dos-observation.js";
 import { parseXtDebugAddress } from "../../../../site/interactive/xt-debugger.js";
-import { ultimaSteps } from "../../../helpers/ultima-v-guide.js";
+import { ultimaSteps } from "../../../helpers/xt-software-guide.js";
 import { dosTransfer } from "./dos-transfer.js";
 import { runInput } from "./rom-console.js";
 

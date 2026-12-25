@@ -10,7 +10,8 @@ import { egaRgb, renderEgaGraphicsFrame } from "../../src/machines/8088/pc-xt/vi
 import type { IbmEga } from "../../src/components/devices/ibm-ega.js";
 import { RomImage } from "../../src/machines/rom-image.js";
 import { createXtEgaSession, type XtBoundary } from "../../site/interactive/xt-session.js";
-import { egaPixelAt, xtEgaPixelReadout } from "../../site/interactive/xt-ega-pixel.js";
+import { xtEgaPixelReadout } from "../../site/interactive/xt-ega-pixel.js";
+import { rasterPixelAt } from "../../site/interactive/raster-pixel.js";
 import { compareXtEgaScreens } from "../../site/interactive/xt-ega-screen.js";
 import { pixelColour } from "../../site/interactive/screen-comparison.js";
 import { createXtPaletteCapture } from "../../site/interactive/xt-ega-palette.js";
@@ -21,7 +22,7 @@ import { createXtDiskActivity } from "../../site/interactive/xt-disk-activity.js
 import { createXtDosFileLinks } from "../../site/interactive/xt-dos-file-links.js";
 import { inspectFat12, readFat12File } from "../../site/interactive/fat12.js";
 import { xtRomGuide } from "./xt-inspection-fixture.js";
-import { ultimaSteps } from "../helpers/ultima-v-guide.js";
+import { ultimaSteps } from "../helpers/xt-software-guide.js";
 import { runInput } from "../machines/8088/pc-xt/rom-console.js";
 
 const steps = ultimaSteps<XtDosObservation>("ultima-v-ega-driver");
@@ -30,11 +31,14 @@ const { XT_BIOS_ROM, XT_BASIC_ROM, XT_EGA_ROM, XT_ULTIMA_EGA_PROGRAM } = process
 
 test("a resized 4:3 monitor selects native EGA dots and excludes the surround", () => {
   const rect = { left: 16.5, top: 12.5, width: 480, height: 360 };
-  assert.deepEqual(egaPixelAt(rect, 16.5, 12.5), { x: 0, y: 0 });
-  assert.deepEqual(egaPixelAt(rect, 496, 372), { x: 319, y: 199 });
-  assert.deepEqual(egaPixelAt(rect, 245, 148), { x: 152, y: 75 });
-  for (const [x, y] of [[16, 13], [17, 12], [496.5, 42], [42, 372.5]] as const) {
-    assert.equal(egaPixelAt(rect, x, y), undefined);
+  for (const [width, height] of [[320, 200], [640, 350]] as const) {
+    const dot = (x: number, y: number) => rasterPixelAt(rect, x, y, width, height);
+    assert.deepEqual(dot(16.5, 12.5), { x: 0, y: 0 });
+    assert.deepEqual(dot(496, 372), { x: width - 1, y: height - 1 });
+    assert.deepEqual(dot(245, 148), width === 320 ? { x: 152, y: 75 } : { x: 304, y: 131 });
+    for (const [x, y] of [[16, 13], [17, 12], [496.5, 42], [42, 372.5]] as const) {
+      assert.equal(dot(x, y), undefined);
+    }
   }
 });
 
@@ -104,6 +108,27 @@ test("checkpoint comparison follows the 5154 output wiring and preserves live EG
   assert.deepEqual(compareXtEgaScreens(text, ega).changed, []);
   reg(0x3d4, 1, 79);
   assert.throws(() => compareXtEgaScreens(text, ega), /320 × 200.*640 × 200/);
+});
+
+test("the 350-line pixel stop sees secondary pins and ignores a write to the adjacent bit", () => {
+  const { machine, reg } = planarMachine(), { ega } = machine;
+  const small = ega.snapshot();
+  assert.match(xtEgaPixelReadout(ega, 639, 349), /waiting/);
+  ega.writePort(0x3c2, 0xa7);
+  reg(0x3d4, 1, 79); reg(0x3d4, 7, 0x1f); reg(0x3d4, 0x12, 0x5d); reg(0x3d4, 0x13, 40);
+  reg(0x3c0, 0x2f, 0x28); reg(0x3c4, 2, 15); reg(0x3c4, 4, 6); reg(0x3ce, 8, 255);
+  assert.throws(() => compareXtEgaScreens(small, ega), /320 × 200.*640 × 350/);
+  machine.cpu = new Cpu8088(machine.memory, { ...machine.cpu.snapshot(), cs: 0, ip: 0x2000, es: 0xa000, di: 0x6d5f });
+  // MOV AL,2; STOSB; DEC DI; INC AL; STOSB. The first store changes only (638,349).
+  [0xb0, 2, 0xaa, 0x4f, 0xfe, 0xc0, 0xaa].forEach((byte, i) => machine.ram.write(0x2000 + i, byte));
+  const debug = createXtDebugger(() => machine, 8);
+  debug.runUntilPixelChanges(639, 349);
+  const before = ega.snapshot();
+  while (!debug.beforeStep()) debug.capture(() => stepTimedXtCpu(machine).record);
+  assert.equal(debug.pixelHit?.record.before.ip, 0x2006);
+  assert.match(xtEgaPixelReadout(ega, 639, 349), /\$6D5F.*bit 0: 1 1 1 1.*\$28 · #550055/);
+  assert.deepEqual(compareXtEgaScreens(before, ega).changed, [223_998, 223_999]);
+  debug.dispose();
 });
 
 test("the watched dot follows a new CRTC start address and traces the matching byte of STOSW", () => {
@@ -221,7 +246,7 @@ test("a pixel stop ignores RGBI-equivalent palette writes and retains the instru
   // Switch to text mode. There is no longer a planar sample at this coordinate.
   [0xb0, 0x30, 0xee, 0xb0, 0, 0xee].forEach((byte, i) => machine.ram.write(0x200d + i, byte));
   debug.runUntilPixelChanges(42, 23); run();
-  assert.equal(debug.stop?.kind, "pause"); assert.match(debug.stop.detail!, /left mode 0Dh/);
+  assert.equal(debug.stop?.kind, "pause"); assert.match(debug.stop.detail!, /changed display mode/);
   assert.equal(debug.pixelHit, undefined); assert.equal(debug.pixelTarget, undefined);
   palette.dispose(); debug.dispose();
 });

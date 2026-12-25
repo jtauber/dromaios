@@ -104,6 +104,40 @@ test("planar scanout follows the CRTC page and stride; CPU writes use the latche
   assert.equal(ega.peek(40), 0x55);
 });
 
+test("the mode 10h CRTC counts all 350 lines, wraps the plane address and rejects split screens", () => {
+  const ega = new IbmEga();
+  function reg(port: number, index: number, value: number) { ega.writePort(port, index); ega.writePort(port + 1, value); }
+  const crt = (index: number, value: number) => reg(0x3d4, index, value);
+  // IBM 09/13/84 ROM, INT 10h with AX=0010. Both display end and line compare use the overflow register.
+  ega.writePort(0x3c2, 0xa7);
+  reg(0x3c4, 1, 1); reg(0x3c4, 2, 15); reg(0x3c4, 4, 6);
+  reg(0x3ce, 6, 5); reg(0x3ce, 8, 255);
+  crt(0, 0x5b); crt(1, 0x4f); crt(6, 0x6c); crt(7, 0x1f);
+  crt(0x12, 0x5d); crt(0x13, 0x28); crt(0x17, 0xe3); crt(0x18, 0xff);
+  reg(0x3c0, 0x30, 1); reg(0x3c0, 0x32, 15); reg(0x3c0, 0x2f, 0x28);
+  assert.deepEqual([ega.graphicsSupported, ega.displayWidth, ega.displayLines, ega.rgbiOutput], [true, 640, 350, false]);
+  // 93 character clocks of eight dots at 16.257 MHz round to 655 XT oscillator ticks.
+  ega.advanceOscillatorTicks(349 * 655);
+  assert.equal(ega.readPort(0x3da) & 1, 0);
+  ega.advanceOscillatorTicks(655);
+  assert.equal(ega.readPort(0x3da) & 1, 1);
+  ega.write(0x6d5f, 1);
+  const saved = ega.snapshot();
+  assert.deepEqual(ega.inspectGraphicsPixel(639, 349), {
+    offset: 0x6d5f, bit: 0, planeBytes: [1, 1, 1, 1], index: 15, paletteIndex: 15, pins: 0x28,
+  });
+  assert.equal(ega.inspectGraphicsPixel(638, 349)?.index, 0);
+  assert.throws(() => ega.inspectGraphicsPixel(640, 349), RangeError);
+  assert.throws(() => ega.inspectGraphicsPixel(639, 350), RangeError);
+  assert.deepEqual(ega.snapshot(), saved);
+  crt(0x0c, 0xff); crt(0x0d, 0xff);
+  assert.equal(ega.inspectGraphicsPixel(8, 0)?.offset, 0);
+  crt(0x18, 0x5d); assert.ok(ega.graphicsSupported); // Split after the final line.
+  crt(0x18, 0x5c); assert.ok(!ega.graphicsSupported);
+  crt(0x18, 0xff); crt(7, 0x0f); assert.ok(!ega.graphicsSupported); // Split at 255.
+  crt(7, 0x1d); assert.equal(ega.displayLines, 94); assert.ok(!ega.graphicsSupported);
+});
+
 test("the 5154 uses the secondary green pin for RGBI intensity at 200 lines", () => {
   assert.deepEqual(egaRgb(6, true), [170, 85, 0]); // Brown
   assert.deepEqual(egaRgb(6, false), [170, 170, 0]);
