@@ -1,5 +1,5 @@
 import { machineSyntax } from "./language/syntax.ts";
-import type { Token } from "./language/syntax.ts";
+import type { MachineSource, Token } from "./language/syntax.ts";
 import { compositionSyntax } from "./language/composition.ts";
 import type { ComponentsDefinition, CompositionDefinition } from "./language/composition.ts";
 import { cpuModels } from "../components/cpus/models.ts";
@@ -34,7 +34,7 @@ export type MachineDefinition = RamMachineDefinition | ComposedMachineDefinition
 type Value = number | string | boolean | number[] | { [name: string]: Value };
 
 /** Parse and validate a machine without constructing components or executing it. */
-export function parseMachine(source: string, filename = "<machine>"): MachineDefinition {
+export function parseMachine(source: string | readonly MachineSource[], filename = "<machine>"): MachineDefinition {
   const syntax = machineSyntax(source, filename);
   const { take, expect, describe, readNumber, readByte } = syntax;
   const fail: (token: Token, message: string) => never = syntax.fail;
@@ -164,7 +164,7 @@ export function parseMachine(source: string, filename = "<machine>"): MachineDef
         break;
       }
       default:
-        if (!composition.read(declaration)) fail(declaration, `Unknown declaration ${describe(declaration)}; expected ram, cpu, memory, end, components, image, map, ports, reset, reset-devices, or clock`);
+        if (!composition.read(declaration)) fail(declaration, `Unknown declaration ${describe(declaration)}; expected ram, cpu, memory, end, components, image, map, ports, reset, reset-devices, clock, switches, or extend`);
     }
   }
   if (!composition.present && ram === undefined) fail(syntax.current(), "Missing ram declaration");

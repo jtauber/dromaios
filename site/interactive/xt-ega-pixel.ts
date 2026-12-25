@@ -30,7 +30,7 @@ type StoreOperand =
 
 interface XtPixelStore {
   readonly write: EgaMemoryWrite;
-  readonly source: "CPU" | "DMA2";
+  readonly source: "CPU" | "DMA2" | "DMA3";
   readonly operand?: StoreOperand;
 }
 export interface XtPixelChange {
@@ -104,16 +104,17 @@ function pixelStore(ega: IbmEga, writes: readonly EgaMemoryWrite[], record: XtBo
   for (let i = writes.length - 1; i >= 0; i--) {
     const write = writes[i]!;
     if (colour(write.after) === after.colour && colour(write.before) !== after.colour) {
-      // Channel 2 transfers its byte before the CPU runs, even if both write the same address.
-      const dma = i === 0 && record.dma?.direction === "disk-to-memory" && record.dma.address === 0xa0000 + write.address;
-      return dma ? { write, source: "DMA2" } : { write, source: "CPU", operand: stringStoreOperand(ega, record, write) };
+      // DMA transfers its byte before the CPU runs, even if both write the same address.
+      const dma = xtVideoDma(record);
+      if (i === 0 && dma?.address === 0xa0000 + write.address) return { write, source: `DMA${dma.channel}` };
+      return { write, source: "CPU", operand: stringStoreOperand(ega, record, write) };
     }
   }
 }
 
 const inVideoMemory = (address: number) => address >= 0xa0000 && address < 0xc0000;
-export function dmaWritesXtVideo({ dma }: XtBoundary): boolean {
-  return dma?.direction === "disk-to-memory" && inVideoMemory(dma.address);
+export function xtVideoDma({ dma }: XtBoundary) {
+  return dma?.direction === "disk-to-memory" && inVideoMemory(dma.address) ? dma : undefined;
 }
 
 export function watchXtEgaPixel(ega: IbmEga, x: number, y: number) {

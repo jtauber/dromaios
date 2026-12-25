@@ -1,19 +1,18 @@
 import { create8088PcXt } from "../../src/machines/generated/8088/pc-xt.js";
 import { create8088PcXtEga } from "../../src/machines/generated/8088/pc-xt-ega.js";
 import { create8088PcXtFixed } from "../../src/machines/generated/8088/pc-xt-fixed.js";
+import { create8088PcXtEgaFixed } from "../../src/machines/generated/8088/pc-xt-ega-fixed.js";
 import { stepTimedXtCpu, type XtCpuBoard } from "../../src/machines/8088/pc-xt/interrupts.js";
 import type { XtDisketteTransfer, XtFixedDiskTransfer } from "../../src/machines/8088/pc-xt/io.js";
-import type { RomImage } from "../../src/machines/rom-image.js";
+import type { ExternalRom, RomImage } from "../../src/machines/rom-image.js";
 import { checkMachineSnapshot } from "../../src/machines/snapshot.js";
 import { XtKeyboard } from "./xt-keyboard.js";
 import type { XtKeyboardState } from "./xt-keyboard.js";
 import type { XtPaletteEntry } from "./xt-ega-palette.js";
 
-export type XtMachine = ReturnType<typeof create8088PcXt | typeof create8088PcXtEga | typeof create8088PcXtFixed>;
-type Bindings = Parameters<typeof create8088PcXt>[0];
-type EgaBindings = Parameters<typeof create8088PcXtEga>[0];
-type FixedBindings = Parameters<typeof create8088PcXtFixed>[0];
-export type XtRomSlot = keyof FixedBindings | keyof EgaBindings;
+export type XtMachine = ReturnType<typeof create8088PcXt | typeof create8088PcXtEga
+  | typeof create8088PcXtFixed | typeof create8088PcXtEgaFixed>;
+export type XtRomSlot = keyof Parameters<typeof create8088PcXtFixed>[0] | keyof Parameters<typeof create8088PcXtEga>[0];
 export interface XtSessionState {
   readonly hardware: ReturnType<XtMachine["snapshot"]>;
   readonly keyboard: XtKeyboardState;
@@ -35,35 +34,34 @@ function checkDiskName(name: unknown): asserts name is string {
   if (typeof name !== "string" || !name.trim() || name.length > 255) throw new Error("Invalid XT disk filename.");
 }
 
+const empty = { bios: null, basic: null };
+export const createXtSession = sessionFactory(create8088PcXt, { ...empty, font: null });
+export const createXtEgaSession = sessionFactory(create8088PcXtEga, { ...empty, option: null });
+export const createXtFixedSession = sessionFactory(create8088PcXtFixed, { ...empty, font: null, adapter: null });
+export const createXtEgaFixedSession = sessionFactory(create8088PcXtEgaFixed, { ...empty, option: null, adapter: null });
+export const xtSessions = {
+  cga: createXtSession,
+  ega: createXtEgaSession,
+  fixed: createXtFixedSession,
+  "ega-fixed": createXtEgaFixedSession,
+};
+export type XtProfile = keyof typeof xtSessions;
+export type XtSession = ReturnType<(typeof xtSessions)[XtProfile]>;
+
+function sessionFactory<B extends object, S, M extends XtMachine>(factory: (bindings: B, state?: S) => M, empty: NoInfer<B>) {
+  return (initial: B = empty) => {
+    const bindings = { ...initial };
+    return xtSession((state?: S) => factory(bindings, state), (machine, slot, image) => {
+      const sockets: Partial<Record<XtRomSlot, ExternalRom>> = machine;
+      const socket = sockets[slot];
+      if (!socket) throw new Error(`This XT has no ${slot} socket.`);
+      socket.install(image);
+      Object.assign(bindings, { [slot]: image });
+    });
+  };
+}
+
 /** The lab's execution and input boundary. Pausing, drawing and docking do not advance the machine. */
-export function createXtSession(initial: Bindings = { bios: null, basic: null, font: null }) {
-  const bindings = { ...initial };
-  return xtSession((state?: Parameters<typeof create8088PcXt>[1]) => create8088PcXt(bindings, state),
-    (machine, slot, image) => {
-      if (slot === "option" || slot === "adapter") throw new Error("The CGA has no option ROM.");
-      machine[slot].install(image); bindings[slot] = image;
-    });
-}
-
-export function createXtFixedSession(initial: FixedBindings = { bios: null, basic: null, font: null, adapter: null }) {
-  const bindings = { ...initial };
-  return xtSession((state?: Parameters<typeof create8088PcXtFixed>[1]) => create8088PcXtFixed(bindings, state),
-    (machine, slot, image) => {
-      if (slot === "option") throw new Error("The CGA has no EGA option ROM.");
-      machine[slot].install(image); bindings[slot] = image;
-    });
-}
-
-export function createXtEgaSession(initial: EgaBindings = { bios: null, basic: null, option: null }) {
-  const bindings = { ...initial };
-  return xtSession((state?: Parameters<typeof create8088PcXtEga>[1]) => create8088PcXtEga(bindings, state),
-    (machine, slot, image) => {
-      if (slot === "font") throw new Error("The EGA loads its font from the option ROM.");
-      if (slot === "adapter") throw new Error("The EGA profile has no fixed disk adapter.");
-      machine[slot].install(image); bindings[slot] = image;
-    });
-}
-
 function xtSession<M extends XtMachine, S>(create: (state?: S) => M,
   install: (machine: M, slot: XtRomSlot, image: RomImage) => void) {
   function freshMachine() {

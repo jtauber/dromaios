@@ -165,28 +165,30 @@ test("a pixel trace keeps the plane selected for a MOVS read, including an odd/e
   debug.dispose();
 });
 
-test("when DMA and the CPU write the same byte, the stop traces the write that changed the monitor colour", () => {
-  const { machine, reg } = planarMachine();
-  reg(0x3c0, 0x21, 7); reg(0x3c0, 0x23, 7); // Different plane bits, same grey.
-  reg(0x3c4, 2, 15); reg(0x3c4, 4, 4); reg(0x3ce, 5, 2); reg(0x3ce, 8, 255);
-  machine.cpu = new Cpu8088(machine.memory, { ...machine.cpu.snapshot(), cs: 0, ip: 0x2000,
-    ax: 3, es: 0xa000, di: 0 }, { ports: machine.ports });
-  machine.ram.write(0x2000, 0xaa); // STOSB supplies colour index 3 after DMA has supplied index 1.
-  const debug = createXtDebugger(() => machine);
-  debug.runUntilPixelChanges(0, 0);
-  debug.capture(() => {
-    machine.memory.write(0xa0000, 1);
-    return { ...stepTimedXtCpu(machine).record, dma: { channel: 2, address: 0xa0000, value: 1,
-      direction: "disk-to-memory", offset: 0, terminal: true, oscillatorTicks: 12 } };
+for (const channel of [2, 3] as const) {
+  test(`when DMA${channel} and the CPU write the same byte, the stop traces the write that changed the monitor colour`, () => {
+    const { machine, reg } = planarMachine();
+    reg(0x3c0, 0x21, 7); reg(0x3c0, 0x23, 7); // Different plane bits, same grey.
+    reg(0x3c4, 2, 15); reg(0x3c4, 4, 4); reg(0x3ce, 5, 2); reg(0x3ce, 8, 255);
+    machine.cpu = new Cpu8088(machine.memory, { ...machine.cpu.snapshot(), cs: 0, ip: 0x2000,
+      ax: 3, es: 0xa000, di: 0 }, { ports: machine.ports });
+    machine.ram.write(0x2000, 0xaa); // STOSB supplies colour index 3 after DMA has supplied index 1.
+    const debug = createXtDebugger(() => machine);
+    debug.runUntilPixelChanges(0, 0);
+    debug.capture(() => {
+      machine.memory.write(0xa0000, 1);
+      return { ...stepTimedXtCpu(machine).record, dma: { channel, bufferOnly: false, address: 0xa0000, value: 1,
+        direction: "disk-to-memory", offset: 0, terminal: true, oscillatorTicks: 12 } };
+    });
+    const hit = debug.pixelHit!;
+    assert.deepEqual([hit.before.index, hit.after.index, hit.after.colour], [0, 3, "#AAAAAA"]);
+    assert.deepEqual(hit.store, { source: `DMA${channel}`, write: {
+      address: 0, offset: 0, value: 1, writeMode: 2, enabledPlanes: 15, bitMask: 255,
+      before: [0, 0, 0, 0], after: [255, 0, 0, 0],
+    } });
+    debug.dispose();
   });
-  const hit = debug.pixelHit!;
-  assert.deepEqual([hit.before.index, hit.after.index, hit.after.colour], [0, 3, "#AAAAAA"]);
-  assert.deepEqual(hit.store, { source: "DMA2", write: {
-    address: 0, offset: 0, value: 1, writeMode: 2, enabledPlanes: 15, bitMask: 255,
-    before: [0, 0, 0, 0], after: [255, 0, 0, 0],
-  } });
-  debug.dispose();
-});
+}
 
 test("a pixel stop ignores RGBI-equivalent palette writes and retains the instruction that changes the colour", () => {
   const { machine } = planarMachine(), { ega } = machine;

@@ -50,6 +50,7 @@ export interface CompositionDefinition extends ComponentsDefinition {
   };
   readonly ports?: readonly PortBinding[];
   readonly unmappedPorts?: number;
+  readonly switches?: { readonly component: string; readonly value: number };
   readonly reset?: readonly string[];
   readonly resetDevices?: readonly string[];
   readonly clock?: { readonly source: "cpu" | "board"; readonly hertz?: number; readonly devices?: readonly string[] };
@@ -67,6 +68,7 @@ export function compositionSyntax(syntax: MachineSyntax) {
   const windows: (() => void)[] = [];
   const ports: (PortBinding & { token: Token; portToken: Token; addressToken: Token })[] = [];
   const resets = new Map<string, Token[]>();
+  let switches: { target: Token; value: number } | undefined;
   let direct: Token | undefined;
   let mapSize: number | undefined;
   let unmapped: number | undefined;
@@ -128,11 +130,24 @@ export function compositionSyntax(syntax: MachineSyntax) {
   return {
     get present(): boolean { return declarations.size > 0; },
     read(declaration: Token): boolean {
-      const keyword = declaration.text;
-      if (!["components", "map", "image", "ports", "reset", "reset-devices", "memory", "clock"].includes(keyword)) return false;
-      if (keyword !== "image" && declarations.has(keyword)) fail(declaration, `Duplicate ${keyword} declaration`);
-      declarations.set(keyword, declaration);
+      const extending = declaration.text === "extend";
+      const target = extending ? take() : declaration;
+      const keyword = target.text;
+      if (extending) {
+        if (!["components", "map", "ports", "reset"].includes(keyword)) fail(target, "Expected components, map, ports or reset after extend");
+        if (!declarations.has(keyword)) fail(target, `Cannot extend ${keyword} before its declaration`);
+      } else {
+        if (!["components", "map", "image", "ports", "reset", "reset-devices", "memory", "clock", "switches"].includes(keyword)) return false;
+        if (keyword !== "image" && declarations.has(keyword)) fail(declaration, `Duplicate ${keyword} declaration`);
+        declarations.set(keyword, declaration);
+      }
       switch (keyword) {
+        case "switches": {
+          const target = name();
+          expect("=");
+          switches = { target, value: readNumber(take(), "Equipment switches", 0xff) };
+          break;
+        }
         case "components":
           block("components", () => {
             const token = name();
@@ -177,7 +192,7 @@ export function compositionSyntax(syntax: MachineSyntax) {
           direct = name();
           break;
         case "map":
-          mapSize = readNumber(take(), "Address-space size", 0x1000000);
+          if (!extending) mapSize = readNumber(take(), "Address-space size", 0x1000000);
           block("map", () => {
             if (current().text === "unmapped") {
               const token = take();
@@ -261,7 +276,7 @@ export function compositionSyntax(syntax: MachineSyntax) {
           break;
         case "reset":
         case "reset-devices": {
-          const targets: Token[] = [];
+          const targets = resets.get(keyword) ?? [];
           block(keyword, () => {
             const token = name();
             if (targets.some(target => target.text === token.text)) fail(token, `Duplicate reset target ${token.text}`);
@@ -281,6 +296,12 @@ export function compositionSyntax(syntax: MachineSyntax) {
     },
     finish(cpu: CpuModel, requiredSize: number): CompositionDefinition {
       const definition = finishComponents();
+      if (switches) {
+        const { kind } = component(switches.target);
+        if (!isDeviceKind(kind) || !("equipmentSwitches" in deviceModels[kind])) {
+          fail(switches.target, "Target does not provide equipment switches");
+        }
+      }
       const timed = cpuModels[cpu].timedExecution;
       if (declarations.has("clock") && timed !== "vectors" && timed !== "entries") {
         fail(declarations.get("clock")!, `clock ${clockSource} requires timed instructions and interrupt entry`);
@@ -347,6 +368,7 @@ export function compositionSyntax(syntax: MachineSyntax) {
       }
       return {
         ...definition, connection,
+        ...(switches && { switches: { component: switches.target.text, value: switches.value } }),
         ...(declarations.has("clock") ? { clock: { source: clockSource, ...(hertz === undefined ? {} : { hertz }),
           ...(clockDevices.length ? { devices: clockDevices.map(token => token.text) } : {}) } } : {}),
         ...(declarations.has("ports") ? { ports: ports.map(({ token, portToken, addressToken, ...binding }) => binding) } : {}),

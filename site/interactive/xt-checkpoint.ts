@@ -1,7 +1,7 @@
 import { xtDisketteSize } from "../../src/machines/8088/pc-xt/io.js";
 import { xtFixedDiskSize, xtFixedDiskTracks, xtFixedDiskTrackSize } from "../../src/machines/8088/pc-xt/fixed-disk.js";
 import { checkMachineSnapshot } from "../../src/machines/snapshot.js";
-import type { XtSessionState } from "./xt-session.js";
+import type { XtProfile, XtSessionState } from "./xt-session.js";
 
 // Keep the storage slot stable so earlier browser checkpoints remain discoverable.
 export const xtCheckpointKey = "dromaios:ibm-xt:checkpoint:v1";
@@ -18,26 +18,30 @@ function unpack(value: unknown, size: number, field = "memory"): number[] {
   return Array.from(bytes, char => char.charCodeAt(0));
 }
 
-/** RAM, video and the mounted disk each have one packed copy. */
+function identity(ega: boolean, fixed: boolean) {
+  return "ibm-pc-xt" + (ega ? "-ega" : "") + (fixed ? "-fixed" : "");
+}
+
+/** Pack RAM, the selected display and both drives independently. */
 export function encodeXtCheckpoint({ hardware, keyboard, diskName, fixedDiskName }: XtSessionState): string {
   const { io } = hardware;
   const video = "ega" in hardware
     ? { ega: { ...hardware.ega, planes: pack(hardware.ega.planes) } } : { video: pack(hardware.video) };
   const fixed = "fixedDisk" in io ? io.fixedDisk : undefined;
-  const machine = fixed ? "ibm-pc-xt-fixed" : "ega" in hardware ? "ibm-pc-xt-ega" : "ibm-pc-xt";
+  const machine = identity("ega" in hardware, Boolean(fixed));
   return JSON.stringify({ version: 2, machine, keyboard, diskName, ...(fixed && { fixedDiskName }), hardware: {
     ...hardware, ram: pack(hardware.ram), ...video,
     io: { ...io, disketteImage: io.disketteImage && pack(io.disketteImage),
       ...(fixed && { fixedDisk: { ...fixed, tracks: fixed.tracks?.map(track => track && pack(track)) ?? null } }) },
   } });
 }
-export function decodeXtCheckpoint(text: string, profile: boolean | "fixed" = false): XtSessionState {
-  const ega = profile === true, fixed = profile === "fixed";
-  const extra = fixed ? Math.ceil(xtFixedDiskSize / 3) * 4 + 30_000 : ega ? 350_000 : 0;
+export function decodeXtCheckpoint(text: string, profile: XtProfile = "cga"): XtSessionState {
+  const ega = profile === "ega" || profile === "ega-fixed", fixed = profile === "fixed" || profile === "ega-fixed";
+  const extra = (fixed ? Math.ceil(xtFixedDiskSize / 3) * 4 + 30_000 : 0) + (ega ? 350_000 : 0);
   if (text.length > 1_100_000 + xtDisketteSize / 3 * 4 + extra) throw new Error("XT checkpoint is too large.");
   const data = JSON.parse(text);
-  const legacy = !profile && data?.version === 1;
-  const machine = fixed ? "ibm-pc-xt-fixed" : ega ? "ibm-pc-xt-ega" : "ibm-pc-xt";
+  const legacy = profile === "cga" && data?.version === 1;
+  const machine = identity(ega, fixed);
   if (data?.machine !== machine || (!legacy && data.version !== 2)) {
     throw new Error("This checkpoint belongs to a different machine or version.");
   }

@@ -7,6 +7,10 @@ module.exports = grammar({
 
   rules: {
     source_file: $ => repeat(choice(
+      $.part_header,
+      $.use_part,
+      $.extension,
+      $.switches_declaration,
       $.ram_declaration,
       $.cpu_declaration,
       $.memory_block,
@@ -20,6 +24,17 @@ module.exports = grammar({
       $.reset_block,
       $.clock_declaration,
     )),
+
+    part_header: $ => seq('part', $.part_name),
+    use_part: $ => seq('use', $.part_name, 'from', $.chapter_name),
+    part_name: _ => /[a-z][a-z0-9-]*/,
+    chapter_name: _ => /[a-z0-9]+(?:-[a-z0-9]+)*/,
+    extension: $ => seq('extend', choice(
+      $.components_block, $.ports_block,
+      seq('map', '{', repeat(choice($.map_entry, $.unmapped_value)), '}'),
+      seq('reset', '{', repeat($.component_name), '}'),
+    )),
+    switches_declaration: $ => seq('switches', $.component_name, '=', $.number),
 
     ram_declaration: $ => seq('ram', field('size', $.number)),
     cpu_declaration: $ => seq('cpu', field('model', $.cpu_model), $.state_block),

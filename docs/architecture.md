@@ -32,7 +32,10 @@ This approach also defines the working
 executable composition fences, plus device descriptions that declare state,
 registers, and transitions beside their explanations. The machine generator
 accepts standalone `.machine` files and Markdown `machine` fences, sharing
-fence extraction with CPU chapters. The
+fence extraction with CPU chapters. Related configurations can
+[share named parts](machines/definitions.md#sharing-parts-between-configurations).
+For example, the XT selects a display and storage controller at build
+time, then checks all wiring together. The
 [polling lesson](../src/machines/8080/altair-polling-lesson.md) proves this authoring
 path. The [MC6850 polling profile](../src/components/devices/specifications/mc6850-polling.md)
 now generates a serial device through shared typed state/effect definitions;

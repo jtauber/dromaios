@@ -75,7 +75,7 @@ test("EGA checkpoints preserve the display planes and reject a cross-adapter res
   session.insertDisk("dos.img", new Uint8Array(360 * 1024));
   const text = encodeXtCheckpoint(session.snapshot());
   session.powerOn(); assert.equal(session.machine.ega.character(0, 0), 0);
-  session.restore(decodeXtCheckpoint(text, true)); assert.equal(session.machine.ega.character(0, 0), 65);
+  session.restore(decodeXtCheckpoint(text, "ega")); assert.equal(session.machine.ega.character(0, 0), 65);
   assert.equal(session.diskName, "dos.img");
   assert.throws(() => session.restore(createXtSession().snapshot()), /snapshot requires/);
   assert.equal(session.machine.ega.character(0, 0), 65);

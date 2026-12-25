@@ -23,11 +23,17 @@ class XtRomTests(unittest.TestCase):
     def test_fixed_disk_labels_extend_only_the_equipped_board(self):
         root = Path(__file__).resolve().parents[1]
         adapter = (root / "src/machines/8088/pc-xt-fixed.md").read_text()
-        board = json.loads(subprocess.run(["node", "site/xt-instructions.ts", "fixed"], cwd=root,
-                                          check=True, capture_output=True, text=True).stdout)
-        io = xt_annotations(self.source, board, adapter)["io"]
-        self.assertEqual(io["irqs"][5], "Fixed disk")
-        self.assertEqual(next(p for p in io["ports"] if p["address"] == "0321")["input"], "Fixed disk · status")
+        for profile, display in [("fixed", "font"), ("ega-fixed", "option")]:
+            board = json.loads(subprocess.run(["node", "site/xt-instructions.ts", profile], cwd=root,
+                                              check=True, capture_output=True, text=True).stdout)
+            self.assertEqual(set(board["romImages"]), {"bios", "basic", display, "adapter"})
+            starts = {region["component"]: region["start"] for region in board["storage"]}
+            self.assertEqual(starts["adapter"], 0xC8000)
+            if display == "option":
+                self.assertEqual(starts["option"], 0xC0000)
+            io = xt_annotations(self.source, board, adapter)["io"]
+            self.assertEqual(io["irqs"][5], "Fixed disk")
+            self.assertEqual(next(p for p in io["ports"] if p["address"] == "0321")["input"], "Fixed disk · status")
         with self.assertRaises(ValueError):
             xt_annotations(self.source, self.catalogue, adapter)
         with self.assertRaises(ValueError):

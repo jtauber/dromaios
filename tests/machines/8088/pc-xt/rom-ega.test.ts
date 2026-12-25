@@ -23,7 +23,7 @@ import { ultimaVParty } from "./ultima-v-party.js";
 import { traceHutStep } from "./ultima-v-hut.js";
 import { traceTableTile } from "./ultima-v-table-tile.js";
 import { dosTransfer } from "./dos-transfer.js";
-import { runInput, scanCodes, screen } from "./rom-console.js";
+import { checkEgaBars, runInput, scanCodes, screen } from "./rom-console.js";
 
 const { XT_BIOS_ROM, XT_BASIC_ROM, XT_EGA_ROM, XT_DOS_DISK, XT_ULTIMA_EGA_PROGRAM, XT_ULTIMA_PLAYER } = process.env;
 
@@ -146,15 +146,7 @@ test("a DOS program queries the EGA, selects mode 0Dh and draws sixteen bands wi
   // BARS.COM waits through INT 16h only after the adapter query and all 16 bands succeed.
   runInput(m, [], { limit: 6_000_000, until: (_, { instruction, before }) => m.ega.graphicsSupported
     && before.cs < 0xa000 && before.ah === 0 && instruction?.bytes[0] === 0xcd && instruction.bytes[1] === 0x16 });
-  assert.equal(m.ram.read(0x449), 0x0d); assert.equal(m.ram.read(0x462), 0);
-  const frame = renderEgaGraphicsFrame(m.ega);
-  assert.deepEqual([frame.width, frame.height], [320, 200]); assert.equal(m.ega.rgbiOutput, true);
-  for (let y = 0; y < 200; y++) {
-    const band = 2 * Math.floor(y / 25) + (y % 25 >= 12 ? 1 : 0);
-    const colour = 15 - band, pins = (colour & 7) | ((colour & 8) << 1);
-    assert.equal(m.ega.colour(band), pins);
-    assert.ok(frame.pixels.subarray(y * 320, (y + 1) * 320).every(pixel => pixel === pins), `Band ${band}, line ${y}`);
-  }
+  checkEgaBars(m);
   assert.match(xtEgaPixelReadout(m.ega, 0, 0), /bit 7: 0 0 0 0 · index 0 · palette\[0\] = \$17 · #FFFFFF$/);
   assert.match(xtEgaPixelReadout(m.ega, 137, 112), /bit 6: 1 0 0 1 · index 9 · palette\[9\] = \$06 · #AA5500$/);
   assert.match(xtEgaPixelReadout(m.ega, 319, 199), /bit 0: 1 1 1 1 · index 15 · palette\[15\] = \$00 · #000000$/);

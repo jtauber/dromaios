@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { parseMachine as parseDefinition } from "../../src/machines/machine-language.js";
-import { machineChapterSource } from "../../src/machines/machine-chapter.js";
+import { machineChapterSource, machineChapterSources } from "../../src/machines/machine-chapter.js";
 
 function parseMachine(source: string, filename?: string) {
   const machine = parseDefinition(source, filename);
@@ -19,6 +19,47 @@ const direct = `components { ram=ram 10000 input=byte-input output=byte-output }
 memory=ram
 ${cpu8080}`;
 const mapped = readFileSync("src/machines/68000/echo-example.machine", "utf8");
+
+test("A chapter uses only the requested sibling fences, in order, with their original diagnostics", () => {
+  const fence = (body: string) => "```machine\n" + body + "\n```";
+  const base = [
+    "# A board", fence("part board\ncomponents { ram=ram 10000 }"),
+    fence("part screen\nextend components { display=ram 100 }"),
+    fence("part board\nmemory=ram\n" + cpu8080),
+  ].join("\n");
+  function compose(body: string, sibling = base) {
+    const sources = machineChapterSources(fence(body), "8080/example.md", file =>
+      file === "8080/board.md" ? sibling : undefined);
+    return parseDefinition(sources, "8080/example.md");
+  }
+  const use = "use board from board";
+  assert.deepEqual(compose(use), parseDefinition("components { ram=ram 10000 } memory=ram " + cpu8080));
+  assert.throws(() => compose(use, base.replace("10000", "typo")), /8080\/board.md:4:.*typo/);
+  assert.throws(() => compose("use board from missing"), /Unknown machine chapter/);
+  assert.throws(() => compose("use missing from board"), /Unknown part/);
+  assert.throws(() => compose(use, fence("part board\n// Empty")), /Empty part board/);
+  assert.throws(() => compose(use + "\nuse  board from board"), /only once/);
+  assert.throws(() => compose("use board from ../board"), /Unknown declaration/);
+  assert.throws(() => compose("components {}\n" + use), /before local declarations/);
+  assert.throws(() => compose("part other\n" + use), /outside named parts/);
+});
+
+test("Extensions append wiring without overriding declarations, ports, memory, or reset targets", () => {
+  const board = `components { ram=ram 8000 input=byte-input }
+map 10000 { 0000=ram unmapped=FF }
+ports { in 10=input 0 }
+reset { cpu }
+${cpu8080}`;
+  const extend = (source: string) => parseMachine(board + "\n" + source);
+  extend("extend components { extra=ram 8000 } extend map { 8000=extra } extend ports { in 11=input 1 }");
+  assert.throws(() => parseMachine("extend components { ram=ram 10000 }"), /before its declaration/);
+  assert.throws(() => extend("extend components { ram=ram 10000 }"), /Duplicate component/);
+  assert.throws(() => extend("extend ports { in 10=input 0 }"), /Duplicate/);
+  assert.throws(() => extend("extend map { 4000=ram }"), /overlap/);
+  assert.throws(() => extend("extend reset { cpu }"), /Duplicate reset/);
+  assert.throws(() => extend("switches ram=FF"), /does not provide equipment switches/);
+  assert.throws(() => extend("switches ram=100"), /0\.\.FF/);
+});
 
 test("clock cpu requires a composed timed CPU and has one unambiguous declaration", () => {
   const apple2 = machineChapterSource(readFileSync("src/machines/6502/apple2.md", "utf8"), "apple2.md");

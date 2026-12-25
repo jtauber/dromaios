@@ -96,7 +96,7 @@ the explanation and acceptance criteria. Its generated factory has the same
 name and behavior as the former standalone definition.
 
 Use unindented backtick or tilde fences with exactly `machine` as the language
-tag. Their contents form one definition in document order, using the unchanged
+tag. Their contents form one definition in document order, using the
 [machine language](language.md). Prose and fence delimiters are blanked before
 parsing, so diagnostics retain the Markdown filename, line, column, and code
 text. Declarations can refer to earlier fences just as they can to earlier
@@ -111,6 +111,34 @@ opening line. Every `.md` file under `src/machines/` is a machine chapter and
 must contain at least one executable fence; keep other documentation in `docs/`.
 Put complete declarations in each fence so readers and editor highlighting
 can follow them independently.
+
+### Sharing parts between configurations
+
+The [XT chapter](../../src/machines/8088/pc-xt.md) describes the board,
+display and storage in separate groups of fences. Write `part board` on
+the first line of each fence that describes the motherboard. Its contents
+still belong to the machine in that chapter. A sibling chapter can now
+select just those fences. The complete wiring of the
+[EGA XT with a fixed disk](../../src/machines/8088/pc-xt-ega-fixed.md) is:
+
+```machine
+use board from pc-xt
+use ega from pc-xt-ega
+use fixed from pc-xt-fixed
+```
+
+Each `use` occupies a line of its own before any local declarations,
+outside named parts. The last word names a sibling Markdown file without
+the extension. The generator takes the selected fences in document order,
+ignoring the sibling's own `use` lines and all its other fences. This lets
+us fit the EGA without also picking up the floppy-only configuration.
+Each part can be selected once. Diagnostics point to the chapter that
+supplied the declaration.
+
+Keep the base wiring in one place. A part can
+[extend a block](language.md#extending-the-wiring) and refer to components
+provided by other parts. The generator checks the whole configuration
+before emitting a standalone factory.
 
 ## Component-only lessons
 

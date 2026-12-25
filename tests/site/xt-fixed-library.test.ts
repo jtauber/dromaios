@@ -4,7 +4,7 @@ import { diskLibrary, type DiskCatalogue, type DiskStore } from "../../site/inte
 import { createXtDisks, xtImageDrive, xtImageSize } from "../../site/interactive/xt-disks.js";
 import { Cpu8088 } from "../../src/components/cpus/generated/8088-cpu.js";
 import { createXtIoTrace } from "../../site/interactive/xt-io-trace.js";
-import { createXtSession, createXtEgaSession, createXtFixedSession, stepXtSessionCpu } from "../../site/interactive/xt-session.js";
+import { createXtSession, createXtEgaSession, createXtFixedSession, stepXtSessionCpu, xtSessions } from "../../site/interactive/xt-session.js";
 import { decodeStoredXtCheckpoint, encodeStoredXtCheckpoint } from "../../site/interactive/xt-checkpoint-storage.js";
 import { matchesXtEvent, xtEventCondition } from "../../site/interactive/xt-event-stops.js";
 
@@ -80,7 +80,35 @@ test("XT library rejects stale writes and failed checkpoint restores leave both 
   assert.equal(disks.name("C"), null);
 });
 
-function startDma3({ ports, io }: ReturnType<typeof createXtFixedSession>["machine"], command: 0x0a | 0x0f) {
+test("Display and disk options are independent, with separate drive slots and switch settings", async () => {
+  const store = memoryStore();
+  for (const [name, create] of Object.entries(xtSessions)) {
+    const session = create();
+    const { machine } = session;
+    const ega = name.startsWith("ega"), fixed = name.endsWith("fixed");
+    assert.equal("option" in machine, ega);
+    assert.equal("adapter" in machine, fixed);
+    assert.equal(machine.io.snapshot().equipmentSwitches, ega ? 0x0d : 0x2d);
+    machine.io.setEquipmentSwitches(0x96);
+    session.restore(session.snapshot());
+    assert.equal(session.machine.io.snapshot().equipmentSwitches, 0x96);
+    session.powerOn();
+    assert.equal(session.machine.io.snapshot().equipmentSwitches, ega ? 0x0d : 0x2d);
+    const disks = createXtDisks(session, store);
+    await disks.load();
+    assert.equal(disks.name("A"), null);
+    await disks.insert("A", name + ".img", new Uint8Array(xtImageSize.A), false);
+    if (fixed) {
+      assert.equal(disks.name("C"), null);
+      await disks.insert("C", name + "-C.img", new Uint8Array(xtImageSize.C), true);
+    }
+  }
+  assert.equal((await store.catalogue()).slots.size, 6);
+});
+
+type FixedSession = ReturnType<typeof xtSessions.fixed | typeof xtSessions["ega-fixed"]>;
+
+function startDma3({ ports, io }: FixedSession["machine"], command: 0x0a | 0x0f) {
   for (const [port, value] of [[12, 0], [11, 0x4b], [6, 0], [6, 0x20], [7, 255], [7, 1],
     [0x322, 0], [0x323, 3]] as const) ports.writePort(port, value);
   for (const byte of [command, 0, command === 0x0a ? 1 : 0, 0, 1, 5]) ports.writePort(0x320, byte);
@@ -88,68 +116,72 @@ function startDma3({ ports, io }: ReturnType<typeof createXtFixedSession>["machi
   ports.writePort(10, 3);
 }
 
-test("XT checkpoint resumes DMA3 halfway through a sector and preserves the later disk on rewind", async () => {
-  const store = memoryStore(), session = createXtFixedSession(), disks = createXtDisks(session, store);
-  const image = new Uint8Array(xtImageSize.C); image[image.length - 1] = 0x7f;
-  await disks.insert("C", "DOS.img", image, true);
-  await disks.insert("A", "Transfer.img", new Uint8Array(xtImageSize.A), true);
-  session.powerOn();
-  const { ram, io } = session.machine;
-  // DMA3 from 0000:2000 into cylinder 0, head 0, sector 1 (zero based).
-  const payload = Uint8Array.from({ length: 512 }, (_, i) => (i ^ 0xab) & 255);
-  payload.forEach((value, i) => ram.write(0x2000 + i, value));
-  startDma3(session.machine, 0x0a);
+for (const profile of ["fixed", "ega-fixed"] as const) {
+  test(`XT ${profile} checkpoint resumes DMA3 halfway through a sector and preserves the later disk on rewind`, async () => {
+    const create = xtSessions[profile];
+    const store = memoryStore(), session = create(), disks = createXtDisks(session, store);
+    const image = new Uint8Array(xtImageSize.C); image[image.length - 1] = 0x7f;
+    await disks.insert("C", "DOS.img", image, true);
+    await disks.insert("A", "Transfer.img", new Uint8Array(xtImageSize.A), true);
+    session.powerOn();
+    const { ram, io } = session.machine;
+    // DMA3 from 0000:2000 into cylinder 0, head 0, sector 1 (zero based).
+    const payload = Uint8Array.from({ length: 512 }, (_, i) => (i ^ 0xab) & 255);
+    payload.forEach((value, i) => ram.write(0x2000 + i, value));
+    startDma3(session.machine, 0x0a);
 
-  session.machine.cpu = new Cpu8088(session.machine.memory, { ...session.machine.cpu.snapshot(), halted: true });
-  function transfer(board: typeof session, media: typeof disks) {
-    const trace = createXtIoTrace();
-    trace.recording = true;
-    for (let i = 0; i < 256; i++) {
-      const record = stepXtSessionCpu(board.machine, board.keyboard);
-      assert.equal(record.outcome, "halted");
-      trace.observe(record, board.machine.io.clock.ticks);
-      const { dma } = record;
-      assert.equal(dma?.channel, 3);
-      assert.equal(dma.bufferOnly, false);
-      if (!i) {
-        const event = { kind: "dma" as const, ...dma };
-        assert.ok(matchesXtEvent(xtEventCondition(event), event));
-        assert.ok(!matchesXtEvent({ kind: "dma" }, event));
+    session.machine.cpu = new Cpu8088(session.machine.memory, { ...session.machine.cpu.snapshot(), halted: true });
+    function transfer(board: typeof session, media: typeof disks) {
+      const trace = createXtIoTrace();
+      trace.recording = true;
+      for (let i = 0; i < 256; i++) {
+        const record = stepXtSessionCpu(board.machine, board.keyboard);
+        assert.equal(record.outcome, "halted");
+        trace.observe(record, board.machine.io.clock.ticks);
+        const { dma } = record;
+        assert.equal(dma?.channel, 3);
+        assert.equal(dma.bufferOnly, false);
+        if (!i) {
+          const event = { kind: "dma" as const, ...dma };
+          assert.ok(matchesXtEvent(xtEventCondition(event), event));
+          assert.ok(!matchesXtEvent({ kind: "dma" }, event));
+        }
+        media.observe(dma);
       }
-      media.observe(dma);
+      assert.equal(trace.captured, 256);
     }
-    assert.equal(trace.captured, 256);
-  }
-  const preview = io.forNextBoundary();
-  assert.equal(preview.serviceDma(session.machine.memory)?.channel, 3);
-  assert.equal(io.fixedDiskState().dreq, true);
-  transfer(session, disks);
-  assert.equal(disks.pending, false);
-  const saved = await encodeStoredXtCheckpoint(session.snapshot());
-  await assert.rejects(decodeStoredXtCheckpoint(saved), /different machine/);
-  const state = await decodeStoredXtCheckpoint(saved, "fixed");
-  const restored = createXtFixedSession(), media = createXtDisks(restored, store);
-  await media.load();
-  await media.restore(state);
-  assert.equal(restored.machine.io.disketteWritable, true);
-  assert.equal(restored.machine.io.fixedDiskState().dreq, true);
-  assert.equal((await store.catalogue()).disks.size, 2);
-  assert.equal(media.bytes("C")[512], 0);
-  transfer(restored, media);
-  assert.ok(media.pending);
-  await media.flush();
-  assert.ok(!media.pending);
-  const latest = media.mounted("C")!.disk;
-  const reboot = createXtDisks(createXtFixedSession(), store);
-  await reboot.load();
-  assert.deepEqual(reboot.bytes("C").slice(512, 1024), payload);
-  assert.equal(reboot.bytes("C").at(-1), 0x7f);
-  await reboot.restore(state);
-  assert.notEqual(reboot.mounted("C")!.disk.id, latest.id);
-  assert.equal((await store.catalogue()).disks.size, 3);
-  assert.deepEqual(reboot.bytes("C"), image);
-  assert.deepEqual((await media.library.read(latest)).slice(512, 1024), payload);
-});
+    const preview = io.forNextBoundary();
+    assert.equal(preview.serviceDma(session.machine.memory)?.channel, 3);
+    assert.equal(io.fixedDiskState().dreq, true);
+    transfer(session, disks);
+    assert.equal(disks.pending, false);
+    const saved = await encodeStoredXtCheckpoint(session.snapshot());
+    await assert.rejects(decodeStoredXtCheckpoint(saved, profile === "fixed" ? "cga" : "ega"), /different machine/);
+    await assert.rejects(decodeStoredXtCheckpoint(saved, profile === "fixed" ? "ega-fixed" : "fixed"), /different machine/);
+    const state = await decodeStoredXtCheckpoint(saved, profile);
+    const restored = create(), media = createXtDisks(restored, store);
+    await media.load();
+    await media.restore(state);
+    assert.equal(restored.machine.io.disketteWritable, true);
+    assert.equal(restored.machine.io.fixedDiskState().dreq, true);
+    assert.equal((await store.catalogue()).disks.size, 2);
+    assert.equal(media.bytes("C")[512], 0);
+    transfer(restored, media);
+    assert.ok(media.pending);
+    await media.flush();
+    assert.ok(!media.pending);
+    const latest = media.mounted("C")!.disk;
+    const reboot = createXtDisks(create(), store);
+    await reboot.load();
+    assert.deepEqual(reboot.bytes("C").slice(512, 1024), payload);
+    assert.equal(reboot.bytes("C").at(-1), 0x7f);
+    await reboot.restore(state);
+    assert.notEqual(reboot.mounted("C")!.disk.id, latest.id);
+    assert.equal((await store.catalogue()).disks.size, 3);
+    assert.deepEqual(reboot.bytes("C"), image);
+    assert.deepEqual((await media.library.read(latest)).slice(512, 1024), payload);
+  });
+}
 
 test("XT library saves floppy writes and ignores the fixed adapter’s sector-buffer self-test", async () => {
   const store = memoryStore(), session = createXtFixedSession(), disks = createXtDisks(session, store);

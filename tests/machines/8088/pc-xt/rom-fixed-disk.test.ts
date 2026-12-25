@@ -2,14 +2,17 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { test } from "node:test";
+import { makeXtEgaBarsDisk } from "../../../../scripts/make-xt-ega-bars.js";
+import { create8088PcXtEgaFixed, romImages as combined } from "../../../../src/machines/generated/8088/pc-xt-ega-fixed.js";
 import { create8088PcXtFixed, romImages } from "../../../../src/machines/generated/8088/pc-xt-fixed.js";
 import { RomImage } from "../../../../src/machines/rom-image.js";
 import { xtFixedDiskSize } from "../../../../src/machines/8088/pc-xt/fixed-disk.js";
 import { stepTimedXtCpu } from "../../../../src/machines/8088/pc-xt/interrupts.js";
-import { runInput, scanCodes, screen } from "./rom-console.js";
+import { checkEgaBars, runInput, scanCodes, screen } from "./rom-console.js";
 
-type Machine = ReturnType<typeof create8088PcXtFixed>;
-const { XT_BIOS_ROM, XT_BASIC_ROM, XT_FIXED_ROM, XT_DOS_DISK, XT_FIXED_EXPORT } = process.env;
+type Machine = ReturnType<typeof create8088PcXtFixed | typeof create8088PcXtEgaFixed>;
+const { XT_BIOS_ROM, XT_BASIC_ROM, XT_FIXED_ROM, XT_EGA_ROM, XT_DOS_DISK, XT_FIXED_DISK, XT_FIXED_EXPORT } = process.env;
+const digest = async (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 
 function respond(machine: Machine, input: string, expected: RegExp, limit = 3_000_000) {
   const keys = scanCodes(input);
@@ -71,14 +74,19 @@ function format(machine: Machine) {
 }
 
 function followBootstrap(machine: Machine, disk: Buffer) {
-  let entered = false, bootstrap = false, stage = 0, bytes = 0, interrupted = false;
+  const vector = (n: number) => Array.from({ length: 4 }, (_, i) => machine.ram.read(n * 4 + i));
+  let ega = false, entered = false, bootstrap = false, stage = 0, bytes = 0, interrupted = false;
   for (let step = 0; step < 28_000_000; step++) {
     const { record, dma } = stepTimedXtCpu(machine);
-    if (record.after.pc === 0xc8003) entered = true;
+    if (record.after.pc === 0xc0003) ega = true;
+    if (record.after.pc === 0xc8003) {
+      assert.equal(ega, "ega" in machine);
+      if (ega) assert.deepEqual(vector(0x10), [0xd7, 0x0c, 0, 0xc0]);
+      entered = true;
+    }
     if (record.after.pc === 0xc8186) {
       assert.ok(entered);
       assert.equal(machine.ram.read(0x475), 1);
-      const vector = (n: number) => Array.from({ length: 4 }, (_, i) => machine.ram.read(n * 4 + i));
       assert.deepEqual(vector(0x0d), [0x60, 7, 0, 0xc8]);
       assert.deepEqual(vector(0x13), [0x56, 2, 0, 0xc8]);
       assert.deepEqual(vector(0x19), [0x86, 1, 0, 0xc8]);
@@ -110,7 +118,6 @@ function followBootstrap(machine: Machine, disk: Buffer) {
 test("IBM 5000059: DOS partitions and formats a blank drive, then cold-boots from C: with A: empty", {
   skip: !(XT_BIOS_ROM && XT_BASIC_ROM && XT_FIXED_ROM && XT_DOS_DISK) && "Set XT_BIOS_ROM, XT_BASIC_ROM, XT_FIXED_ROM and XT_DOS_DISK.",
 }, async () => {
-  const digest = async (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
   const floppy = readFileSync(XT_DOS_DISK!);
   assert.equal(await digest(floppy), "d79f283ebd2cd68e8dede44ed876da13c25024f7000bcb576177820388c424f4");
   const bindings = {
@@ -139,4 +146,41 @@ test("IBM 5000059: DOS partitions and formats a blank drive, then cold-boots fro
   respond(third, "VER\n", /MS-DOS Version 3\.30\nC:\\>$/);
   respond(third, "DIR\n", /Directory of  C:\\\n.*COMMAND\s+COM.*C:\\>$/s);
   if (XT_FIXED_EXPORT) writeFileSync(XT_FIXED_EXPORT, disk, { flag: "wx" });
+});
+
+test("Combined XT: both option ROMs initialize, DOS boots C: and BARS.COM resumes drawing from a checkpoint", {
+  skip: !(XT_BIOS_ROM && XT_BASIC_ROM && XT_FIXED_ROM && XT_EGA_ROM && XT_DOS_DISK && XT_FIXED_DISK)
+    && "Set XT_BIOS_ROM, XT_BASIC_ROM, XT_FIXED_ROM, XT_EGA_ROM, XT_DOS_DISK and XT_FIXED_DISK.",
+}, async () => {
+  const bindings = {
+    bios: await RomImage.verify(readFileSync(XT_BIOS_ROM!), combined.bios, digest),
+    basic: await RomImage.verify(readFileSync(XT_BASIC_ROM!), combined.basic, digest),
+    option: await RomImage.verify(readFileSync(XT_EGA_ROM!), combined.option, digest),
+    adapter: await RomImage.verify(readFileSync(XT_FIXED_ROM!), combined.adapter, digest),
+  };
+  const machine = create8088PcXtEgaFixed(bindings);
+  const disk = readFileSync(XT_FIXED_DISK!);
+  machine.io.setFixedDisk(disk);
+  machine.reset();
+  followBootstrap(machine, disk);
+  startDos(machine, "C");
+  respond(machine, "VER\n", /MS-DOS Version 3\.30\nC>$/);
+
+  machine.io.setDiskette(makeXtEgaBarsDisk(readFileSync(XT_DOS_DISK!)));
+  respond(machine, "COPY A:", /COPY A:$/);
+  respond(machine, "BARS.COM\n", /1 File\(s\) copied\nC>$/i);
+  machine.io.setDiskette(null);
+  // Stop within the REP STOSB drawing band 9, with some planes already painted.
+  runInput(machine, scanCodes("BARS\n"), { limit: 3_000_000, until: (_, { before }) =>
+    machine.ega.graphicsSupported && before.ip === 0x151 && before.ax === 9 });
+  const replay = create8088PcXtEgaFixed(bindings, machine.snapshot());
+  for (const board of [machine, replay]) {
+    runInput(board, []);
+    checkEgaBars(board);
+  }
+  assert.deepEqual(replay.cpu.snapshot(), machine.cpu.snapshot());
+  assert.equal(replay.io.clock.ticks, machine.io.clock.ticks);
+  assert.deepEqual(replay.io.exportFixedDisk(), machine.io.exportFixedDisk());
+  respond(replay, " ", /C>$/);
+  assert.equal(replay.ram.read(0x449), 3);
 });

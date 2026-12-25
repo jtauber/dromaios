@@ -1,5 +1,5 @@
 import { xtIoTransfers } from "./xt-io-events.js";
-import { watchXtEgaPixel, type XtPixelChange } from "./xt-ega-pixel.js";
+import { watchXtEgaPixel, xtVideoDma, type XtPixelChange } from "./xt-ega-pixel.js";
 import { createXtEgaPlaneWatches, planeByteLabel, type EgaPlaneStore } from "./xt-ega-plane-watch.js";
 import { validateXtEventStops, matchesXtEvent, matchesXtDosEvent, describeXtEvent, xtEventCondition, xtInstructionAccesses } from "./xt-event-stops.js";
 import type { XtAccessCondition, XtEventCondition, XtEventStop, XtObservedEvent } from "./xt-event-stops.js";
@@ -209,9 +209,10 @@ export function createXtDebugger(machine: () => XtMachine, budget = 2_000_000, d
             }
             if (planeWatches.store) {
               const { plane, write } = planeWatches.store, physical = 0xa0000 + write.address;
-              const dma = record.dma?.direction === "disk-to-memory" && record.dma.address === physical;
-              planeHit = { plane, write, record, dma };
-              details.push(`${dma ? "DMA2 before" : "CPU at"} ${formatXtDebugAddress(caller)} wrote EGA ${planeByteLabel(plane, write.offset)} through $${hex(physical, 5)} · $${hex(write.before[plane]!, 2)} → $${hex(write.after[plane]!, 2)}.`);
+              const dma = xtVideoDma(record);
+              const writer = dma?.address === physical ? `DMA${dma.channel} before` : "CPU at";
+              planeHit = { plane, write, record, dma: dma?.address === physical };
+              details.push(`${writer} ${formatXtDebugAddress(caller)} wrote EGA ${planeByteLabel(plane, write.offset)} through $${hex(physical, 5)} · $${hex(write.before[plane]!, 2)} → $${hex(write.after[plane]!, 2)}.`);
             }
             policy.watchpoint(xtDebugLocation(record.after), details.join(" "));
           } else if (activeEvents.length || accessStops.length || targetEvent) {

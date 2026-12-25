@@ -1,9 +1,9 @@
 # Machine language
 
 Dromaios uses `.machine` files or executable `machine` fences in Markdown
-for CPU state, byte images, and component wiring. Both use the same syntax;
-the [chapter rules](definitions.md#literate-machine-chapters) describe extraction
-and source diagnostics.
+for CPU state, byte images, and component wiring. Markdown adds
+[`part` and `use`](definitions.md#sharing-parts-between-configurations)
+to share declarations between chapters.
 A flat-RAM definition uses `ram`, `cpu`, `memory`, and optional `end`. A composed
 definition instead names its components and connects memory and devices explicitly.
 A component-only definition omits the CPU and its wiring.
@@ -407,6 +407,28 @@ converts each instruction's cycles to fixed board ticks using the SAM's address
 decoder, then advances its devices. Raw `step()` and `interrupt()` calls return
 CPU cycle counts without advancing this clock. The runtime must account for
 each boundary exactly once; consumers use `clock.hertz` for physical durations.
+
+### Extending the wiring
+
+`extend` appends entries to an earlier `components`, `map`, `ports` or
+`reset` declaration. The original map sets the address-space size once.
+For example, the [XT fixed disk adapter](../../src/machines/8088/pc-xt-fixed.md)
+adds a ROM socket and maps it into a gap on the board:
+
+```machine
+extend components { adapter = rom 2000 }
+extend map { C8000 = adapter }
+```
+
+Component names, memory ranges, port decoders, unmapped bus values and
+reset targets have the same uniqueness rules across extensions as within
+one block. Reset targets run in the resulting order. A second ordinary
+declaration of the same block remains an error.
+
+`switches io = 0D` selects a byte of equipment switches on a device
+that supports them. The XT uses `2D` for CGA and `0D` for EGA with either
+storage option. A machine can declare the byte once. Fresh construction
+sets it before reset. A restored machine keeps the saved switch positions.
 
 ## CPU state fields
 

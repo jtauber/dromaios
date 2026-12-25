@@ -36,7 +36,8 @@ The browser laboratory displays the game's four-colour CGA title menu. The
 native XT can also [resume the party and walk in Britannia](pc-xt-ultima-v.md#journey-onward).
 The [EGA configuration](../../src/machines/8088/pc-xt-ega.md) cold-boots DOS and draws the [sixteen-colour title menu](pc-xt-ultima-v.md#native-ega-title-menu).
 The [fixed disk configuration](../../src/machines/8088/pc-xt-fixed.md) runs
-IBM's adapter ROM and boots MS-DOS 3.30 from C with the floppy drive empty.
+IBM's adapter ROM and boots MS-DOS 3.30 from C with the floppy drive empty
+on both CGA and [EGA](../../src/machines/8088/pc-xt-ega-fixed.md).
 
 ## Selected first configuration
 
@@ -47,9 +48,10 @@ Select 80-column colour display and one floppy drive in the
 equipment switches. The disk milestone uses a **360 KiB drive**, with 40
 cylinders, two heads, nine 512-byte sectors per track, and the XT diskette adapter.
 
-CGA supports 40/80-column text and BIOS graphics mode `04h`. The second configuration replaces CGA with IBM’s 256 KiB EGA and Enhanced Color Display.
-The third configuration adds a 10 MB fixed disk to the CGA board.
-All three omit the 8087, AT keyboard controller, mouse and later x86 extensions.
+CGA supports 40/80-column text and BIOS graphics mode `04h`. The alternative
+is IBM’s 256 KiB EGA and Enhanced Color Display. Either can be paired with
+a 10 MB fixed disk. All four configurations omit the 8087, AT keyboard
+controller, mouse and later x86 extensions.
 
 IBM's [April 1983 Technical Reference][ibm] describes the system board, port map,
 keyboard, CGA, diskette adapter, and BIOS listing. Its printed pages 1-3 through
@@ -337,6 +339,13 @@ and compare both versions byte for byte. The [library tests](../../tests/site/xt
 also restore a write after 256 DMA grants and check that all 512 bytes
 reach the disk. Check that each XT configuration remembers its own floppy
 and write permission.
+
+### 8. EGA and fixed disk
+
+Follow the [combined board](../../src/machines/8088/pc-xt-ega-fixed.md)
+through both option ROMs. Restore the first sector read halfway through,
+then run `BARS.COM` from C with A empty. Replay the drawing from a second
+checkpoint and compare the entire image and oscillator count.
 
 [ibm]: https://minuszerodegrees.net/manuals/IBM_5160_Technical_Reference_APR83.pdf
 [xebec]: https://minuszerodegrees.net/ibm_xebec/ibm_xebec.htm

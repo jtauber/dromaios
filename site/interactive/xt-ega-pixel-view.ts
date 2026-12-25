@@ -1,5 +1,5 @@
 import type { IbmEga } from "../../src/components/devices/ibm-ega.js";
-import { describeXtPixel, describeXtPixelStore, dmaWritesXtVideo, egaPixelAt, xtEgaPixelReadout } from "./xt-ega-pixel.js";
+import { describeXtPixel, describeXtPixelStore, egaPixelAt, xtEgaPixelReadout, xtVideoDma } from "./xt-ega-pixel.js";
 import { planeByteLabel } from "./xt-ega-plane-watch.js";
 import { logical8088, xtHex, type Catalogue8088 } from "./8088-disassembly.js";
 import type { XtPaletteEntry } from "./xt-ega-palette.js";
@@ -52,7 +52,8 @@ export function createXtEgaPixelInspector(panel: HTMLElement, debug: Pick<Return
     if (showHit) {
       const caller = xtDebugLocation(hit.record.before), bytes = hit.record.instruction?.bytes;
       const assembly = bytes ? xtHistoryAssembly(cpu, caller, bytes) : xtBoundaryEvent(hit.record);
-      writer.textContent = `${caller.space} · ${assembly}${dmaWritesXtVideo(hit.record) ? " (DMA2 video write at this boundary)" : ""}`;
+      const dma = xtVideoDma(hit.record);
+      writer.textContent = `${caller.space} · ${assembly}${dma ? ` (DMA${dma.channel} video write at this boundary)` : ""}`;
       before.textContent = `Pixel (${hit.x},${hit.y}) · ${hit.afterBlanking ? "Before blanking" : "Before"} · ${describeXtPixel(hit.before)}`;
       after.textContent = `${hit.afterBlanking ? "Display re-enabled" : "After"} · ${describeXtPixel(hit.after)}`;
       store.hidden = !hit.store;

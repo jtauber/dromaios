@@ -1,10 +1,13 @@
 [
+  "part" "use" "from" "extend" "switches"
   "cpu" "memory" "end" "components" "map" "image"
   "ports" "in" "out" "mask" "high" "reset" "reset-devices" "unmapped" "external" "sha256" "match" "clock" "board"
   "window" "read" "write" "discard" "offset" "mirror" "stride" "when" "and"
 ] @keyword
 (ram_declaration "ram" @keyword)
 
+(part_name) @type
+(chapter_name) @module
 (cpu_model) @type
 (storage_kind) @type
 (device_kind) @type

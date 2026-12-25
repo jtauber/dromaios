@@ -27,12 +27,12 @@ test("compressed browser data must pass size, stream and machine validation befo
   await assert.rejects(decodeStoredXtCheckpoint("gzip:bad gzip"));
   await assert.rejects(decodeStoredXtCheckpoint(packed('{"machine":"wrong"}')), /different machine/);
   const saved = await encodeStoredXtCheckpoint(createXtSession().snapshot());
-  await assert.rejects(decodeStoredXtCheckpoint(saved, true), /different machine/);
+  await assert.rejects(decodeStoredXtCheckpoint(saved, "ega"), /different machine/);
 });
 
 test("named XT checkpoints preserve the single-slot save in place and restore each profile’s own disk", async () => {
   const memory = memoryStorage();
-  const cga = xtSavedCheckpoints(() => memory, false), ega = xtSavedCheckpoints(() => memory, true);
+  const cga = xtSavedCheckpoints(() => memory, "cga"), ega = xtSavedCheckpoints(() => memory, "ega");
   const previous = "Previous checkpoint", session = createXtEgaSession();
   const legacy = await encodeStoredXtCheckpoint(session.snapshot());
   memory.setItem(xtCheckpointKey + ":ega", legacy);
@@ -45,7 +45,7 @@ test("named XT checkpoints preserve the single-slot save in place and restore ea
     await ega.save(name, session.snapshot());
   }
   await cga.save("Iolo’s hut", createXtSession().snapshot());
-  const fresh = xtSavedCheckpoints(() => memory, true);
+  const fresh = xtSavedCheckpoints(() => memory, "ega");
   assert.deepEqual(fresh.names(), ["Iolo’s hut", previous, "Program disk exchange"]);
   assert.deepEqual(cga.names(), ["Iolo’s hut", previous]);
   for (const [index, name] of ["Program disk exchange", "Iolo’s hut"].entries()) {

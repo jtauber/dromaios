@@ -99,13 +99,14 @@ Its [laboratory](../src/machines/8088/pc-xt.md#using-the-laboratory) uses the
 shared docking workspace, execution controller, and verified ROM loader.
 `xt-session.ts` owns the native board and keyboard between draws. The display
 reads CGA or EGA frames, and the keyboard delivers scan codes at timed CPU boundaries.
-The default CGA laboratory, `laboratory/ega/` and [`laboratory/fixed/`](../src/machines/8088/pc-xt-fixed.md#drive-c-in-the-laboratory)
+The default CGA laboratory, `laboratory/ega/`, [`laboratory/fixed/`](../src/machines/8088/pc-xt-fixed.md#drive-c-in-the-laboratory)
+and [`laboratory/ega-fixed/`](../src/machines/8088/pc-xt-ega-fixed.md)
 share an IndexedDB disk library. `xt-disks.ts` tracks drive assignments
 per configuration. DMA2 writes and completed DMA3 sector writes mark
 the corresponding copy for saving. The library checks revisions to
-avoid overwriting edits in another tab. The fixed disk configuration
-also stores its compressed checkpoints in IndexedDB. Earlier CGA and
-EGA checkpoints keep their existing local storage keys.
+avoid overwriting edits in another tab. Both fixed disk configurations
+store their compressed checkpoints in IndexedDB with separate names.
+Floppy-only CGA and EGA checkpoints keep their existing local storage keys.
 The 8088 inspector catalogue gets opcode names, register selectors, prefix bytes,
 valid ModR/M patterns, explanations, and Jcc flag tests from the CPU chapter. The machine chapter supplies the
 storage ranges it can inspect, including the video and BASIC aliases.

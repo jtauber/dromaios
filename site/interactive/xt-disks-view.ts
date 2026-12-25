@@ -1,7 +1,7 @@
 import type { DiskCatalogue, DiskStore, LibraryDisk } from "./disk-library.js";
 import { downloadDiskImage } from "./disk-download.js";
-import { createXtDisks, xtImageDrive, xtImageSize, type XtDrive, type XtSession } from "./xt-disks.js";
-import type { XtBoundary, XtSessionState } from "./xt-session.js";
+import { createXtDisks, xtImageDrive, xtImageSize, type XtDrive } from "./xt-disks.js";
+import type { XtBoundary, XtSession, XtSessionState } from "./xt-session.js";
 
 const reason = (error: unknown) => error instanceof Error ? error.message : String(error);
 

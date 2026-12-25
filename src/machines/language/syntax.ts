@@ -1,20 +1,28 @@
-export interface Token { readonly text: string; readonly offset: number }
+export interface MachineSource { readonly source: string; readonly filename: string }
+export interface Token { readonly text: string; readonly offset: number; readonly origin: MachineSource }
+
+function* tokens(sources: readonly MachineSource[]): Generator<Token> {
+  for (const origin of sources) {
+    // Keep atoms whole: malformed values such as FF, or 0x12oops cannot parse in part.
+    for (const match of origin.source.matchAll(/\/\/[^\r\n]*|\s+|[{}=\[\]]|[^\s{}=\[\]/]+|\//g)) {
+      if (!/^(?:\s|\/\/)/.test(match[0])) yield { text: match[0], offset: match.index, origin };
+    }
+  }
+}
 
 /** Token reading and source diagnostics shared by state and composition declarations. */
-export function machineSyntax(source: string, filename: string) {
-  // Keep atoms whole: malformed values such as FF, or 0x12oops cannot parse in part.
-  const tokens = source.matchAll(/\/\/[^\r\n]*|\s+|[{}=\[\]]|[^\s{}=\[\]/]+|\//g);
+export function machineSyntax(input: string | readonly MachineSource[], filename: string) {
+  const sources = typeof input === "string" ? [{ source: input, filename }] : input;
+  const stream = tokens(sources);
+  const last = sources.at(-1) ?? { source: "", filename };
   function nextToken(): Token {
-    for (let next = tokens.next(); !next.done; next = tokens.next()) {
-      const match = next.value;
-      if (/^(?:\s|\/\/)/.test(match[0])) continue;
-      return { text: match[0], offset: match.index };
-    }
-    return { text: "", offset: source.length };
+    const next = stream.next();
+    return next.done ? { text: "", offset: last.source.length, origin: last } : next.value;
   }
   let current = nextToken();
 
   function fail(token: Token, message: string): never {
+    const { source, filename } = token.origin;
     const lines = source.slice(0, token.offset).split(/\r\n|\r|\n/);
     const prefix = lines.at(-1) ?? "";
     const line = prefix + source.slice(token.offset).split(/\r\n|\r|\n/, 1)[0];

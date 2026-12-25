@@ -37,7 +37,8 @@
 
 .xt-laboratory .xt-dos-filename { display: flex; align-items: center; gap: 6px; margin: 6px 0; }
 
-.xt-profile { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: baseline; font-size: 13px; }
+.xt-profile { display: grid; grid-template-columns: auto auto 1fr; gap: 6px 14px; align-items: baseline; font-size: 13px; }
+.xt-profile > span { color: var(--muted); }
 .xt-drive .xt-drive-status { gap: 8px; margin-bottom: 4px; }
 .xt-drive .xt-drive-status > span:first-of-type { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; flex: 1; }
 .xt-drive .basic-controls, .xt-library .basic-controls { gap: 4px; margin: 0; align-items: center; }

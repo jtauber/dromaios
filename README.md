@@ -113,7 +113,8 @@ With a 360 KiB system disk, the XT
 and runs `VER` and `DIR`. A separate [fixed disk configuration](src/machines/8088/pc-xt-fixed.md)
 uses IBM's adapter ROM to partition, format and boot drive C under DOS.
 The [XT laboratory](src/machines/8088/pc-xt.md#using-the-laboratory)
-shares a persistent disk library across CGA, EGA and CGA with a fixed disk.
+shares a persistent disk library across CGA and EGA, each with or without a
+[fixed disk](src/machines/8088/pc-xt-ega-fixed.md).
 Checkpoints restore the mounted images and any transfer in progress.
 
 The [Macintosh 128K laboratory](src/machines/68000/mac-128k.md#using-the-laboratory)

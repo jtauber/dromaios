@@ -70,6 +70,9 @@ export function compileComposition(machine: ComposedMachineDefinition | Componen
 
   const returned = machine.components.map(component => `${component.name}: ${part(component.name)}`);
   if (machine.cpu !== undefined) {
+    if (machine.switches) {
+      body.push(`if (!initialState) ${part(machine.switches.component)}.setEquipmentSwitches(${machine.switches.value});`);
+    }
     const { name: cpuClass, module: cpuModule } = cpuModels[machine.cpu];
     fields.unshift(`readonly cpu: ConstructorParameters<typeof ${cpuClass}>[1]`);
     snapshots.unshift("cpu: instance.cpu.snapshot()");

@@ -10,9 +10,7 @@ import { createXtIoView } from "./xt-io-view.js";
 import type { XtIoLabels } from "./xt-io-view.js";
 import { createCallStack } from "./call-stack-view.js";
 import { createDebuggerStepControls } from "./debugger-step-controls.js";
-import { romImages } from "../../src/machines/generated/8088/pc-xt.js";
-import { romImages as egaRomImages } from "../../src/machines/generated/8088/pc-xt-ega.js";
-import { romImages as fixedRomImages } from "../../src/machines/generated/8088/pc-xt-fixed.js";
+import type { RomIdentity } from "../../src/machines/rom-image.js";
 import { xtOscillatorHz } from "../../src/machines/8088/pc-xt/clock.js";
 import { createExecutionController } from "./execution-controller.js";
 import { createExecutionSpeedControls } from "./execution-speed-controls.js";
@@ -31,8 +29,7 @@ import { physical8088, xtHex as hex } from "./8088-disassembly.js";
 import { createMemoryInspector } from "./memory-inspector.js";
 import { parseXtAddress, readXtStorage } from "./xt-inspection.js";
 import type { XtCatalogue } from "./xt-inspection.js";
-import { createXtEgaSession, createXtFixedSession, createXtSession } from "./xt-session.js";
-import type { XtRomSlot } from "./xt-session.js";
+import { xtSessions, type XtProfile, type XtRomSlot } from "./xt-session.js";
 import { xtKeySupported } from "./xt-keyboard.js";
 import { compareXtEgaScreens } from "./xt-ega-screen.js";
 import { createXtScreen } from "./xt-screen.js";
@@ -66,20 +63,19 @@ function mount(root: HTMLElement): void {
   const button = (name: string) => at<HTMLButtonElement>(name);
   const screen = at("screen"), message = at("message"), status = at("execution");
   const display = createXtScreen(root.querySelector("canvas")!, at("screen-text"), at("screen-notice"));
-  const ega = root.dataset.xtLaboratory === "ega";
-  const fixed = root.dataset.xtLaboratory === "fixed";
-  const database = diskLibraryDatabase("dromaios:xt:disks");
-  const session = fixed ? createXtFixedSession() : ega ? createXtEgaSession() : createXtSession();
+  const profile = root.dataset.xtLaboratory as XtProfile;
+  const session = xtSessions[profile]();
+  const ega = "ega" in session.machine;
+  const database = diskLibraryDatabase("dromaios:xt:disks", profile === "ega-fixed" ? profile : undefined);
   const intervals = createExecutionIntervalView(root, () => session.machine.io.clock, "oscillator ticks");
   const sound = createMachineSound(root, () => ({ clock: session.machine.io.clock, level: Number(session.machine.io.speakerLevel) }));
   const observeSpeaker = () => session.machine.io.observeSpeaker((ticks, level) => sound.observeAt(ticks, Number(level)));
   let unobserveSpeaker = observeSpeaker();
-  const images = { ...romImages, ...egaRomImages, ...fixedRomImages };
   const registers = root.querySelector<HTMLElement>('[data-workspace-panel="registers"]')!;
   const code = root.querySelector<HTMLElement>('[data-workspace-panel="code"]')!;
   const instruction = root.querySelector<HTMLElement>('[data-workspace-panel="instruction"]')!;
   const memoryPanel = root.querySelector<HTMLElement>('[data-workspace-panel="memory"]')!;
-  const catalogue: XtCatalogue = JSON.parse(at("xt-catalogue").textContent!);
+  const catalogue: XtCatalogue & { romImages: Partial<Record<XtRomSlot, RomIdentity>> } = JSON.parse(at("xt-catalogue").textContent!);
   const guide: RomGuide & { readonly io: XtIoLabels; readonly dos: DosServices } = JSON.parse(at("xt-rom-guide").textContent!);
   const ultima: RomWalkthrough[] = JSON.parse(at("ultima-walkthroughs").textContent!);
   const annotations = createXtRomAnnotations(guide);
@@ -148,10 +144,12 @@ function mount(root: HTMLElement): void {
   })!;
   const slots = [...root.querySelectorAll<HTMLElement>("[data-slot]")].map(panel => {
     const id = panel.dataset.slot as XtRomSlot;
+    const image = catalogue.romImages[id];
+    if (!image) throw new Error(`Unknown XT ROM socket ${id}.`);
     return { id, file: panel.querySelector("input")!, load: panel.querySelector<HTMLButtonElement>("[data-load]")!,
       forget: panel.querySelector<HTMLButtonElement>("[data-forget]")!, status: panel.querySelector<HTMLElement>("[data-slot-status]")!,
-      storage: romFileStorage(() => localStorage, "dromaios:xt-rom:" + id + ":v1", images[id].size,
-        file => readRomFile(file, images[id])), remembered: false };
+      storage: romFileStorage(() => localStorage, "dromaios:xt-rom:" + id + ":v1", image.size,
+        file => readRomFile(file, image)), remembered: false };
   });
   let loading = true, lastDraw = -Infinity;
   const disks = createXtDiskView(root, session, database.disks, {
@@ -394,7 +392,8 @@ function mount(root: HTMLElement): void {
     if (!pixelInspector.available) { at("saved").textContent = "Pause in mode 0Dh to inspect this dot."; return; }
     workspace.show("screen"); pixelInspector.select(x, y);
   });
-  const store = fixed ? xtFixedCheckpoints(database) : xtSavedCheckpoints(() => localStorage, ega);
+  const store = profile === "fixed" || profile === "ega-fixed"
+    ? xtFixedCheckpoints(database, profile) : xtSavedCheckpoints(() => localStorage, profile);
   const checkpoints = createCheckpointView(sessionPanel, store, {
     comparison: comparison && {
       clear: comparison.clear,

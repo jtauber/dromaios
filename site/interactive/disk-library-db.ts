@@ -21,7 +21,9 @@ function catalogue(value: unknown): DiskCatalogue {
 }
 
 /** Images and the small index share a transaction. Checkpoints never depend on mutable library entries. */
-export function diskLibraryDatabase(name: string) {
+export function diskLibraryDatabase(name: string, checkpointScope?: string) {
+  // Original saves have plain string keys. Scoped keys keep other machines' names independent.
+  const key = (label: string) => checkpointScope ? [checkpointScope, label] : label;
   let connection: Promise<IDBDatabase> | undefined;
   function open() {
     return connection ??= new Promise<IDBDatabase>((resolve, reject) => {
@@ -87,21 +89,24 @@ export function diskLibraryDatabase(name: string) {
     disks,
     async names() {
       const names = await transaction(checkpoints, "readonly", store => store.getAllKeys());
-      return names.map(String).sort((a, b) => a.localeCompare(b));
+      return names.flatMap(name => {
+        if (!checkpointScope) return typeof name === "string" ? [name] : [];
+        return Array.isArray(name) && name[0] === checkpointScope && typeof name[1] === "string" ? [name[1]] : [];
+      }).sort((a, b) => a.localeCompare(b));
     },
     async save(label: string, text: string) {
       checkStateName(label);
-      try { await transaction(checkpoints, "readwrite", store => store.add(text, label)); }
+      try { await transaction(checkpoints, "readwrite", store => store.add(text, key(label))); }
       catch (error) {
         if (error instanceof DOMException && error.name === "ConstraintError") throw new Error("That name is already saved.");
         throw error;
       }
     },
     async restore(label: string): Promise<string> {
-      const value = await transaction(checkpoints, "readonly", store => store.get(label));
+      const value = await transaction(checkpoints, "readonly", store => store.get(key(label)));
       if (typeof value !== "string") throw new Error("This checkpoint is no longer saved.");
       return value;
     },
-    async remove(label: string) { await transaction(checkpoints, "readwrite", store => store.delete(label)); },
+    async remove(label: string) { await transaction(checkpoints, "readwrite", store => store.delete(key(label))); },
   };
 }

@@ -409,14 +409,6 @@ export class XtIo extends XtBoardIo {
   forNextBoundary(): XtIo { return new XtIo(this.snapshot()); }
 }
 
-/** IBM specifies SW1 positions 5 and 6 both on for the EGA's option ROM. */
-export class XtEgaIo extends XtIo {
-  constructor(state?: XtIoSnapshot) {
-    super(state);
-    if (state === undefined) this.setEquipmentSwitches(0x0d);
-  }
-}
-
 interface XtFixedIoSnapshot extends XtIoSnapshot { readonly fixedDisk: XtFixedDiskSnapshot }
 
 export class XtFixedIo extends XtBoardIo {

@@ -32,21 +32,22 @@ and `F4000`; BASIC's full image occupies `F6000–FDFFF`, and BIOS occupies
 the selected board and sockets. The [target audit](../../../docs/machines/pc-xt.md)
 records the pinned reference emulator and later acceptance milestones.
 
+The fences labelled `part board` describe the motherboard shared by
+all four configurations. The other fences wire in one display and
+one storage configuration. Here we fit the CGA and leave the fixed
+disk adapter out. The [EGA](pc-xt-ega.md), [fixed disk](pc-xt-fixed.md)
+and [combined](pc-xt-ega-fixed.md) chapters reuse the same board.
+
 ```machine
+part board
 components {
     ram = ram A0000
-    video = ram 4000
-    cga = ibm-cga
-    font = rom 2000
     bios = rom 2000
     basic = rom 8000
-    io = xt-io
 }
 
 map 100000 {
     00000 = ram
-    B8000 = video
-    BC000 = video
     F0000 = window 2000 {
         read = basic
         write = discard
@@ -66,6 +67,19 @@ map 100000 {
 
 image bios external sha256 2798f8a9a7dcab651ede40373d35269ad573b75acf811115c263e034ef80a1f2
 image basic external sha256 3033d1a54c99d7e2aa1fc7c8c2e51a56ae1b61bf4e70e8aa580f43c43e37a63e
+```
+
+```machine
+part cga
+extend components {
+    video = ram 4000
+    cga = ibm-cga
+    font = rom 2000
+}
+extend map {
+    B8000 = video
+    BC000 = video
+}
 image font external sha256 37527f661580e5a09710051cec67422abfadf31c61b841537a91e7f27be19304
 ```
 
@@ -89,6 +103,7 @@ fresh construction supplies fresh RAM and device state. Hardware leaves some
 register/RAM power-on values unspecified; this model chooses zero explicitly.
 
 ```machine
+part board
 cpu 8088 {
     AX = 0000  BX = 0000  CX = 0000  DX = 0000
     SP = 0000  BP = 0000  SI = 0000  DI = 0000
@@ -96,7 +111,7 @@ cpu 8088 {
     halted = false waiting = false interruptDeferred = false recognitionDeferred = false trapPending = false
     flags { CF = 0  PF = 0  AF = 0  ZF = 0  SF = 0  TF = 0  IF = 0  DF = 0  OF = 0 }
 }
-reset { cpu io cga }
+reset { cpu io }
 ```
 
 ## Board ports, checks, and interrupts
@@ -109,6 +124,7 @@ aliases are not yet decoded. The selected switch byte is `2D`: 256 KiB planar
 RAM, no 8087, 80-column colour, one drive, and no manufacturing loop.
 
 ```machine
+part board
 ports {
     in 00 = io 00
     out 00 = io 00
@@ -156,6 +172,28 @@ ports {
     out 63 = io 63
     out 81 = io 81
     out A0 = io A0
+    out 3F2 = io F2
+    in 3F4 = io F4
+    in 3F5 = io F5
+    out 3F5 = io F5
+    unmapped = FF
+}
+```
+
+The `floppy` configuration connects the standard I/O board. The
+[fixed disk configuration](pc-xt-fixed.md) supplies a board with
+additional connections to IRQ5 and DMA channel 3 in its place.
+
+```machine
+part floppy
+extend components { io = xt-io }
+```
+
+```machine
+part cga
+switches io = 2D
+extend reset { cga }
+extend ports {
     out 3D0 = cga 0
     in 3D1 = cga 1
     out 3D1 = cga 1
@@ -171,11 +209,6 @@ ports {
     out 3D8 = cga 8
     out 3D9 = cga 9
     in 3DA = cga A
-    out 3F2 = io F2
-    in 3F4 = io F4
-    in 3F5 = io F5
-    out 3F5 = io F5
-    unmapped = FF
 }
 ```
 
@@ -870,11 +903,14 @@ same vector with zeroed RAM/video, inactive devices, and oscillator time zero.
 
 ## Using the laboratory
 
-Choose **CGA**, **EGA** or **CGA + fixed disk** in Firmware. All three
-use the same system BIOS, BASIC ROM and disk library. Each remembers
-its own mounted disks and has a separate checkpoint list.
+In **Firmware**, choose **CGA** or **EGA** for the display and **Floppy**
+or **Floppy + fixed** for the drives. All four combinations share the
+system BIOS, BASIC ROM and disk library. Each remembers its own mounted
+disks and has a separate checkpoint list. Try the
+[two option ROMs together](pc-xt-ega-fixed.md#run-a-graphics-program-from-c)
+to run a sixteen-colour program from C.
 
-For **CGA + fixed disk**, load the CGA firmware described below and the
+For **Floppy + fixed**, load the selected display firmware and the
 8 KiB IBM 5000059 fixed disk ROM. Pause the XT, choose **Mount…** beside
 C in **Drives** and select a raw 10,653,696-byte bootable disk. Leave A
 empty. Reload the page, check the mounted filename and choose **Fresh
@@ -1325,7 +1361,7 @@ does not report the old event again. A failed boundary reports its execution
 error, not a successful event stop, even if some bus effects already occurred.
 
 Up to 64 distinct conditions can be enabled, disabled or removed. They are
-browser preferences, shared by all three XT configurations, and survive CPU
+browser preferences, shared by all XT configurations, and survive CPU
 reset, power-on and checkpoint restoration. A restore discards the old stop,
 trace and call history while retaining the conditions for the restored hardware.
 Restoring a checkpoint does not restore an earlier set of debugger preferences.

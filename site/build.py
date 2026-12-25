@@ -208,14 +208,24 @@ def build(base):
     xt_lab = machine_guide(XT, "Intel 8088", "XT",
                            "Explore the IBM PC/XT’s executable specification and boot its laboratory into ROM BASIC or DOS.")
     ultima = ultima_walkthroughs((ROOT / "docs/machines/pc-xt-ultima-v.md").read_text())
-    for profile in ("cga", "ega", "fixed"):
+    profiles = {("cga", False): "cga", ("ega", False): "ega",
+                ("cga", True): "fixed", ("ega", True): "ega-fixed"}
+
+    def xt_path(display, fixed):
+        profile = profiles[display, fixed]
+        return xt_lab if profile == "cga" else f"{xt_lab}{profile}/"
+
+    for (display, fixed), profile in profiles.items():
         xt_catalogue = json.loads(subprocess.run(["node", "site/xt-instructions.ts", profile], cwd=ROOT,
                                                  check=True, capture_output=True, text=True).stdout)
-        adapter = XT.with_name("pc-xt-fixed.md").read_text() if profile == "fixed" else None
-        lab = xt_lab if profile == "cga" else f"{xt_lab}{profile}/"
-        site.render_template("xt-laboratory.html", f"{lab}index.html",
-                             {"xt_url": MACHINES[XT], "xt_lab": xt_lab, "ega": profile == "ega", "fixed": profile == "fixed",
-                              "title": "IBM PC/XT laboratory · CGA + fixed disk" if profile == "fixed" else f"IBM PC/XT laboratory · {profile.upper()}", "xt_catalogue": xt_catalogue,
+        adapter = XT.with_name("pc-xt-fixed.md").read_text() if fixed else None
+        label = display.upper() + (" + fixed disk" if fixed else "")
+        site.render_template("xt-laboratory.html", f"{xt_path(display, fixed)}index.html",
+                             {"xt_url": MACHINES[XT], "xt_profile": profile, "xt_label": label,
+                              "ega": display == "ega", "fixed": fixed,
+                              "cga_url": xt_path("cga", fixed), "ega_url": xt_path("ega", fixed),
+                              "floppy_url": xt_path(display, False), "fixed_url": xt_path(display, True),
+                              "title": f"IBM PC/XT laboratory · {label}", "xt_catalogue": xt_catalogue,
                               "xt_rom_guide": xt_annotations(XT.read_text(), xt_catalogue, adapter),
                               "ultima_walkthroughs": [t for t in ultima if t.get("adapter", profile) == profile]})
     loading_source = SITE / "content/basic-loading.md"

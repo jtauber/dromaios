@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import type { create8088PcXt } from "../../../../src/machines/generated/8088/pc-xt.js";
 import type { create8088PcXtEga } from "../../../../src/machines/generated/8088/pc-xt-ega.js";
+import { renderEgaGraphicsFrame } from "../../../../src/machines/8088/pc-xt/video.js";
 import { stepTimedXtCpu } from "../../../../src/machines/8088/pc-xt/interrupts.js";
 import type { XtDisketteTransfer, XtFixedDiskTransfer } from "../../../../src/machines/8088/pc-xt/io.js";
 
@@ -15,6 +16,18 @@ export function screen(machine: Machine): string[] {
   // BASIC also prints character FF, the blank nonbreaking-space glyph in the CGA ROM.
   return Array.from({ length: 25 }, (_, row) => String.fromCharCode(...Array.from({ length: 80 }, (_, column) =>
     machine.video.read((row * 80 + column) * 2)).map(code => code === 0xff ? 0x20 : code)).trimEnd());
+}
+
+export function checkEgaBars(m: ReturnType<typeof create8088PcXtEga>) {
+  assert.equal(m.ram.read(0x449), 0x0d); assert.equal(m.ram.read(0x462), 0);
+  const frame = renderEgaGraphicsFrame(m.ega);
+  assert.deepEqual([frame.width, frame.height], [320, 200]); assert.equal(m.ega.rgbiOutput, true);
+  for (let y = 0; y < 200; y++) {
+    const band = 2 * Math.floor(y / 25) + (y % 25 >= 12 ? 1 : 0);
+    const colour = 15 - band, pins = (colour & 7) | ((colour & 8) << 1);
+    assert.equal(m.ega.colour(band), pins);
+    assert.ok(frame.pixels.subarray(y * 320, (y + 1) * 320).every(pixel => pixel === pins), `Band ${band}, line ${y}`);
+  }
 }
 
 export function waitingForKey(machine: Machine): boolean {

@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "execution-controls.html" import run_speed, clock_measurements, sound_controls %}
-{% block description %}Boot an IBM PC/XT into ROM BASIC or DOS, exchange floppy disks, and save your session.{% endblock %}
+{% block description %}Boot an IBM PC/XT into ROM BASIC or DOS, manage a disk library, and save your session.{% endblock %}
 {% block body_class %}laboratory-page{% endblock %}
 {% block head %}<script type="module" src="{{ calc_url(xt_lab_script) }}"></script>{% endblock %}
 {% block styles %}
@@ -11,13 +11,13 @@
 {% block header %}
 <header class="laboratory-header">
   <a class="laboratory-brand" href="{{ calc_url('') }}">microcomputer.world</a>
-  <h1>IBM PC/XT <span>/ Laboratory{% if fixed %} · CGA + fixed disk{% endif %}</span></h1>
+  <h1>IBM PC/XT <span>/ Laboratory · {{ xt_label }}</span></h1>
   <div class="workspace-toolbar" data-workspace-controls role="group" aria-label="Workspace layout"></div>
 </header>
 {% endblock %}
 {% block footer %}{% endblock %}
 {% block main %}
-<main id="main" class="laboratory xt-laboratory" data-xt-laboratory="{{ 'fixed' if fixed else 'ega' if ega else 'cga' }}">
+<main id="main" class="laboratory xt-laboratory" data-xt-laboratory="{{ xt_profile }}">
   <script type="application/json" data-xt-catalogue>{{ xt_catalogue | tojson }}</script>
   <script type="application/json" data-xt-rom-guide>{{ xt_rom_guide | tojson }}</script>
   <script type="application/json" data-ultima-walkthroughs>{{ ultima_walkthroughs | tojson }}</script>
@@ -254,9 +254,12 @@
     {% endwith %}
     <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="rom" data-panel-title="Firmware">
       <nav class="xt-profile" aria-label="XT configuration">
-        {% for path, label, active in [('', 'CGA', not ega and not fixed), ('ega/', 'EGA', ega), ('fixed/', 'CGA + fixed disk', fixed)] %}
-        {% if active %}<strong>{{ label }}</strong>{% else %}<a href="{{ calc_url(xt_lab ~ path) }}">{{ label }}</a>{% endif %}
-        {% endfor %}
+        <span>Display</span>
+        {% if ega %}<a href="{{ calc_url(cga_url) }}">CGA</a><strong>EGA</strong>
+        {% else %}<strong>CGA</strong><a href="{{ calc_url(ega_url) }}">EGA</a>{% endif %}
+        <span>Drives</span>
+        {% if fixed %}<a href="{{ calc_url(floppy_url) }}">Floppy</a><strong>Floppy + fixed</strong>
+        {% else %}<strong>Floppy</strong><a href="{{ calc_url(fixed_url) }}">Floppy + fixed</a>{% endif %}
       </nav>
       <p class="lab-hint">Load the {{ 'four' if fixed else 'three' }} ROMs{% if fixed %}, mount a bootable image in C and leave A empty{% endif %}. Choose <strong>Quick boot</strong> or use <strong>Fresh power-on</strong> and <strong>Run</strong> for the full memory test.</p>
       {% set sockets = [('bios','XT BIOS · 11/08/82','8 KiB'),('basic','IBM BASIC · C1.10','32 KiB'),('option','IBM EGA option ROM · 09/13/84','16 KiB') if ega else ('font','IBM MDA/CGA character ROM','8 KiB')] %}
@@ -309,7 +312,7 @@
       <p class="basic-message" data-library-message role="status"></p>
       <p class="lab-hint">Import raw 360 KiB floppies or 10 MB fixed disks. Writable disks save automatically here. Export to keep a backup outside this browser.</p>
       {% if fixed %}<p class="lab-hint">Changing C starts a fresh, paused XT. Leave A empty to boot from C.</p>
-      {% else %}<p class="lab-hint"><a href="{{ calc_url(xt_lab ~ 'fixed/') }}">Open CGA + fixed disk</a> to mount drive C.</p>{% endif %}
+      {% else %}<p class="lab-hint"><a href="{{ calc_url(fixed_url) }}">Add a fixed disk</a> to mount drive C.</p>{% endif %}
     </section>
     <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="snapshot" data-panel-title="Session">
       {% with compare_checkpoints=ega %}{% include "checkpoint-controls.html" %}{% endwith %}

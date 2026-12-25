@@ -330,11 +330,12 @@ and runs `VER` and `DIR`. After a [disk exchange](src/machines/8088/pc-xt.md#cha
 DOS can display a text file and run a COM program. The laboratory's drive A
 accepts local disks and includes the mounted disk in its checkpoints. DOS can
 [create a file on a writable copy and read it after exporting the image and booting afresh](src/machines/8088/pc-xt.md#saving-a-dos-file-across-a-fresh-boot).
-The [CGA XT with a fixed disk](src/machines/8088/pc-xt-fixed.md) boots DOS
-from C through IBM's adapter ROM and DMA channel 3. The
+The [fixed disk adapter](src/machines/8088/pc-xt-fixed.md) boots DOS
+from C through IBM's ROM and DMA channel 3 with either display. The
+[combined configuration](src/machines/8088/pc-xt-ega-fixed.md) runs an
+EGA graphics program from C. The
 [persistent disk library](docs/machines/pc-xt.md#7-persistent-disk-library)
-retains images and edits across reloads. The next XT milestone is running
-the EGA and fixed disk option ROMs together.
+retains images and edits across reloads.
 The XT has reached its [playable Ultima V milestone](docs/machines/pc-xt-ultima-v.md#journey-onward)
 on CGA and EGA. Journey Onward loads the party from the Player disk, lets
 the player leave Iolo’s hut for Britannia, and resumes a saved game after a

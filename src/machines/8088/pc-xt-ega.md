@@ -15,38 +15,20 @@ checksum before calling `C000:0003`. The IBM ROM installs INT 10h and takes
 over display services, including the teletype output that DOS uses.
 
 ```machine
-components {
-    ram = ram A0000
+use board from pc-xt
+use floppy from pc-xt
+```
+
+```machine
+part ega
+extend components {
     ega = ibm-ega
     option = rom 4000
-    bios = rom 2000
-    basic = rom 8000
-    io = xt-ega-io
 }
-
-map 100000 {
-    00000 = ram
+extend map {
     A0000 = ega
     C0000 = option
-    F0000 = window 2000 {
-        read = basic
-        write = discard
-    }
-    F2000 = window 2000 {
-        read = basic
-        write = discard
-    }
-    F4000 = window 2000 {
-        read = basic
-        write = discard
-    }
-    F6000 = basic
-    FE000 = bios
-    unmapped = FF
 }
-
-image bios external sha256 2798f8a9a7dcab651ede40373d35269ad573b75acf811115c263e034ef80a1f2
-image basic external sha256 3033d1a54c99d7e2aa1fc7c8c2e51a56ae1b61bf4e70e8aa580f43c43e37a63e
 image option external sha256 bf1583dd387d6e078ab3f5039bcb3f7020a66a63d5f0e57039883c5081dbbf9c
 ```
 
@@ -62,14 +44,9 @@ the attribute controller’s protocol but leaves the beam where it is.
 [IBM EGA Technical Reference, input status registers and POD14 listing](https://www.minuszerodegrees.net/oa/OA%20-%20IBM%20Enhanced%20Graphics%20Adapter.pdf).
 
 ```machine
-cpu 8088 {
-    AX = 0000  BX = 0000  CX = 0000  DX = 0000
-    SP = 0000  BP = 0000  SI = 0000  DI = 0000
-    CS = 0000  DS = 0000  SS = 0000  ES = 0000  IP = 0000
-    halted = false waiting = false interruptDeferred = false recognitionDeferred = false trapPending = false
-    flags { CF = 0  PF = 0  AF = 0  ZF = 0  SF = 0  TF = 0  IF = 0  DF = 0  OF = 0 }
-}
-reset { cpu io ega }
+part ega
+switches io = 0D
+extend reset { ega }
 ```
 
 ## Display ports
@@ -82,53 +59,8 @@ attributes in plane 1. To load its font, the BIOS temporarily switches the
 window to `A0000` and enables plane 2 alone.
 
 ```machine
-ports {
-    in 00 = io 00
-    out 00 = io 00
-    in 01 = io 01
-    out 01 = io 01
-    in 02 = io 02
-    out 02 = io 02
-    in 03 = io 03
-    out 03 = io 03
-    in 04 = io 04
-    out 04 = io 04
-    in 05 = io 05
-    out 05 = io 05
-    in 06 = io 06
-    out 06 = io 06
-    in 07 = io 07
-    out 07 = io 07
-    in 08 = io 08
-    out 08 = io 08
-    out 09 = io 09
-    out 0A = io 0A
-    out 0B = io 0B
-    out 0C = io 0C
-    in 0D = io 0D
-    out 0D = io 0D
-    out 0E = io 0E
-    out 0F = io 0F
-    in 20 = io 20
-    out 20 = io 20
-    in 21 = io 21
-    out 21 = io 21
-    in 40 = io 40
-    out 40 = io 40
-    in 41 = io 41
-    out 41 = io 41
-    in 42 = io 42
-    out 42 = io 42
-    out 43 = io 43
-    in 60 = io 60
-    out 60 = io 60
-    in 61 = io 61
-    out 61 = io 61
-    in 62 = io 62
-    out 62 = io 62
-    out 63 = io 63
-    out 81 = io 81
-    out A0 = io A0
+part ega
+extend ports {
     out 3B4 = ega 3B4
     in 3B5 = ega 3B5
     out 3B5 = ega 3B5
@@ -145,11 +77,6 @@ ports {
     in 3D5 = ega 3D5
     out 3D5 = ega 3D5
     in 3DA = ega 3DA
-    out 3F2 = io F2
-    in 3F4 = io F4
-    in 3F5 = io F5
-    out 3F5 = io F5
-    unmapped = FF
 }
 ```
 

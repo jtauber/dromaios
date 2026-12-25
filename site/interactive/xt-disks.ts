@@ -1,10 +1,9 @@
 import { xtFixedDiskSize, xtFixedDiskSectorSize } from "../../src/machines/8088/pc-xt/fixed-disk.js";
 import { xtDisketteSize } from "../../src/machines/8088/pc-xt/io.js";
 import { diskLibrary, type DiskMount, type DiskStore, type LibraryDisk, type SavedDisk } from "./disk-library.js";
-import type { XtBoundary, XtSessionState, createXtSession, createXtFixedSession, createXtEgaSession } from "./xt-session.js";
+import type { XtBoundary, XtSession, XtSessionState } from "./xt-session.js";
 
 export type XtDrive = "A" | "C";
-export type XtSession = ReturnType<typeof createXtSession | typeof createXtFixedSession | typeof createXtEgaSession>;
 export const xtImageSize = { A: xtDisketteSize, C: xtFixedDiskSize };
 
 export function xtImageDrive(size: number): XtDrive {
@@ -16,7 +15,8 @@ export function xtImageDrive(size: number): XtDrive {
 /** A slot remembers a library entry across visits. A checkpoint owns its own bytes. */
 export function createXtDisks(session: XtSession, store: DiskStore) {
   const library = diskLibrary(store);
-  const profile = "adapter" in session.machine ? "CGA + fixed disk" : "ega" in session.machine ? "EGA" : "CGA";
+  const display = "ega" in session.machine ? "EGA" : "CGA";
+  const profile = "adapter" in session.machine ? display + " + fixed disk" : display;
   const drives: readonly XtDrive[] = "adapter" in session.machine ? ["A", "C"] : ["A"];
   const slot = (drive: XtDrive) => `${profile} · drive ${drive}`;
   const mounted = new Map<XtDrive, DiskMount>();
@@ -90,7 +90,7 @@ export function createXtDisks(session: XtSession, store: DiskStore) {
 
   async function mount(disk: LibraryDisk, writable: boolean) {
     const drive = xtImageDrive(disk.size);
-    if (!drives.includes(drive)) throw new Error("Open CGA + fixed disk to use drive C.");
+    if (!drives.includes(drive)) throw new Error("Choose a fixed disk configuration to use drive C.");
     await flush();
     const image = await library.read(disk);
     const permission = drive === "C" || writable;
