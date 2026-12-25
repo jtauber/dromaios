@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { instructions } from "../../../../src/components/cpus/generated/8088.js";
+import type { ByteInstructionContext, InstructionTimingContext } from "../../../../src/components/cpus/instruction-context.js";
 import { compileResolved, arithmetic8088 } from "../../../helpers/8088-resolved.js";
 import { instructions as instructions8088 } from "../../../../src/components/cpus/semantics/generated/8088.js";
 import type { Cpu8088State } from "../../../../src/components/cpus/semantics/generated/state/8088.js";
@@ -8,7 +9,7 @@ import { address, byteMoves, flags, initialState, words } from "../8088/helpers.
 
 const arithmetic = await compileResolved(arithmetic8088);
 
-type Context = { fetchByte(): number; readByte(address: number): number; writeByte(address: number, value: number): void };
+type Context = ByteInstructionContext & InstructionTimingContext;
 type Outcome = "opcode" | "unsupported" | "divide-error" | void;
 type Body = (state: Cpu8088State, context: Context) => Outcome;
 type MemoryBody = (state: Cpu8088State, segment: number, offset: number, context: Context) => Outcome;

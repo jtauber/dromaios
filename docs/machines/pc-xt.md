@@ -50,8 +50,9 @@ cylinders, two heads, nine 512-byte sectors per track, and the XT diskette adapt
 
 CGA supports 40/80-column text and BIOS graphics mode `04h`. The alternative
 is IBM’s 256 KiB EGA and Enhanced Color Display. Either can be paired with
-a 10 MB fixed disk. All four configurations omit the 8087, AT keyboard
-controller, mouse and later x86 extensions.
+a 10 MB fixed disk. All four configurations include an 8250 at COM1 with
+a two-button Microsoft mouse. They omit the 8087, AT keyboard controller
+and later x86 extensions.
 
 IBM's [April 1983 Technical Reference][ibm] describes the system board, port map,
 keyboard, CGA, diskette adapter, and BIOS listing. Its printed pages 1-3 through
@@ -354,6 +355,22 @@ the IBM BIOS into mode `10h`. Check all 224,000 dots against the expected
 swatches and grid lines using the 5154's six colour inputs. Restore the
 checkpoint before the latch read and watch (639,349). Verify that `STOSB`
 at `0C5F:0184` turns only that dot from purple to white, then return to DOS.
+
+### 10. Microsoft serial mouse
+
+Follow [one packet](../../src/machines/8088/pc-xt-ega.md#follow-a-mouse-packet)
+from a cold boot of DOS 3.30. Verify that POST reports COM1, CuteMouse
+1.9 receives `4D` and three IRQ4 entries deliver `6C 0C 3B`. Restore after
+the first byte. Both runs must report left down at (332,170), starting at
+(320,175), with identical remaining read times and machine state. Release
+and move away to expose the white dot, then erase it with the right button.
+
+Set `XT_CTMOUSE` to the extracted driver alongside `XT_BIOS_ROM`, `XT_BASIC_ROM`,
+`XT_EGA_ROM` and `XT_DOS_DISK`. Run the firmware check after `npm run build`.
+
+```sh
+node --test --test-name-pattern=POINT.COM dist/tests/machines/8088/pc-xt/rom-ega.test.js
+```
 
 [ibm]: https://minuszerodegrees.net/manuals/IBM_5160_Technical_Reference_APR83.pdf
 [xebec]: https://minuszerodegrees.net/ibm_xebec/ibm_xebec.htm

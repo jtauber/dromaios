@@ -911865,6 +911865,7 @@ Flags preserved throughout: TF, IF, DF.
 AAA/AAS adjust unpacked AL and AH independently, then mask AL to its low nibble. A carry/borrow from AL's byte adjustment does not adjust AH a second time. AF/CF report adjustment; undefined OF/SF/ZF/PF are preserved. AAM splits AL into decimal quotient AH and remainder AL; AAD combines AH×10+AL into AL modulo 256 and clears AH. Only the documented fixed second byte `0A` is supported. AAM/AAD set SF/ZF/PF from AL and preserve undefined CF/AF/OF. CBW and CWD sign-extend the accumulator without changing flags.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 original:u8 := source "low byte of AX" {
   word:u16 := read AX
   yield lowByte(word)
@@ -911980,6 +911981,7 @@ Flags preserved throughout: TF, IF, DF.
 AAA/AAS adjust unpacked AL and AH independently, then mask AL to its low nibble. A carry/borrow from AL's byte adjustment does not adjust AH a second time. AF/CF report adjustment; undefined OF/SF/ZF/PF are preserved. AAM splits AL into decimal quotient AH and remainder AL; AAD combines AH×10+AL into AL modulo 256 and clears AH. Only the documented fixed second byte `0A` is supported. AAM/AAD set SF/ZF/PF from AL and preserve undefined CF/AF/OF. CBW and CWD sign-extend the accumulator without changing flags.
 
 ```text
+instruction timing: 0004:u16 CPU clocks
 original:u8 := source "low byte of AX" {
   word:u16 := read AX
   yield lowByte(word)

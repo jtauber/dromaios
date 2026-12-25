@@ -14,6 +14,7 @@ import { IbmXtDiskette } from "../../../components/devices/generated/ibm-xt-disk
 import type { IbmXtDisketteSnapshot } from "../../../components/devices/generated/ibm-xt-diskette.ts";
 import { XtDisketteImage } from "./diskette-image.ts";
 import { XtFixedDisk } from "./fixed-disk.ts";
+import { XtSerial, type XtSerialSnapshot } from "./serial.ts";
 import type { XtFixedDiskSnapshot } from "./fixed-disk.ts";
 import { XtClock } from "./clock.ts";
 import type { XtClockSnapshot } from "./clock.ts";
@@ -51,6 +52,7 @@ export interface XtIoSnapshot {
   readonly intrRaisedDuringCpu: boolean;
   readonly ppi: I8255aSnapshot;
   readonly keyboard: IbmXtKeyboardSnapshot;
+  readonly serial?: XtSerialSnapshot; // Absent in checkpoints from before COM1.
   readonly equipmentSwitches: number;
   readonly pit: I8253Snapshot;
   readonly clock: XtClockSnapshot;
@@ -78,7 +80,8 @@ function restoreDiskette(state: XtIoSnapshot): IbmXtDiskette {
   return new IbmXtDiskette(Object.hasOwn(controller, "writable") ? controller : { ...controller, writable: false });
 }
 
-type XtReadPort = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 13 | 0x20 | 0x21 | 0x40 | 0x41 | 0x42 | 0x60 | 0x61 | 0x62 | 0xf4 | 0xf5;
+type XtReadPort = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 13 | 0x20 | 0x21 | 0x40 | 0x41 | 0x42 | 0x60 | 0x61 | 0x62 | 0xf4 | 0xf5
+  | 0xf8 | 0xf9 | 0xfa | 0xfb | 0xfc | 0xfd | 0xfe | 0xff;
 
 /** XT device wiring, driven by explicit oscillator intervals and bus grants. */
 abstract class XtBoardIo implements MemoryConnection {
@@ -86,6 +89,7 @@ abstract class XtBoardIo implements MemoryConnection {
   #intrRaisedDuringCpu: boolean;
   readonly #ppi: I8255a;
   readonly #keyboard: IbmXtKeyboard;
+  readonly #serial: XtSerial;
   #equipmentSwitches: number;
   readonly #pit: I8253;
   readonly #clock: XtClock;
@@ -112,6 +116,7 @@ abstract class XtBoardIo implements MemoryConnection {
     this.#intrRaisedDuringCpu = state?.intrRaisedDuringCpu ?? false;
     this.#ppi = new I8255a(state?.ppi);
     this.#keyboard = new IbmXtKeyboard(state?.keyboard);
+    this.#serial = new XtSerial(state?.serial);
     // 256 KiB planar RAM, no 8087, 80-column colour, one drive, no POST loop.
     this.#equipmentSwitches = state === undefined ? 0x2d : state.equipmentSwitches;
     this.#pit = new I8253(state?.pit);
@@ -130,6 +135,7 @@ abstract class XtBoardIo implements MemoryConnection {
         || state.ppi.input_a !== this.#keyboard.data() || state.ppi.input_b !== 0xff
         || state.ppi.input_c !== this.#portCInputs() || Boolean(state.pic.levels & 2) !== this.#keyboard.irq()
         || Boolean(state.pic.levels & 1) !== this.#pit.output(0)
+        || Boolean(state.pic.levels & 0x10) !== this.#serial.irq
         || Boolean(state.pic.levels & 0x40) !== this.#diskette.irq()
         || (fixed && Boolean(state.pic.levels & 0x20) !== fixed.controller.irq())
         || state.dma.levels !== (Number(state.refreshPending) | (this.#diskette.dreq() ? 4 : 0) | (fixed?.controller.dreq() ? 8 : 0))
@@ -148,6 +154,9 @@ abstract class XtBoardIo implements MemoryConnection {
   get keyboardPending(): boolean { return this.#keyboard.irq(); }
   get keyboardSelfTesting(): boolean { return this.#keyboard.selfTesting(); }
   get keyboardData(): number { return this.#keyboard.data(); }
+  get mousePowered(): boolean { return this.#serial.powered; }
+  moveMouse(dx: number, dy: number, buttons: number): void { this.#serial.move(dx, dy, buttons); }
+  serialState() { return this.#serial.inspect(); }
   get timer2Gate(): boolean { return Boolean(this.#ppi.driveB() & 1); }
   get speakerData(): boolean { return Boolean(this.#ppi.driveB() & 2); }
   get speakerLevel(): boolean { return this.speakerData && this.#pit.output(2); }
@@ -195,7 +204,7 @@ abstract class XtBoardIo implements MemoryConnection {
 
   snapshot(): XtIoSnapshot {
     return { pic: this.#pic.snapshot(), intrRaisedDuringCpu: this.#intrRaisedDuringCpu,
-      ppi: this.#ppi.snapshot(), keyboard: this.#keyboard.snapshot(),
+      ppi: this.#ppi.snapshot(), keyboard: this.#keyboard.snapshot(), serial: this.#serial.snapshot(),
       equipmentSwitches: this.#equipmentSwitches, pit: this.#pit.snapshot(), clock: this.#clock.snapshot(),
       dma: this.#dma.snapshot(), refreshPending: this.#refreshPending, system: this.#system.snapshot(),
       diskette: this.#diskette.snapshot(), diskettePage: this.#diskettePage, disketteImage: this.#disketteImage?.snapshot() ?? null };
@@ -216,6 +225,11 @@ abstract class XtBoardIo implements MemoryConnection {
     }
     if (address === 0xf4) return this.#diskette.read(2);
     if (address === 0xf5) return this.#disketteAccess("read", 0, () => this.#diskette.read(3));
+    if (address >= 0xf8) {
+      const byte = this.#serial.read(address - 0xf8);
+      this.#pic.setLine(4, this.#serial.irq);
+      return byte;
+    }
     return "bus-error";
   }
 
@@ -230,6 +244,10 @@ abstract class XtBoardIo implements MemoryConnection {
     else if (this.#fixed && address === 0x82) this.#fixed.page = value & 0x0f;
     else if (this.#fixed && address >= 0xd0 && address <= 0xd3) this.#fixed.controller.write(address - 0xd0, value);
     else if (address === 0xa0) this.#system.write(0, value);
+    else if (address >= 0xf8) {
+      this.#serial.write(address - 0xf8, value);
+      this.#pic.setLine(4, this.#serial.irq);
+    }
     else if (address === 0xf2 || address === 0xf5) this.#disketteAccess(address === 0xf2 ? "control" : "write", value, () => this.#diskette.write(address - 0xf2, value));
     else return "bus-error";
     this.updateWiring();
@@ -280,6 +298,7 @@ abstract class XtBoardIo implements MemoryConnection {
     checkUnsigned("XT interrupt line", line, 7);
     if (line < 2 || line === 6) throw new RangeError("IRQ0/IRQ1/IRQ6 belong to the XT timer, keyboard receiver, and diskette adapter.");
     if (line === 5 && this.#fixed) throw new RangeError("IRQ5 belongs to the XT fixed disk adapter.");
+    if (line === 4) throw new RangeError("IRQ4 belongs to COM1.");
     this.#pic.setLine(line, high);
   }
 
@@ -353,6 +372,7 @@ abstract class XtBoardIo implements MemoryConnection {
   #advance(ticks: number, refreshAcknowledged: boolean): void {
     this.#clock.advance(ticks, (microseconds, pitClock) => {
       this.#keyboard.advanceMicroseconds(microseconds);
+      if (microseconds && this.#serial.active && this.#serial.advanceMicrosecond()) this.#pic.setLine(4, this.#serial.irq);
       this.#diskette.advanceMicroseconds(microseconds);
       this.#fixed?.controller.advanceMicroseconds(microseconds);
       if (pitClock) for (let channel = 0; channel < 3; channel++) this.#pit.clock(channel);
@@ -363,6 +383,7 @@ abstract class XtBoardIo implements MemoryConnection {
   reset(): void {
     this.#pit.reset(); this.#clock.reset();
     this.#pic.reset(); this.#intrRaisedDuringCpu = false; this.#ppi.reset(); this.#keyboard.reset();
+    this.#serial.reset(); this.#pic.setLine(4, false);
     this.#dma.reset(); this.#refreshPending = false; this.#refreshOutput = false;
     this.#system.reset();
     this.#diskettePage = 0;

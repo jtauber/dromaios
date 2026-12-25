@@ -260,6 +260,91 @@ node --test --test-name-pattern=GRID.COM dist/tests/machines/8088/pc-xt/rom-ega.
 }
 ```
 
+## Follow a mouse packet
+
+The XT runs [CuteMouse 1.9](https://www.ibiblio.org/pub/micro/pc-stuff/freedos/files/dos/cutemouse/1.9/),
+an independent DOS driver built for the 8086 instruction set. Extract
+`CTMOUSE.EXE` from the root of `ctmous19.zip`. The [disk builder](../../../scripts/make-xt-mouse.ts)
+checks that file and the DOS system image before making a new floppy.
+
+```sh
+node scripts/make-xt-mouse.ts "/path/to/DISK01.IMG" "/path/to/CTMOUSE.EXE" "/path/to/XT-MOUSE.IMG"
+```
+
+Choose **EGA** and **Floppy**, insert `XT-MOUSE.IMG` in A and choose
+**Quick boot**. DOS runs `CTMOUSE /S1 /R1` to probe COM1 with fixed
+sensitivity. `POINT.COM` switches to mode `10h`, sets equal motion ratios
+and shows the pointer at (320,175). Choose **Capture mouse** while running.
+Left draws white dots and right erases them. Escape releases capture.
+If the browser cannot lock the pointer, move within the screen. Pause or
+loss of focus releases captured buttons. Press Space in the XT to exit.
+
+The driver draws the pointer in video RAM. The application polls `INT 33h`
+function 3 and stores BX (buttons), CX (X) and DX (Y) at `0D2F:0200`.
+It hides the pointer before writing a dot through the IBM video BIOS and
+shows it again afterwards. Moving away reveals what was drawn underneath.
+
+For the trace, start again with **Fresh power-on**. Use **Run to checkpoint**
+on each step below. The stops assume the supplied floppy layout. Disable
+other event stops first. Leave capture off and use the COM1 form exactly
+once. After the header, save a named checkpoint. Even after reloading the
+page, restoring it and repeating the final two steps needs no further input.
+Choose **Release buttons** before resuming free movement.
+
+Watch the instruction just after `IN AL,DX` at `0C5F:0256`. CuteMouse
+stores its byte count in the following `MOV CX` instruction itself.
+Its immediate operand at `0C847 + 1` changes from `0000` to `0001` and
+then `0002` as the driver handles this first report. The two stops at
+`0C5F:0257` distinguish those visits by checking the instruction bytes.
+
+```json
+{
+  "id": "ega-mouse",
+  "title": "POINT.COM · A mouse packet",
+  "adapter": "ega",
+  "setup": "Insert XT-MOUSE.IMG in A. Choose Fresh power-on and run to each checkpoint. Keep mouse capture off. Unlimited shortens POST.",
+  "steps": [
+    {
+      "title": "Identify the mouse",
+      "execution": "0C5F:0F41", "boundaryLimit": 35000000,
+      "prepare": "Start from power-on. CuteMouse drops and raises the control lines.",
+      "observe": "IN AL,DX read 4D (M) at 03F8. In COM1, check 1200 baud and 7N1. OUT2 is still low during detection.",
+      "expect": { "bytes": { "address": "0D531", "value": "3C 08 74 16" }, "registers": { "dx": "03F8" } }
+    },
+    {
+      "title": "Centre the pointer",
+      "execution": "0D2F:013C",
+      "prepare": "Continue through driver installation and the switch to EGA graphics.",
+      "observe": "BX is zero. CX and DX hold (320,175). Open COM1 and send ΔX 12, ΔY −5, Left once. Look for 6C 0C 3B on the wire.",
+      "file": "POINT.COM", "fileRange": { "offset": 60, "length": 2 }, "memory": "0D42C",
+      "expect": { "bytes": { "address": "0D42C", "value": "08 DB" }, "registers": { "bx": "0000", "cx": "0140", "dx": "00AF" } }
+    },
+    {
+      "title": "Read the header",
+      "execution": "0C5F:0257",
+      "prepare": "Run after sending the movement. Leave the buttons alone until the final stop.",
+      "observe": "IRQ4 brought the driver to IN AL,DX. AL holds 6C. Save a checkpoint here. COM1 still has 0C and 3B to transmit.",
+      "expect": { "bytes": { "address": "0C847", "value": "B9 00 00" }, "registers": { "ax": "006C", "dx": "03F8" } }
+    },
+    {
+      "title": "Complete the report",
+      "execution": "0C5F:0257",
+      "prepare": "Continue from the header or restore its checkpoint. Do not send the movement again.",
+      "observe": "The driver has changed MOV CX,0000 to MOV CX,0002. AL now holds 3B. The high Y bits from the header complete FB, or −5.",
+      "expect": { "bytes": { "address": "0C847", "value": "B9 02 00" }, "registers": { "dx": "03F8" } }
+    },
+    {
+      "title": "See the pointer move",
+      "execution": "0D2F:013C",
+      "prepare": "Return to POINT.COM and let it poll INT 33h.",
+      "observe": "The six bytes at 0D4F0 are 01 00 4C 01 AA 00. Left is down at (332,170). Inspect the white dot inside the arrow, then release the buttons in COM1.",
+      "expect": { "bytes": { "address": "0D42C", "value": "08 DB" }, "registers": { "bx": "0001", "cx": "014C", "dx": "00AA" },
+        "egaPixel": { "mode": "10h", "x": 333, "y": 171, "index": 15, "pins": 63 } }
+    }
+  ]
+}
+```
+
 ## Model limits
 
 The model rounds each scan line to an XT oscillator tick. Graphics scanout

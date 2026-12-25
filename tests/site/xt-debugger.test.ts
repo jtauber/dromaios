@@ -407,6 +407,15 @@ test("XT preferences validate exact aliases, physical ranges, and distinct stops
     /Breakpoint at CS:IP FFFF:0010 · physical \$00000/);
 });
 
+test("the XT COM1 panel joins the PIC without losing disk tabs or changing the active panel", () => {
+  const old = { root: { kind: "tabs", id: "mine", active: "library", panels: ["pic", "library", "dma"], collapsed: true } } as const;
+  const saved = new Map([["dromaios:workspace:xt:10", encodeWorkspaceState(old)]]);
+  const storage = { getItem: (key: string) => saved.get(key) ?? null, setItem: (key: string, text: string) => saved.set(key, text) };
+  migrateXtWorkspace(storage);
+  const next = decodeWorkspaceState(saved.get(xtWorkspaceKey)!, ["pic", "library", "dma", "serial"]);
+  assert.deepEqual(next.root, { ...old.root, panels: [...old.root.panels, "serial"] });
+});
+
 test("XT version-3 layouts gain Debugger once, preserving hidden panels and existing tabs", () => {
   const old = { root: { kind: "tabs", id: "my-tools", active: "snapshot", panels: ["rom", "snapshot"], collapsed: false } } as const;
   const saved = new Map([["dromaios:workspace:xt:3", encodeWorkspaceState(old)]]);

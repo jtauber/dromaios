@@ -116,7 +116,7 @@ reset { cpu io }
 
 ## Board ports, checks, and interrupts
 
-The port map connects DMA, PIC, PIT, PPI, CGA, the diskette adapter, and the
+The port map connects DMA, PIC, PIT, PPI, CGA, COM1, the diskette adapter, and the
 write-only NMI-enable latch.
 Unpopulated ports return `FF` and ignore output, including the absent expansion
 box at `0213`. CGA's index/data aliases are declared; extra system-board port
@@ -176,6 +176,22 @@ ports {
     in 3F4 = io F4
     in 3F5 = io F5
     out 3F5 = io F5
+    in 3F8 = io F8
+    out 3F8 = io F8
+    in 3F9 = io F9
+    out 3F9 = io F9
+    in 3FA = io FA
+    out 3FA = io FA
+    in 3FB = io FB
+    out 3FB = io FB
+    in 3FC = io FC
+    out 3FC = io FC
+    in 3FD = io FD
+    out 3FD = io FD
+    in 3FE = io FE
+    out 3FE = io FE
+    in 3FF = io FF
+    out 3FF = io FF
     unmapped = FF
 }
 ```
@@ -901,6 +917,38 @@ By contrast, CPU-only reset returns to physical `FFFF0` and clears IF, preservin
 the general registers, RAM, video, devices, pending key, and clock. Fresh power-on starts at the
 same vector with zeroed RAM/video, inactive devices, and oscillator time zero.
 
+## COM1 and the Microsoft mouse
+
+The asynchronous adapter occupies `03F8–03FF` on each XT board. During
+POST, `IN AL,DX` at `F000:E62B` probes interrupt identification at `03FA`.
+The [8250](../../components/devices/specifications/ins8250.md) answers
+`01` when idle. IBM's ROM records `03F8` at `0040:0000` and counts one
+serial port in the equipment word at `0040:0010`. The ROM writes both.
+
+The [two-button mouse](../../components/devices/specifications/microsoft-serial-mouse.md)
+responds to DTR and RTS. Its fixed 1,200 baud, seven data bits, no parity
+and one stop bit (7N1) must match the receiver. The adapter discards
+characters at other settings. A port read consumes one completed byte
+even if interrupts are masked. To request IRQ4 on arrival the driver sets
+IER bit 0 and MCR bit 3 (OUT2). Acknowledging the PIC selects vector `0C`.
+Reading RBR lowers the request. The driver's end-of-interrupt command
+then releases the PIC's in-service bit.
+
+The [board connection](pc-xt/serial.ts) counts whole microseconds from
+the XT oscillator, including time spent halted or servicing DMA. Host
+movement accumulates between reports. A new button combination starts
+another sample, preserving a short click while a packet is in flight.
+Checkpoints store the unsent counts, buttons, current report and time to
+the next byte alongside the UART, oscillator and PIC. Earlier checkpoints
+start with a reset adapter. Reboot an older DOS session for POST to list COM1.
+
+Choose **COM1** by the screen for a read-only register display, the bytes
+still on the wire and controls for sending a precise movement. **Stop on
+port read** watches `03F8`, including the divisor when DLAB is set. **Stop
+on IRQ4** watches acceptance of vector `0C`. The Port trace and PIC tools
+show the intervening operations. Try the
+[CuteMouse walkthrough](pc-xt-ega.md#follow-a-mouse-packet) on EGA.
+
 ## Using the laboratory
 
 In **Firmware**, choose **CGA** or **EGA** for the display and **Floppy**
@@ -1513,9 +1561,17 @@ a return instruction before establishing a working RAM stack.
       {"address": "00A0", "output": "XT · NMI mask"},
       {"address": "03F2", "output": "Diskette · motor / reset / DMA and IRQ enable"},
       {"address": "03F4", "input": "Diskette · main status"},
-      {"address": "03F5", "input": "Diskette · result byte", "output": "Diskette · command / parameter byte"}
+      {"address": "03F5", "input": "Diskette · result byte", "output": "Diskette · command / parameter byte"},
+      {"address": "03F8", "input": "COM1 · receive buffer / divisor low", "output": "COM1 · transmit byte / divisor low"},
+      {"address": "03F9", "input": "COM1 · interrupt enables / divisor high", "output": "COM1 · interrupt enables / divisor high"},
+      {"address": "03FA", "input": "COM1 · interrupt identification", "output": "COM1 · no FIFO"},
+      {"address": "03FB", "input": "COM1 · line control", "output": "COM1 · format and DLAB"},
+      {"address": "03FC", "input": "COM1 · modem control", "output": "COM1 · DTR, RTS, OUT1, OUT2 and loopback"},
+      {"address": "03FD", "input": "COM1 · line status"},
+      {"address": "03FE", "input": "COM1 · modem status"},
+      {"address": "03FF", "input": "COM1 · scratch", "output": "COM1 · scratch"}
     ],
-    "irqs": ["PIT channel 0", "XT keyboard", "Expansion", "Expansion", "Expansion", "Expansion", "Diskette", "Expansion"]
+    "irqs": ["PIT channel 0", "XT keyboard", "Expansion", "Expansion", "COM1 · 8250", "Expansion", "Diskette", "Expansion"]
   },
   "regions": [
     {"start": "FE000", "end": "FFFFF", "name": "IBM XT BIOS · 11/08/82"}

@@ -41,7 +41,9 @@ class XtRomTests(unittest.TestCase):
 
     def test_grid_checkpoints_reach_the_last_dot_only_on_the_350_line_raster(self):
         source = (Path(__file__).resolve().parents[1] / "src/machines/8088/pc-xt-ega.md").read_text()
-        grid, = xt_software_walkthroughs(source)
+        grid, mouse = xt_software_walkthroughs(source)
+        self.assertEqual(mouse["id"], "ega-mouse")
+        self.assertEqual([s["address"] for s in mouse["steps"]], ["0D531", "0D42C", "0C847", "0C847", "0D42C"])
         self.assertEqual(grid["adapter"], "ega")
         self.assertEqual([s["address"] for s in grid["steps"]], ["0C703", "0C76F", "0C774"])
         for invalid in [source.replace('"x": 639', '"x": 640'), source.replace('"y": 349', '"y": 350'),

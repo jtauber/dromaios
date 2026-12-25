@@ -33,6 +33,7 @@ import { xtSessions, type XtProfile, type XtRomSlot } from "./xt-session.js";
 import { xtKeySupported } from "./xt-keyboard.js";
 import { compareXtEgaScreens } from "./xt-ega-screen.js";
 import { createXtScreen } from "./xt-screen.js";
+import { createXtSerialControls } from "./xt-serial.js";
 import { createScreenComparisonView } from "./screen-comparison-view.js";
 import { xtEgaPixelReadout } from "./xt-ega-pixel.js";
 import { planeByteLabel } from "./xt-ega-plane-watch.js";
@@ -88,6 +89,10 @@ function mount(root: HTMLElement): void {
     browse: (_address, location) => { showCode.browse(location); workspace.show("code"); },
   })!;
   const portTrace = createXtIoTrace();
+  const serial = createXtSerialControls(root, () => session.machine.io, {
+    show: panel => workspace.show(panel), changed: refresh,
+    stop: condition => act(() => { debugView.addEventStop(condition); workspace.show("debugger"); }),
+  });
   let paletteCapture = createXtPaletteCapture(session.machine);
   const ioView = createXtIoView(root, portTrace, catalogue.cpu, guide.io,
     location => { showCode.browse(location); workspace.show("code"); },
@@ -297,6 +302,7 @@ function mount(root: HTMLElement): void {
       session.keyboard.pasteRemaining ? `${session.keyboard.pasteRemaining} characters to paste` : ""].filter(Boolean).join(" · ");
     at("error").textContent = execution.error ?? "";
     debugView.refresh(running);
+    serial.refresh(runnable, running);
     pixelInspector?.refresh(ready && !running && "ega" in session.machine ? session.machine.ega : undefined, runnable);
     walkthrough.refresh(xtDebugLocation(cpu), runnable, running);
     const now = performance.now();
@@ -325,6 +331,7 @@ function mount(root: HTMLElement): void {
       }
       for (const [id, show] of [["log", changeLog.refresh], ["debugger", watchView.refresh], ["ports", ioView.refreshTrace],
         ["pic", () => ioView.refreshPic(session.machine.io.interruptState(), cpu)],
+        ["serial", serial.inspect],
         ["dma", () => {
           if (!at("disk-registers").hidden) dmaView.refresh(session.machine.io.disketteState());
           diskActivityView.refresh(); diskFiles.refresh(session.machine.io, running);
@@ -379,6 +386,7 @@ function mount(root: HTMLElement): void {
   });
   screen.addEventListener("blur", () => session.keyboard.releaseHeld());
   function leaveWindow() {
+    serial.release();
     session.keyboard.releaseHeld();
     if (execution.running) debug.pause("The laboratory lost focus. Choose Run to continue.");
     execution.stop();

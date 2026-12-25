@@ -8,6 +8,7 @@ import { RomImage } from "../../../../src/machines/rom-image.js";
 import { stepTimedXtCpu } from "../../../../src/machines/8088/pc-xt/interrupts.js";
 import { renderEgaGraphicsFrame, renderEgaTextFrame } from "../../../../src/machines/8088/pc-xt/video.js";
 import { makeXtEgaBarsDisk, makeXtEgaGridDisk } from "../../../../scripts/make-xt-ega-bars.js";
+import { makeXtMouseDisk } from "../../../../scripts/make-xt-mouse.js";
 import type { XtDisketteTransfer } from "../../../../src/machines/8088/pc-xt/io.js";
 import { inspectFat12, fat12FileRegions, fat12FileSectors, readFat12File } from "../../../../site/interactive/fat12.js";
 import { matchesUltimaObservation } from "../../../../site/interactive/xt-ultima-v.js";
@@ -160,6 +161,86 @@ test("a DOS program queries the EGA, selects mode 0Dh and draws sixteen bands wi
 });
 
 type EgaXt = ReturnType<typeof create8088PcXtEga>;
+
+test("POINT.COM: CuteMouse detects COM1 and resumes an IRQ4 packet between the header and X", {
+  skip: !(hasFirmware && XT_DOS_DISK && process.env.XT_CTMOUSE) && "Set XT BIOS, BASIC, EGA, DOS and XT_CTMOUSE (1.9).",
+}, async () => {
+  const disk = makeXtMouseDisk(readFileSync(XT_DOS_DISK!), readFileSync(process.env.XT_CTMOUSE!));
+  const m = await bootEga(disk);
+  const steps = xtSoftwareSteps<XtDosObservation>("src/machines/8088/pc-xt-ega.md", "ega-mouse");
+  function verifyStop(board: EgaXt, index: number) {
+    const stop = steps[index]!, cpu = board.cpu.snapshot();
+    assert.deepEqual([cpu.cs, cpu.ip], stop.execution.split(":").map(word => parseInt(word, 16)), stop.title);
+    assert.ok(matchesXtDosObservation(stop.expect, board), stop.title);
+  }
+  const location = (board: EgaXt) => [0, 2, 4].map(offset => {
+    const address = 0x0d4f0 + offset; // POINT.COM's BX, CX, DX at DS:0200
+    return board.ram.read(address) | board.ram.read(address + 1) << 8;
+  });
+  const poll = (board: EgaXt) => runInput(board, [], { until: (_, r) => r.after.cs === 0x0d2f && r.after.ip === 0x013c });
+  let detected = false;
+  runInput(m, [], { limit: steps[0]!.boundaryLimit!, until: (_, r) => {
+    if (r.before.cs === 0x0c5f && r.before.ip === 0x0f40) {
+      detected = r.accesses.some(a => a.kind === "input" && a.port === 0x3f8 && a.value === 0x4d);
+      verifyStop(m, 0);
+    }
+    return r.after.cs === 0x0d2f && r.after.ip === 0x013c;
+  } });
+  assert.ok(detected, "CuteMouse read M outside its interrupt handler");
+  assert.deepEqual([m.ram.read(0x400), m.ram.read(0x401), m.ram.read(0x411) & 14], [0xf8, 3, 2]);
+  assert.deepEqual(location(m), [0, 320, 175]);
+  verifyStop(m, 1);
+  assert.equal(m.ega.inspectGraphicsPixel(321, 176)?.index, 15);
+
+  function read(board: EgaXt, expected: number) {
+    let entries = 0;
+    runInput(board, [], { until: (_, r) => {
+      if (r.outcome === "accepted" && r.vector === 12) entries++;
+      for (const a of r.accesses) if (a.kind === "input" && a.port === 0x3f8) {
+        assert.deepEqual([entries, r.before.cs, r.before.ip, a.value], [1, 0x0c5f, 0x0256, expected]);
+        return true;
+      }
+      return false;
+    } });
+    return board.io.clock.ticks;
+  }
+  m.io.moveMouse(12, -5, 1);
+  read(m, 0x6c);
+  verifyStop(m, 2);
+  const saved = m.snapshot();
+  assert.equal(saved.io.serial!.mouse.count, 2);
+  assert.ok(saved.io.serial!.remainingUs > 0 && saved.io.serial!.remainingUs < 7500);
+  assert.deepEqual(location(m), [0, 320, 175]);
+  function finish(board: EgaXt) {
+    const times = [read(board, 12), read(board, 59)];
+    verifyStop(board, 3);
+    poll(board); poll(board); // The report may interrupt a poll already in progress.
+    verifyStop(board, 4);
+    assert.deepEqual(location(board), [1, 332, 170]);
+    assert.equal(board.ega.inspectGraphicsPixel(321, 176)?.index, 0);
+    assert.equal(board.ega.inspectGraphicsPixel(333, 171)?.index, 15);
+    return times;
+  }
+  const replay = create8088PcXtEga(await egaFirmware(), saved);
+  assert.deepEqual(finish(replay), finish(m));
+  assert.deepEqual(replay.snapshot(), m.snapshot());
+
+  function report(dx: number, dy: number, buttons: number, bytes: number[]) {
+    m.io.moveMouse(dx, dy, buttons);
+    for (const byte of bytes) read(m, byte);
+    poll(m); poll(m);
+  }
+  report(0, 0, 0, [0x40, 0, 0]);
+  report(-12, 5, 0, [0x43, 52, 5]);
+  assert.equal(m.ega.inspectGraphicsPixel(332, 170)?.index, 15, "left button painted a dot");
+  report(12, -5, 2, [0x5c, 12, 59]);
+  assert.deepEqual(location(m), [2, 332, 170]);
+  report(0, 0, 0, [0x40, 0, 0]);
+  report(-12, 5, 0, [0x43, 52, 5]);
+  assert.deepEqual(location(m), [0, 320, 175]);
+  assert.equal(m.ega.inspectGraphicsPixel(332, 170)?.index, 0, "right button erased it");
+  runInput(m, scanCodes(" "), { limit: 1_000_000, until: n => n % 2048 === 0 && screen(m).filter(Boolean).at(-1) === "A>" });
+});
 
 /** Expected monitor colours, independent of the card's palette decoder and plane addressing. */
 function checkGrid({ ega }: EgaXt) {

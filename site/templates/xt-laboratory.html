@@ -34,6 +34,8 @@
         </div>
       </div><div class="lab-display-footer">
         <p class="basic-readout" id="xt-input-help">Click the screen to type or paste. Enter submits a line.</p>
+        <button type="button" data-mouse-capture disabled aria-pressed="false" title="Capture relative movement and both buttons while the driver powers the mouse. Escape releases it.">Capture mouse</button>
+        <button type="button" data-mouse-inspect title="Inspect the UART or send a precise mouse movement">COM1</button>
         {% if ega %}
         <button type="button" data-screen-inspect disabled aria-pressed="false" title="Select a dot while paused in 320 × 200 or 640 × 350 EGA graphics.">Inspect pixel</button>
         <button type="button" data-pixel-until hidden>Run until this pixel changes</button>
@@ -83,6 +85,25 @@
     </section>
     <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="calls" data-panel-title="Call stack" data-panel-live="true">
       <p data-call-stack-status class="lab-hint"></p><div data-call-stack></div>
+    </section>
+    <section class="lab-tool lab-panel-body lab-scroll xt-serial" data-workspace-panel="serial" data-panel-title="COM1" data-panel-live="true">
+      <div class="xt-drive-status"><strong>8250 · 03F8–03FF</strong><span data-serial-link></span></div>
+      <div class="basic-readout" data-serial-state></div>
+      <p class="lab-hint" data-serial-wire></p>
+      <div class="basic-controls">
+        <button type="button" data-serial-read>Stop on port read</button>
+        <button type="button" data-serial-irq>Stop on IRQ4</button>
+        <button type="button" data-serial-trace>Port trace</button>
+      </div>
+      <h2>Microsoft mouse</h2>
+      <form class="basic-controls" data-mouse-form>
+        <label>ΔX <input type="number" required min="-128" max="127" value="12" data-mouse-x></label>
+        <label>ΔY <input type="number" required min="-128" max="127" value="-5" data-mouse-y></label>
+        <label>Buttons <select data-mouse-buttons><option value="0">Up</option><option value="1" selected>Left</option><option value="2">Right</option><option value="3">Both</option></select></label>
+        <button type="submit" data-mouse-send disabled>Send</button>
+        <button type="button" data-mouse-up disabled>Release buttons</button>
+      </form>
+      <p class="lab-hint">Send relative counts, positive right and down. A button stays down until released. While paused, transmission waits for Run or Step.</p>
     </section>
     <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="ports" data-panel-title="Port trace" data-panel-live="true">
       <div class="basic-controls">
