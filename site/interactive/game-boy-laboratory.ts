@@ -9,6 +9,7 @@ import { createExecutionSpeedControls } from "./execution-speed-controls.js";
 import { gameBoyBank, gameBoyBreakpoints, gameBoyLocation } from "./game-boy-banks.js";
 import { gameBoyBatteries, gameBoyFiles, readGameBoySave, unixSeconds, type BatterySource, type GameBoyFile } from "./game-boy-cartridge.js";
 import { createGameBoyDebugger, type GameBoyTarget } from "./game-boy-debugger.js";
+import { createGameBoyGraphics } from "./game-boy-graphics-view.js";
 import { createBankHistory, createCartridgeInspector, createGameBoyCable, createGameBoyHardware, createGameBoyJoypad, createGameBoyScreen, createGameBoySound, createSerialInspector, createSm83Registers } from "./game-boy-inspectors.js";
 import { createGameBoySession, gameBoyCheckpoints, readGameBoyStorage, type GameBoyWalkthrough } from "./game-boy-session.js";
 import { createGameBoyWalkthrough } from "./game-boy-walkthrough.js";
@@ -28,7 +29,7 @@ const column = (id: string, ...items: SplitItem[]): LayoutNode => ({ kind: "spli
 const layout: WorkspaceLayout = {
   root: { kind: "split", id: "gb-columns", axis: "horizontal", items: [
     { weight: .37, node: column("handheld", group(.68, "screen"), group(.32, "walkthrough", "serial", "debugger")) },
-    { weight: .29, node: column("processor", group(.25, "execution"), group(.20, "registers"), group(.55, "code")) },
+    { weight: .29, node: column("processor", group(.25, "execution"), group(.20, "registers"), group(.55, "code", "tiles", "map", "sprites")) },
     { weight: .34, node: column("storage", group(.225, "rom"), group(.27, "memory"), group(.215, "hardware", "sound"), group(.29, "states", "banks")) },
   ] },
 };
@@ -89,6 +90,10 @@ function mountGameBoy(root: HTMLElement): void {
   const panels = [...root.querySelectorAll<HTMLElement>("[data-workspace-panel]")];
   const panel = (id: string) => panels.find(item => item.dataset.workspacePanel === id)!;
   const display = createGameBoyScreen(screen);
+  const graphics = createGameBoyGraphics(root, screen, {
+    machine: () => session.machine, browse, show: id => workspace.show(id),
+    until: (x, y, shade) => resume({ kind: "pixel", x, y, shade }),
+  });
   const cable = createGameBoyCable(root);
   const linkToggle = button("link-toggle"), nextBit = button("next-bit");
   const nextByte = button("next-byte");
@@ -119,23 +124,25 @@ function mountGameBoy(root: HTMLElement): void {
     restore: saved => replace(createGameBoySession(rom?.image ?? null, guide, saved, peerRom?.image), "checkpoint", "checkpoint"),
     refresh: () => refresh(),
   });
-  const storageKey = "dromaios:workspace:game-boy:4";
+  const storageKey = "dromaios:workspace:game-boy:5";
   try {
     if (!localStorage.getItem(storageKey)) {
-      for (const version of [3, 2, 1]) {
+      for (const version of [4, 3, 2, 1]) {
         const saved = localStorage.getItem(`dromaios:workspace:game-boy:${version}`);
         if (!saved) continue;
         let layout = decodeWorkspaceState(saved, panels.map(item => item.dataset.workspacePanel!));
         if (version < 2) layout = withTab(layout, "sound", "hardware");
         if (version < 3) layout = withTab(layout, "banks", "states");
-        localStorage.setItem(storageKey, encodeWorkspaceState(withTab(layout, "serial", "walkthrough")));
+        if (version < 4) layout = withTab(layout, "serial", "walkthrough");
+        for (const id of ["tiles", "map", "sprites"]) layout = withTab(layout, id, "code");
+        localStorage.setItem(storageKey, encodeWorkspaceState(layout));
         break;
       }
     }
   } catch { /* The default layout works without browser storage. */ }
   const { workspace, updates } = mountInspectorWorkspace(root, panels, {
     machine: "game-boy", storageKey, defaults: layout,
-    controls: new Map([["memory", memory.controls], ["code", code.controls]]), refresh,
+    controls: new Map([["memory", memory.controls], ["code", code.controls], ["screen", graphics.toggle]]), refresh,
   });
 
   const screenCadence = createRefreshCadence(1000 / 60), inspectorCadence = createRefreshCadence(100);
@@ -150,6 +157,10 @@ function mountGameBoy(root: HTMLElement): void {
     if (draw) display(machine);
     cable(session, draw, inspectorsDue || requested === "screen");
     if (!inspectorsDue && !requested && running && !pause.disabled) return;
+    graphics.inspect(runnable && machine.clock.ticks > 0);
+    if (update("tiles")) graphics.tiles(machine);
+    if (update("map")) graphics.map(machine);
+    if (update("sprites")) graphics.sprites(machine);
     run.disabled = step.disabled = frame.disabled = !runnable;
     power.disabled = forget.disabled = unavailable || running;
     linkToggle.disabled = !runnable || machine.clock.ticks !== 0 || !!peerBattery?.detached;

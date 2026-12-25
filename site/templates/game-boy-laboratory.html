@@ -29,6 +29,7 @@
           <div class="lab-display-area">
             <div class="gb-display">
               <canvas width="160" height="144" data-game-boy-screen tabindex="0" aria-label="Game Boy screen and keyboard" aria-describedby="gb-keys-1"></canvas>
+              <span class="gb-marker" data-pixel-marker hidden></span>
               <div class="gb-start" data-start>
                 <div class="gb-shades" aria-hidden="true"></div>
                 <strong>Game Boy</strong>
@@ -41,6 +42,18 @@
             <div class="gb-display">
               <canvas width="160" height="144" data-peer-screen tabindex="0" aria-label="Player 2 screen and keyboard" aria-describedby="gb-keys-2"></canvas>
             </div>
+          </div>
+        </div>
+        <div class="gb-pixel" data-pixel-inspector hidden>
+          <div class="gb-line">
+            <output data-lcd-dot></output>
+            <button type="button" data-pixel-until>Run until this pixel changes</button>
+          </div>
+          <div data-dot-links>Current layers
+            <button type="button" class="lab-memory-link" data-dot-map></button>
+            <button type="button" class="lab-memory-link" data-dot-sprite></button>
+            <button type="button" class="lab-memory-link" data-dot-tile></button>
+            <button type="button" class="lab-memory-link" data-dot-row></button>
           </div>
         </div>
         <div class="gb-pads">
@@ -200,6 +213,75 @@
           <button type="button" data-watch-read>Watch reads</button><button type="button" data-watch-write>Watch writes</button>
         </div>
       </div>
+    </section>
+    <section class="lab-tool lab-panel-body gb-graphics" data-workspace-panel="tiles" data-panel-title="Tiles" data-panel-live="true">
+      <div class="gb-line">
+        <span>384 tiles · $8000–$97FF</span>
+        <select data-tile-palette aria-label="Tile palette">
+          <option value="bgp">BGP</option><option value="obp0">OBP0</option><option value="obp1">OBP1</option><option value="raw">Raw</option>
+        </select>
+      </div>
+      <div class="gb-tile-grid">
+        <div class="gb-sheet">
+          <canvas width="128" height="192" tabindex="0" aria-label="Tile sheet. Select a tile with the pointer or arrow keys."></canvas>
+          <span class="gb-selection"></span>
+        </div>
+        <div class="gb-tile-detail">
+          <div class="gb-line"><strong data-tile-index></strong>
+            <button type="button" class="lab-memory-link" data-tile-address></button>
+          </div>
+          <canvas width="8" height="8" data-tile-zoom aria-label="Selected tile"></canvas>
+          <div data-tile-shades aria-label="Shades for colour numbers 0 to 3"></div>
+          <table aria-label="Tile rows and bit planes">
+            <thead><tr><th>Row</th><th>Low</th><th>High</th></tr></thead>
+            <tbody>{% for row in range(8) %}
+              <tr><th>{{ row }}</th>{% for byte in range(2) %}<td><button type="button" class="lab-memory-link"></button></td>{% endfor %}</tr>
+            {% endfor %}</tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+    <section class="lab-tool lab-panel-body gb-graphics" data-workspace-panel="map" data-panel-title="Tile map" data-panel-live="true">
+      <div class="gb-line">
+        <select data-map-choice aria-label="Tile map source">
+          <option value="background">Background</option><option value="window">Window</option>
+          <option value="9800">$9800</option><option value="9c00">$9C00</option>
+        </select>
+        <span data-map-info></span>
+      </div>
+      <div class="gb-map-grid">
+        <div class="gb-sheet">
+          <canvas width="256" height="256" tabindex="0" aria-label="32 by 32 tile map. Use the pointer or arrows to select a cell."></canvas>
+          {% for _ in range(4) %}<span class="gb-viewport" hidden></span>{% endfor %}
+          <span class="gb-selection"></span>
+        </div>
+        <div class="gb-cell">
+          <strong data-cell-coords></strong>
+          <button type="button" class="lab-memory-link" data-map-address></button>
+          <canvas width="8" height="8" data-cell-zoom aria-label="Selected map cell"></canvas>
+          <button type="button" class="lab-memory-link" data-map-tile></button>
+          <button type="button" class="lab-memory-link" data-map-pattern></button>
+          <span data-map-mode></span>
+        </div>
+      </div>
+      <div data-map-viewport></div>
+    </section>
+    <section class="lab-tool lab-panel-body gb-graphics" data-workspace-panel="sprites" data-panel-title="Sprites" data-panel-live="true">
+      <div class="gb-line">
+        <span data-sprite-info></span>
+        <label><input type="checkbox" data-sprite-filter> On screen only</label>
+      </div>
+      <table class="gb-oam" aria-label="Object attribute memory">
+        <thead><tr><th>OAM</th><th></th><th>X</th><th>Y</th><th>Tile</th><th>Flags</th><th>Palette</th><th>Flip</th><th>Layer</th></tr></thead>
+        <tbody>{% for slot in range(40) %}
+          <tr data-sprite="{{ slot }}">
+            <th><button type="button" class="lab-memory-link" data-entry>{{ slot }}</button></th>
+            <td><canvas width="8" height="8" aria-label="Sprite {{ slot }}"></canvas></td>
+            {% for part in ['x', 'y', 'tile', 'flags'] %}<td><button type="button" class="lab-memory-link" data-{{ part }}></button></td>{% endfor %}
+            <td data-palette></td><td data-flip></td><td data-priority></td>
+          </tr>
+        {% endfor %}</tbody>
+      </table>
     </section>
     <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="hardware" data-panel-title="LCD & joypad" data-panel-live="true">
       <div class="gb-devices">

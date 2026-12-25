@@ -324,6 +324,19 @@ Loading dmg-acid2 instead prevented restoration of the
 *Tetris* checkpoint. The [automated tests](../../tests/site/game-boy-laboratory.test.ts)
 use a short polling program to exercise these paths without a game image.
 
+The [graphics walkthrough](../../src/machines/sm83/game-boy.md#inspecting-tiles-maps-and-sprites)
+follows the same transfer from OAM to the LCD. At frame 600 the map and
+sprite previews together reproduced all 23,040 dots, including 496
+supplied by sprites. The [graphics tests](../../tests/site/game-boy-graphics.test.ts)
+compare all 64 dots of sprite 5 with its tile and the LCD.
+
+In Chromium and WebKit, **Run until this pixel changes** at (48,8)
+stopped at 43,399,264 T-cycles with the next PC at `$1BED`. Restoring
+**Start sprite DMA** after a page reload reproduced the entire saved
+state at the stop and every dot on the canvas. Both runs then matched
+the frame 602 digest above. At (40,8) a different sprite supplied the
+same shade.
+
 ### 5. Restore sound between samples
 
 Two checks cover different parts of the [DMG sound circuit](../../src/components/devices/specifications/dmg-sound.md).

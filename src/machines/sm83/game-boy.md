@@ -737,11 +737,14 @@ source searchOffset "First of two OAM entries this cycle, or FF for no search" :
   needed: flag = and(search, lessThan(count, u8(10), unsigned))
   return select(needed, lowByte(add(dot, dot)), u8($FF))
 }
+source spriteHeight "Height of every object in this configuration" : 8 {
+  control = register LCDC
+  return select(bit(control, 2), u8(16), u8(8))
+}
 action examine "Test one sprite in OAM order" (slot: 8, y: 8, x: 8) {
   count = register COUNT
   line = register LINE
-  control = register LCDC
-  height = select(bit(control, 2), u8(16), u8(8))
+  height = source spriteHeight()
   row = subtract(add(line, u8(16)), y)
   when and(lessThan(count, u8(10), unsigned), lessThan(row, height, unsigned)) {
     SLOT[and(count, u8(15))] <- slot
@@ -978,16 +981,20 @@ source spriteOffset "Start of a selected entry in OAM" (index: 8): 8 {
   slot = array SLOT[and(index, u8(15))]
   return slot
 }
-source spriteRow "Objects always use unsigned tile numbers" (y: 8, tile: 8, attributes: 8): 16 {
-  control = register LCDC
-  line = register LINE
-  tall: flag = bit(control, 2)
-  first = select(tall, and(tile, u8($FE)), tile)
-  last = select(tall, u8(15), u8(7))
-  row = and(subtract(add(line, u8(16)), y), last)
+source spritePatternRow "Objects always use unsigned tile numbers" (offset: 8, tile: 8, attributes: 8): 16 {
+  height = source spriteHeight()
+  first = select(equal(height, u8(16)), and(tile, u8($FE)), tile)
+  last = subtract(height, u8(1))
+  row = and(offset, last)
   flipped = select(bit(attributes, 6), subtract(last, row), row)
   base = shiftBits(extend(first, 16), left, 4)
   return add(base, extend(add(flipped, flipped), 16))
+}
+source spriteRow "Row of a selected object at the current scanline" (y: 8, tile: 8, attributes: 8): 16 {
+  line = register LINE
+  offset = subtract(add(line, u8(16)), y)
+  address = source spritePatternRow(offset, tile, attributes)
+  return address
 }
 source spriteColour "Reverse the eight columns when bit five is set" (low: 8, high: 8, column: 8, attributes: 8): 8 {
   x = select(bit(attributes, 5), xor(column, u8(7)), column)
@@ -1007,20 +1014,28 @@ Each [palette][palettes] holds four pairs of bits. For example,
 zero**, even if the palette makes that colour black.
 
 ```device
-source shade "Resolve priority before mapping the winning colour" (background: 8, sprite: 8, attributes: 8): 8 {
+source paletteShade "Read one pair of bits from a palette" (palette: 8, index: 8): 8 {
+  pair = iterate(and(index, u8(3)), palette) {
+    return shiftBits(pair, right, 2)
+  }
+  return and(pair, u8(3))
+}
+source spriteWins "Resolve priority using the colour numbers" (background: 8, sprite: 8, attributes: 8): flag {
   enabled = source backgroundEnabled()
   behind: flag = and(bit(attributes, 7), and(enabled, not(zero(background))))
-  show: flag = not(or(zero(sprite), behind))
+  return not(or(zero(sprite), behind))
+}
+source shade "Map the winning colour to an LCD shade" (background: 8, sprite: 8, attributes: 8): 8 {
+  enabled = source backgroundEnabled()
+  show = source spriteWins(background, sprite, attributes)
   bg = register BGP
   first = register OBP0
   second = register OBP1
   object = select(bit(attributes, 4), second, first)
   palette = select(show, object, select(enabled, bg, u8(0)))
   index = select(show, sprite, background)
-  pair = iterate(and(index, u8(3)), palette) {
-    return shiftBits(pair, right, 2)
-  }
-  return and(pair, u8(3))
+  result = source paletteShade(palette, index)
+  return result
 }
 ```
 
@@ -1293,10 +1308,14 @@ interface Dmg {
   view mapOffset
   view tileRow
   view colour
+  view paletteShade
+  view spriteHeight
   view spriteCount
   view spriteOffset
+  view spritePatternRow
   view spriteRow
   view spriteColour
+  view spriteWins
   view shade
   view searchOffset
   input examine
@@ -1640,6 +1659,62 @@ The idle run keeps the same picture throughout. The
 [comparison with the earlier emulator](../../../docs/machines/game-boy.md#3-draw-and-move)
 explains why a change to the timing of the LCD can change which piece
 the cartridge chooses.
+
+## Inspecting tiles, maps and sprites
+
+When the piece moves left, does every dot it covered change shade?
+Restore **First piece** and choose **Inspect pixel** on the paused P1
+screen. Click near the top of the piece, then use the
+arrow keys to select **(48,8)**. The LCD shows shade 3. Follow the
+links under **Current layers** to find out why.
+
+1. **BG `$9826`** opens **Tile map** at column 6, row 1. This byte is
+   `$2F`. Choose **`$2F` → #47** to see its pattern in **Tiles**.
+   All sixteen bytes at `$82F0` are zero. The background alone would
+   leave this dot white.
+2. **Sprite 5** opens **Sprites** at OAM entry `$FE14`. Its X byte at
+   `$FE15` holds `$38`, placing the left edge at 48. The flags byte
+   `$80` puts this sprite behind nonzero background colours. Here the
+   background colour number is zero, so the sprite wins.
+3. **Tile #130** shows the sprite pattern with palette OBP0. Choose
+   **Row `$8820`** to inspect its top row in Memory. Both bytes hold
+   `$FF`. The top left dot takes bit 7 from each byte, giving colour
+   number 3. OBP0 maps that to shade 3.
+
+Choose **Read Left**, **Update sprite X** and **Start sprite DMA**.
+Save a checkpoint here. **Run until this pixel changes** stops at
+43,399,264 T-cycles, during frame 601. The next PC is `$1BED`. The
+X byte is now `$30` and the LCD shows shade 0. Restore the checkpoint
+and repeat. Compare **(40,8)** before and after the same transfer.
+Sprite 5 replaces sprite 4 there, so the shade stays 3.
+
+The stop tests the displayed shade after each CPU step. The PC tells
+you where the CPU was when the display changed. The write that set up
+the change happened earlier. **Current layers** reconstructs the dot
+from the present tile bytes, sprites, scroll and window origin
+`(WX − 7, WY)`. Mid-frame changes can make this reconstruction differ
+from the last scan, especially if the game switched the window on and
+off. When the shades differ, **LCD** shows the stored shade and **now**
+shows the reconstruction.
+
+The three panels also work independently beside **Disassembly**.
+Hover over a tile or a map cell to preview it, click to keep it selected
+and move the selection with the arrow keys. With **Inspect pixel** off
+and **Tiles** visible, hovering over the paused screen previews the
+background or window pattern under the pointer.
+
+- **Tiles** shows all 384 physical patterns. **Raw** shows the colour
+  numbers in order. **BGP**, **OBP0** and **OBP1** apply the four shade
+  choices in the corresponding register. Click any row byte to open Memory.
+- **Tile map** follows the background or window selection, or stays at
+  `$9800` or `$9C00`. The outline follows the scrolling background across
+  both edges. Each cell shows how its signed or unsigned number selects
+  a physical tile.
+- **Sprites** shows all 40 OAM entries with their flips, palette and
+  transparent dots. **On screen only** checks whether the rectangle
+  intersects the screen. A sprite can still be hidden by another layer
+  or miss the ten slots for a line. Green marks entries selected by the
+  LCD search. Click a coordinate or the flags to inspect its byte in Memory.
 
 ## Two players on one cable
 

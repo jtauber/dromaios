@@ -1,6 +1,5 @@
 .gb-lab .workspace-dock { min-height: 836px; }
-.gb-lab .lab-tool-screen .lab-panel-body { grid-template-rows: minmax(110px, 1fr) auto; }
-.gb-lab .lab-tool-screen .lab-panel-body:has(.gb-link:not([hidden])) { grid-template-rows: minmax(110px, 1fr) auto auto; }
+.gb-lab .lab-tool-screen .lab-panel-body { grid-template-rows: minmax(110px, 1fr); grid-auto-rows: auto; }
 .gb-screens, .gb-pads { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; }
 .gb-pads { container-type: inline-size; }
 .gb-link { border-top: 1px solid var(--line); padding-top: 4px; font: 12px/1.5 var(--mono); }
@@ -120,3 +119,47 @@
 .gb-parties td { padding: 3px 4px 3px 0; border-top: 1px solid var(--line); }
 .gb-parties td:last-child { color: #c4f297; }
 .gb-parties .gb-differ td:last-child { color: #ffcf66; }
+
+/* Graphics sheets use the LCD's native pixels. Selection never paints over the source canvas. */
+.gb-graphics { container-type: size; font: 12px/1.5 var(--mono); color: var(--muted); }
+.gb-graphics .gb-line { margin-bottom: 8px; }
+.gb-graphics select { padding: 3px 6px; font-size: 12px; }
+.gb-graphics canvas { display: block; image-rendering: pixelated; }
+.gb-tile-grid, .gb-map-grid { display: flex; justify-content: center; gap: 14px; align-items: flex-start; }
+.gb-sheet { position: relative; flex: none; }
+.gb-tile-grid .gb-sheet { width: clamp(128px, min(100cqw - 132px, (100cqh - 42px) * 2 / 3), 384px); }
+.gb-map-grid .gb-sheet { width: clamp(210px, min(100cqw - 111px, 100cqh - 68px), 512px); }
+.gb-sheet canvas { width: 100%; cursor: crosshair; }
+.gb-sheet span { position: absolute; pointer-events: none; }
+.gb-viewport { border: 1px solid #bc3859; box-shadow: inset 0 0 0 1px #fff3; }
+.gb-selection { outline: 2px solid #ffbe52; box-shadow: 0 0 0 3px #142135, inset 0 0 0 1px #142135; }
+.gb-cell, .gb-tile-detail { display: grid; justify-items: start; gap: 5px; }
+.gb-tile-detail { width: 108px; }
+.gb-graphics .gb-tile-detail .gb-line { margin: 0; width: 100%; }
+.gb-graphics strong { color: #c4f297; font-weight: normal; }
+.gb-cell { width: 90px; }
+.gb-cell canvas, .gb-tile-detail canvas { width: 100%; margin: 3px 0; }
+.gb-graphics [data-tile-shades] { display: flex; height: 12px; width: 100%; }
+.gb-graphics [data-tile-shades] span { flex: 1; }
+.gb-graphics table { border-collapse: collapse; width: 100%; font: inherit; text-align: center; }
+.gb-graphics th { font-weight: normal; }
+.gb-graphics tr { border-bottom: 1px solid var(--line); }
+.gb-graphics [data-map-viewport] { margin-top: 9px; text-align: center; }
+.gb-graphics label { display: flex; align-items: center; }
+.gb-graphics input { margin: 0; accent-color: var(--accent); }
+.gb-graphics .gb-oam { font-size: 11px; line-height: 1.4; white-space: nowrap; }
+.gb-oam canvas { width: 20px; margin: auto; background: repeating-conic-gradient(#2c3b53 0 25%, #1b2940 0 50%) 0 0 / 8px 8px; }
+.gb-oam th, .gb-oam td { padding: 3px 2px; }
+.gb-oam thead { position: sticky; top: -10px; background: #101c30; z-index: 1; }
+.gb-oam .gb-offscreen { opacity: .58; }
+.gb-oam .gb-found { background: #244337; color: #c4f297; opacity: 1; }
+.gb-oam .gb-picked { box-shadow: inset 3px 0 #ffcf66; background-color: #3a362d; }
+.gb-oam tbody tr:hover { background-color: #253956; opacity: 1; }
+.gb-lab .gb-inspect, .gb-pixel button[data-pixel-until] { font: 11px/1.4 var(--mono); padding: 3px 6px; }
+.gb-lab .gb-inspect[aria-pressed=true] { border-color: #ffcf66; color: #ffcf66; }
+.gb-picking { cursor: crosshair; }
+.gb-marker { position: absolute; transform: translate(-50%, -50%); pointer-events: none;
+  width: 11px; height: 11px; border: 2px solid #ffbb52; outline: 1px solid #101c30; box-shadow: inset 0 0 0 1px #101c30; }
+.gb-pixel { font: 12px/1.6 var(--mono); color: var(--muted); }
+.gb-pixel output { color: #c4f297; }
+.gb-pixel button.lab-memory-link { margin-left: .5ch; }

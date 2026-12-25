@@ -56,6 +56,9 @@ store both machines and their [serial history](interactive/game-boy-serial.ts).
 Earlier single-player and paired checkpoints remain readable. The
 [laboratory tests](../tests/site/game-boy-laboratory.test.ts)
 exercise the same timing and restore paths with a short local program.
+The [graphics inspectors](../src/machines/sm83/game-boy.md#inspecting-tiles-maps-and-sprites)
+link P1 dots to **Tiles**, **Tile map**, **Sprites** and Memory. Pixel stops
+follow the scanned LCD shade across CPU steps.
 The **Sound** tab links the four channels and each wave sample to Memory.
 Normal speed can play the [stereo mix](../src/components/devices/specifications/dmg-sound.md).
 The [mid-sound replay](../docs/machines/game-boy.md#5-restore-sound-between-samples)

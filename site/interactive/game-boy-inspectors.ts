@@ -8,20 +8,27 @@ import type { GameBoySession } from "./game-boy-session.js";
 import { hex } from "./hex.js";
 import { registerFields } from "./register-fields.js";
 
-const palette = [[238, 245, 197], [171, 197, 115], [85, 120, 77], [25, 54, 47]] as const;
+export const gameBoyShades = [[238, 245, 197], [171, 197, 115], [85, 120, 77], [25, 54, 47]] as const;
 
-export function createGameBoyScreen(canvas: HTMLCanvasElement) {
-  const context = canvas.getContext("2d", { alpha: false })!;
-  const image = context.createImageData(canvas.width, canvas.height);
-  return (machine: GameBoy) => {
-    const shades = renderGameBoyScreen(machine);
+export function shadeCanvas(canvas: HTMLCanvasElement, transparent = false) {
+  const context = canvas.getContext("2d", { alpha: transparent })!;
+  let image = context.createImageData(canvas.width, canvas.height);
+  return (shades: Uint8Array) => {
+    if (canvas.height !== image.height) image = context.createImageData(canvas.width, canvas.height);
     for (let n = 0; n < shades.length; n++) {
-      const [r, g, b] = palette[shades[n]!]!;
+      const rgb = gameBoyShades[shades[n]!];
       const offset = n * 4;
+      if (!rgb) { image.data[offset + 3] = 0; continue; }
+      const [r, g, b] = rgb;
       image.data[offset] = r; image.data[offset + 1] = g; image.data[offset + 2] = b; image.data[offset + 3] = 255;
     }
     context.putImageData(image, 0, 0);
   };
+}
+
+export function createGameBoyScreen(canvas: HTMLCanvasElement) {
+  const draw = shadeCanvas(canvas);
+  return (machine: GameBoy) => draw(renderGameBoyScreen(machine));
 }
 
 const keys: Readonly<Record<string, GameBoyButton>> = {

@@ -3,11 +3,13 @@ import type { FetchedInstruction } from "../../src/components/cpus/execution-rec
 import type { GameBoyAudio } from "../../src/machines/sm83/runtime.js";
 import type { GameBoySession, GameBoyStop } from "./game-boy-session.js";
 import { gameBoyBank, type BankSwitch } from "./game-boy-banks.js";
+import { lcdShade } from "./game-boy-graphics.js";
 import { hex } from "./hex.js";
 import { createInstructionDebugger, type InstructionBreakpoint } from "./instruction-debugger.js";
 import { decodeZ80, type Z80Catalogue } from "./z80-disassembly.js";
 
-export type GameBoyTarget = GameBoyStop | { kind: "frame"; frame: number } | { kind: "bit" | "byte" };
+export type GameBoyTarget = GameBoyStop | { kind: "frame"; frame: number } | { kind: "bit" | "byte" }
+  | { kind: "pixel"; x: number; y: number; shade: number };
 const address = (n: number) => "$" + hex(n, 4);
 function location(pc: number, bank?: string) {
   if (bank) return { address: pc, space: bank };
@@ -93,6 +95,14 @@ export function createGameBoyDebugger(current: () => GameBoySession, catalogue: 
       }
     }
     if (record.outcome === "unsupported") throw new Error(`Unsupported SM83 instruction at ${address(pc)}.`);
+    if (!policy.stop && target?.kind === "pixel") {
+      const { x, y, shade } = target;
+      const current = lcdShade(session.machine, x, y);
+      if (current !== shade) {
+        policy.event(location(cpu.pc, gameBoyBank(after, cpu.pc)),
+          `LCD (${x},${y}) · shade ${shade} → ${current} · frame ${session.frame.toLocaleString()}`);
+      }
+    }
     const shift = session.lastShift;
     if (!policy.stop && target?.kind === "bit" && shift && shift !== previousShift) {
       policy.event(location(cpu.pc, gameBoyBank(after, cpu.pc)),
