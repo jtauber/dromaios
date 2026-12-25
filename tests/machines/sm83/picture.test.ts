@@ -2,13 +2,14 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { createSm83GameBoy } from "../../../src/machines/generated/sm83/game-boy.js";
-import { renderGameBoyScreen } from "../../../src/machines/sm83/display.js";
+import { createGameBoyColor, type GameBoyColor } from "../../../src/machines/sm83/color.js";
+import { renderGameBoyColorScreen, renderGameBoyScreen } from "../../../src/machines/sm83/display.js";
 import { setGameBoyButtons, stepGameBoy } from "../../../src/machines/sm83/runtime.js";
 import type { GameBoy, SpriteTransfer } from "../../../src/machines/sm83/runtime.js";
 import { sha256, verifyCartridge } from "./cartridge.js";
 
 // Count VBlank edges. The cartridge can leave the LCD off for many frame periods.
-function nextFrame(machine: GameBoy, step: () => void = () => stepGameBoy(machine)) {
+function nextFrame(machine: GameBoy | GameBoyColor, step: () => void = () => stepGameBoy(machine)) {
   const { chip, clock } = machine;
   const frame = chip.frame(), limit = clock.ticks + 1_000_000;
   while (chip.frame() === frame && clock.ticks < limit) step();
@@ -33,6 +34,57 @@ test("dmg-acid2 matches all 23,040 DMG shades from frame 3 through frame 40", { 
     assert.equal(sha256(screen), "f844ea760a6f1fe137f7f992c7ab1c72d34c7fcd3a807b4174a78eb04a32a458", `frame ${frame}`);
   }
   assert.equal(marker, 11);
+});
+
+const colorAcid = process.env.GAME_BOY_CGB_ACID2;
+test("cgb-acid2 matches all 23,040 reference colours from frame 3 through frame 40", { skip: !colorAcid }, async () => {
+  const image = await verifyCartridge(readFileSync(colorAcid!), "cgb");
+  assert.equal(image.sha256, "197fb0bcec544f0400527fc707e0a94f55435974986e6986b424ace5de81720e");
+  const machine = createGameBoyColor(image);
+  for (let frame = 1; frame <= 40; frame++) {
+    nextFrame(machine);
+    if (frame < 3) continue;
+    const screen = renderGameBoyColorScreen(machine);
+    assert.equal(screen.length, 160 * 144);
+    // Expand each five-bit channel as in the author's reference.png.
+    const rgb = new Uint8Array(screen.length * 3);
+    let offset = 0;
+    for (const dot of screen) {
+      for (let shift = 0; shift < 15; shift += 5) {
+        const channel = (dot >> shift) & 31;
+        rgb[offset++] = (channel << 3) | (channel >> 2);
+      }
+    }
+    assert.equal(screen[40 * 160 + 56], 0x03ff);
+    assert.equal(sha256(rgb), "df86492849e620d0cd2d421013795997d083ddc2a1ef216b44bf6b9b2f603803", `frame ${frame}`);
+  }
+});
+
+const crystal = process.env.GAME_BOY_CRYSTAL;
+test("Crystal reaches the original emulator's title and NEW GAME / OPTION menu", { skip: !crystal }, async () => {
+  const image = await verifyCartridge(readFileSync(crystal!), "cgb");
+  assert.equal(image.sha256, "d6702e353dcbe2d2c69183046c878ef13a0dae4006e8cdff521cca83dd1582fe");
+  const machine = createGameBoyColor(image);
+  // dromaios-gameboy 1de1b072, packed LCD words before canvas colour correction.
+  function compare(frame: number, expected: string) {
+    assert.equal(machine.chip.frame(), frame);
+    const screen = renderGameBoyColorScreen(machine);
+    const bytes = new DataView(new ArrayBuffer(160 * 144 * 2));
+    screen.forEach((value, i) => bytes.setUint16(2 * i, value, true));
+    assert.equal(sha256(new Uint8Array(bytes.buffer)), expected);
+  }
+  for (let frame = 1; frame <= 750; frame++) {
+    nextFrame(machine);
+    if (frame === 300 || frame === 650) setGameBoyButtons(machine, ["Start"]);
+    if (frame === 303 || frame === 653) setGameBoyButtons(machine, []);
+    if (frame === 600) compare(frame, "3a1f172615763035cbb58e3361ebdf53b10fa05bba74c41bb44248f9f765afa5");
+  }
+  compare(750, "c6763d5da874916d05b51379b5314428e0efc1929e84ac34b5e461d3df4b97fd");
+  for (const [row, word] of [[2, "NEW GAME"], [4, "OPTION"]] as const) {
+    const start = 0x1800 + row * 32 + 2;
+    const tiles = Array.from(word, (_, i) => machine.video.read(start + i));
+    assert.deepEqual(tiles, Array.from(word, c => c === " " ? 0x7f : 0x80 + c.charCodeAt(0) - 65));
+  }
 });
 
 const tetris = process.env.GAME_BOY_TETRIS;

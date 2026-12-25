@@ -103,7 +103,10 @@ export function stepGameBoy(machine: Handheld, onTransfer?: (byte: SpriteTransfe
       onSample((pair >> 16) / 32768, (pair << 16 >> 16) / 32768);
     }
     const line = chip.outputLine();
-    if (line !== 0xff) drawGameBoyLine(machine, line);
+    if (line !== 0xff) {
+      drawGameBoyLine(machine, line);
+      color?.horizontalBlank();
+    }
   }
 
   // An armed STOP holds the CPU and DIV, but the display and RTC keep running.
@@ -114,6 +117,25 @@ export function stepGameBoy(machine: Handheld, onTransfer?: (byte: SpriteTransfe
     if (color.switching()) return idle;
     machine.cpu = new CpuSm83(machine.memory, { ...idle.after, halted: false, stopped: false });
     return { ...idle, after: machine.cpu.snapshot() };
+  }
+
+  // Video DMA holds the CPU, not the board. A double-speed machine
+  // cycle transfers one byte in the time a normal cycle transfers two.
+  if (color?.videoActive()) {
+    const state = machine.cpu.snapshot();
+    const mode = chip.mode();
+    if (color.videoCycle(mode, state.halted)) {
+      for (let dot = 0; dot < dots; dot += 2) {
+        const source = color.videoSource();
+        const valid = source < 0x8000 || (source >= 0xa000 && source < 0xe000);
+        const value = valid ? dmaByte(machine, source) : 0xff;
+        if (mode !== 3) machine.video.write(color.videoDestination(), value);
+        color.advanceVideo();
+      }
+      cycle();
+      return { before: state, after: state, instruction: null, accesses: [] as const,
+        clocks: 4, outcome: "video-dma" as const };
+    }
   }
 
   const pending = chip.pending();

@@ -76,7 +76,7 @@ type Sprite = ReturnType<typeof spriteEntry>;
 
 function spriteDot({ chip, video }: Graphics, sprite: Sprite, x: number, y: number) {
   const row = chip.spritePatternRow(y, sprite.number, sprite.flags);
-  const colour = chip.spriteColour(video.read(row), video.read(row + 1), x, sprite.flags);
+  const colour = chip.patternColour(video.read(row), video.read(row + 1), x, sprite.flags);
   return { row, colour };
 }
 

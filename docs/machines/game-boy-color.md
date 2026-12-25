@@ -4,12 +4,13 @@ How much of the original Game Boy can we keep? A cartridge can use
 exactly the same SM83 instructions while seeing different bytes at the
 same address, or finishing twice as many instructions before the next
 scanline. The [Color chapter](../../src/machines/sm83/game-boy-color.md)
-defines the banks, register wiring, mode lock and clock switch. The
-[DMG chapter](../../src/machines/sm83/game-boy.md) supplies the shared
+defines the banks, register wiring, mode lock, clock switch, colour
+composition and video DMA. The [DMG chapter](../../src/machines/sm83/game-boy.md)
+supplies the shared
 timer, display timing, sprite DMA, serial and interrupt circuits.
 
-The native checks below cover entry, memory and clocks. The browser
-laboratory still runs the original Game Boy.
+The native checks below reach the main menu of *Pokémon Crystal*.
+The browser laboratory still runs the original Game Boy.
 
 ## What the reference does
 
@@ -29,10 +30,6 @@ writes to `$FF4F` and `$FF70`. No browser save or audio unit is needed.
 | [Clock switch][ops] | STOP sets `stopped`. Nothing calls the memory controller's `doSpeedSwitch`. The main loop supplies the same cycle count to the timer, display and sound. | Measure elapsed board time as well as instruction cost. |
 | [Display][ppu] | Packed 15-bit colours, background attributes, sprite banks, palette ports and OAM priority. A neutral palette stands in for boot colourisation. | Compare pixels with an independent test image, including priority, flipping and window boundaries. |
 | [Video DMA][mem] | General DMA copies immediately. The display requests one block per HBlank. | Check CPU stalls, block boundaries, cancellation and resumption. |
-
-The old core reached **NEW GAME / OPTION** in *Pokémon Crystal* in
-the [earlier comparison](parity.md#what-would-close-each-gap). The
-startup trace below ends much earlier.
 
 ## 1. Banked memory and two CPU rates
 
@@ -146,6 +143,8 @@ independently authored software, supply the matching local paths.
 
 ```sh
 GAME_BOY_CGB_MOONEYE=/path/to/misc \
+GAME_BOY_CGB_ACID2=/path/to/cgb-acid2.gbc \
+GAME_BOY_SAMESUITE_DMA=/path/to/same-suite/dma \
 GAME_BOY_GAMBATTE_SERIAL=/path/to/gambatte/serial \
 GAME_BOY_TETRIS=/path/to/tetris.gb \
 GAME_BOY_GOLD=/path/to/gold.gbc \
@@ -154,15 +153,74 @@ GAME_BOY_CRYSTAL=/path/to/crystal.gbc npm test -- sm83
 
 ## 2. Colour display and video DMA
 
-Next compare all 23,040 pixels with [cgb-acid2](https://github.com/mattcurrie/cgb-acid2).
-Trace palette RAM, tile attributes and priority through the chosen
-dot. Exercise general and HBlank DMA with both video banks selected.
-Restore a partial transfer and compare the remaining writes, stall
-time and rendered frame.
+### An independent picture
+
+Run [cgb-acid2 v1.1](https://github.com/mattcurrie/cgb-acid2/releases/tag/v1.1)
+from cartridge entry. Count actual VBlanks, since a game can leave
+the LCD off. At each one, [read the screen](../../src/machines/sm83/display.ts)
+with `renderGameBoyColorScreen`. Expand each five-bit channel `c`
+to `(c << 3) | (c >> 2)`, in red, green, blue order.
+
+All **23,040 pixels** match the author's [reference image][image]
+on every frame from 3 through 40. Frame 2 still differs at 62 dots.
+The [picture test][picture] checks the SHA-256 of all 69,120 decoded
+RGB bytes, `df86492849e620d0cd2d421013795997d083ddc2a1ef216b44bf6b9b2f603803`.
+Follow [one yellow dot](../../src/machines/sm83/game-boy-color.md#follow-one-yellow-dot)
+at `(56, 40)` through its map entry, priority comparison and palette.
+
+### Holding the bus
+
+All four [SameSuite DMA cartridges](https://github.com/LIJI32/SameSuite/tree/master/dma)
+in [test collection v7.0][suite] report `03 05 08 0D 15 22` in
+B, C, D, E, H and L at `LD B,B`. Run `gbc_dma_cont`, `gdma_addr_mask`,
+`hdma_lcd_off` and `hdma_mode0`. The last two distinguish cancelling
+with zero from simply setting bit 7 of the old length. After one
+block of four, `$FF55` reads `$02` before cancellation and `$80` after.
+
+The [transfer tests][display] copy from work bank 5 into each video
+bank. Two blocks of general DMA take 64 board clocks at either speed.
+Each `video-dma` step consumes four CPU clocks without fetching an
+instruction. For HBlank DMA, save halfway through the first block
+from `$C000` to bank 1 at `$8000`. The original and restored machines
+agree on the remaining 24 bytes, their write times, the remaining
+48 dots of CPU stalls and the entire snapshot at VBlank. The first
+line retains the old pattern. The second uses the new one.
+
+### Pokémon Crystal
+
+Start the USA cartridge above in both emulators without a battery
+save. Press Start after VBlank 300, release after 303, press again
+after 650 and release after 653. Count `frameReady` in the reference
+and `chip.frame()` here. Compare the reference framebuffer directly
+with the native screen before any canvas colour transformation. The
+[regression test][picture] hashes the 23,040 little-endian LCD words
+and independently reads **NEW GAME** and **OPTION** from map rows 2
+and 4.
+
+| Screen | VBlank | Reference clocks | Native clocks | Identical dots |
+| --- | ---: | ---: | ---: | ---: |
+| Animated title | 600 | 43,522,200 | 43,522,688 | 23,040 |
+| Main menu | 750 | 54,055,800 | 54,056,288 | 23,040 |
+
+To replay from the first transfer, take a checkpoint at 4,068,388
+board clocks. The PC is `$4241`, the raster is on line 6 and the next
+byte goes from `$D008` to `$9608`. Restore the checkpoint after a JSON
+round trip and repeat the same button presses. The full machine
+snapshots agreed at VBlanks 49, 600 and 750, including the two
+screens above.
+
+Across the first 760 frames, 756 matched in full. Frames 345, 347,
+351 and 353 each differed at two dots on line 18 during the scrolling
+transition. On frame 345 the instruction at `$055E` reads `$D111`
+before `$62D8` replaces `$34` with `$CC` here. The reference sees
+the write first. This changes the value sent to SCX at `$0564`.
+The reference uses a fixed 172-dot transfer phase. The native model
+includes scroll, window and sprite delays. Neither run establishes
+the exact timing of this race on hardware.
 
 ## 3. Laboratory and software
 
-Reach the Crystal menu on the native machine, select a new game and
+Repeat the menu comparison in the browser, select a new game and
 verify movement, saving and reloading after a fresh boot. Use the same
 cartridge library as the DMG laboratory. Distinguish machine modes
 when restoring a checkpoint. Expose both banks, colour palettes and
@@ -179,3 +237,6 @@ the active clock rate in the inspectors.
 [regs]: https://gbdev.io/pandocs/CGB_Registers.html#ff4d--spd-cgb-mode-only-prepare-speed-switch
 [suite]: https://github.com/c-sp/game-boy-test-roms/releases/tag/v7.0
 [test]: ../../tests/machines/sm83/game-boy-color.test.ts
+[image]: https://github.com/mattcurrie/cgb-acid2/blob/master/img/reference.png
+[display]: ../../tests/machines/sm83/color-display.test.ts
+[picture]: ../../tests/machines/sm83/picture.test.ts

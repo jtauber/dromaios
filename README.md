@@ -138,8 +138,9 @@ shows all four channels and the path from wave RAM to the stereo outputs.
 to follow a two-player match one bit at a time.
 
 The [Game Boy Color](src/machines/sm83/game-boy-color.md) adds banked
-video and work RAM and a second CPU speed. Its [native tests](docs/machines/game-boy-color.md)
-trace the first bank changes in *Pokémon Gold* and *Crystal*. The browser
+video and work RAM, a second CPU speed, colour palettes and video DMA.
+Its [native tests](docs/machines/game-boy-color.md#2-colour-display-and-video-dma)
+check every pixel of *cgb-acid2* and reach *Pokémon Crystal*’s main menu. The browser
 laboratory currently runs the original monochrome model.
 
 All nine documented instruction sets use shared definitions that generate

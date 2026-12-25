@@ -43,7 +43,7 @@ function diagnostics(label: string, directory: string | undefined, names: readon
         // bits_ramg checks the entire 8 KiB register window and runs past 20 million clocks.
         while (machine.clock.ticks < 30_000_000) {
           const step = stepGameBoy(machine);
-          // Mooneye reports pass or failure in six registers at LD B,B.
+          // Both suites report pass or failure in six registers at LD B,B.
           if (step.instruction?.bytes[0] !== 0x40) continue;
           const { bc, de, hl } = step.after;
           if (bc !== 0x0305 && bc !== 0x4242) continue;
@@ -59,6 +59,8 @@ function diagnostics(label: string, directory: string | undefined, names: readon
 diagnostics("Game Boy passes the DMG timing cartridges from Mooneye", process.env.GAME_BOY_MOONEYE, cartridges);
 diagnostics("Game Boy Color passes Mooneye cartridge entry and divider timing", process.env.GAME_BOY_CGB_MOONEYE,
   ["boot_regs-cgb", "boot_div-cgbABCDE"], "cgb");
+diagnostics("Game Boy Color passes the SameSuite video DMA cartridges", process.env.GAME_BOY_SAMESUITE_DMA,
+  ["gbc_dma_cont", "gdma_addr_mask", "hdma_lcd_off", "hdma_mode0"], "cgb");
 diagnostics("MBC1 passes the Mooneye bank and wiring diagnostics", process.env.GAME_BOY_MBC1, mbc1);
 diagnostics("MBC2 passes the Mooneye banking and four-bit RAM diagnostics", process.env.GAME_BOY_MBC2, mbc2);
 diagnostics("MBC5 passes the Mooneye ROM bank diagnostics", process.env.GAME_BOY_MBC5, mbc5);

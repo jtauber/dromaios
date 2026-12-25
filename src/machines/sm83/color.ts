@@ -32,6 +32,10 @@ export function createGameBoyColor(cartridge: GameBoyImage, snapshot?: GameBoyCo
     if (color.switching() && (!snapshot.cpu.stopped || !snapshot.cpu.halted || snapshot.chip.divider !== 0)) {
       throw new Error("Invalid Game Boy Color speed switch.");
     }
+    const invalid = monochrome
+      ? snapshot.pixels.some(shade => shade > 3)
+      : snapshot.pixels.some((byte, i) => i % 2 === 1 && byte > 0x7f);
+    if (invalid) throw new Error("Invalid Game Boy Color LCD data.");
     return machine;
   }
 

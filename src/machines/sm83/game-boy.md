@@ -420,13 +420,17 @@ source setSerialData "Load the eight data stages" (value: 8): flag {
   SB <- value
   return 1
 }
+source enhanced "The Color boot setting connects both fast serial and LCD priority" : flag {
+  color = latch COLOR_SERIAL
+  return color
+}
 source serialControl "Only enable and clock selection are wired on DMG" : 8 {
   control = register SC
-  color = latch COLOR_SERIAL
+  color = source enhanced()
   return or(control, select(color, u8($7C), u8($7E)))
 }
 source setSerialControl "Arm a fresh byte or cancel the current transfer" (value: 8): flag {
-  color = latch COLOR_SERIAL
+  color = source enhanced()
   SC <- and(value, select(color, u8($83), u8($81)))
   SHIFTED <- u8(0)
   HALF_BIT <- 0
@@ -519,7 +523,7 @@ source validSerial "Only an armed internal port can be halfway through a bit" : 
   control = register SC
   count = register SHIFTED
   half = latch HALF_BIT
-  color = latch COLOR_SERIAL
+  color = source enhanced()
   driver = source serialDriver()
   wired: flag = zero(and(control, select(color, u8($7C), u8($7E))))
   progress: flag = or(bit(control, 7), zero(count))
@@ -661,11 +665,21 @@ source lcdEnabled "LCDC bit 7 starts the raster" : flag {
   control = register LCDC
   return bit(control, 7)
 }
+source masterPriority "LCDC bit zero enables priority on Color" : flag {
+  control = register LCDC
+  return bit(control, 0)
+}
+source backgroundEnabled "Color always draws the background and DMG uses bit zero as an enable" : flag {
+  color = source enhanced()
+  enabled = source masterPriority()
+  return or(color, enabled)
+}
 source windowStart "WX when the window is visible, FF when hidden" : 8 {
   control = register LCDC
   reached = latch WY_MATCH
   wx = register WX
-  enabled: flag = and(bit(control, 0), bit(control, 5))
+  layers = source backgroundEnabled()
+  enabled: flag = and(layers, bit(control, 5))
   visible: flag = and(reached, lessThan(wx, u8(167), unsigned))
   return select(and(enabled, visible), wx, u8($FF))
 }
@@ -931,10 +945,6 @@ video RAM at `$8000`. For example, the top left tile number of the
 first map lives at offset `$1800`, or CPU address `$9800`.
 
 ```device
-source backgroundEnabled "LCDC bit zero enables both layers" : flag {
-  control = register LCDC
-  return bit(control, 0)
-}
 source backgroundY "Scrolled row on the wrapping sheet" : 8 {
   line = register LINE
   scroll = register SCY
@@ -1015,7 +1025,7 @@ source spriteRow "Row of a selected object at the current scanline" (y: 8, tile:
   address = source spritePatternRow(offset, tile, attributes)
   return address
 }
-source spriteColour "Reverse the eight columns when bit five is set" (low: 8, high: 8, column: 8, attributes: 8): 8 {
+source patternColour "Reverse the eight columns when bit five is set" (low: 8, high: 8, column: 8, attributes: 8): 8 {
   x = select(bit(attributes, 5), xor(column, u8(7)), column)
   value = source colour(low, high, x)
   return value
@@ -1330,6 +1340,7 @@ interface Dmg {
   view lcdEnabled
   view frame
   view outputLine
+  view masterPriority
   view backgroundEnabled
   view backgroundY
   view readSCX
@@ -1344,7 +1355,7 @@ interface Dmg {
   view spriteOffset
   view spritePatternRow
   view spriteRow
-  view spriteColour
+  view patternColour
   view spriteWins
   view shade
   view searchOffset
