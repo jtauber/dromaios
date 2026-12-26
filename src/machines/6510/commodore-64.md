@@ -6,10 +6,11 @@ What happens when the [6510](../../components/cpus/specifications/6510.md)
 tries to read its reset vector? Why does BASIC announce only 38,911 bytes
 free? And who notices a key when BASIC is busy?
 
-Here we follow a PAL machine with no cartridge, tape or disk drive attached.
+The laboratory follows a standalone PAL machine with no cartridge, tape or disk drive.
 [Run the standalone machine](../../../docs/machines/commodore-64.md#run-the-standalone-machine)
 with the three external ROMs. The [reference experiments](../../../docs/machines/commodore-64.md#replay-the-processor)
-compare the result with VICE.
+compare the result with VICE. The [Commodore 1541](../6502/commodore-1541.md)
+chapter adds a second computer and follows its first reply over the serial cable.
 
 ## Using the laboratory
 
@@ -366,6 +367,15 @@ physical `$1000` and `$9000`, even while the CPU sees RAM there.
 At the prompt the screen starts at `$0400` and the glyphs at `$1000`.
 The CPU can write the last letter of `READY.` well before the beam
 gets there.
+
+## What changes with a drive attached?
+
+The video bank uses just two pins of CIA2 port A. Three more pins drive
+the IEC cable, and PA6 and PA7 read back CLK and DATA. With no other
+device attached, the pull-ups and the computer's own drivers determine
+those two bits. Attach a [1541](../6502/commodore-1541.md#three-wires-and-two-different-views)
+and either computer can pull a line low. Even before BASIC starts, the
+KERNAL can see DATA low during drive reset.
 
 ## From a switch to an expression
 

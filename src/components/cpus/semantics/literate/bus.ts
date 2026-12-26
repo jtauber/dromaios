@@ -44,7 +44,7 @@ export function busVariant(header: ChapterTokens, declarations: ChapterTokens[][
         if (!core.state || execution?.interrupt !== "vectors" || !execution.polling || !execution.prepare || execution.memoryBits !== 16 || execution.waiting) {
           return header.fail("A bus variant requires a sampled 16-bit vector core with interrupt preparation.");
         }
-        const api = chapterInterface(tokens, body, core.state, new Map(Object.entries(core.views)));
+        const api = chapterInterface(tokens, body, core.state, new Map(Object.entries(core.views)), new Map(Object.entries(core.actions)));
         result = { ...core, interface: api, execution: { ...execution, bus } };
       }
     }

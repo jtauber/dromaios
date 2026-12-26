@@ -284,8 +284,8 @@ components {
     dfs = rom 4000
     os = rom 4000
     board = bbc-io
-    system = bbc-via
-    user = bbc-via
+    system = mos-6522
+    user = mos-6522
     video = bbc-video
     sound = sn76489
     serial = bbc-serial
@@ -498,7 +498,7 @@ source column "Sense the selected column" (index: 8): 8 {
 
 The OS enables analogue conversions even with no joystick. A conversion
 pulls CB1 high until completion, then returns a centred input (`$8000`).
-The [6522](../../components/devices/specifications/bbc-via.md) latches
+The [6522](../../components/devices/specifications/mos-6522.md) latches
 the falling edge.
 
 ```device

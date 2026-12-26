@@ -56,6 +56,10 @@ uses conditional windows with the 6510. Its
 [clocked bus](../../src/machines/6510/commodore-64/bus.ts) advances a
 board clock on each transfer and each wait. Use `C64Bus.powerOn(roms)`
 and `bus.step()` for execution with the two CIAs and VIC-II connected.
+Use `C64Bus.powerOn({ ...roms, drive: dos })` with a verified DOS ROM
+to attach the [1541](../../src/machines/6502/commodore-1541.md). Its
+generated factory owns a separate CPU, map, clock and pair of VIAs.
+The C64 checkpoint includes this second machine when connected.
 The [CoCo chapter](../../src/machines/6809/coco.md) composes the generated 6809,
 PIAs, SAM, and VDG with physical RAM and an externally verified Color BASIC ROM.
 Its concrete board helpers sample interrupt levels and render physical RAM;

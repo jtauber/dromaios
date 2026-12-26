@@ -3,14 +3,16 @@ import { Cpu6510 } from "../../../components/cpus/generated/6510-cpu.ts";
 import { create6510Commodore64 } from "../../generated/6510/commodore-64.ts";
 import type { RomImage } from "../../rom-image.ts";
 import { checkMachineSnapshot, restoreRam } from "../../snapshot.ts";
+import { Drive1541, type Drive1541Snapshot } from "../../6502/commodore-1541/drive.ts";
 import { C64Sound, type C64FilterState } from "./sound.ts";
 import { connectKeyboard, setContact, type C64Key } from "./keyboard.ts";
 
 type Hardware = ReturnType<typeof create6510Commodore64>;
-export type C64Firmware = Record<"basic" | "kernal" | "characters", RomImage>;
+export type C64Firmware = Record<"basic" | "kernal" | "characters", RomImage> & { readonly drive?: RomImage };
 
 export interface C64Snapshot {
   readonly hardware: ReturnType<Hardware["snapshot"]>;
+  readonly drive?: Drive1541Snapshot;
   readonly pixels: readonly number[];
   readonly filter: C64FilterState;
   readonly nmi: boolean;
@@ -24,6 +26,7 @@ export const screenWidth = 384, screenHeight = 272;
  */
 export class C64Bus implements ClockedByteConnection {
   readonly size = 0x10000;
+  readonly drive?: Drive1541;
   readonly audio: C64Sound;
   readonly pixels = new Uint8Array(screenWidth * screenHeight);
   readonly #machine: Hardware;
@@ -36,7 +39,11 @@ export class C64Bus implements ClockedByteConnection {
   #sampling = false;
 
   constructor(rom: C64Firmware, initial?: C64Snapshot, videoData: () => number = () => 0) {
-    if (initial !== undefined) checkMachineSnapshot(initial, ["hardware", "pixels", "filter", "nmi", "edge"]);
+    if (initial !== undefined) {
+      const fields = ["hardware", "pixels", "filter", "nmi", "edge"];
+      if (rom.drive) fields.push("drive");
+      checkMachineSnapshot(initial, fields);
+    }
     this.audio = new C64Sound(initial?.filter);
     const machine = this.#machine = create6510Commodore64(rom, initial?.hardware);
     if (!machine.basic.loaded || !machine.kernal.loaded || !machine.characters.loaded) {
@@ -44,6 +51,17 @@ export class C64Bus implements ClockedByteConnection {
     }
     this.#videoData = videoData;
     machine.cpu = new Cpu6510(this, machine.cpu.snapshot());
+    if (rom.drive) {
+      this.drive = new Drive1541(rom.drive, initial?.drive, pins => this.cia2.inputs(pins, 0xff));
+      if (initial) {
+        const ahead = this.drive.clock - this.#driveTarget(this.drive);
+        const host = this.cia2.portA() & this.cia2.inspect(2) & 0x38;
+        if (ahead < 0 || ahead > 6 || host !== this.drive.machine.board.outputs() ||
+            initial.hardware.cia2.pins[0] !== this.drive.computerPins) {
+          throw new RangeError("C64 and 1541 clocks or IEC pins disagree.");
+        }
+      }
+    }
     if (initial) {
       const { pixels, nmi, edge, hardware } = initial;
       if (this.clock % (312 * 63) !== this.video.raster() * 63 + this.video.cycle()) {
@@ -92,7 +110,11 @@ export class C64Bus implements ClockedByteConnection {
   }
 
   snapshot(): C64Snapshot {
-    return { hardware: this.#machine.snapshot(), filter: this.audio.snapshot(), pixels: Array.from(this.pixels), nmi: this.#nmi, edge: this.#edge };
+    return {
+      hardware: this.#machine.snapshot(), filter: this.audio.snapshot(),
+      pixels: Array.from(this.pixels), nmi: this.#nmi, edge: this.#edge,
+      ...(this.drive && { drive: this.drive.snapshot() }),
+    };
   }
 
   #connectKeyboard() {
@@ -139,6 +161,12 @@ export class C64Bus implements ClockedByteConnection {
     }
   }
 
+  // Convert absolute time, so rounding and finishing an instruction never accumulate drift.
+  #driveTarget(drive: Drive1541) {
+    const ticks = this.clock, hz = this.timing.hertz!, rate = drive.machine.clock.hertz!;
+    return Math.floor(ticks / hz) * rate + Math.floor((ticks % hz) * rate / hz);
+  }
+
   ready() { return this.video.available(); }
   tick(cycle: BusCycle) {
     if (this.#origin) { // The first discarded reset read defines clock zero.
@@ -158,6 +186,10 @@ export class C64Bus implements ClockedByteConnection {
     const clock = this.#machine.clock;
     clock.advance(1);
     const hz = clock.hertz!;
+    if (this.drive) {
+      const target = this.#driveTarget(this.drive);
+      while (this.drive.clock < target) this.drive.step();
+    }
     this.audio.tick(this.sid, clock.ticks, hz);
     if ((clock.ticks % hz) * 50 % hz < 50) {
       this.cia1.mains();
@@ -229,7 +261,9 @@ export class C64Bus implements ClockedByteConnection {
     if (address < 0xdd00) {
       if (register < 4 || register >= 14) this.#connectKeyboard();
     } else if (register === 0 || register === 2) {
-      this.cia2.inputs(board.serialInputs(this.cia2.portA(), this.cia2.inspect(2)), 0xff);
+      const port = this.cia2.portA(), direction = this.cia2.inspect(2);
+      if (this.drive) this.drive.computer(port, direction);
+      else this.cia2.inputs(board.serialInputs(port, direction), 0xff);
     }
   }
 }

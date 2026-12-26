@@ -118,3 +118,14 @@ test("descriptions cannot terminate generated comments or add executable code", 
   const exports = await generated(markdown.replace("Instruction-level Intel 8008", "*/ throw new Error('injected'); /* Intel 8008"));
   assert.equal(typeof exports.Cpu8008, "function");
 });
+
+test("CPU signal inputs require a unique, operand-free action confined to stored state", () => {
+  const source = "src/components/cpus/specifications/6502.md";
+  const text = readFileSync(source, "utf8");
+  const input = (value: string) => compileCpuChapter(text.replace("input SO", "input " + value), { name: "6502" }, source);
+  assert.deepEqual(input("SO").interface?.inputs, ["SO"]);
+  assert.throws(() => input("missing"), /action for input missing/);
+  assert.throws(() => input("SO\n  input SO"), /Duplicate input SO/);
+  assert.throws(() => input("setPC"), /no operands/);
+  assert.throws(() => input("reset"), /access memory/);
+});

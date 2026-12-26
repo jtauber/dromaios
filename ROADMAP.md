@@ -253,7 +253,9 @@ boots BASIC, traces `PRINT 6*7` through the keyboard and VIC-II, and
 [replays the calculation](docs/machines/commodore-64.md#follow-the-first-digit-of-42)
 after a page reload. Its [three-voice SID](docs/machines/commodore-64.md#run-the-sid-through-a-video-delay)
 [resumes a BASIC tone](docs/machines/commodore-64.md#restore-a-note-in-the-browser) mid-note.
-Next run the 1541’s own 6502 to
+The [1541](src/machines/6502/commodore-1541.md) boots alongside the C64
+and [returns its DOS greeting over IEC](docs/machines/commodore-64.md#boot-the-drive-and-read-channel-15).
+Next model track rotation and GCR, read a directory and
 [save and reload a program](docs/machines/commodore-64.md#4-save-answer-and-load-it-on-a-fresh-machine)
 before tackling [the Firebird PAL disk of *Elite*](docs/machines/commodore-64.md#5-fly-from-lave-and-save-a-commander).
 

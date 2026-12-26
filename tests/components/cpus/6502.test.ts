@@ -3148,3 +3148,17 @@ test("6502 stores stop at every failed fetch, pointer read, or write without rea
     }
   }
 });
+
+test("6502 SO ends a BVC loop without interrupt entry, stack writes or other flag changes", () => {
+  const ram = new Ram(65536);
+  ram.write(0x1234, 0x50); // BVC $1234
+  ram.write(0x1235, 0xfe);
+  ram.write(0x1236, 0xb8); // CLV
+  const cpu = new Cpu6502(ram, initialState());
+  assert.equal(cpu.stepTimed().clocks, 3);
+  assert.deepEqual(cpu.snapshot(), initialState());
+  cpu.signal("SO");
+  assert.deepEqual(cpu.snapshot(), initialState({ flags: { ...initialState().flags, v: true } }));
+  assert.equal(cpu.stepTimed().clocks, 2);
+  assert.deepEqual(cpu.step().after, initialState({ pc: 0x1237 }));
+});

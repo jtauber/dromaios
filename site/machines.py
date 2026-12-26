@@ -11,6 +11,7 @@ ALTAIR_PANEL = ROOT / "src/machines/8080/altair-panel.md"
 APPLE2 = ROOT / "src/machines/6502/apple2.md"
 BBC = ROOT / "src/machines/6502/bbc-micro.md"
 C64 = ROOT / "src/machines/6510/commodore-64.md"
+C1541 = ROOT / "src/machines/6502/commodore-1541.md"
 COCO = ROOT / "src/machines/6809/coco.md"
 XT = ROOT / "src/machines/8088/pc-xt.md"
 MAC128K = ROOT / "src/machines/68000/mac-128k.md"
@@ -23,6 +24,7 @@ MACHINES = {
     APPLE2: "machines/apple-ii-plus/",
     BBC: "machines/bbc-micro/",
     C64: "machines/commodore-64/",
+    C1541: "machines/commodore-64/1541/",
     COCO: "machines/color-computer/",
     XT: "machines/ibm-pc-xt/",
     MAC128K: "machines/macintosh-128k/",

@@ -1,3 +1,4 @@
+import { IndexedTransfers } from "../indexed-transfers.ts";
 import { Cpu6502 } from "../../../components/cpus/generated/6502-cpu.ts";
 import type { Cpu6502Sampler } from "../../../components/cpus/generated/6502-cpu.ts";
 import { create6502BbcMicro } from "../../generated/6502/bbc-micro.ts";
@@ -30,6 +31,11 @@ function hardwareState({ tape, drive, bitmap, ...hardware }: BbcSnapshot) {
   if (bitmap === undefined) throw new TypeError("Missing video scan state.");
   if (drive === undefined) throw new TypeError("Missing drive state.");
   if (tape === undefined) throw new TypeError("Missing cassette state.");
+  // BBC checkpoints predating the shared 6522 always reload the programmed latch.
+  for (const name of ["system", "user"] as const) {
+    const via = hardware[name];
+    if (!Object.hasOwn(via, "cold1")) hardware[name] = { ...via, cold1: false };
+  }
   return hardware;
 }
 
@@ -46,10 +52,7 @@ class BbcBus {
   #nominal = 0;
   #interrupts = 0;
   #edges = 0;
-  #access = 0;
-  #opcode = 0;
-  #basePage = 0;
-  #indexCycle = 0;
+  readonly #indexed = new IndexedTransfers();
 
   constructor(machine: BbcHardware, audio: BbcAudio, tape: BbcCassette, drive: BbcDrive, bitmap: BbcBitmap) {
     this.machine = machine;
@@ -61,8 +64,8 @@ class BbcBus {
 
   begin(): void {
     this.transfers = [];
-    this.waits = this.#nominal = this.#interrupts = this.#edges = this.#access = this.#indexCycle = 0;
-    this.#opcode = this.#basePage = 0;
+    this.waits = this.#nominal = this.#interrupts = this.#edges = 0;
+    this.#indexed.begin();
   }
 
   readonly sample: Cpu6502Sampler = clock => {
@@ -88,10 +91,10 @@ class BbcBus {
         system.tick();
         user.tick();
         board.tick();
-        system.conversion(board.busy());
+        system.cb1Input(board.busy());
         this.bitmap.tick(!!(tick & 1));
         video.tick(!!(tick & 1));
-        system.verticalSync(video.verticalSync());
+        system.ca1Input(video.verticalSync());
         if (!(tick & 1)) scanKeyboard(this.machine, tick);
       }
       if (this.machine.fdc.pending()) this.#edges |= 1 << this.#nominal;
@@ -120,49 +123,33 @@ class BbcBus {
     return value;
   }
 
-  // The CPU record omits the provisional read while the high address byte is corrected.
-  // It can still select a slow peripheral, even if the final transfer is on the next page.
-  #index(address: number, store: boolean): void {
-    const opcode = this.#opcode;
-    const indirectY = (opcode & 0x1f) === 0x11;
-    const indirectX = (opcode & 0x1f) === 0x01;
-    const absolute = (opcode & 0x1f) === 0x19 || (opcode & 0x1c) === 0x1c;
-    if (indirectX) this.#indexCycle = 1;
-    if ((absolute && this.#access === 4) || (indirectY && this.#access === 5)) {
-      const provisional = (this.#basePage << 8) | (address & 255);
-      const modify = (opcode & 0x1f) === 0x1e;
-      if (store || modify || provisional !== address) {
-        this.#indexCycle = 1;
-        if (peripheral(provisional)) this.#transfer(provisional, this.#access);
-      }
-    }
+  #index(address: number, store: boolean) {
+    const provisional = this.#indexed.next(address, store);
+    if (provisional !== undefined && peripheral(provisional)) this.#transfer(provisional, this.#indexed.cycle - 1);
   }
 
   read(address: number): number {
-    this.#access++;
-    if (this.#access >= 4) this.#index(address, false);
+    this.#index(address, false);
     if (address >= 0x8000 && address < 0xc000) {
       const { board, ram, video } = this.machine;
       if (!board.basicSelected() && !board.dfsSelected()) {
-        this.advance(this.#access + this.#indexCycle);
+        this.advance(this.#indexed.cycle);
         board.videoByte(ram.read(video.fetchAddress(board.screenSize())));
       }
     }
-    const byte = peripheral(address) ? this.#transfer(address, this.#access + this.#indexCycle)
+    const byte = peripheral(address) ? this.#transfer(address, this.#indexed.cycle)
       : this.machine.memory.read(address);
-    if (this.#access === 1) this.#opcode = byte;
-    if (this.#access === 3 || (this.#access === 4 && (this.#opcode & 0x1f) === 0x11)) this.#basePage = byte;
+    this.#indexed.read(byte);
     return byte;
   }
 
   write(address: number, value: number): void {
-    this.#access++;
-    if (this.#access >= 4) this.#index(address, true);
+    this.#index(address, true);
     const { memory, board, system } = this.machine;
-    if (peripheral(address)) this.#transfer(address, this.#access + this.#indexCycle, value);
+    if (peripheral(address)) this.#transfer(address, this.#indexed.cycle, value);
     else {
       // The display fetch on the first half of a bus cycle precedes a CPU store.
-      if (address < 0x8000) this.advance(this.#access + this.#indexCycle);
+      if (address < 0x8000) this.advance(this.#indexed.cycle);
       memory.write(address, value);
     }
     if (address >= 0xfe40 && address < 0xfe60) {
@@ -170,14 +157,14 @@ class BbcBus {
       if (register === 0 || register === 2) {
         const previous = board.autoscan();
         board.latchOutput(system.portB());
-        if (previous !== board.autoscan()) system.disconnect();
+        if (previous !== board.autoscan()) system.releaseCa2();
       }
       if (register <= 3 || register === 15) {
         connectKeyboard(this.machine);
         this.machine.sound.drive(system.inspect(15), board.soundEnabled());
       }
     }
-    if ((address & 0xffe3) === 0xfec0) system.conversion(board.busy());
+    if ((address & 0xffe3) === 0xfec0) system.cb1Input(board.busy());
   }
 }
 

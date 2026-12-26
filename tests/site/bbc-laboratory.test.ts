@@ -60,7 +60,7 @@ test("Inspecting a BBC data register leaves both interrupts pending until the gu
   serial.write(0, 0xd5);
   serial.receive(0xf1);
   system.write(14, 0x82);
-  system.verticalSync(true); system.verticalSync(false);
+  system.ca1Input(true); system.ca1Input(false);
   const before = session.snapshot();
   assert.ok(serial.irq() && system.irq());
   for (let i = 0; i < 65536; i++) inspectBbc(session.machine, i);
@@ -119,7 +119,7 @@ test("An IRQ preempts the next opcode without triggering its execution breakpoin
   const { debug, session } = program(0x58, 0x8d, 0x61, 0xfe, 0xea);
   const { user } = session.machine;
   user.write(14, 0x82);
-  user.verticalSync(true); user.verticalSync(false);
+  user.ca1Input(true); user.ca1Input(false);
   debug.setBreakpoints([{ address: 0x204, enabled: true }]);
   debug.start(); debug.step(); debug.step();
   assert.equal(debug.cpu.pendingInterrupt, "irq");

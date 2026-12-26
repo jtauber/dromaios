@@ -108,8 +108,8 @@ examples add polling and consuming input reads with the same devices.
   character/strobe latch, guest acknowledgement, aliases, and paced host input.
 - [Apple II video](../src/components/devices/specifications/apple2-video.md): display
   switches, text attributes, and low- and high-resolution graphics decoding.
-- [BBC Micro 6522s](../src/components/devices/specifications/bbc-via.md) cover
-  port directions, control inputs, timers and IRQ.
+- [MOS 6522 VIAs](../src/components/devices/specifications/mos-6522.md) cover
+  port directions, control inputs, timers and IRQ on the BBC Micro and 1541.
 - [BBC Micro video](../src/components/devices/specifications/bbc-video.md) follows
   6845 timing, interlace, hardware scrolling and the Video ULA’s bitmap output.
 - [SN76489](../src/components/devices/specifications/sn76489.md) explains the
@@ -194,7 +194,10 @@ examples add polling and consuming input reads with the same devices.
   [the first digit of `42` in the laboratory](../src/machines/6510/commodore-64.md#follow-print-67). Compare
   [boot and keyboard input](machines/commodore-64.md#replay-the-processor)
   and [SID reads](machines/commodore-64.md#run-the-sid-through-a-video-delay)
-  with VICE and see the planned checks for the 1541 and *Elite*.
+  with VICE.
+- [Commodore 1541](../src/machines/6502/commodore-1541.md) runs its own
+  processor and [answers on channel 15](machines/commodore-64.md#boot-the-drive-and-read-channel-15).
+  The disk experiments cover the planned checks for `ANSWER` and *Elite*.
 - [Altair serial example](../src/machines/8080/altair-serial.md): an executable
   composition that polls and echoes through the historical serial port pair.
 - [Altair BASIC chapter](../src/machines/8080/altair-basic.md): executable

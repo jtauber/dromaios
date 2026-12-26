@@ -20,7 +20,7 @@ emulators do not count toward implementation here.
 | [Intel 8008](#8008) | 1972 | [3,500][intel-transistors] | [0](../../src/components/cpus/specifications/8008.md) | [1,439](../../src/components/cpus/specifications/8008.md) | 341 | 250 / 250 | 100% |
 | [Intel 8080](#8080) | 1974 | [6,000][intel-transistors] | [0](../../src/components/cpus/specifications/8080.md) | [1,616](../../src/components/cpus/specifications/8080.md) | 510 | 244 / 244 | 100% |
 | [Motorola 6800](#6800) | 1974 | [4,100][6800-transistors] | [0](../../src/components/cpus/specifications/6800.md) | [1,784](../../src/components/cpus/specifications/6800.md) | 745 | 197 / 197 | 100% |
-| [MOS 6502](#6502) | 1975 | [3,510][6502-transistors] | [0](../../src/components/cpus/specifications/6502.md) | [2,082](../../src/components/cpus/specifications/6502.md) | 760 | 151 / 151 | 100% |
+| [MOS 6502](#6502) | 1975 | [3,510][6502-transistors] | [0](../../src/components/cpus/specifications/6502.md) | [2,099](../../src/components/cpus/specifications/6502.md) | 764 | 151 / 151 | 100% |
 | [Zilog Z80](#z80) | 1976 | [8,500][z80-transistors] | [0](../../src/components/cpus/specifications/z80.md) | [3,455](../../src/components/cpus/specifications/z80.md) | 1,871 | 698 / 698 | 100% |
 | [Motorola 6809](#6809) | 1978 | [9,000][6809-transistors] | [0](../../src/components/cpus/specifications/6809.md) | [2,806](../../src/components/cpus/specifications/6809.md) | 1,453 | 268 / 268 | 100% |
 | [Intel 8088](#8088) | 1979 | [29,000][intel-transistors] | [0](../../src/components/cpus/specifications/8088.md) | [4,598](../../src/components/cpus/specifications/8088.md) | 2,954 | 291 / 291 | 100% |
@@ -701,6 +701,8 @@ and memory INC/DEC contribute 28; CPX/CPY/BIT contribute 8. The remaining 36
 complete forms appear in the final instruction table. IRQ and NMI support
 [clocked sampling](../../src/components/cpus/specifications/6502.md#sampled-interrupts)
 with checkpointable pending entry as well as explicit boundary offers.
+A falling edge on [SO](../../src/components/cpus/specifications/6502.md#the-set-overflow-input)
+sets V independently of interrupt entry.
 
 All documented addressing forms of ORA, AND, EOR, ADC, SBC, CMP, LDA, STA, LDX, LDY,
 STX, STY, ASL, LSR, ROL, ROR, INC, DEC, CPX, CPY, and BIT are implemented.

@@ -382,6 +382,10 @@ NMI vectors, IRQ mode selection, and supplied instructions through that same
 decoder and retirement boundary. The [Spectrum](../src/machines/z80/spectrum/runtime.ts)
 samples ULA interrupts on the shared machine clock. Timed instructions,
 interrupt entry and HALT refresh periods all advance that clock.
+The [C64 and 1541](../src/machines/6502/commodore-1541.md#one-cable-two-clocks)
+have separate processors, memories and clocks. Each C64 board tick advances
+the drive to the corresponding instruction boundary. The two boards exchange
+IEC pin levels and share one checkpoint.
 Paired programs expose common encodings alongside their different flag semantics.
 The [segmented runtime](../src/components/cpus/segmented-execution.ts) advances
 the live word counter after each successful fetch. External vector offers

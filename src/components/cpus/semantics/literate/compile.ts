@@ -174,7 +174,7 @@ function compile(markdown: string, target: Target, file: string, variant?: strin
         if (execution?.interrupt === "external") header.fail("A public interface requires chapter-owned interrupt entry.");
         if (execution?.mode === "word" && !reset) header.fail("A word public interface requires an earlier reset contract.");
         const { body, end } = chapterBody(lines, index); index = end;
-        publicInterface = chapterInterface(header, body, cpu.state, views);
+        publicInterface = chapterInterface(header, body, cpu.state, views, execution?.mode === "byte" ? actions : undefined);
         continue;
       }
       if (kind === "execution") {

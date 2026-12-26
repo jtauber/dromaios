@@ -31,8 +31,8 @@ test("Model B ROM aliases, I/O holes and mirrored VIAs", () => {
   memory.write(0xfe6e, 0x90);
   assert.equal(memory.read(0xfe4e), 0x82);
   assert.equal(memory.read(0xfe7e), 0x90);
-  system.verticalSync(true);
-  system.verticalSync(false);
+  system.ca1Input(true);
+  system.ca1Input(false);
   assert.equal(user.irq(), false);
   assert.equal(system.irq(), true);
   memory.write(0xfe5d, 2);
@@ -69,8 +69,8 @@ test("Model B samples IRQ before the final slow write clears the source", () => 
   const bbc = program(0x58, 0x8d, 0x61, 0xfe); // CLI, STA user ORA
   const { user, system } = bbc.machine;
   user.write(14, 0x82);
-  user.verticalSync(true);
-  user.verticalSync(false);
+  user.ca1Input(true);
+  user.ca1Input(false);
   assert.equal(system.irq(), false);
   assert.equal(bbc.step().after.pendingInterrupt, undefined);
   const store = bbc.step();
@@ -123,4 +123,14 @@ test("A centred ADC conversion finishes on CB1 after restoring a busy board", ()
     assert.deepEqual([0xfec0, 0xfec1, 0xfec2].map(a => memory.read(a)), [0x6e, 0x80, 0]);
   }
   assert.deepEqual(restored.snapshot(), bbc.snapshot());
+});
+
+test("BBC Micro restores checkpoints from before the drive VIA power-on profile", () => {
+  const bbc = new BbcMicro(empty);
+  bbc.machine.system.write(7, 0x41);
+  const old = JSON.parse(JSON.stringify(bbc.snapshot()));
+  delete old.system.cold1;
+  delete old.user.cold1;
+  assert.deepEqual(new BbcMicro(empty, old).snapshot(), bbc.snapshot());
+  assert.equal(Object.hasOwn(old.system, "cold1"), false);
 });

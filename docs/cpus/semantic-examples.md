@@ -816953,7 +816953,7 @@ Clear V; preserve every other flag and register. No data-memory access occurs.
 
 ```text
 instruction timing: 0002:u16 CPU clocks
-flags "clear overflow" simultaneously {
+flags "write overflow" simultaneously {
   V := 0:flag
 } // Preserve unlisted flags.
 ```
@@ -818210,6 +818210,18 @@ flags "6502 result N/Z" simultaneously {
 ```
 
 Flags preserved throughout: V, D, I, C.
+
+### 6502 Set overflow on the falling edge of SO
+
+A falling edge on SO sets V without pushing a return address or taking an interrupt. A board reports that edge with `cpu.signal("SO")`. The Commodore 1541 uses it to signal a byte ready. A program can clear V with CLV and wait in a BVC loop for the next edge. The board owns the pin level and edge detection. The CPU applies the effect at the point of delivery, without resolving simultaneous writes to V within a clock.
+
+```text
+flags "write overflow" simultaneously {
+  V := 1:flag
+} // Preserve unlisted flags.
+```
+
+Flags preserved throughout: N, D, I, Z, C.
 
 ### 6502 write the program counter
 
@@ -821363,7 +821375,7 @@ Clear V; preserve every other flag and register. No data-memory access occurs.
 instruction timing: 0002:u16 CPU clocks
 address0:u16 := read PC
 discard1:u8 := read memory[address0]
-flags "clear overflow" simultaneously {
+flags "write overflow" simultaneously {
   V := 0:flag
 } // Preserve unlisted flags.
 ```
@@ -822680,6 +822692,18 @@ flags "6502 result N/Z" simultaneously {
 ```
 
 Flags preserved throughout: V, D, I, C.
+
+### 6510 Set overflow on the falling edge of SO
+
+A falling edge on SO sets V without pushing a return address or taking an interrupt. A board reports that edge with `cpu.signal("SO")`. The Commodore 1541 uses it to signal a byte ready. A program can clear V with CLV and wait in a BVC loop for the next edge. The board owns the pin level and edge detection. The CPU applies the effect at the point of delivery, without resolving simultaneous writes to V within a clock.
+
+```text
+flags "write overflow" simultaneously {
+  V := 1:flag
+} // Preserve unlisted flags.
+```
+
+Flags preserved throughout: N, D, I, Z, C.
 
 ### 6510 write the program counter
 

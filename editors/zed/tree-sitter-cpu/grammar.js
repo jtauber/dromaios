@@ -218,7 +218,7 @@ module.exports = grammar({
     interrupt_counter_policy: _ => seq('counter', choice('preserve', 'advance')),
     unknown_policy: _ => seq('unknown', 'retain'),
     interface_declaration: $ => seq('interface', field('name', $.identifier), $.string,
-      '{', repeat(choice($.snapshot_declaration, $.bank_alias)), '}'),
+      '{', repeat(choice($.snapshot_declaration, $.bank_alias, seq('input', $.identifier))), '}'),
     snapshot_declaration: $ => seq('snapshot', $.identifier, optional(seq('.', $.identifier)), '=', $._state_name),
 
     bank_alias: $ => seq('bank', $.identifier, '=', $.identifier, 'snapshot', $.identifier),

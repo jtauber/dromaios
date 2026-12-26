@@ -43,17 +43,17 @@ export function connectKeyboard({ board, system }: BbcHardware): void {
     system.inputs(0xff, 0xff);
     for (let column = 0; column < 10; column++) {
       if (board.column(column) & 0xfe) {
-        system.scanning(true);
+        system.ca2Scan(true);
         return;
       }
     }
-    system.scanning(false);
+    system.ca2Scan(false);
   } else {
     const pins = system.portA();
     const rows = board.column(pins & 15);
     const pressed = rows & (1 << ((pins >> 4) & 7));
     system.inputs(pressed ? 0xff : 0x7f, 0xff);
-    system.keyboard(!!(rows & 0xfe));
+    system.ca2Input(!!(rows & 0xfe));
   }
 }
 
@@ -63,5 +63,5 @@ export function scanKeyboard({ board, system }: BbcHardware, tick: number): void
   const column = (tick >>> 1) & 15;
   const before = !!(board.column((column - 1) & 15) & 0xfe);
   const after = !!(board.column(column) & 0xfe);
-  if (before !== after && after === system.risingKey()) system.keyPulse();
+  if (before !== after && after === system.ca2Rising()) system.ca2Pulse();
 }

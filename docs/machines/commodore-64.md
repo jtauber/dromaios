@@ -10,7 +10,9 @@ boots the three ROMs and evaluates `PRINT 6*7`. The [VICE comparison](#replay-th
 covers both keyboard waits, the display, and restoration during the first
 key scan across a page reload. [SID tone](#run-the-sid-through-a-video-delay)
 follows a BASIC note through the third voice, including a mid-note
-reload. The 1541 is next.
+reload. The [1541 startup check](#boot-the-drive-and-read-channel-15)
+runs the two computers together and reads the drive's greeting over IEC.
+Disk media and browser drive controls are still to come.
 
 The software targets are Commodore
 BASIC V2, the `ANSWER` disk round trip and Firebird's PAL disk edition of
@@ -85,7 +87,8 @@ set `VICE` to the absolute path of the unpacked, built source tree.
 Use [the project’s Node version](../../README.md#development).
 The [capture script](../../scripts/capture-commodore-64.ts) creates a new
 directory with monitor commands, boot and keyboard traces, six SID probes,
-RAM dumps, colour bytes, device registers and unfiltered BMP screenshots. Allow about 90 MiB. The
+the two-processor drive trace, RAM dumps, device registers and unfiltered
+BMP screenshots. Allow about 230 MiB. The
 [comparison script](../../scripts/replay-commodore-64.ts) verifies the firmware hashes
 and runs the same experiment in Dromaios.
 
@@ -98,8 +101,8 @@ node dist/scripts/replay-commodore-64.js "$VICE/data" "$capture"
 
 With a saved capture only the final command needs repeating after a build.
 The standalone run uses `-drive8type 0 +trapdevice8`. At the first read
-of CIA2 port A, the serial clock line is released (`$C7`). The stock 1541
-holds it low briefly during drive reset (`$47`). Use the following
+of CIA2 port A both CLK and DATA are high (`$C7`). The stock 1541
+holds DATA low briefly during drive reset (`$47`). Use the following
 invocation for the separate disk experiments. Place the monitor script
 and local media in the working directory.
 
@@ -454,16 +457,59 @@ same 67,974 float samples, even though browser scheduling divided them
 into different buffers. The [session test](../../tests/site/c64-laboratory.test.ts)
 above also compares the mixer output before conversion to browser audio.
 
-## 4. Save ANSWER and load it on a fresh machine
+## Boot the drive and read channel 15
 
-The 1541 has its own 6502 with 2 KiB RAM, 16 KiB ROM and two 6522s.
-The VIA at `$1800` talks to the IEC serial bus, the one at `$1C00` to the
-mechanism. The drive CPU sees a byte-ready edge on its overflow input.
-Check `iec/memiec.c`, `iec/via1d1541.c`, `iecieee/via2d.c`,
-`rotation.c` and `drivesync.c` under `src/drive/`. The
-[BBC VIA](../../src/components/devices/specifications/bbc-via.md) offers
-timer and port examples. Its board wiring and handshake limitations
-need separate treatment here.
+[Repeat the reference run](#repeat-the-reference-run) with the DOS ROM
+in `DRIVES/` beside `C64/`. The `drive.mon` experiment enables a true
+[1541](../../src/machines/6502/commodore-1541.md) without a disk. Its
+two instruction traces share a log. The replay compares each on its own
+clock, including PC, opcode, A, X, Y, SP and all six stored flags. Both
+ROMs run from reset. The only communication between processors is the
+[IEC wiring](../../src/machines/6502/commodore-1541.md#three-wires-and-two-different-views).
+
+| Clock domain | Clock | Observation |
+| --- | ---: | --- |
+| Drive | 6 | Reset vector selects SEI at `$EAA0`. |
+| Drive | 31 | DDRB at `$1802` enables the serial outputs. |
+| C64 | 173 | LDA at `$EE8E` sees `$47` on CIA2 PA. |
+| Drive | 1,003,752 | STA at `$F260` stops the motor and delivers the pending SO edge. |
+| Drive | 1,018,810 | The first timer IRQ reaches `$FE67`. |
+| C64 | 2,060,417 | The same CIA2 read now gives `$97`. |
+| Drive | 2,173,846 | DOS idle loop at `$EC2D` after 650,073 instructions and 77 interrupt entries. |
+| C64 | 2,141,788 | BASIC waits at `$E5CD` after 595,200 instructions, 5 interrupts and 7,492 video waits. |
+
+At the drive stop all 2,048 RAM bytes and both 16-byte VIA register
+sets match VICE with monitor side effects off. At the C64 stop all
+64 KiB of RAM and the CIA2 readings match. VICE uses a fixed-point
+rate of 66,517/65,536 in `src/drive/drivesync.c`. Dromaios uses the
+declared clock rates and finishes each drive instruction. At the C64
+stop the drive has reached 2,173,856 in Dromaios, ten clocks ahead of
+the VICE stop. Compare at the indicated drive boundary in each run.
+
+The monitor then runs a short caller at `$C000`. It selects the drive's
+status channel using the KERNAL, receives one byte at a time into
+`$C100–$C11A`, checks for end of information and releases the bus.
+The compare script runs the same caller in Dromaios. Both receive
+`73,CBM DOS V2.6 1541,00,00` and a carriage return, with X = 27 and
+`$90 = $40`. Transfer completion at `$C01F` differs by 853 board clocks
+(2,205,159 here, 2,206,012 in VICE). This is a byte comparison. The
+individual bit transitions have not been matched cycle by cycle.
+Restoring during the fourteenth byte reproduces the entire final
+checkpoint, including the two clocks.
+
+As a separate check, cold-boot and type the [two-line BASIC program](../../src/machines/6502/commodore-1541.md#ask-for-a-status-report)
+through the keyboard matrix. I used 40,000 clocks per key and the same
+gap in Dromaios, and two keyboard scans per press and gap in VICE.
+Both displayed `73 CBM DOS V2.6 1541 0  0` and returned to `READY.`.
+The only difference in the 1,000 screen codes was the flashing cursor
+at `$05E0` when sampled at different times.
+
+For the drive model see `iec/memiec.c`, `iec/via1d1541.c`,
+`iecieee/via2d.c`, `rotation.c` and `drive.c` under VICE's `src/drive/`.
+The [shared VIA](../../src/components/devices/specifications/mos-6522.md)
+uses the initial timer values from `src/core/viacore.c`.
+
+## 4. Save ANSWER and load it on a fresh machine
 
 Start with a standard 35-track, 174,848-byte D64. In the capture directory
 run `"$VICE/src/c1541" -format "dromaios,64" d64 blank.d64` and copy

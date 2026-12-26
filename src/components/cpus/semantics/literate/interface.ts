@@ -1,7 +1,8 @@
 import { comment, stateAliases, snapshotInterface } from "./interface-shapes.ts";
 import { generateWordInterface } from "./word-interface.ts";
 import type { StateFields } from "../../state.ts";
-import type { ValueSource, ValueType } from "../model.ts";
+import { checkStateEffects } from "./statements.ts";
+import type { InstructionDefinition, ValueSource, ValueType } from "../model.ts";
 import type { ChapterReset } from "./reset.ts";
 import type { ChapterExecution } from "./execution.ts";
 import type { ChapterTokens } from "./document.ts";
@@ -10,17 +11,28 @@ import type { ChapterTokens } from "./document.ts";
 export interface ChapterInterface {
   readonly name: string;
   readonly description: string;
+  readonly inputs?: readonly string[];
   readonly banks?: readonly { readonly field: string; readonly name: string; readonly snapshot: string }[];
   readonly snapshots: readonly { readonly field: string; readonly view: string; readonly description: string; readonly type: ValueType }[];
 }
 
 export function chapterInterface(header: ChapterTokens, lines: readonly ChapterTokens[], state: StateFields,
-  views: ReadonlyMap<string, ValueSource>): ChapterInterface {
+  views: ReadonlyMap<string, ValueSource>, actions?: ReadonlyMap<string, InstructionDefinition>): ChapterInterface {
   const name = header.word(), description = header.quoted(); header.expect("{"); header.end();
   if (!/^Cpu[A-Z0-9][A-Za-z0-9]*$/.test(name)) header.fail("Public class names must start with Cpu followed by an uppercase letter or digit.");
   const fields = new Set(Object.keys(state));
+  const inputs: string[] = [];
   const snapshots: ChapterInterface["snapshots"][number][] = [], banks: NonNullable<ChapterInterface["banks"]>[number][] = [];
   for (const tokens of lines) {
+    if (tokens.take("input")) {
+      const name = tokens.word(); tokens.end();
+      const action = actions?.get(name) ?? tokens.fail(`Expected an available byte CPU action for input ${name}.`);
+      if (inputs.includes(name)) tokens.fail(`Duplicate input ${name}.`);
+      if (Object.keys(action.inputs ?? {}).length) tokens.fail("A signal action must have no operands.");
+      tokens.checked(() => checkStateEffects(action.steps, "state", false));
+      inputs.push(name);
+      continue;
+    }
     if (tokens.take("bank")) {
       const alias = tokens.word(); tokens.expect("="); const field = tokens.word();
       tokens.expect("snapshot"); const snapshot = tokens.word(); tokens.end();
@@ -50,7 +62,7 @@ export function chapterInterface(header: ChapterTokens, lines: readonly ChapterT
     if (types.has(alias)) header.fail(`Public state alias ${name}${alias} conflicts with another type.`);
     types.add(alias);
   }
-  return { name, description, snapshots, ...(banks.length ? { banks } : {}) };
+  return { name, description, snapshots, ...(inputs.length ? { inputs } : {}), ...(banks.length ? { banks } : {}) };
 }
 
 /** Preserve mutable storage while accepting readonly caller arrays and detached readonly snapshots. */
@@ -106,7 +118,7 @@ export function generateChapterInterface(module: string, state: StateFields, api
   const initialState = sampled ? `${name}Snapshot` : vectors ? `ReadonlyState<${name}State>` : `${name}State`;
   const snapshot = snapshotInterface(api, state);
   return `// Generated from the chapter's public interface. Do not edit.
-import { sourceReaders } from "./${module}-state.ts";
+import { sourceReaders${api.inputs ? ", instructions" : ""} } from "./${module}-state.ts";
 import { checkMemory, createExecution${segmented ? ", recordDevices" : ""} } from "./${module}-execution.ts";
 import { ${schema} } from "../semantics/generated/state/${module}.ts";
 import type { ${name}State, ${name}StoredState } from "../semantics/generated/state/${module}.ts";
@@ -158,7 +170,14 @@ ${sampled ? `    const snapshot = ${snapshot.value}, pendingInterrupt = this.#ex
     return pendingInterrupt === undefined ? snapshot : { ...snapshot, pendingInterrupt };` : `    return ${snapshot.value};`}
   }
 
-  reset(): ${name}ResetRecord { return this.#execution.reset(); }
+${api.inputs ? `  signal(input: ${api.inputs.map(value => quoted(value)).join(" | ")}): void {
+    switch (input) {
+${api.inputs.map(value => `      case ${quoted(value)}: instructions[${quoted(value)}](this.#state); return;`).join("\n")}
+      default: throw new RangeError("Unknown CPU signal.");
+    }
+  }
+
+` : ""}  reset(): ${name}ResetRecord { return this.#execution.reset(); }
   step(${pending ? "irqPending = false" : ""}): ${name}StepRecord { return this.#execution.step(${pending ? "irqPending" : ""}); }
 ${timed ? `  stepTimed(...args: Parameters<ReturnType<typeof createExecution<${name}Snapshot>>["stepTimed"]>): ${name}TimedStepRecord { return this.#execution.stepTimed(...args); }
 ${sampled ? `  stepSampled(sample: ${name}Sampler): ${name}SampledRecord { return this.#execution.stepSampled(sample); }\n` : ""}${interruptMethod("interruptTimed")}` : ""}

@@ -1,9 +1,11 @@
-/** Boot a PAL C64 and type on the matrix, optionally comparing two x64sc captures. */
+/** Boot a PAL C64 and optionally replay independent x64sc experiments. */
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { C64Bus, screenWidth, screenHeight } from "../src/machines/6510/commodore-64/bus.ts";
+import type { Cpu6502Snapshot } from "../src/components/cpus/generated/6502-cpu.ts";
+import { romImages as driveImages } from "../src/machines/generated/6502/commodore-1541.ts";
 import { romImages } from "../src/machines/generated/6510/commodore-64.ts";
 import { RomImage } from "../src/machines/rom-image.ts";
 
@@ -62,11 +64,12 @@ if (!capture) {
 const file = (name: string) => readFileSync(join(capture, name));
 // The monitor repeats rows on a breakpoint and prints the store again on a watch.
 // Keep the first fetch at each clock. B and the spare status bit aren't stored.
-function* instructions(name: string, start: number, entry: number) {
+function* instructions(name: string, start: number, entry: number, unit: "C" | "8" = "C") {
   const log = file(name + ".monlog").toString("latin1");
-  const row = /^\.C:([\da-f]{4}) +([\da-f]{2}) .* - A:(..) X:(..) Y:(..) SP:(..) (.{8}) +(\d+)$/gim;
+  const row = /^\.[C8]:([\da-f]{4}) +([\da-f]{2}) .* - A:(..) X:(..) Y:(..) SP:(..) (.{8}) +(\d+)$/gim;
   let previous = start - 1;
   for (const match of log.matchAll(row)) {
+    if (match[0][1] !== unit) continue;
     const clock = Number(match[8]);
     // Redirecting the monitor PC can leave the old fetch at this same clock.
     if (clock <= previous || clock === start && parseInt(match[1]!, 16) !== entry) continue;
@@ -75,20 +78,25 @@ function* instructions(name: string, start: number, entry: number) {
   }
 }
 
+function checkFetch(rows: ReturnType<typeof instructions>, clock: number, state: Cpu6502Snapshot, byte: number) {
+  const match = rows.next().value;
+  assert.ok(match, "Missing VICE trace row");
+  const [pc, opcode, a, x, y, sp] = match.slice(1, 7).map(value => parseInt(value, 16));
+  const f = state.flags;
+  assert.deepEqual([clock, state.pc, byte, state.a, state.x, state.y, state.sp],
+    [Number(match[8]), pc, opcode, a, x, y, sp], match[0]);
+  const flags = [0, 1, 4, 5, 6, 7].map(bit => match[7]![bit] !== ".");
+  assert.deepEqual([f.n, f.v, f.d, f.i, f.z, f.c], flags, match[0]);
+}
+
 const bus = C64Bus.powerOn(firmware, file("cold-ram.bin"));
 function compare(name: string, end: number, board = bus, endPc = 0xe5cd) {
   const rows = instructions(name, board.clock, board.cpu.snapshot().pc);
   let count = 0, interrupts = 0, delays = 0, waits = 0;
   function check() {
-    const match = rows.next().value;
-    assert.ok(match, "Missing VICE trace row");
-    const [pc, opcode, a, x, y, sp] = match.slice(1, 7).map(value => parseInt(value, 16));
-    const state = board.cpu.snapshot(), f = state.flags;
-    assert.deepEqual([board.clock, state.pc, board.peek(state.pc), state.a, state.x, state.y, state.sp],
-      [Number(match[8]), pc, opcode, a, x, y, sp], match[0]);
-    const flags = [0, 1, 4, 5, 6, 7].map(bit => match[7]![bit] !== ".");
-    assert.deepEqual([f.n, f.v, f.d, f.i, f.z, f.c], flags, match[0]);
-    if (pc === 0xfd50) assert.deepEqual([board.peek(0), board.peek(1)], [0x2f, 0x37]);
+    const state = board.cpu.snapshot();
+    checkFetch(rows, board.clock, state, board.peek(state.pc));
+    if (state.pc === 0xfd50) assert.deepEqual([board.peek(0), board.peek(1)], [0x2f, 0x37]);
   }
   return {
     step() {
@@ -286,4 +294,70 @@ if (existsSync(join(capture, "sid-saw.monlog"))) {
     assert.equal(reads, 426);
     console.log(wave, reads, "matched OSC3/ENV3 reads");
   }
+}
+
+if (existsSync(join(capture, "drive.monlog"))) {
+  const drive = await RomImage.verify(readFileSync(join(data, "DRIVES/dos1541-325302-01+901229-05.bin")),
+    driveImages.dos, async bytes => createHash("sha256").update(bytes).digest("hex"));
+  const attached = { ...firmware, drive };
+  const host = C64Bus.powerOn(attached, file("cold-ram.bin")), unit = host.drive!;
+  const rows = instructions("drive", 6, 0xeaa0, "8");
+  let count = 0, interrupts = 0;
+  // VICE converts between clocks with a fixed-point rate. Compare at the exact
+  // drive instruction boundary in its capture, independently of the PAL stop.
+  const boundary = 2_173_846;
+  unit.trace = record => {
+    if (record.outcome === "accepted") interrupts++;
+    else {
+      assert.equal(record.outcome, "executed");
+      checkFetch(rows, unit.clock - record.clocks, record.before, record.instruction.bytes[0]!);
+      count++;
+    }
+    if (unit.clock < boundary) return;
+    assert.equal(unit.clock, boundary);
+    assert.equal(rows.next().done, true);
+    assert.deepEqual([count, interrupts, record.after.pc], [650_073, 77, 0xec2d]);
+    assert.deepEqual(Buffer.from(unit.snapshot().ram), file("drive-ready.bin"));
+    for (const [name, base] of [["serial", 0x1800], ["controller", 0x1c00]] as const) {
+      const via = Array.from({ length: 16 }, (_, i) => unit.peek(base + i));
+      assert.deepEqual(via, Array.from(file(name + ".bin")), name);
+    }
+    unit.trace = undefined;
+  };
+  const reference = compare("drive", 2_141_788, host);
+  const port: number[] = [];
+  while (host.clock < 2_141_788) {
+    const record = reference.step();
+    if (record.before.pc === 0xee8e) port.push(record.after.a);
+  }
+  reference.finish();
+  assert.equal(unit.trace, undefined);
+  assert.deepEqual(port, [0x47, 0x97]);
+  const ready = host.snapshot();
+  assert.deepEqual(Buffer.from(ready.hardware.ram), file("attached-ram.bin"));
+  assert.deepEqual(Array.from({ length: 16 }, (_, i) => host.peek(0xdd00 + i)), Array.from(file("attached-cia2.bin")));
+  console.log("1541", { count, interrupts, boundary, atPrompt: unit.clock });
+
+  // Run the same short caller as in the monitor. Both ROMs handle every bit.
+  const board = new C64Bus(attached, { ...ready,
+    hardware: { ...ready.hardware, cpu: { ...ready.hardware.cpu, pc: 0xc000 } } });
+  file("status.bin").forEach((value, i) => board.ram.write(0xc000 + i, value));
+  while (board.clock < 2_200_000 && board.ram.read(0xc10c) !== 0x32) board.step();
+  assert.equal(board.ram.read(0xc10c), 0x32);
+  // Pause in ACPTR while the drive is sending byte 14.
+  const halfway = board.clock + 700;
+  while (board.clock < halfway) board.step();
+  assert.equal(board.cpu.snapshot().x, 13);
+  assert.notEqual(board.ram.read(0xc10d), 0x2e);
+  const transfer = JSON.stringify(board.snapshot());
+  function finishStatus(bus: C64Bus) {
+    while (bus.clock < 2_250_000 && bus.cpu.snapshot().pc !== 0xc01f) bus.step();
+    assert.deepEqual([bus.cpu.snapshot().pc, bus.cpu.snapshot().x, bus.peek(0x90)], [0xc01f, 27, 0x40]);
+    const end = bus.snapshot();
+    assert.deepEqual(Buffer.from(end.hardware.ram.slice(0xc100, 0xc11b)), file("greeting.bin"));
+    return end;
+  }
+  const end = finishStatus(board);
+  assert.deepEqual(finishStatus(new C64Bus(attached, JSON.parse(transfer))), end);
+  console.log("IEC", file("greeting.bin").toString("ascii").trim(), "at", board.clock, "replayed from mid-message");
 }

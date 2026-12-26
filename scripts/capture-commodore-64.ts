@@ -1,4 +1,4 @@
-/** Record independent PAL boots and SID probes. No Dromaios components are used by VICE. */
+/** Record independent PAL boots, SID probes and a 1541 exchange. No Dromaios components are used by VICE. */
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -21,11 +21,13 @@ function capture(name: string, commands: string[], screen: string, raster: strin
   monitor(name, script, ["+sound"]);
 }
 
-function monitor(name: string, script: string[], sound: string[]) {
+function monitor(name: string, script: string[], sound: string[], drive = false) {
   writeFileSync(join(cwd, name + ".mon"), script.join("\n") + "\n");
   execFileSync(join(vice, "src/x64sc"), [
     "-default", "-directory", join(vice, "data"), "-model", "c64", "-seed", "1",
-    "-drive8type", "0", "+trapdevice8", "-warp", ...sound, "-console", "-silent",
+    "-drive8type", drive ? "1541" : "0",
+    ...(drive ? ["-drive8truedrive", "-drive8idle", "0", "-drive8wobbleamplitude", "0"] : []),
+    "+trapdevice8", "-warp", ...sound, "-console", "-silent",
     "-limitcycles", "4000000", "-initbreak", "reset", "-moncommands", name + ".mon",
     "-monlog", "-monlogname", name + ".monlog",
   ], { cwd, stdio: ["ignore", "ignore", "inherit"] });
@@ -58,3 +60,17 @@ for (const [wave, control, first] of [
     "trace exec $c000 $c02b", "break exec $c01d if RL == $36", "g $c000", "quit",
   ], ["-sound", "-sounddev", "dummy", "-soundrate", "48000", "-sidengine", "1", "-sidmodel", "0"]);
 }
+
+// Boot both processors. Compare their traces on their own clocks, then use
+// TALK 8, TKSA 15, ACPTR until EOI and UNTALK to read the power-on message.
+monitor("drive", [
+  "sidefx off", trace, "trace exec 8:$0000 8:$ffff", prompt, "delete",
+  "bank ram", 'bsave "attached-ram.bin" 0 0000 ffff', "bank cpu",
+  'bsave "attached-cia2.bin" 0 dd00 dd0f',
+  "device 8:", "r", 'bsave "drive-ready.bin" 0 0000 07ff',
+  'bsave "serial.bin" 0 1800 180f', 'bsave "controller.bin" 0 1c00 1c0f', "device c:",
+  "> c000 78 a9 00 85 90 a9 08 20 b4 ff a9 6f 20 96 ff a2 00",
+  "> c011 20 a5 ff 9d 00 c1 e8 a5 90 f0 f5 20 ab ff 4c 1f c0",
+  'bsave "status.bin" 0 c000 c021', "break exec $c01f", "g $c000",
+  'bsave "greeting.bin" 0 c100 c11a', "quit",
+], ["+sound"], true);

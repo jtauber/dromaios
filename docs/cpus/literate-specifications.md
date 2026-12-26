@@ -923,6 +923,11 @@ exposes stored state alone. Descriptions supply generated comments, never code.
 Unknown entries, invalid names, missing views, and repeated interfaces report
 Markdown locations.
 
+On a byte CPU, `input SO` exposes an earlier action as `cpu.signal("SO")`.
+Each input has a unique name. Its action takes no operands and can read and
+update stored state only, including through nested calls. The board decides
+when to report an edge. See the [6502 overflow input](../../src/components/cpus/specifications/6502.md#the-set-overflow-input).
+
 Shared interface conventions supply construction, `snapshot()`, `reset()`,
 `step()`, and either `interrupt(acknowledge)` for supplied instructions or
 `interrupt(source)` for vector entry. Mixed named entries generate one overload
