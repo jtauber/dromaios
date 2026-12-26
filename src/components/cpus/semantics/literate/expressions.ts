@@ -1,5 +1,5 @@
 import { addOverflow, addWrap, and, or, xor, select, bit, bits, bitAnd, bitOr, bitXor, borrow, carry, concat, evenParity, extend, flagLiteral,
-  equal, flagValue, halfBorrow, halfCarry, highByte, isWidth, lessThan, literal, lowBit, lowByte, multiply, negative, not, shiftLeft, shiftRight,
+  equal, flagValue, halfBorrow, halfCarry, highByte, isWidth, widthList, lessThan, literal, lowBit, lowByte, multiply, negative, not, shiftLeft, shiftRight,
   overflow, pack, projectAddress, shiftBits, signExtend, subtract, truncate, value, withBits, zero } from "../model.ts";
 import type { AddressExpression, Expression, FlagExpression, NumberExpression, ValueType, Width } from "../model.ts";
 import type { ChapterTokens } from "./document.ts";
@@ -7,7 +7,7 @@ import type { ChapterTokens } from "./document.ts";
 export function width(tokens: ChapterTokens): Width {
   if (tokens.widthParameter && tokens.take(tokens.widthParameter.name)) return tokens.widthParameter.value;
   const bits = tokens.number();
-  return isWidth(bits) ? bits : tokens.fail("Expected width 3, 4, 8, 14, 16, or 32.");
+  return isWidth(bits) ? bits : tokens.fail("Expected width " + widthList + ".");
 }
 
 /** Width arguments select checked definitions, independently of runtime value arguments. */
@@ -40,7 +40,7 @@ export function expression(tokens: ChapterTokens): NumberExpression {
     return pack(bits, flags);
   }
   if (!tokens.take("(")) return value(name);
-  if (/^u(?:3|4|8|14|16|32)$/.test(name)) {
+  if (/^u[1-9][0-9]*$/.test(name)) {
     const bits = Number(name.slice(1));
     if (!isWidth(bits)) return tokens.fail("Unsupported literal width.");
     const result = literal(bits, tokens.number()); tokens.expect(")"); return result;

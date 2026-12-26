@@ -8,7 +8,9 @@ and a program. The other left error 26 at drive address `$02D5`.
 **Status.** The [PAL laboratory](../../src/machines/6510/commodore-64.md#using-the-laboratory)
 boots the three ROMs and evaluates `PRINT 6*7`. The [VICE comparison](#replay-the-processor)
 covers both keyboard waits, the display, and restoration during the first
-key scan across a page reload. Sound and the 1541 remain ahead.
+key scan across a page reload. [SID tone](#run-the-sid-through-a-video-delay)
+follows a BASIC note through the third voice, including a mid-note
+reload. The 1541 is next.
 
 The software targets are Commodore
 BASIC V2, the `ANSWER` disk round trip and Firebird's PAL disk edition of
@@ -82,8 +84,8 @@ The audit used the headless build with reSID. From the Dromaios root
 set `VICE` to the absolute path of the unpacked, built source tree.
 Use [the project’s Node version](../../README.md#development).
 The [capture script](../../scripts/capture-commodore-64.ts) creates a new
-directory with monitor commands, two traces, RAM dumps, colour bytes,
-device registers and unfiltered BMP screenshots. Allow about 90 MiB. The
+directory with monitor commands, boot and keyboard traces, six SID probes,
+RAM dumps, colour bytes, device registers and unfiltered BMP screenshots. Allow about 90 MiB. The
 [comparison script](../../scripts/replay-commodore-64.ts) verifies the firmware hashes
 and runs the same experiment in Dromaios.
 
@@ -268,7 +270,8 @@ the current bank. Test RAM beneath ROM and the separate colour inputs.
 The [mapping tests](../../tests/machines/6510/commodore-64.test.ts)
 run the eight-way probe with marker bytes, then check all four VIC banks,
 I/O mirrors, colour RAM and side-effect-free inspection. Both CIAs
-respond. The SID window remains undriven.
+respond. The [SID](../../src/components/devices/specifications/mos-6581.md)
+repeats every 32 bytes across `$D400–$D7FF`.
 Repeating the probe with the three
 VICE ROMs matched all 24 bytes at `$C100–$C117` and reached `$C030` at
 clock 2,142,127. The board tracks the CIA2 output
@@ -393,11 +396,63 @@ m c100 c101
 Delete the break and continue with `x` to the same PC on lines `$33`
 and `$36` in turn. At clocks 2,145,662, 2,145,719 and 2,145,914 the
 last completed pairs were `34 FF`, `3B FF` and `54 FF`. The frequency
-word `$2000` advances one cycle in 2,048 clocks. Check register writes,
-gate, oscillator phase, envelope and pitch before comparing mixer output.
-Use all three voices in the native tests. Restore mid-note and compare
-the remaining samples exactly within Dromaios. An analogue filter or a
-different resampler can give different PCM across implementations.
+word `$2000` advances one cycle in 2,048 clocks.
+
+The capture script traces this loop and five variations. For triangle
+and noise change the waveform. For pulse set the width to `$800`.
+For hard sync and ring modulation set voice 2's frequency to `$3900`
+and select synchronized saw or ring-modulated triangle on voice 3.
+Each run matched VICE for 1,077 instructions, including all 213 OSC3
+and 213 ENV3 loads and one 43-clock hold. The comparison checks A at
+the next instruction, so a monitor peek cannot stand in for the CPU
+read. Older captures without the SID loops still replay the boot checks.
+
+The [SID tests](../../tests/components/devices/mos-6581.test.ts) exercise
+all three voices together. The board tests restore between samples with
+the filter active. Cutoff, resonance and gain are approximations. Use
+the digital readings for comparison with VICE and compare audio samples
+between two runs of the same machine.
+
+**Pitch check.** To record the signal, use `+warp` in place of
+`-warp` and add `-soundrecdev wav -soundrecarg pitch.wav`. Keep the
+first line of the sawtooth probe and replace its read loop and break
+with this delay. It increments a two-byte counter until it wraps.
+
+```text
+> c01d a9 00 85 02 85 03 e6 02 d0 fc e6 03 d0 f8 ea
+break exec $c02b
+g $c000
+quit
+```
+
+Both machines reached `$C02B` at 2,698,002 clocks. In the last 20,000
+samples of each recording, mark each downward crossing of half the
+negative peak. The large falling edge crosses that threshold once
+per cycle. Fitting a straight line to sample index against cycle
+number gives a period in samples. Dividing 48,000 by that period
+gave **481.08 Hz** for both VICE and Dromaios, as predicted by
+985,248 ÷ 2,048.
+
+### Restore a note in the browser
+
+Follow [Play a tone in BASIC](../../src/machines/6510/commodore-64.md#play-a-tone-in-basic)
+at Normal speed with Sound on. At **Read OSC3**, save **Mid-note**.
+Continue with **Next stop** to **Release complete**, reload the page,
+restore **Mid-note**, enable Sound again and repeat.
+
+| Stop | Board clocks | Observation |
+| --- | ---: | --- |
+| Gate on | 6,716,230 | BASIC writes `$21` at `$D412`. |
+| Read OSC3 | 9,085,465 | Phase is `$CA9555`. BASIC read `$CA`. |
+| Read ENV3 | 9,102,228 | The second PEEK reads `$FF`. |
+| Gate off | 10,184,359 | The screen shows 202 and 255. BASIC writes `$20` at `$D412`. |
+| Release complete | 10,480,715 | The editor is waiting at `$E5CD` and ENV3 reads zero. |
+
+In Chromium the two runs ended with identical saved state. Concatenating
+the 48 kHz mono buffers sent to Web Audio after the first PEEK gave the
+same 67,974 float samples, even though browser scheduling divided them
+into different buffers. The [session test](../../tests/site/c64-laboratory.test.ts)
+above also compares the mixer output before conversion to browser audio.
 
 ## 4. Save ANSWER and load it on a fresh machine
 

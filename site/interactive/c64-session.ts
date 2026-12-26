@@ -1,3 +1,5 @@
+import { Mos6581 } from "../../src/components/devices/generated/mos-6581.js";
+import { C64Sound } from "../../src/machines/6510/commodore-64/sound.js";
 import { C64Bus, type C64Firmware, type C64Snapshot } from "../../src/machines/6510/commodore-64/bus.js";
 import { c64Keys, c64Switches, type C64Key } from "../../src/machines/6510/commodore-64/keyboard.js";
 import { romImages } from "../../src/machines/generated/6510/commodore-64.js";
@@ -42,7 +44,7 @@ export const c64Text = (text: string) => Array.from(text.replace(/\r\n?/g, "\n")
 export interface C64Checkpoint {
   readonly board: C64Snapshot;
   readonly keyboard: KeyboardTransportState<C64Key>;
-  readonly scan: number | null;
+  readonly scan: number | "boot" | "typing" | null;
   readonly stop: string;
 }
 
@@ -51,7 +53,17 @@ export function c64Checkpoints(storage: () => StateStorage) {
     state => compressCheckpoint(JSON.stringify(state)), async text => {
       const json = await expandCheckpoint(text, 1_000_000);
       if (json.length > 1_000_000) throw new RangeError("Commodore 64 checkpoint is too large.");
-      return JSON.parse(json);
+      const state: C64Checkpoint = JSON.parse(json);
+      const board = state?.board;
+      // Original laboratory saves had neither a SID nor a filter. Restore a
+      // silent chip with the free-running rate counters aligned to phi2.
+      if (board?.hardware && !Object.hasOwn(board.hardware, "sound") && !Object.hasOwn(board, "filter")) {
+        const sound = new Mos6581();
+        for (let n = board.hardware.clock?.ticks % 9; n > 0; n--) sound.tick();
+        return { ...state, board: { ...board, filter: new C64Sound().snapshot(),
+          hardware: { ...board.hardware, sound: sound.snapshot() } } };
+      }
+      return state;
     });
 }
 
@@ -63,7 +75,8 @@ export function createC64Session(roms: C64Firmware, saved?: C64Checkpoint) {
   if (saved !== undefined) {
     checkMachineSnapshot(saved, ["board", "keyboard", "scan", "stop"]);
     if (!saved.board || !saved.keyboard || typeof saved.stop !== "string" ||
-        saved.scan !== null && (!Number.isInteger(saved.scan) || saved.scan < -1 || saved.scan > returnScan)) {
+        saved.scan !== null && saved.scan !== "boot" && saved.scan !== "typing" &&
+        (!Number.isInteger(saved.scan) || saved.scan < -1 || saved.scan > returnScan)) {
       throw new Error("Invalid Commodore 64 checkpoint.");
     }
   }
@@ -84,7 +97,15 @@ export function createC64Session(roms: C64Firmware, saved?: C64Checkpoint) {
   let scan = saved?.scan ?? null;
   let stop = saved?.stop ?? "";
   function guide(pc: number) {
+    if (scan === "typing") {
+      if (keyboard.settled) scan = null;
+      return;
+    }
     if (scan === null || bus.readSpace(pc) !== "KERNAL") return;
+    if (scan === "boot") {
+      if (pc === 0xe5cd) scan = "typing";
+      return;
+    }
     if (scan === -1) {
       if (pc !== 0xe5cd) return;
       scan = 0;
@@ -106,15 +127,22 @@ export function createC64Session(roms: C64Firmware, saved?: C64Checkpoint) {
     get stop() { return stop; },
     set stop(value: string) { stop = value; },
     get guiding() { return scan !== null; },
-    trace() {
+    get typingTone() { return typeof scan === "string"; },
+    trace(text?: string) {
       if (bus.clock !== 6 || !keyboard.settled) throw new Error("Start the trace at power-on.");
-      scan = -1;
+      if (text) {
+        // Queue the chapter's BASIC lines now but hold them until the editor
+        // is ready. Restoring even during boot needs no outside script.
+        keyboard.send(c64Text(text + "\n"));
+        scan = "boot";
+      } else scan = -1;
     },
     cancel() { scan = null; keyboard.release(); },
     step() {
-      if (!keyboard.settled) keyboard.beforeStep();
+      const typing = scan !== "boot" && !keyboard.settled;
+      if (typing) keyboard.beforeStep();
       const record = bus.step();
-      if (!keyboard.settled) keyboard.afterStep(record.clocks);
+      if (typing) keyboard.afterStep(record.clocks);
       if (scan !== null && !record.after.pendingInterrupt) guide(record.after.pc);
       return record;
     },

@@ -1,7 +1,7 @@
 /** Boot a PAL C64 and type on the matrix, optionally comparing two x64sc captures. */
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { C64Bus, screenWidth, screenHeight } from "../src/machines/6510/commodore-64/bus.ts";
 import { romImages } from "../src/machines/generated/6510/commodore-64.ts";
@@ -62,38 +62,39 @@ if (!capture) {
 const file = (name: string) => readFileSync(join(capture, name));
 // The monitor repeats rows on a breakpoint and prints the store again on a watch.
 // Keep the first fetch at each clock. B and the spare status bit aren't stored.
-function* instructions(name: string, start: number) {
+function* instructions(name: string, start: number, entry: number) {
   const log = file(name + ".monlog").toString("latin1");
   const row = /^\.C:([\da-f]{4}) +([\da-f]{2}) .* - A:(..) X:(..) Y:(..) SP:(..) (.{8}) +(\d+)$/gim;
   let previous = start - 1;
   for (const match of log.matchAll(row)) {
     const clock = Number(match[8]);
-    if (clock <= previous) continue;
+    // Redirecting the monitor PC can leave the old fetch at this same clock.
+    if (clock <= previous || clock === start && parseInt(match[1]!, 16) !== entry) continue;
     previous = clock;
     yield match;
   }
 }
 
 const bus = C64Bus.powerOn(firmware, file("cold-ram.bin"));
-function compare(name: string, end: number) {
-  const rows = instructions(name, bus.clock);
+function compare(name: string, end: number, board = bus, endPc = 0xe5cd) {
+  const rows = instructions(name, board.clock, board.cpu.snapshot().pc);
   let count = 0, interrupts = 0, delays = 0, waits = 0;
   function check() {
     const match = rows.next().value;
     assert.ok(match, "Missing VICE trace row");
     const [pc, opcode, a, x, y, sp] = match.slice(1, 7).map(value => parseInt(value, 16));
-    const state = bus.cpu.snapshot(), f = state.flags;
-    assert.deepEqual([bus.clock, state.pc, bus.peek(state.pc), state.a, state.x, state.y, state.sp],
+    const state = board.cpu.snapshot(), f = state.flags;
+    assert.deepEqual([board.clock, state.pc, board.peek(state.pc), state.a, state.x, state.y, state.sp],
       [Number(match[8]), pc, opcode, a, x, y, sp], match[0]);
     const flags = [0, 1, 4, 5, 6, 7].map(bit => match[7]![bit] !== ".");
     assert.deepEqual([f.n, f.v, f.d, f.i, f.z, f.c], flags, match[0]);
-    if (pc === 0xfd50) assert.deepEqual([bus.peek(0), bus.peek(1)], [0x2f, 0x37]);
+    if (pc === 0xfd50) assert.deepEqual([board.peek(0), board.peek(1)], [0x2f, 0x37]);
   }
   return {
     step() {
-      if (!bus.cpu.snapshot().pendingInterrupt) check();
-      const start = bus.clock, record = bus.step();
-      assert.equal(bus.clock, start + record.clocks);
+      if (!board.cpu.snapshot().pendingInterrupt) check();
+      const start = board.clock, record = board.step();
+      assert.equal(board.clock, start + record.clocks);
       if (record.outcome === "accepted") interrupts++;
       else { assert.equal(record.outcome, "executed"); count++; }
       if (record.waits) {
@@ -105,9 +106,9 @@ function compare(name: string, end: number) {
     },
     finish() {
       check();
-      assert.equal(bus.clock, end);
-      assert.equal(bus.cpu.snapshot().pc, 0xe5cd);
-      console.log(name, { count, interrupts, delays, waits, clock: bus.clock });
+      assert.equal(board.clock, end);
+      assert.equal(board.cpu.snapshot().pc, endPc);
+      console.log(name, { count, interrupts, delays, waits, clock: board.clock });
       return { count, interrupts, delays, waits };
     },
   };
@@ -264,3 +265,25 @@ const pen = probe([0x78, 0xa9, 0xef, 0x8d, 1, 0xdc, 0xa9, 0xff, 0x8d, 3, 0xdc]);
 while (pen.clock < 2_141_802) pen.step();
 assert.equal(pen.cpu.snapshot().pc, 0xc00b);
 assert.deepEqual([pen.peek(0xd013), pen.peek(0xd014), pen.peek(0xd019)], [0xa6, 0x2c, 0x79]);
+
+// Older captures predate sound. A new capture includes the SID loops.
+// Checking the next instruction's A verifies the value actually read on phi2.
+if (existsSync(join(capture, "sid-saw.monlog"))) {
+  for (const wave of ["saw", "triangle", "pulse", "noise", "sync", "ring"]) {
+    const name = "sid-" + wave, board = probe([...file(name + ".bin")]);
+    const reference = compare(name, 2_145_914, board, 0xc01d);
+    let reads = 0;
+    for (const [tick, osc] of [[2_145_662, 0x34], [2_145_719, 0x3b], [2_145_914, 0x54]] as const) {
+      while (board.clock < tick) {
+        const { before } = reference.step();
+        if (before.pc === 0xc01d || before.pc === 0xc023) reads++;
+      }
+      assert.equal(board.clock, tick);
+      if (wave === "saw") assert.deepEqual([board.ram.read(0xc100), board.ram.read(0xc101)], [osc, 255]);
+    }
+    const { waits } = reference.finish();
+    assert.equal(waits, 43);
+    assert.equal(reads, 426);
+    console.log(wave, reads, "matched OSC3/ENV3 reads");
+  }
+}

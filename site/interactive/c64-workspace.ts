@@ -9,6 +9,6 @@ export const c64Layout: WorkspaceLayout = {
   root: { kind: "split", id: "c64-columns", axis: "horizontal", items: [
     { weight: .41, node: column("computer", panel(.62, "screen"), panel(.38, "walkthrough", "keyboard", "rom")) },
     { weight: .27, node: column("processor", panel(.32, "execution"), panel(.21, "registers"), panel(.47, "code", "instruction", "stack")) },
-    { weight: .32, node: column("board", panel(.42, "memory"), panel(.30, "video", "cia1", "cia2", "bus"), panel(.28, "states", "debugger")) },
+    { weight: .32, node: column("board", panel(.42, "memory"), panel(.30, "video", "sid", "cia1", "cia2", "bus"), panel(.28, "states", "debugger")) },
   ] },
 };

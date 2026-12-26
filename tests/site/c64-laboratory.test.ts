@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { families } from "../../src/components/cpus/semantics/generated/6502.js";
 import { instructionCatalogue6502 } from "../../site/6502-instruction-catalogue.js";
 import { c64Breakpoints, createC64Debugger, inspectC64, type C64Stop } from "../../site/interactive/c64-debugger.js";
-import { c64Checkpoints, c64Firmware, c64Text, createC64Session } from "../../site/interactive/c64-session.js";
+import { c64Checkpoints, c64Firmware, c64Text, createC64Session, type C64Session } from "../../site/interactive/c64-session.js";
 import { memoryStorage } from "../helpers/browser-storage.js";
 import { firmware } from "../helpers/c64-firmware.js";
 
@@ -125,6 +125,19 @@ test("RESTORE preempts a RAM breakpoint and the NMI vector reads remain observab
   assert.equal(debug.frames.length, 1);
 });
 
+function walkthrough(current: () => C64Session) {
+  const debug = createC64Debugger(current, catalogue);
+  function reach(label: string, pc: number, kind: C64Stop["kind"], address: number, value: number, clocks: number, line: number | null = null) {
+    const session = current();
+    debug.start({ label, pc, kind, address, value, line, note: "" });
+    while (!debug.beforeStep() && session.bus.clock < clocks) debug.step();
+    assert.equal(debug.stop?.kind, "event", label);
+    assert.equal(session.stop, label);
+    assert.equal(session.bus.clock, clocks);
+  }
+  return { debug, reach };
+}
+
 const media = process.env.C64_MEDIA;
 test("C64 laboratory replays the VICE scan, keyboard queue, screen writes and raster after a reload", { skip: !media }, async () => {
   const storage = memoryStorage(), sockets = () => c64Firmware(() => storage), saves = () => c64Checkpoints(() => storage);
@@ -137,14 +150,7 @@ test("C64 laboratory replays the VICE scan, keyboard queue, screen writes and ra
   assert.ok(await files.load([kernal!, basic!]));
   const roms = await files.roms();
   let session = createC64Session(roms);
-  const debug = createC64Debugger(() => session, catalogue);
-  function reach(label: string, pc: number, kind: C64Stop["kind"], address: number, value: number, clocks: number, line: number | null = null) {
-    debug.start({ label, pc, kind, address, value, line, note: "" });
-    while (!debug.beforeStep() && session.bus.clock < clocks) debug.step();
-    assert.equal(debug.stop?.kind, "event", label);
-    assert.equal(session.stop, label);
-    assert.equal(session.bus.clock, clocks);
-  }
+  const { debug, reach } = walkthrough(() => session);
   // VICE's unscaled BMPs, unpacked top to bottom to one colour index per pixel.
   const picture = () => createHash("sha256").update(session.bus.pixels).digest("hex");
   debug.reset();
@@ -182,4 +188,52 @@ test("C64 laboratory replays the VICE scan, keyboard queue, screen writes and ra
   restored.forget();
   assert.ok(!restored.ready);
   assert.deepEqual(saves().names(), ["P held"]);
+});
+
+test("a pre-SID laboratory checkpoint resumes with a silent chip at the same board clock", async () => {
+  const storage = memoryStorage(), saves = c64Checkpoints(() => storage);
+  const saved = createC64Session(firmware).snapshot();
+  await saves.save("Legacy", saved);
+  const [key] = [...storage.values.keys()].filter(name => name.endsWith(":Legacy"));
+  storage.setItem(key!, JSON.stringify(saved, (key, value) => key === "filter" || key === "sound" ? undefined : value));
+  const restored = createC64Session(firmware, await saves.restore("Legacy"));
+  assert.deepEqual(restored.snapshot(), saved);
+});
+
+test("BASIC plays the SID tone and restores every remaining sample after the oscillator PEEK", { skip: !media }, async () => {
+  const storage = memoryStorage(), sockets = () => c64Firmware(() => storage), saves = () => c64Checkpoints(() => storage);
+  const files = sockets();
+  await files.load(["chargen-901225-01.bin", "kernal-901227-03.bin", "basic-901226-01.bin"]
+    .map(name => new File([Uint8Array.from(readFileSync(join(media!, name)))], name)));
+  let session = createC64Session(await files.roms());
+  const { debug, reach } = walkthrough(() => session);
+  debug.reset();
+  session.trace("POKE 54296,15:POKE 54287,32:POKE 54292,248:POKE 54290,33\nPRINT PEEK(54299),PEEK(54300)\nPOKE 54290,32");
+  reach("Gate on", 0xb82a, "write", 0xd412, 0x21, 6_716_230);
+  reach("Read OSC3", 0xb818, "read", 0xd41b, 0xca, 9_085_465);
+  assert.equal(debug.cpu.a, 202);
+  assert.equal(session.bus.sid.snapshot().phase[2], 0xca9555);
+  await saves().save("Mid-note", session.snapshot());
+
+  function finish() {
+    const samples: number[] = [];
+    session.bus.audio.sample = sample => samples.push(sample);
+    reach("Read ENV3", 0xb818, "read", 0xd41c, 255, 9_102_228);
+    assert.equal(debug.cpu.a, 255);
+    reach("Gate off", 0xb82a, "write", 0xd412, 0x20, 10_184_359);
+    reach("Release complete", 0xe5cd, "execute", 0xd41c, 0, 10_480_715);
+    assert.equal(samples.length, 67_974);
+    assert.ok(samples.some(value => value > 0.2) && samples.some(value => value < -0.2));
+    assert.ok(session.keyboard.settled && !session.guiding);
+    const state = session.snapshot();
+    const answer = 0x400 + 11 * 40;
+    assert.equal(String.fromCharCode(...state.board.hardware.ram.slice(answer, answer + 40)).trim(), "202       255");
+    return { state, samples };
+  }
+  const expected = finish();
+  const restored = sockets();
+  assert.ok(await restored.restore());
+  session = createC64Session(await restored.roms(), await saves().restore("Mid-note"));
+  debug.reset();
+  assert.deepEqual(finish(), expected);
 });

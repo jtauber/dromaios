@@ -13,7 +13,7 @@
 .c64-start button { padding: 8px 18px; background: #4a50a5; border-color: #949aea; color: white; }
 .c64-laboratory canvas { image-rendering: pixelated; }
 .c64-laboratory [data-guide-next]:enabled { background: #294560; border-color: #52779d; }
-.c64-laboratory [data-command]:enabled { color: #dadbff; background: #333b78; border-color: #737fcc; font: bold 14px var(--mono); }
+.c64-laboratory :is([data-command], [data-tone]):enabled { color: #dadbff; background: #333b78; border-color: #737fcc; font: bold 14px var(--mono); }
 .c64-laboratory [data-input-mode] { font-size: 12px; }
 .c64-laboratory [data-input-mode][aria-pressed=true] { color: #ffcf66; }
 .c64-line, .c64-addresses, .c64-laboratory [data-contacts] { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; font: 12px/1.6 var(--mono); }
@@ -24,6 +24,11 @@
 .c64-laboratory [data-transfers] { font: 12px/1.4 var(--mono); }
 .c64-cia { width: 100%; font: 12px/1.45 var(--mono); text-align: left; }
 .c64-cia th { color: var(--muted); font-weight: normal; }
+.c64-voices { margin: 4px 0; border-spacing: 0; }
+.c64-voices td { min-width: 9ch; }
+.c64-voices th[scope=row] { width: 16%; }
+.c64-voices td.lit { color: #ffcf66; }
+.c64-voices td.level { background: linear-gradient(90deg, #275447 var(--level), transparent var(--level)); }
 .c64-grid { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 3px; margin-bottom: 6px; }
 .c64-grid button, .c64-laboratory [data-workspace-panel=keyboard] button { padding: 2px; min-width: 0; font: 12px/1.25 var(--mono); }
 .c64-grid button.scanning { background: #314268; }
@@ -34,7 +39,7 @@
 .c64-laboratory .basic-message:empty { display: none; }
 .c64-laboratory .basic-controls + .basic-controls { margin-top: 6px; }
 .c64-clock { display: flex; flex-wrap: wrap; gap: 5px 12px; margin-top: 6px; }
-.c64-laboratory .c64-clock :is(.execution-speed, .basic-readout) { margin: 0; }
+.c64-laboratory .c64-clock :is(.execution-speed, .sound-controls, .basic-readout) { margin: 0; }
 .c64-clock > .basic-readout { flex-basis: 100%; }
 .c64-laboratory [data-workspace-panel="states"] h2 { display: none; }
 .c64-laboratory .lab-state-form, .c64-laboratory [data-checkpoint-choice] { margin-bottom: 6px; }

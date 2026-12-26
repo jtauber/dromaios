@@ -56,16 +56,16 @@ test("narrow captures retain lexical scope and require explicit conversions for 
   define([readSource("pc", source), writeElement(slots, literal(3, 0), value("pc"))]);
   assert.throws(() => define([readSource("pc", source), readElement("again", slots, value("slot"))]), /not been captured/);
   assert.throws(() => define([when(flagLiteral(true), [readElement("pc", slots, literal(3, 0))]), capture("escaped", value("pc"))]), /not been captured/);
-  for (const bits of [3, 14] as const) {
+  for (const bits of [2, 3, 4, 12, 14, 23, 24] as const) {
     for (const bad of [-1, 2 ** bits, 0.5, NaN]) assert.throws(() => define([capture("bad", literal(bits, bad))]), /literal does not fit/);
     assert.throws(() => define([capture("bad", addWrap(literal(bits, 0), literal(bits, 1)))]), /arithmetic requires/);
     for (const shift of [shiftLeft, shiftRight]) {
       assert.throws(() => define([capture("bad", shift(literal(bits, 0), flagLiteral(false)))]), /arithmetic requires/);
     }
     assert.throws(() => define([capture("bad", truncate(literal(bits, 0), bits))]), /must narrow/);
-    assert.throws(() => define([capture("bad", truncate(literal(bits, 0), 16))]), /must narrow/);
+    assert.throws(() => define([capture("bad", truncate(literal(bits, 0), 32))]), /must narrow/);
   }
-  assert.throws(() => define([capture("bad", truncate(literal(16, 0), 12 as Width))]), /expected width/);
+  assert.throws(() => define([capture("bad", truncate(literal(16, 0), 13 as Width))]), /expected width/);
   assert.throws(() => define([capture("bad", truncate(flagLiteral(false) as unknown as NumberExpression, 3))]), /numeric expression/);
 });
 

@@ -6,6 +6,7 @@ import { ChapterError } from "../../../../src/components/cpus/semantics/literate
 import { describeInstruction } from "../../../../src/components/cpus/semantics/describe.js";
 import { generateInstructions } from "../../../../src/components/cpus/semantics/generate.js";
 import { validateFlagPolicy } from "../../../../src/components/cpus/semantics/validate.js";
+import { widths } from "../../../../src/components/cpus/semantics/model.js";
 
 const document = (bits: number) => `# Numeric comparisons
 
@@ -53,7 +54,7 @@ function operands(bits: number): number[] {
     [2 ** bit - 1, 2 ** bit, 2 ** bit + 1]).flat()])];
 }
 
-for (const bits of [3, 4, 8, 14, 16, 32]) test(`${bits}-bit comparisons use equal-width values and explicit signedness`, async () => {
+for (const bits of widths) test(`${bits}-bit comparisons use equal-width values and explicit signedness`, async () => {
   const { compare } = await executable(document(bits));
   const samples = operands(bits);
   for (const a of samples) for (const b of samples) {

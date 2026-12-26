@@ -6,6 +6,7 @@ import { ChapterError } from "../../../../src/components/cpus/semantics/literate
 import { describeInstruction } from "../../../../src/components/cpus/semantics/describe.js";
 import { generateInstructions } from "../../../../src/components/cpus/semantics/generate.js";
 import { defineInstruction, validateInstruction } from "../../../../src/components/cpus/semantics/validate.js";
+import { widths } from "../../../../src/components/cpus/semantics/model.js";
 
 const packed = (bits: number) => `pack<${bits}>(${Array.from({ length: bits }, (_, index) => `f${bits - index - 1}`).join(", ")})`;
 const document = (bits: number) => `# Packed bits
@@ -35,7 +36,7 @@ async function executable(text: string) {
 }
 
 // Exhaust small layouts; wide layouts exercise each set/clear bit and the unsigned limit.
-for (const bits of [3, 4, 8, 14, 16, 32]) test(`pack<${bits}> lists flags most significant first and returns an unsigned value`, async () => {
+for (const bits of widths) test(`pack<${bits}> lists flags most significant first and returns an unsigned value`, async () => {
   const { execute, definition } = await executable(document(bits)), maximum = 2 ** bits - 1;
   const samples = bits <= 8 ? Array.from({ length: maximum + 1 }, (_, value) => value)
     : [0, maximum, ...Array.from({ length: bits }, (_, position) => [2 ** position, maximum - 2 ** position]).flat()];
@@ -96,7 +97,7 @@ const invalid: readonly [string, string, RegExp][] = [
   ["too few bits", "pack<3>(0, 1)", /pack requires exactly 3 flag expressions/],
   ["too many bits", "pack<3>(0, 1, 0, 1)", /pack requires exactly 3 flag expressions/],
   ["empty bits", "pack<3>()", /pack requires exactly 3 flag expressions/],
-  ["unsupported width", "pack<5>(0, 0, 0, 0, 0)", /Expected width 3, 4, 8, 14, 16, or 32/],
+  ["unsupported width", "pack<5>(0, 0, 0, 0, 0)", /Expected width 2, 3, 4, 8, 12, 14, 16, 23, 24, or 32/],
   ["missing width", "pack(0, 0, 0)", /Unknown numeric operation pack/],
   ["uncaptured flag", "pack<3>(0, missing, 0)", /has not been captured/],
   ["numeric capture", "pack<3>(0, byte, 0)", /flag byte has not been captured/],

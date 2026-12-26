@@ -5,10 +5,9 @@ import { compileCpuChapter } from "../../../../src/components/cpus/semantics/lit
 import { ChapterError } from "../../../../src/components/cpus/semantics/literate/document.js";
 import { describeInstruction } from "../../../../src/components/cpus/semantics/describe.js";
 import { generateInstructions } from "../../../../src/components/cpus/semantics/generate.js";
-import { literal, withBits } from "../../../../src/components/cpus/semantics/model.js";
+import { literal, widths, withBits } from "../../../../src/components/cpus/semantics/model.js";
 import { defineInstruction, validateInstruction } from "../../../../src/components/cpus/semantics/validate.js";
 
-const widths = [3, 4, 8, 14, 16, 32] as const;
 const document = (width: number, replacementWidth: number, expression: string) => `# Replace a bit field
 
 Preserve every bit outside the inclusive high-to-low range.
@@ -113,7 +112,7 @@ const invalid: readonly [string, string, RegExp][] = [
   ["negative bound", "withBits(original, 7, -1, replacement)", /Unexpected character/],
   ["fractional bound", "withBits(original, 7.5, 0, replacement)", /Expected ","/],
   ["dynamic bound", "withBits(original, 7, replacement, replacement)", /Expected a decimal number/],
-  ["unsupported field width", "withBits(original, 4, 0, replacement)", /expected width 3, 4, 8, 14, 16, or 32/],
+  ["unsupported field width", "withBits(original, 4, 0, replacement)", /expected width /],
   ["replacement too wide", "withBits(original, 2, 0, replacement)", /replacement must have width 3/],
   ["replacement too narrow", "withBits(original, 7, 0, u3(0))", /replacement must have width 8/],
   ["Boolean replacement", "withBits(original, 7, 0, zero(replacement))", /Unknown numeric operation zero/],

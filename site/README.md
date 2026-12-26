@@ -109,7 +109,10 @@ The [walkthrough](../src/machines/6510/commodore-64.md#follow-print-67)
 uses the KERNAL's keyboard scans to time input. The [session](interactive/c64-session.ts)
 saves the scan count and switch contacts with the partially drawn screen.
 See the [reload check](../docs/machines/commodore-64.md#follow-the-first-digit-of-42)
-for a replay with the local ROMs.
+for a replay with the local ROMs. [SID tone](../src/machines/6510/commodore-64.md#play-a-tone-in-basic)
+types the BASIC lines from the chapter. The [mixer](../src/machines/6510/commodore-64/sound.ts)
+advances even in Unlimited mode. [Restore a note](../docs/machines/commodore-64.md#restore-a-note-in-the-browser)
+to compare the samples sent to Web Audio after a reload.
 
 ## ZX Spectrum 48K laboratory
 

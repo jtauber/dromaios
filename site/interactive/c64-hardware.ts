@@ -1,5 +1,6 @@
 import type { Cpu6510SampledRecord } from "../../src/components/cpus/generated/6510-cpu.js";
 import type { C64Bus } from "../../src/machines/6510/commodore-64/bus.js";
+import { cutoffHz } from "../../src/machines/6510/commodore-64/sound.js";
 import { hex } from "./6502-disassembly.js";
 import type { MemoryView } from "./c64-debugger.js";
 import { paintC64 } from "./c64-screen.js";
@@ -44,6 +45,53 @@ export function createC64Hardware(panel: (id: string) => HTMLElement, browse: (a
   const glyph = vic.querySelector<HTMLCanvasElement>("[data-glyph]")!.getContext("2d")!;
   const image = glyph.createImageData(8, 8), dots = new Uint8Array(64);
   let cell = 7 * 40 + 1; // first digit in the walkthrough
+  const sound = panel("sid");
+  const rows = sound.querySelectorAll<HTMLTableRowElement>("tbody tr");
+  function voiceColumn(index: number) {
+    const cells = Array.from(rows, row => row.cells[index + 1]!);
+    const base = 0xd400 + 7 * index;
+    function register(row: number, offset: number) {
+      const button = document.createElement("button");
+      button.className = "lab-memory-link";
+      cells[row]!.append(button);
+      link(button, base + offset, "");
+      return button;
+    }
+    const wave = register(0, 4), pitch = register(1, 0), adsr = register(4, 5), pulse = register(6, 2);
+    cells[3]!.className = "level";
+    return (bus: C64Bus, state: ReturnType<C64Bus["sid"]["snapshot"]>) => {
+      const { sid } = bus, control = sid.control(index), level = state.level[index]!;
+      const enabled = (bit: number) => !!(control & 1 << bit);
+      wave.textContent = ["Triangle", "Saw", "Pulse", "Noise"].filter((_, bit) => enabled(bit + 4)).join("+") || "—";
+      wave.title = word(base + 4) + " = " + byte(control) + " · output $" + hex(state.wave[index]!, 3);
+      pitch.textContent = (sid.frequency(index) * bus.timing.hertz! / 2 ** 24).toFixed(1) + " Hz";
+      pitch.title = word(base) + " · increment " + word(sid.frequency(index));
+      const modes = ["Sync", "Ring", "Test"].filter((_, bit) => enabled(bit + 1));
+      cells[2]!.textContent = [enabled(0) ? "On" : "Off", ...modes].join(" ");
+      cells[2]!.classList.toggle("lit", enabled(0));
+      const stage = state.stage[index]!;
+      const envelope = stage === 0 ? (level ? "Release" : "Idle") : stage === 1 ? "Attack"
+        : level === sid.sustain(index) ? "Sustain" : "Decay";
+      cells[3]!.textContent = level + " " + envelope;
+      cells[3]!.style.setProperty("--level", level / 255 * 100 + "%");
+      adsr.textContent = byte(state.port[index * 7 + 5]!) + " " + byte(state.port[index * 7 + 6]!);
+      cells[5]!.textContent = "$" + hex(state.phase[index]!, 6);
+      pulse.textContent = "$" + hex(sid.width(index), 3);
+      cells[7]!.textContent = sid.routing() & 1 << index ? "Filter" : index === 2 && sid.mode() & 128 ? "Muted" : "Direct";
+    };
+  }
+  const voices = [0, 1, 2].map(voiceColumn);
+  function sid(bus: C64Bus) {
+    const { sid } = bus, state = sid.snapshot();
+    for (const draw of voices) draw(bus, state);
+    sound.querySelector("[data-osc]")!.textContent = byte(sid.inspect(27));
+    sound.querySelector("[data-env]")!.textContent = byte(sid.inspect(28));
+    sound.querySelector("[data-volume]")!.textContent = (sid.mode() & 15) + "/15";
+    const outputs = ["Low", "Band", "High"].filter((_, bit) => sid.mode() & 16 << bit);
+    sound.querySelector("[data-filter]")!.textContent = (outputs.join("+") || "Off") +
+      " · ≈" + Math.round(cutoffHz(sid.cutoff())) + " Hz · resonance " + (sid.routing() >>> 4);
+  }
+
   function video(bus: C64Bus) {
     const chip = bus.video, bank = bus.videoBank;
     const screen = bank + chip.screenBase(), font = bank + chip.characterBase();
@@ -67,7 +115,7 @@ export function createC64Hardware(panel: (id: string) => HTMLElement, browse: (a
 
   return {
     select(index: number) { cell = index; },
-    video, cia1: adapter("cia1", 0xdc00), cia2: adapter("cia2", 0xdd00),
+    video, sid, cia1: adapter("cia1", 0xdc00), cia2: adapter("cia2", 0xdd00),
     bus(bus: C64Bus, records: readonly { record: Cpu6510SampledRecord; bank: string }[]) {
       const root = panel("bus");
       root.querySelector("[data-banks]")!.textContent = [0xa000, 0xd000, 0xe000].map(address =>

@@ -3,6 +3,7 @@ import { Cpu6510 } from "../../../components/cpus/generated/6510-cpu.ts";
 import { create6510Commodore64 } from "../../generated/6510/commodore-64.ts";
 import type { RomImage } from "../../rom-image.ts";
 import { checkMachineSnapshot, restoreRam } from "../../snapshot.ts";
+import { C64Sound, type C64FilterState } from "./sound.ts";
 import { connectKeyboard, setContact, type C64Key } from "./keyboard.ts";
 
 type Hardware = ReturnType<typeof create6510Commodore64>;
@@ -11,6 +12,7 @@ export type C64Firmware = Record<"basic" | "kernal" | "characters", RomImage>;
 export interface C64Snapshot {
   readonly hardware: ReturnType<Hardware["snapshot"]>;
   readonly pixels: readonly number[];
+  readonly filter: C64FilterState;
   readonly nmi: boolean;
   readonly edge: number | null;
 }
@@ -22,6 +24,7 @@ export const screenWidth = 384, screenHeight = 272;
  */
 export class C64Bus implements ClockedByteConnection {
   readonly size = 0x10000;
+  readonly audio: C64Sound;
   readonly pixels = new Uint8Array(screenWidth * screenHeight);
   readonly #machine: Hardware;
   readonly #videoData: () => number;
@@ -33,7 +36,8 @@ export class C64Bus implements ClockedByteConnection {
   #sampling = false;
 
   constructor(rom: C64Firmware, initial?: C64Snapshot, videoData: () => number = () => 0) {
-    if (initial !== undefined) checkMachineSnapshot(initial, ["hardware", "pixels", "nmi", "edge"]);
+    if (initial !== undefined) checkMachineSnapshot(initial, ["hardware", "pixels", "filter", "nmi", "edge"]);
+    this.audio = new C64Sound(initial?.filter);
     const machine = this.#machine = create6510Commodore64(rom, initial?.hardware);
     if (!machine.basic.loaded || !machine.kernal.loaded || !machine.characters.loaded) {
       throw new Error("The C64 requires BASIC, KERNAL and character ROMs.");
@@ -70,6 +74,7 @@ export class C64Bus implements ClockedByteConnection {
   get cpu() { return this.#machine.cpu; }
   get ram() { return this.#machine.ram; }
   get colour() { return this.#machine.colour; }
+  get sid() { return this.#machine.sound; }
   get video() { return this.#machine.video; }
   get cia1() { return this.#machine.cia1; }
   get cia2() { return this.#machine.cia2; }
@@ -87,7 +92,7 @@ export class C64Bus implements ClockedByteConnection {
   }
 
   snapshot(): C64Snapshot {
-    return { hardware: this.#machine.snapshot(), pixels: Array.from(this.pixels), nmi: this.#nmi, edge: this.#edge };
+    return { hardware: this.#machine.snapshot(), filter: this.audio.snapshot(), pixels: Array.from(this.pixels), nmi: this.#nmi, edge: this.#edge };
   }
 
   #connectKeyboard() {
@@ -153,6 +158,7 @@ export class C64Bus implements ClockedByteConnection {
     const clock = this.#machine.clock;
     clock.advance(1);
     const hz = clock.hertz!;
+    this.audio.tick(this.sid, clock.ticks, hz);
     if ((clock.ticks % hz) * 50 % hz < 50) {
       this.cia1.mains();
       this.cia2.mains();
@@ -198,6 +204,7 @@ export class C64Bus implements ClockedByteConnection {
   peek(address: number) {
     if (address === 0) return this.#direction;
     if (address === 1) return this.#machine.board.portLevels();
+    if (address >= 0xd400 && address < 0xd800 && this.#machine.board.ioVisible()) return this.sid.inspect(address & 31);
     if (address >= 0xdc00 && address < 0xde00 && this.#machine.board.ioVisible()) {
       return (address < 0xdd00 ? this.cia1 : this.cia2).inspect(address & 15);
     }
@@ -206,8 +213,8 @@ export class C64Bus implements ClockedByteConnection {
 
   read(address: number) {
     const { memory, board } = this.#machine;
-    if (address >= 0xd400 && address < 0xe000 && board.ioVisible()) {
-      if (address < 0xd800 || address >= 0xde00) return this.#videoData();
+    if (address >= 0xd800 && address < 0xe000 && board.ioVisible()) {
+      if (address >= 0xde00) return this.#videoData();
       if (address < 0xdc00) return (this.#videoData() & 0xf0) | memory.read(address);
     }
     return memory.read(address);

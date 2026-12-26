@@ -1,5 +1,7 @@
 import { create6510Commodore64 } from "../../src/machines/generated/6510/commodore-64.js";
 import type { C64Firmware } from "../../src/machines/6510/commodore-64/bus.js";
+import { c64SampleRate } from "../../src/machines/6510/commodore-64/sound.js";
+import { createSampledMachineSound } from "./machine-sound-view.js";
 import { createCallStack } from "./call-stack-view.js";
 import { c64Breakpoints, createC64Debugger, inspectC64, type C64Stop, type MemoryView } from "./c64-debugger.js";
 import { createC64Hardware } from "./c64-hardware.js";
@@ -38,6 +40,7 @@ function mountC64(root: HTMLElement) {
   // Physical RAM and device reset state can be inspected with empty sockets.
   const idle = create6510Commodore64({ basic: null, kernal: null, characters: null });
   let session: C64Session | undefined, roms: C64Firmware | undefined, selecting = true;
+  const sound = createSampledMachineSound(root, c64SampleRate);
   const debug = createC64Debugger(() => session!, catalogue);
   const execution = createExecutionController({
     canStep: () => !!session && !selecting && !checkpoints.busy,
@@ -47,7 +50,7 @@ function mountC64(root: HTMLElement) {
       const id = window.setTimeout(callback, delay);
       return () => clearTimeout(id);
     },
-    onChange: () => refresh(),
+    onChange() { sound.flush(); refresh(); },
   });
   execution.setDelay(1);
   const clock = () => session?.bus.timing ?? idle.clock;
@@ -98,11 +101,12 @@ function mountC64(root: HTMLElement) {
   const screen = createC64Screen(root, () => session, () => refresh("screen"), cell => {
     hardware.select(cell); workspace.show("video"); refresh("video");
   });
-  const walkthrough = createC64Walkthrough(panel("walkthrough"), guide, {
-    start(stop) {
+  const walkthrough = createC64Walkthrough(panel("walkthrough"), guide, JSON.parse(at("tone-guide").textContent!), {
+    start(stop, text) {
       replace(createC64Session(roms!));
-      session!.trace();
-      hardware.select(7 * 40 + 1);
+      session!.trace(text);
+      if (text) workspace.show("sid");
+      else hardware.select(7 * 40 + 1);
       resume(stop);
     },
     cancel() { session!.cancel(); session!.stop = ""; refresh(); },
@@ -146,6 +150,7 @@ function mountC64(root: HTMLElement) {
     walkthrough.refresh(session, runnable, running, debug.target);
     checkpoints.refresh(!unavailable && !running, !busy && !running);
     points.refresh(); speed.refresh(busy);
+    sound.refresh({ running, normal: speed.normal, unavailable });
     intervals.refresh({ running, unavailable, stop: error ? "error" : debug.stop?.kind ?? "step" });
     if (!session || !bus) {
       registers.show(idle.cpu.snapshot());
@@ -158,7 +163,7 @@ function mountC64(root: HTMLElement) {
     }
     const cpu = debug.cpu;
     if (visible("keyboard")) screen.keyboard(session);
-    for (const id of ["video", "cia1", "cia2"] as const) if (visible(id)) hardware[id](bus);
+    for (const id of ["video", "sid", "cia1", "cia2"] as const) if (visible(id)) hardware[id](bus);
     if (visible("bus")) hardware.bus(bus, records);
     if (visible("registers")) {
       registers.show(cpu, records.at(-1)?.record.before);
@@ -187,8 +192,10 @@ function mountC64(root: HTMLElement) {
 
   function replace(next?: C64Session) {
     screen.release(); session = next; execution.reset(); intervals.clearStep(); memory.reset();
-    if (session) debug.reset();
-    else screen.keyboard(undefined);
+    if (session) {
+      session.bus.audio.sample = value => sound.observer?.(value);
+      debug.reset();
+    } else screen.keyboard(undefined);
     root.classList.toggle("c64-empty", !session);
     for (const button of views) button.disabled = !session && button.dataset.view !== "ram";
     changeView(session ? "cpu" : "ram");

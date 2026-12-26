@@ -69,6 +69,45 @@ PAL raster line, counted from zero.
 | Wait for input | E5CD | X 051A | 32 | — | Both digits are in screen RAM. The beam has yet to reach the answer on this scan. |
 | See 42 | E5CD | X 0519 | 34 | 300 | Character 4 starts at $11A0 in the video bank. Its top byte $06 lights dots (13,56) and (14,56) inside the border. |
 
+## Play a tone in BASIC
+
+In Execution choose **Normal** and turn on **Sound**. In Walkthrough
+choose **SID tone**. This starts a fresh machine and types these three
+lines once the editor is ready. Save any work first.
+
+```text
+POKE 54296,15:POKE 54287,32:POKE 54292,248:POKE 54290,33
+PRINT PEEK(54299),PEEK(54300)
+POKE 54290,32
+```
+
+The [MOS 6581](../../components/devices/specifications/mos-6581.md)
+starts at 54272 ($D400). Each voice takes seven bytes. Add 14 for
+voice 3. Its frequency word starts at zero so writing 32 to the high
+byte sets it to $2000. Adding that much to a 24-bit counter on each
+clock makes a sawtooth repeat about 481 times a second.
+
+The first line sets full volume, pitch, sustain and release ($F8),
+then selects sawtooth ($20) and raises the gate ($01). At **Gate on**,
+choose **Next stop** to hear the note. Save a checkpoint at **Read OSC3**.
+Look at the phase and envelope in **SID**. Memory shows what a processor
+read would return, whereas SID also shows the settings of write-only
+registers. Try **Next stop** three more times, then restore and listen
+again. Pausing stops playback. Unlimited runs the same chip silently.
+
+| Sound stop | ROM PC | Test | Byte | Line | What to look for |
+| --- | --- | --- | --- | --- | --- |
+| Gate on | B82A | W D412 | 21 | — | BASIC opens the gate on voice 3. Choose Next stop to hear the sawtooth at Normal speed with Sound on. |
+| Read OSC3 | B818 | R D41B | CA | — | PEEK samples the top eight bits of the sawtooth. Save a checkpoint here while the note is sounding. |
+| Read ENV3 | B818 | R D41C | FF | — | The second PEEK finds full sustain. BASIC prints 202 and 255. |
+| Gate off | B82A | W D412 | 20 | — | The last POKE clears only the gate. The oscillator keeps counting as the envelope falls. |
+| Release complete | E5CD | X D41C | 00 | — | The editor is waiting for input and voice 3 has fallen silent. Restore the checkpoint to replay the release. |
+
+The oscillator result depends on the exact timing of the keystrokes.
+If you type by hand, expect the first number to vary. The walkthrough
+uses the same 40,000-clock contact and gap for each key. From the first
+PEEK to the last stop the mixer produces 67,974 samples at 48 kHz.
+
 ## The board
 
 The interpreter and the KERNAL (Commodore's operating system) each
@@ -85,6 +124,7 @@ components {
     characters = rom 1000
     board = c64-board
     video = mos-6569
+    sound = mos-6581
     cia1 = mos-6526
     cia2 = mos-6526
 }
@@ -232,8 +272,8 @@ interface C64Board {
 
 Writes pass through the ROMs to RAM. Only selected I/O takes a write
 away from the underlying memory. In the I/O area the video chip responds
-every 64 bytes and each CIA every 16. The sound and expansion windows
-are undriven in this profile. The bus supplies the open data bits, including
+every 64 bytes, the SID every 32 and each CIA every 16. The expansion
+windows are undriven in this profile. The bus supplies the open data bits, including
 the high nibble of a colour read.
 
 ```machine
@@ -259,10 +299,10 @@ map 10000 {
         write = ram offset D000
     }
     D400 = window 400 {
-        read = unmapped when board.ioVisible
+        read = sound mirror 20 when board.ioVisible
         read = characters offset 400 when board.charactersVisible
         read = ram offset D400
-        write = discard when board.ioVisible
+        write = sound mirror 20 when board.ioVisible
         write = ram offset D400
     }
     D800 = window 400 {
@@ -363,7 +403,7 @@ and the editor writes screen codes `$34 $32` at `$0519–$051A`. The
 next scan of that row displays **42**.
 
 The [runtime](commodore-64/bus.ts) saves the switch contacts, interrupt
-edges, both CIAs, processor, memory, raster, fetched row and partially
-drawn image together at instruction boundaries. No keyboard buffer,
+edges, both CIAs, processor, memory, SID, filter, raster, fetched row
+and partially drawn image together at instruction boundaries. No keyboard buffer,
 interrupt schedule or prompt is supplied by the host. This standalone
-profile omits SID sound, peripherals and cartridge logic.
+profile omits disk and tape drives and cartridge logic.

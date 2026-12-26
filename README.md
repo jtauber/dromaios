@@ -27,6 +27,8 @@ boot BASIC V2 and [follow `PRINT 6*7`](src/machines/6510/commodore-64.md#follow-
 from the P key to the VIC-II character bitmap. Save a checkpoint with P
 held and replay the calculation after a page reload. Both the prompt
 and the answer [match VICE pixel for pixel](docs/machines/commodore-64.md#follow-the-first-digit-of-42).
+[Play a tone in BASIC](src/machines/6510/commodore-64.md#play-a-tone-in-basic)
+and inspect the SID while the note sounds.
 
 The purpose is primarily pedagogical. Users should be able to follow an
 instruction, inspect registers and memory, understand a device, and explore how

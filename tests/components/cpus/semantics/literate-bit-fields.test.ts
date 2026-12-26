@@ -5,10 +5,9 @@ import { compileCpuChapter } from "../../../../src/components/cpus/semantics/lit
 import { ChapterError } from "../../../../src/components/cpus/semantics/literate/document.js";
 import { describeInstruction } from "../../../../src/components/cpus/semantics/describe.js";
 import { generateInstructions } from "../../../../src/components/cpus/semantics/generate.js";
-import { bits, literal } from "../../../../src/components/cpus/semantics/model.js";
+import { bits, literal, widths } from "../../../../src/components/cpus/semantics/model.js";
 import { defineInstruction, validateInstruction } from "../../../../src/components/cpus/semantics/validate.js";
 
-const widths = [3, 4, 8, 14, 16, 32] as const;
 const document = (inputWidth: number, outputWidth: number, expression: string) => `# Bit fields
 
 Inclusive bounds count upward from bit zero at the least significant end.
@@ -93,8 +92,8 @@ const invalid: readonly [string, string, RegExp][] = [
   ["negative bound", "bits(original, 2, -1)", /Unexpected character/],
   ["fractional high bound", "bits(original, 4.5, 2)", /Expected ","/],
   ["fractional low bound", "bits(original, 4, 2.5)", /Expected "\)"/],
-  ["unsupported result width", "bits(original, 7, 3)", /expected width 3, 4, 8, 14, 16, or 32/],
-  ["single-bit numeric result", "bits(original, 2, 2)", /expected width 3, 4, 8, 14, 16, or 32/],
+  ["unsupported result width", "bits(original, 7, 3)", /expected width /],
+  ["single-bit numeric result", "bits(original, 2, 2)", /expected width /],
   ["dynamic high bound", "bits(original, original, 0)", /Expected a decimal number/],
   ["typed low bound", "bits(original, 4, u8(2))", /Expected a decimal number/],
   ["missing low bound", "bits(original, 4)", /Expected ","/],
@@ -133,7 +132,7 @@ test("serialized bit fields cannot bypass integer bounds, operand types, or resu
     { high: 2.5, low: 0.5 }, { high: NaN, low: 0 }, { high: 7, low: Infinity },
     { high: undefined, low: 0 }, { high: 7, low: "0" }, { high: true, low: false },
   ]) assert.throws(() => check({ ...valid, ...bounds }), /bit range/);
-  for (const high of [0, 1, 4, 6, 14, 30]) assert.throws(() => check({ ...valid, high }), /expected width/);
+  for (const high of [0, 4, 6, 14, 30]) assert.throws(() => check({ ...valid, high }), /expected width/);
   assert.throws(() => check({ ...valid, value: { kind: "flag-literal", value: true } }), /unknown numeric expression/);
   assert.doesNotThrow(() => defineInstruction({ ...definition, steps: [{ kind: "capture", name: "field", value: valid }] }));
 });

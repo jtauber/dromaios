@@ -6,6 +6,7 @@ import { ChapterError } from "../../../../src/components/cpus/semantics/literate
 import { describeInstruction } from "../../../../src/components/cpus/semantics/describe.js";
 import { generateInstructions } from "../../../../src/components/cpus/semantics/generate.js";
 import { validateFlagPolicy } from "../../../../src/components/cpus/semantics/validate.js";
+import { widths } from "../../../../src/components/cpus/semantics/model.js";
 
 const document = (bits: number) => `# Bit positions
 
@@ -44,7 +45,7 @@ function samples(bits: number): number[] {
   return [...new Set([0, maximum, ...Array.from({ length: bits }, (_, position) =>
     [2 ** position - 1, 2 ** position, 2 ** position + 1, maximum - 2 ** position]).flat()])];
 }
-for (const bits of [3, 4, 8, 14, 16, 32]) test(`bit predicates inspect all ${bits} positions without changing captured state`, async () => {
+for (const bits of widths) test(`bit predicates inspect all ${bits} positions without changing captured state`, async () => {
   const { execute, definition } = await executable(document(bits));
   for (const a of samples(bits)) for (const preserved of [false, true]) {
     const flags: Record<string, boolean> = { p: preserved };
@@ -119,7 +120,7 @@ for (const [name, expression, message] of invalid) test(`bit predicates reject $
 
 test("bit results are Boolean and positions are checked against every specialized width", () => {
   assert.throws(() => compile(document(8).replace("original = register A", "original = bit(u8(0), 0)")), /Unknown numeric operation bit/);
-  for (const bits of [3, 4, 8, 14, 16, 32]) {
+  for (const bits of widths) {
     assert.throws(() => compile(document(bits).replace("bit(original, 0)", `bit(original, ${bits})`)), /bit position/);
   }
   const generic = document(8).replace('policy bits "individual bits" (original: 8)',

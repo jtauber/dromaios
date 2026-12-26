@@ -13,7 +13,7 @@ from markdown import Markdown
 from check import check_site
 from diagrams import state_diagram
 from rendering import CHAPTERS, REPOSITORY, ChapterRendering, chapter_link, github_slug
-from machines import ALTAIR, ALTAIR_PANEL, APPLE2, BBC, C64, COCO, MAC128K, SPECTRUM, GAME_BOY, MACHINES, altair_stops, bbc_walkthrough, c64_walkthrough, game_boy_walkthrough, mac_file_traps, mac_lab_stops, mac_toolbox_traps, media_record, rom_container_record, spectrum_lab_stops
+from machines import ALTAIR, ALTAIR_PANEL, APPLE2, BBC, C64, COCO, MAC128K, SPECTRUM, GAME_BOY, MACHINES, altair_stops, bbc_walkthrough, c64_tone, c64_walkthrough, game_boy_walkthrough, mac_file_traps, mac_lab_stops, mac_toolbox_traps, media_record, rom_container_record, spectrum_lab_stops
 from lessons import BASIC_LESSONS
 from lesson_rendering import basic_lesson_catalogue, lesson_markdown
 from apple2_rom import APPLE2_ROM, rom_annotations, explorer_catalogue, dos_walkthroughs
@@ -592,6 +592,14 @@ class PublishingTests(unittest.TestCase):
                          ("| Scan P |", "| Queue P |"), ("EA1E | W", "8A1E | W")]:
             with self.assertRaises(ValueError):
                 c64_walkthrough(source.replace(old, new))
+
+    def test_c64_sound_walkthrough(self):
+        tone = c64_tone(C64.read_text())
+        self.assertEqual(tone["text"].splitlines(), ["POKE 54296,15:POKE 54287,32:POKE 54292,248:POKE 54290,33","PRINT PEEK(54299),PEEK(54300)","POKE 54290,32"])
+        self.assertEqual([(stop["pc"], stop["kind"], stop["address"], stop["value"]) for stop in tone["stops"]], [
+            (0xB82A, "write", 0xD412, 0x21), (0xB818, "read", 0xD41B, 0xCA), (0xB818, "read", 0xD41C, 255),
+            (0xB82A, "write", 0xD412, 0x20), (0xE5CD, "execute", 0xD41C, 0),
+        ])
 
     def test_bbc_walkthrough_follows_a_token_through_the_serial_port(self):
         source = BBC.read_text()

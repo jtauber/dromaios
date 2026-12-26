@@ -70,18 +70,21 @@ export function createC64Debugger(current: () => C64Session, catalogue: Instruct
     policy.event(location(), point.label + " · " + detail);
     target = undefined;
   }
+  function inRom(bank: string) {
+    return bank === "BASIC" || bank === "KERNAL";
+  }
   function beforeStep() {
     if (policy.beforeStep(location)) return true;
     if (!target) return false;
     const { bus } = current();
     if (target.kind === "execute" && !cpu.pendingInterrupt && cpu.pc === target.pc &&
-        bus.readSpace(cpu.pc) === "KERNAL" && (target.line === null || bus.video.raster() === target.line)
+        inRom(bus.readSpace(cpu.pc)) && (target.line === null || bus.video.raster() === target.line)
         && bus.peek(target.address) === target.value) {
       reached(target, "before $" + hex(cpu.pc));
       return true;
     }
     if (bus.clock < deadline) return false;
-    policy.pause(location(), target.label + " was not reached within five seconds of machine time.");
+    policy.pause(location(), target.label + " was not reached within twelve seconds of machine time.");
     target = undefined;
     return true;
   }
@@ -102,12 +105,13 @@ export function createC64Debugger(current: () => C64Session, catalogue: Instruct
         policy.observe(debugStep6502(record, from, location(), catalogue));
       } else policy.observeBoundary();
     }
-    const at = instruction && target?.pc === before.pc && bank === "KERNAL" ? target : undefined;
+    const at = instruction && target?.pc === before.pc && inRom(bank) ? target : undefined;
     if (!policy.stop && (at || reads.size || writes.size)) {
       for (let i = 0; i < record.accesses.length; i++) {
         const { address, kind, value } = record.accesses[i]!;
         if (isC64Fetch(record, i)) continue;
-        const match = at?.kind === kind && at.address === address && at.value === value;
+        const match = at?.kind === kind && at.address === address && at.value === value &&
+          (address < 0xd000 || address >= 0xe000 || session.bus.readSpace(address) === "IO");
         if (!match && !(kind === "read" ? reads : writes).has(address)) continue;
         const message = bank + ":" + hex(before.pc) + (kind === "read" ? " read $" : " wrote $") + hex(value, 2) + " at $" + hex(address);
         if (match) reached(at, message);
@@ -133,7 +137,7 @@ export function createC64Debugger(current: () => C64Session, catalogue: Instruct
     start(next?: C64Stop) {
       policy.run(location());
       target = next;
-      deadline = current().bus.clock + 5 * current().bus.timing.hertz!;
+      deadline = current().bus.clock + 12 * current().bus.timing.hertz!;
     },
     over() { target = undefined; policy.overBoundary(location()); },
     out() { target = undefined; policy.out(location()); },

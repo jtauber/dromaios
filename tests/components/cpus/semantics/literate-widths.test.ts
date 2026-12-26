@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { compileCpuChapter } from "../../../../src/components/cpus/semantics/literate/compile.js";
 import { ChapterError } from "../../../../src/components/cpus/semantics/literate/document.js";
 import { generateInstructions } from "../../../../src/components/cpus/semantics/generate.js";
+import { widths } from "../../../../src/components/cpus/semantics/model.js";
 
 const document = (body: string) => `Explicit widths share behavior without changing runtime types.
 
@@ -124,7 +125,7 @@ test("specialized sources retain ordered effects when a later access fails", asy
 const identity = 'source identity<bits: 8, 16> "identity" (input: bits): bits {\n  return input\n}';
 for (const [name, body, message] of [
   ["duplicate widths", identity.replace("8, 16", "8, 8"), /Duplicate width 8/],
-  ["unsupported width", identity.replace("8, 16", "8, 24"), /width/],
+  ["unsupported width", identity.replace("8, 16", "8, 25"), /width/],
   ["empty width list", identity.replace("8, 16", ""), /Expected/],
   ["reserved flag parameter", identity.replaceAll("bits", "flag"), /cannot be named flag/],
   ["unbound width", identity.replace("input: bits", "input: other"), /Expected/],
@@ -157,15 +158,16 @@ test("specialization errors preserve Markdown locations and identify the failing
 });
 
 test("all numeric widths can specialize and lowByte accepts exactly widths of at least eight bits", async () => {
-  const body = `source zeroValue<bits: 3, 4, 8, 14, 16, 32> "zero": bits {
+  const byteWidths = widths.filter(bits => bits >= 8);
+  const body = `source zeroValue<bits: ${widths.join(", ")}> "zero": bits {
   return u<bits>(0)
 }
-source byte<bits: 8, 14, 16, 32> "low byte" (input: bits): 8 {
+source byte<bits: ${byteWidths.join(", ")}> "low byte" (input: bits): 8 {
   return lowByte(input)
 }`;
   const { values } = await readers(body, initial());
-  for (const width of [3, 4, 8, 14, 16, 32]) assert.equal(values[`zeroValue<${width}>`]!(), 0);
-  for (const width of [8, 14, 16, 32]) assert.equal(values[`byte<${width}>`]!(2 ** width - 0x55), 0xab);
+  for (const width of widths) assert.equal(values[`zeroValue<${width}>`]!(), 0);
+  for (const width of byteWidths) assert.equal(values[`byte<${width}>`]!(2 ** width - 0x55), 0xab);
   assert.throws(() => compile(body.replace("byte<bits: 8", "byte<bits: 3")), /at least eight bits/);
 });
 

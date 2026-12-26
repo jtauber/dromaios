@@ -331,8 +331,13 @@ match, a conditional value has no implicit unsupported outcome.
 
 ### Typed values and inputs
 
-Values have a numeric width (`3`, `4`, `8`, `14`, `16`, or `32`) or the Boolean type
-`flag`. Boolean literals are `0` and `1`; they are distinct from numeric
+Values have a numeric width or the Boolean type `flag`. Supported widths are
+`2`, `3`, `4`, `8`, `12`, `14`, `16`, `23`, `24` and `32` bits.
+The [SID](../../src/components/devices/specifications/mos-6581.md) uses a 24-bit
+phase accumulator, a 23-bit noise register and a 12-bit waveform output.
+For addition and subtraction, widen to 8, 16 or 32 bits and truncate the result as needed.
+
+Boolean literals are `0` and `1`; they are distinct from numeric
 `u8(0)` and `u8(1)`. A `flag` value need not represent a stored CPU flag: it can
 name any predicate. Pure captures use `name: flag = expression`; numeric
 captures can also declare a width (`count: 8 = u8(4)`), checked against their
@@ -431,7 +436,7 @@ family incrementByte "00000000" {
 ```
 
 Each declaration has at most one width parameter, followed by a nonempty list
-of distinct supported widths (`3`, `4`, `8`, `14`, `16`, `32`). Its name stands for
+of distinct [supported widths](#typed-values-and-inputs). Its name stands for
 a width inside that declaration: in input/result types, typed captures, numeric
 operations that take widths, and calls to earlier specialized sources or policies.
 `u<bits>(1)` is a typed literal; `u<8>(1)` and the existing `u8(1)` mean the same
@@ -984,7 +989,7 @@ Numeric expressions are capture names, explicitly sized literals such as
 | `concat(high, low)` | Join two nibbles, two bytes or two words, high first. |
 | `extend(value, width)`, `signExtend(value, width)`, `truncate(value, width)` | Widen unsigned, widen signed, or narrow explicitly. |
 | `highByte(word)` | Extract bits 15–8 of a sixteen-bit word. |
-| `lowByte(value)` | Extract bits 7–0 of an 8-, 14-, 16-, or 32-bit value; an eight-bit value is unchanged. |
+| `lowByte(value)` | Extract bits 7–0 from any value at least eight bits wide. |
 
 Calls can nest. Numbers are decimal unless prefixed with `$`; widths are decimal.
 Captures and literals retain their widths, so zero-page wrapping follows from
@@ -1000,8 +1005,8 @@ return pack<8>(sign, zero, 0, half, 0, parity, subtract, carry)
 
 Arguments are captured flags, Boolean predicates such as `bit(mask, 2)`, or
 the flag constants `0` and `1`. Numeric values require an explicit predicate;
-there is no implicit conversion. Widths are `3`, `4`, `8`, `14`, `16`, or `32`,
-or a declaration's width parameter, and the argument count must match exactly.
+there is no implicit conversion. Specify a [supported width](#typed-values-and-inputs)
+or a declaration's width parameter. The argument count must match exactly.
 The first argument supplies bit `width - 1`; the last supplies bit zero.
 Even a set bit 31 produces an unsigned value. Packing never reads state itself:
 keep the preceding flag reads in the processor's required order, independently
@@ -1012,7 +1017,7 @@ Use `bits(contents, 10, 8)` for a field identified by its bit positions, such as
 the 68000 interrupt mask. Bounds are bare integer constants, decimal or
 `$`-prefixed hexadecimal; bit zero is the least significant bit. Both bounds
 must lie within the operand, with `high >= low`. The resulting width must be
-one of the supported numeric widths (`3`, `4`, `8`, `14`, `16`, `32`); use `bit`
+one of the [supported numeric widths](#typed-values-and-inputs). Use `bit`
 for a single Boolean bit. A full-width range is allowed and remains unsigned,
 including `bits(value, 31, 0)` on a 32-bit value. Narrow fields require explicit
 extension when used in wider expressions, for example

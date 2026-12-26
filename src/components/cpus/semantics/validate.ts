@@ -1,5 +1,5 @@
 import type { AddressExpression, Choice, CpuDeclaration, Expression, Flag, FlagGroup, FlagPolicy, InstructionDefinition, Latch, NumberExpression, Register, RegisterArray, Statement, ValueType, Width } from "./model.ts";
-import { flagValue, isWidth, value } from "./model.ts";
+import { flagValue, isWidth, widthList, value } from "./model.ts";
 
 // Only definitions validated here are trusted; caller freezes cannot bypass checking.
 const validatedDefinitions = new WeakSet<InstructionDefinition>();
@@ -46,7 +46,7 @@ export function validateFlagPolicy(cpu: CpuDeclaration, policy: FlagPolicy): voi
 function validation(cpu: CpuDeclaration, prefix: string) {
   const fail = (where: string, message: string): never => { throw new Error(`${prefix} / ${where}: ${message}`); };
   const width = (bits: number, where: string): Width => {
-    if (!isWidth(bits)) return fail(where, "expected width 3, 4, 8, 14, 16, or 32");
+    if (!isWidth(bits)) return fail(where, "expected width " + widthList);
     return bits;
   };
   const valueType = (type: ValueType, where: string): ValueType => type === "flag" ? type : width(type, where);

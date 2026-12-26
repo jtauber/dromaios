@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "execution-controls.html" import run_speed, clock_measurements %}
+{% from "execution-controls.html" import run_speed, clock_measurements, sound_controls %}
 {% block description %}Run Commodore BASIC on a PAL C64. Trace a keystroke through the 6510, CIA and VIC-II.{% endblock %}
 {% block body_class %}laboratory-page{% endblock %}
 {% block head %}<script type="module" src="{{ calc_url(c64_lab_script) }}"></script>{% endblock %}
@@ -20,6 +20,7 @@
 <main id="main" class="laboratory lab-6502 c64-laboratory" data-c64-laboratory>
   <script type="application/json" data-instructions>{{ instructions | tojson }}</script>
   <script type="application/json" data-guide>{{ guide | tojson }}</script>
+  <script type="application/json" data-tone-guide>{{ tone | tojson }}</script>
   <noscript><p>Enable JavaScript to run Commodore BASIC. <a href="{{ calc_url(c64_url) }}">Read the guide</a>.</p></noscript>
   <div class="workspace-scroll"><div class="workspace-dock" data-workspace-root aria-label="Commodore 64 laboratory workspace"></div></div>
   <div data-workspace-panels hidden>
@@ -46,6 +47,7 @@
     <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="walkthrough" data-panel-title="Walkthrough">
       <div class="basic-controls">
         <button type="button" data-command>PRINT 6*7</button>
+        <button type="button" data-tone>SID tone</button>
         <span class="lab-hint">From fresh power-on</span>
         <button type="button" data-cancel hidden>Cancel typing</button>
       </div>
@@ -62,7 +64,8 @@
         <span data-guide-value></span>
       </div>
       <p data-guide-note></p>
-      <a href="{{ calc_url(c64_url) }}#follow-print-67" target="_blank" rel="noopener">Follow the keys to the screen ↗</a>
+      <a href="{{ calc_url(c64_url) }}#follow-print-67" target="_blank" rel="noopener">Follow the keys to the screen ↗</a> ·
+      <a href="{{ calc_url(c64_url) }}#play-a-tone-in-basic" target="_blank" rel="noopener">Play a tone in BASIC ↗</a>
     </section>
     <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="keyboard" data-panel-title="Keyboard" data-panel-live="true">
       <div class="c64-grid" data-keys></div>
@@ -111,7 +114,7 @@
       <p class="basic-readout" data-machine-status></p>
       <p class="basic-message" data-debug-status role="status"></p>
       <p class="basic-message" data-machine-error role="alert"></p>
-      <div class="c64-clock">{{ run_speed() }}{{ clock_measurements() }}</div>
+      <div class="c64-clock">{{ run_speed() }}{{ sound_controls() }}{{ clock_measurements() }}</div>
     </section>
     {% set processor = "MOS 6510" %}
     {% include "6502-inspectors.html" %}
@@ -135,6 +138,24 @@
           <button type="button" data-watch-read>Watch reads</button><button type="button" data-watch-write>Watch writes</button>
         </div>
       </div>
+    </section>
+    <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="sid" data-panel-title="SID" data-panel-live="true">
+      <p class="lab-hint" data-power-hint>Load the ROMs and choose SID tone to hear voice 3.</p>
+      <div class="c64-line">
+        <button class="lab-memory-link" data-address="D41B">OSC3</button><span data-osc></span>
+        <button class="lab-memory-link" data-address="D41C">ENV3</button><span data-env></span>
+        <button class="lab-memory-link" data-address="D418">Volume</button><span data-volume></span>
+      </div>
+      <table class="c64-cia c64-voices" aria-label="MOS 6581 voice registers">
+        <thead><tr><th>Voice</th><th>1</th><th>2</th><th>3</th></tr></thead>
+        <tbody>
+          {% for label in ["Wave", "Pitch", "Gate", "Level", "ADSR", "Phase", "Pulse", "Route"] %}
+          <tr><th scope="row">{{ label }}</th><td></td><td></td><td></td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      <div class="c64-line"><button class="lab-memory-link" data-address="D415">Filter</button><span data-filter></span></div>
+      <p class="lab-hint">SID shows latched settings. Memory shows CPU reads. Only OSC3, ENV3 and the paddle inputs can be read directly.</p>
     </section>
     <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="video" data-panel-title="VIC-II" data-panel-live="true">
       <p class="lab-hint" data-power-hint>The VIC-II reads its own 16 KiB window. Load the ROMs to follow a screen code to its character bitmap.</p>

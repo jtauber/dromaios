@@ -64,7 +64,9 @@ test("I/O mirrors, separate colour nibbles, undriven expansion windows and non-d
   const bus = new C64Bus(firmware, undefined, () => 0xa5);
   bus.write(0xd3c0, 0x34);
   assert.equal(bus.peek(0xd000), 0x34);
-  assert.equal(bus.peek(0xd7ff), 0xa5);
+  bus.write(0xd7ee, 0x37);
+  assert.equal(bus.peek(0xd7ff), 0x37);
+  assert.equal(bus.sid.frequency(2), 0x37);
   for (const [base, cia] of [[0xdc00, bus.cia1], [0xdd00, bus.cia2]] as const) {
     bus.write(base + 0xfd, 0x90);
     cia.flagPin(true);
@@ -327,4 +329,62 @@ test("Space and the light pen share PB4, with one capture per frame and separate
   bus.write(0xd019, 8);
   assert.equal(bus.read(0xd019), 0x71);
   assert.equal(bus.video.irq(), false);
+});
+
+test("SID phase advances through all 43 VIC-II waits and inspection leaves the SID data latch alone", () => {
+  const bus = onLine51(9, [0xa5, 0x64]);
+  bus.write(0xd40f, 0x20);
+  bus.write(0xd412, 0x21);
+  assert.equal(bus.step().waits, 43);
+  const phase = 0x555555 + 46 * 0x2000;
+  assert.equal(bus.sid.snapshot().phase[2], phase);
+  const before = bus.sid.snapshot();
+  assert.equal(bus.peek(0xd7fb), phase >>> 16);
+  assert.deepEqual(bus.sid.snapshot(), before);
+  assert.equal(bus.read(0xd400), 0x21);
+  assert.equal(bus.read(0xd41b), phase >>> 16);
+  assert.equal(bus.read(0xd400), phase >>> 16);
+});
+
+test("a C64 checkpoint between samples preserves the filter, all three oscillators and the sample clock", () => {
+  const bus = atEntry();
+  load(bus, [0x4c, 0, 0xc0]);
+  for (const [voice, wave] of [0x11, 0x21, 0x81].entries()) {
+    const base = 0xd400 + 7 * voice;
+    bus.write(base + 1, (voice + 1) * 0x10);
+    bus.write(base + 6, 0xf0);
+    bus.write(base + 4, wave);
+  }
+  bus.write(0xd415, 5);
+  bus.write(0xd416, 128);
+  bus.write(0xd417, 0x97);
+  bus.write(0xd418, 0x1f);
+  assert.equal(bus.sid.cutoff(), 1029);
+  while (bus.clock < 10_000) bus.step(); // No speaker attached.
+  const saved = bus.snapshot();
+  assert.notEqual(saved.filter.band, 0);
+  assert.notEqual(saved.hardware.sound.filter, 0);
+  assert.throws(() => new C64Bus(firmware, { ...saved, filter: { ...saved.filter, low: NaN } }));
+  function play(board: C64Bus) {
+    const samples: number[] = [];
+    board.audio.sample = value => samples.push(value);
+    while (board.clock < 20_000) board.step();
+    const count = (ticks: number) => Math.floor(ticks * 48_000 / 985_248);
+    assert.equal(samples.length, count(board.clock) - count(saved.hardware.clock.ticks));
+    assert.ok(samples.every(value => Math.abs(value) <= 1));
+    return samples;
+  }
+  const low = play(bus);
+  assert.ok(low.some(value => value > 0) && low.some(value => value < 0));
+  const restored = new C64Bus(firmware, JSON.parse(JSON.stringify(saved)));
+  assert.deepEqual(play(restored), low);
+  assert.deepEqual(restored.snapshot(), bus.snapshot());
+  const output = (mode: number) => {
+    const board = new C64Bus(firmware, saved);
+    board.write(0xd418, mode);
+    return play(board);
+  };
+  assert.notDeepEqual(output(0x2f), low);
+  assert.notDeepEqual(output(0x4f), low);
+  assert.deepEqual(output(0x10), output(0x0f)); // Zero volume or no filter outputs.
 });

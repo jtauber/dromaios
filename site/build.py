@@ -20,7 +20,7 @@ from check import check_site
 from diagrams import state_diagram
 from lessons import BASIC_LESSONS, LESSON_GROUPS
 from lesson_rendering import basic_lesson_catalogue, lesson_markdown
-from machines import ALTAIR, ALTAIR_PANEL, APPLE2, BBC, C64, COCO, XT, MAC128K, SPECTRUM, GAME_BOY, GAME_BOY_COLOR, MACHINES, altair_stops, bbc_walkthrough, c64_walkthrough, game_boy_walkthrough, mac_file_traps, mac_lab_stops, mac_toolbox_traps, media_record, rom_container_record, spectrum_lab_stops
+from machines import ALTAIR, ALTAIR_PANEL, APPLE2, BBC, C64, COCO, XT, MAC128K, SPECTRUM, GAME_BOY, GAME_BOY_COLOR, MACHINES, altair_stops, bbc_walkthrough, c64_tone, c64_walkthrough, game_boy_walkthrough, mac_file_traps, mac_lab_stops, mac_toolbox_traps, media_record, rom_container_record, spectrum_lab_stops
 from apple2_rom import APPLE2_ROM, explorer_catalogue, dos_walkthroughs
 from apple2_software import MYSTERY_HOUSE, ULTIMA_IV, software_walkthroughs
 from coco_rom import coco_annotations
@@ -193,10 +193,12 @@ def build(base):
                           "instructions": catalogue["instructions"],
                           "guide": bbc_walkthrough(BBC.read_text())})
     c64_lab = machine_guide(C64, "MOS 6510", "Commodore 64",
-                            "Trace PRINT 6*7 from the keyboard through the KERNAL to the VIC-II display.")
+                            "Trace PRINT 6*7 to the VIC-II display and play a SID tone in BASIC.")
+    c64_source = C64.read_text()
     site.render_template("c64-laboratory.html", f"{c64_lab}index.html",
                          {"c64_url": MACHINES[C64], "title": "Commodore 64 laboratory",
-                          "instructions": catalogue["instructions"], "guide": c64_walkthrough(C64.read_text())})
+                          "instructions": catalogue["instructions"], "guide": c64_walkthrough(c64_source),
+                          "tone": c64_tone(c64_source)})
     spectrum_lab = machine_guide(SPECTRUM, "Zilog Z80", "Spectrum",
                                  "Explore the Spectrum keyboard and display, then run Sinclair BASIC in the laboratory.")
     spectrum_source = SPECTRUM.read_text()
