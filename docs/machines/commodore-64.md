@@ -1,0 +1,426 @@
+# PAL Commodore 64 reference audit and acceptance specification
+
+Did `SAVE"ANSWER",8` work? On a blank disk and on a write-protected one,
+BASIC printed `SAVING ANSWER` and returned to `READY.`. The difference
+was visible inside a second computer. One 1541 wrote a directory entry
+and a program. The other left error 26 at drive address `$02D5`.
+
+**Status.** The measurements below come from VICE. Dromaios's
+[6502 replay](#replay-the-processor) matches the boot trace with recorded
+device inputs and interrupt boundaries. Native 6510, board, drive and
+laboratory support are still to build. The software targets are Commodore
+BASIC V2, the `ANSWER` disk round trip and Firebird's PAL disk edition of
+*Elite*. The [game checks](#5-fly-from-lave-and-save-a-commander) are based
+on the published disassembly and await a local disk and a VICE run.
+
+## One PAL machine
+
+Use the cycle-exact `x64sc` from [VICE 3.11][vice]. The release archive
+`vice-3.11.tar.gz` has SHA-256
+`e1a01e74b277e651b18a15a51d9a9c635bc976ce76ce678ca0009a1739250c96`.
+The source paths below are relative to that release. Use the
+[Commodore 64 Programmer's Reference Guide][guide] for the programming
+interface and the [1541 service manual][drive] for drive electronics.
+
+- Select `-model c64`. In `src/c64/c64model.c` this selects the original
+  PAL board, two 6526 CIAs, a 6581 SID and revision 3 KERNAL. The video
+  chip reports MOS6569R3. The `c64c` and `c64old` profiles differ.
+- Use 64 KiB of main RAM and 1,024 separate four-bit colour locations.
+  Leave the cartridge port empty. Start with a keyboard, joystick in
+  port 2 and one stock 1541 as device 8. Defer tape, cartridges, RAM
+  expansion, other drives and NTSC.
+- Use the timing in `src/c64/c64.h`. At 985,248 clocks per second,
+  63 clocks per line and 312 lines give 19,656 clocks per frame, about
+  50.1234 frames per second. The 50 Hz mains input to the CIAs, the
+  KERNAL keyboard timer and the drive's 1 MHz clock are independent.
+
+| Local file under VICE's `data/` | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `C64/basic-901226-01.bin` | 8,192 | `89878cea0a268734696de11c4bae593eaaa506465d2029d619c0e0cbccdfa62d` |
+| `C64/kernal-901227-03.bin` | 8,192 | `83c60d47047d7beab8e5b7bf6f67f80daa088b7a6a27de0d7e016f6484042721` |
+| `C64/chargen-901225-01.bin` | 4,096 | `fd0d53b8480e86163ac98998976c72cc58d5dd8eb824ed7b829774e74213b420` |
+| `DRIVES/dos1541-325302-01+901229-05.bin` | 16,384 | `d1d45afb46fd4e2b48d93ca367b889d75654a3b7acf73044e51f6d880c09369e` |
+
+Keep firmware, traces and disks local. Validate each image before use.
+A cold boot starts both processors from their vectors. Attach disks
+without autostart, KERNAL traps, host filesystem access or program injection.
+
+## Repeat the reference run
+
+The audit used the headless build with reSID. From the Dromaios root
+set `VICE` to the absolute path of the unpacked, built source tree.
+Use [the project’s Node version](../../README.md#development).
+Use an empty capture directory so monitor output cannot accumulate.
+The log is about 68 MiB.
+
+```sh
+capture=$(mktemp -d)
+cat > "$capture/boot.mon" <<'MON'
+sidefx off
+bank ram
+bsave "start.bin" 0 0000 ffff
+bank cpu
+trace exec $0000 $ffff
+until $e5cd
+delete
+bank ram
+bsave "end.bin" 0 0000 ffff
+quit
+MON
+(
+  cd "$capture" || exit 1
+  "$VICE/src/x64sc" -default -directory "$VICE/data" -model c64 -seed 1 \
+    -drive8type 1541 -drive8truedrive +trapdevice8 -drive8idle 0 \
+    -drive8wobbleamplitude 0 -warp +sound -console -silent -limitcycles 40000000 \
+    -initbreak reset -moncommands boot.mon -monlog -monlogname boot.log
+)
+npm run generate:cpus
+node scripts/replay-commodore-64.ts "$VICE/data" "$capture"
+```
+
+For each shorter monitor experiment keep the same options, replace
+`boot.mon` and give the log a fresh name. Begin with `sidefx off` and
+`until $e5cd` unless a different starting point is given. End with `quit`.
+Use `r` for the clock and `chis` for instruction history. Monitor line and
+cycle numbers are zero-based. An execution stop precedes the instruction.
+A store watch reports the writer with the clock after the instruction.
+
+### Replay the processor
+
+The [replay script](../../scripts/replay-commodore-64.ts) reads the
+reset vector and starts with VICE's registers at the first opcode.
+It uses its own copy of power-on RAM, the two CPU ROMs and the fixed
+boot mapping. It supplies the observed port and CIA values, derives
+`$D012` from the reference read clock and offers an IRQ when the trace
+enters `$FF48`. It compares each PC, opcode, A, X, Y, SP and six stored
+flags. It also compares all 65,536 bytes of underlying RAM at the first
+keyboard wait.
+
+The run matched **595,200 instructions and five IRQ entries**. Ordinary
+instruction and interrupt clocks account for 2,134,290 clocks. The
+remaining **7,492 clocks** fall in 175 delays of 40 to 43 clocks each.
+The first stretches the interval from `STA ($F3),Y` at `$E4DD` to the
+next opcode from six clocks to 49 (2,008,135 to 2,008,184). The trace
+supplies the timing of those delays.
+The [6502 chapter](../../src/components/cpus/specifications/6502.md#model-boundary)
+defines the documented instruction effects. This experiment
+leaves reset sequencing, interrupt generation and bus arbitration for
+the native machine to prove.
+
+## 1. Take the bus away from the processor
+
+Start with the documented NMOS instruction definitions shared by the
+[Apple II](../../src/machines/6502/apple2.md) and
+[BBC Micro](../../src/machines/6502/bbc-micro.md). The first missing capability is
+stalling a read inside an instruction. In `src/c64/c64cpusc.c`
+each clock advances the VIC-II. In `src/mainc64cpu.c` opcode fetches
+and reads can wait for the bus, while writes can finish. In
+`src/viciisc/vicii-cycle.c` the VIC-II requests the bus in advance
+of fetching screen data or sprites.
+
+At the first keyboard wait use this isolated monitor probe. It places
+`SEI`, `NOP` and `JMP $C001` in free RAM, then stops on line 52.
+
+```text
+> c000 78 ea 4c 01 c0
+break exec $c001 if RL == $34
+g $c000
+chis 10
+```
+
+On line 51 the display needs the next row of screen codes and colours.
+The jump at clock **2,145,727** reaches the next `NOP` at **2,145,773**.
+The 46 clocks include the three ordinary jump clocks and 43 lost clocks.
+The following jump takes three. In the boot trace some instructions
+lose fewer clocks because of the bus phase at which the request arrives.
+
+Two more runs separate the **write** from the **next opcode fetch**.
+From the same initial wait, zero `$C100` with `> c100 00`. Substitute
+one of the following loops for the original probe. Add
+`trace store $c100 if RL == $33` before setting the execution break.
+Stop on line 52 at the listed loop PC. Compare the second store report
+on line 51 with `chis 5`. All clocks are decimal.
+
+| Bytes at `$C000` | Loop PC | `INC $C100` starts | Store reported | Following `JMP` starts |
+| --- | --- | ---: | ---: | ---: |
+| `78 EE 00 C1 4C 01 C0` | `$C001` | 2,145,723 | 2,145,729 | 2,145,771 |
+| `78 EA EE 00 C1 4C 02 C0` | `$C002` | 2,145,725 | 2,145,774 | 2,145,774 |
+
+A single `NOP` before the loop moves the increment two clocks later.
+In the first run it finishes in six clocks and the next fetch waits.
+In the second the increment itself has to wait. Both leave `$B7` at
+`$C100` by the stop. A RAM comparison alone misses the difference.
+
+**Acceptance.** Expose the cycle of each fetch, read and write needed
+for arbitration, including dummy accesses. Test a read, a pending write
+and both writes of a read-modify-write operation at the same boundary.
+Check BA (bus available), RDY and AEC (address enable) against the VIC-II
+fetch schedule. Advance timers and interrupt lines during stalls. A fixed
+charge per row cannot tell which store the display saw. Keep the existing
+Apple II and BBC timing tests green. Inventory any undocumented opcodes
+encountered beyond BASIC against the actual running program.
+
+## 2. Boot with three views of memory
+
+The 6510 has a direction register at `$0000` and an I/O port at `$0001`.
+The KERNAL writes `$E7` to the port at `$FDD7`, then `$2F` to the direction
+register at `$FDDB`. Reading the port gives `$37`. With the cassette switch
+released, bit 4 reads high. Distinguish the latch, pins and RAM visible to
+a different bus master. See `src/c64/c64memsc.c`, `c64pla.c` and
+`c64meminit.c`.
+
+**CPU view.** With no cartridge, effective port bits 2–0 are CHAREN,
+HIRAM and LORAM. At the prompt disable IRQs with `SEI` in RAM at `$C000`.
+Set `$01` to `$33` and write `$5A` to each probe address. For each value
+`$30–$37`, write it to `$01` and use CPU loads to read the three bytes.
+The table shows the selected source and the byte VICE returned.
+
+| Low bits | `$A000` | `$D000` | `$E000` |
+| --- | --- | --- | --- |
+| `000`, `100` | RAM `$5A` | RAM `$5A` | RAM `$5A` |
+| `001` | RAM `$5A` | Character ROM `$3C` | RAM `$5A` |
+| `010` | RAM `$5A` | Character ROM `$3C` | KERNAL `$85` |
+| `011` | BASIC `$94` | Character ROM `$3C` | KERNAL `$85` |
+| `101` | RAM `$5A` | VIC-II `$00` | RAM `$5A` |
+| `110` | RAM `$5A` | VIC-II `$00` | KERNAL `$85` |
+| `111` | BASIC `$94` | VIC-II `$00` | KERNAL `$85` |
+
+**Underlying RAM.** All three markers survive in `bank ram`. Writes with
+I/O selected reach devices instead. Probe VIC-II at `$D000`, SID at
+`$D400`, colour RAM at `$D800`, CIA1 at `$DC00` and CIA2 at `$DD00`,
+including register mirrors. Distinguish unused expansion windows at
+`$DE00` and `$DF00` from RAM. An inspector peek must leave interrupt and
+collision latches intact.
+
+**VIC-II view.** The inverted low two bits of CIA2 port A select a
+16 KiB bank. Check all four choices independently of the CPU map.
+The VIC-II can see character ROM at `$1000–$1FFF` and `$9000–$9FFF`.
+Register `$D018` selects the screen and glyph or bitmap bases within
+the current bank. Test RAM beneath ROM and the separate colour inputs.
+
+### Cold-boot stops
+
+| PC before execution | Clock | What to check in VICE |
+| --- | ---: | --- |
+| `$FCE2` | 6 | Vector `$FFFC` contains `E2 FC`. This is the monitor's first opcode time. |
+| `$FD50` | 191 | Enter the RAM check. The CPU port reads `2F 37`. |
+| `$FCF8` | 2,003,298 | The test fails to read its `$55` back at `$A000`. BASIC still reads `$94`, RAM holds `$55` and `$0281–$0284` contain `00 08 00 A0`. |
+| `$FF5B` | 2,004,193 | Initialise the screen and distinguish PAL using the raster. |
+| `$FCFF` | 2,060,431 | `JMP ($A000)` selects `$E394`. The first IRQ reaches `$FF48` at 2,060,443 before BASIC's first instruction. |
+| `$A474` | 2,137,873 | BASIC prepares to print `READY.` |
+| `$E5CD` | 2,141,788 | First keyboard wait, raster 300, cycle 40. PAL flag `$02A6` is 1. BASIC starts at `$0801` and reports 38,911 bytes free. |
+
+**Acceptance.** Declare firmware, connections, clocks and reset in a
+[literate machine chapter](definitions.md#literate-machine-chapters).
+Boot with the real ROMs, deriving the device reads and IRQs locally.
+Compare stops relative to the first opcode, then all 1,000 screen codes
+at `$0400–$07E7` before cursor blink. Their SHA-256 is
+`19273cbeb64f858da580206973f1701b433d27e166d1519335aefc3cf2766760`.
+Also compare colours and the rendered 320×200 text area. Repeat with
+different initial RAM to guard against dependence on the captured dump.
+
+## 3. Type, steer and hear a voice
+
+The KERNAL sets CIA1 timer A's latch to `$4025` on PAL. It scans the
+keyboard on a timer IRQ, more often than once per video frame. CIA1 and
+the VIC-II share IRQ. CIA2 and RESTORE need the NMI path. See
+`src/c64/c64cia1.c`, `src/c64/c64cia2.c` and `src/core/ciacore.c`.
+
+### Follow the first digit of 42
+
+Use `km` (the monitor's `keymatrix`), which closes contacts directly.
+For each ordinary character issue `km row column on`, run `until $ea31`
+twice, issue `km clear` and run `until $ea31` twice again. Use these
+`data/C64/gtk3_sym.vkm` coordinates in order.
+
+```text
+P    R    I    N    T   space  6    *    7   Return
+5,1  2,1  4,1  4,7  2,6  7,4  2,3  6,1  3,0   0,1
+```
+
+For Return use `km 0 1 on`, `watch store $0519` and `x`. At the watch
+use `km clear`, `delete` and `until $e5cd`. The following are candidate
+named stops for the laboratory.
+
+| Stop | Observation |
+| --- | --- |
+| Scan P | The first `$EA31` is at 2,142,562. At the first `$EAAE` with A different from `$FF`, CIA1 ports `$DC00` and `$DC01` read `DF FD`. The load at `$EAAB` saw bit 1 low with bit 5 selected. |
+| Queue P | At `$EB3C`, `STA $0277,X` stores PETSCII `$50` at `$0277`. The first screen code at `$04F0` becomes `$10`. |
+| Print 4 | At `$EA1E`, `STA ($D1),Y` finishes writing `$34` to `$0519` at 2,746,675. `$051A` then receives `$32`. Both colours are `$0E`. |
+| Wait for input | At 2,751,975 the answer occupies row 7, columns 1 and 2, counting from zero. The next `READY.` begins at `$0568`. |
+
+The screen RAM SHA-256 at this stop is
+`42d4cd56e021b65f6b2be2edae215d11ced7655a9772e173add220fcc82ce416`.
+With the default character bank, the top row of the first digit comes
+from character ROM offset `$01A0`. Its `$06` lights dots (13,56) and
+(14,56) in colour 14 on background 6.
+
+**Acceptance.** Render those dots on the next scan. Restore with P held
+and release it, checking exactly one queued character. At the separate
+[bus probe](#1-take-the-bus-away-from-the-processor) stop, `joy 2 $14`
+(left and fire) changed `$DC00` from `$7F` to `$6B`. `joy clear`
+restored `$7F`. Test the shared lines with simultaneous keys and release
+host inputs on focus loss. Add the screen, execution controls, CPU,
+disassembly, bank-aware memory and named checkpoints to the laboratory.
+Replay the calculation across a page reload.
+
+### Run the SID through a video delay
+
+For this probe replace `+sound` with
+`-sound -sounddev dummy -soundrate 48000 -sidengine 1 -sidmodel 0`.
+From a fresh keyboard wait generate a sawtooth on voice 3. The loop
+copies oscillator and envelope reads to RAM. It runs while the VIC-II
+is requesting the bus.
+
+```text
+> c000 78 a9 0f 8d 18 d4 a9 00 8d 0e d4 8d 13 d4 a9 20 8d 0f d4 a9 f0 8d 14 d4 a9 21 8d 12 d4
+> c01d ad 1b d4 8d 00 c1 ad 1c d4 8d 01 c1 4c 1d c0
+break exec $c01d if RL == $32
+g $c000
+m c100 c101
+```
+
+Delete the break and continue with `x` to the same PC on lines `$33`
+and `$36` in turn. At clocks 2,145,662, 2,145,719 and 2,145,914 the
+last completed pairs were `34 FF`, `3B FF` and `54 FF`. The frequency
+word `$2000` advances one cycle in 2,048 clocks. Check register writes,
+gate, oscillator phase, envelope and pitch before comparing mixer output.
+Use all three voices in the native tests. Restore mid-note and compare
+the remaining samples exactly within Dromaios. An analogue filter or a
+different resampler can give different PCM across implementations.
+
+## 4. Save ANSWER and load it on a fresh machine
+
+The 1541 has its own 6502 with 2 KiB RAM, 16 KiB ROM and two 6522s.
+The VIA at `$1800` talks to the IEC serial bus, the one at `$1C00` to the
+mechanism. The drive CPU sees a byte-ready edge on its overflow input.
+Check `iec/memiec.c`, `iec/via1d1541.c`, `iecieee/via2d.c`,
+`rotation.c` and `drivesync.c` under `src/drive/`. The
+[BBC VIA](../../src/components/devices/specifications/bbc-via.md) offers
+timer and port examples. Its board wiring and handshake limitations
+need separate treatment here.
+
+Start with a standard 35-track, 174,848-byte D64. In the capture directory
+run `"$VICE/src/c1541" -format "dromaios,64" d64 blank.d64` and copy
+it to `answer.d64`. Add `-8 answer.d64` to the emulator options. Drive 8
+has true drive emulation on, traps and idle skipping off, 300 rpm and
+zero wobble amplitude. Run both ROMs. Observe ATN, CLK and DATA through
+CIA2 port A. Keep the VIC-II bank bits on that same port working.
+
+1. Enter `10 PRINT 6*7` and `SAVE"ANSWER",8`. KERNAL `SAVE` at `$FFD8`
+   sees A = `$2B`, pointing to `$0801`, and X/Y give the exclusive end
+   `$080D`. Arm `watch store 8:$1c01` there. The first match in the
+   drive is `STA $1C01` at `8:$F5A7` with A = `$FF`. This is sync,
+   before the program bytes. Use `device c:` to return to the computer,
+   delete the watch and finish the save.
+2. Wait for `READY.`, flush the disk and examine the image. Only three
+   sectors changed. `c1541 answer.d64 -list` reports one closed PRG
+   and 663 blocks free.
+3. On a fresh machine attach the saved disk and type `LOAD"ANSWER",8`.
+   At `$FFD5`, A = 0 and X/Y specify `$0801`. Arm `watch store $0806`.
+   At `$F51C` the KERNAL writes the sixth payload byte, `$20`. Delete
+   the watch and `dump "half.vsf"`. Continue to `$E5CD` and check all
+   twelve bytes and the program end pointer. Enter `RUN`.
+4. Repeat from `undump "half.vsf"` with the same disk attached. In the
+   monitor run both paths reached `READY.` with `42` at `$05E1–$05E2`.
+   The 1,000 screen bytes matched exactly. Use the same keyboard
+   schedule in both runs.
+
+| Track, sector | D64 offset | Evidence |
+| --- | --- | --- |
+| 18, 0 | `$16500` | The block allocation map marks track 17 sector 0 in use. |
+| 18, 1 | `$16600` | The directory entry starts at offset 2 with `82 11 00`, then `ANSWER` padded with `$A0`. |
+| 17, 0 | `$15000` | `00 0F` ends the chain. The PRG starts with `01 08`, then `0B 08 0A 00 99 20 36 AC 37 00 00 00`. |
+
+The PRG header supplies the load address. In the payload, `$99` is
+`PRINT` and `$AC` is multiplication. The blank image SHA-256 is
+`95f3991f1541da733ec69b1984b6a383b370c68a47d18c4a13695ef71e57b245`.
+The saved image gives
+`4d6e609a03ec36c410e7aca8f38fb6c13cb0c30abd02ab6a962ee6bdb32ccb56`.
+
+For the timed run use the [matrix schedule](#follow-the-first-digit-of-42)
+for ordinary keys and Return after the numbered line. For `"` hold
+left Shift (1,7) with 2 (7,3). Release Return after `SAVE` or `LOAD`
+at the corresponding KERNAL entry. For `RUN` release Return after two
+visits to `$EA31` and stop at the next `$E5CD`. The load snapshot resumed at
+`$F51E` at clock 4,891,134. Both paths reached the input loop at
+4,917,486 and again at 5,131,561 after `RUN`.
+
+**Negative control.** Repeat the save with `-attach8ro` on a fresh
+copy of the blank image. Check `8:$02D5` for
+`26, WRITE PROTECT ON,18,01` and verify the entire disk is unchanged.
+
+**Acceptance.** Start read-only. Add writable copies and export. Reopen
+the export in VICE and load the VICE result in Dromaios. Checkpoint
+during both read and write, retaining both CPUs, clock relationship,
+VIA state, IEC levels, head position, rotation, partial encoded bytes,
+media identity, write permission and private changes. After restoring
+in the browser, compare the remainder and the exported image to an
+uninterrupted run. A D64 preserves logical sectors. Use a track image
+for tests that depend on the exact magnetic layout.
+
+## 5. Fly from Lave and save a commander
+
+Use the [Firebird GMA86 PAL disk][variants]. The
+[published verification table][files] identifies `firebird.bin` as 103
+bytes (CRC32 `41e6ba2f`), `gma1.bin` as 1,042 (`bd5ece7b`) and
+`gma3.bin` as 294 (`f5a01242`). The NTSC GMA85 bootstrap has the same
+CRC, but its GMA1 is 1,096 bytes. Identify the loader as well as the
+title. Record the SHA-256 of the entire local image and its directory
+before using addresses from the [annotated source][map]. Keep different
+rebuilds, trainers and disk layouts separate.
+
+These are proposed experiments. Capture each one first in VICE, with
+the same drive settings as `ANSWER`. Keep the game disk read-only.
+
+1. **Enter the loader.** From a fresh `READY.` type `LOAD"*",8,1`.
+   Follow the [first file][first] to `$02A7`. Watch it replace BASIC's
+   vectors at `$0300`, then follow the next KERNAL `LOAD` at `$FFD5`
+   and the jump to GMA1 at `$0334`. Record the file chain and the first
+   RAM opcode executed for each stage. The secondary address 1 matters.
+2. **Choose the disk path.** At the [fast loader prompt][fast] capture
+   the screen base change to `$0800`. Choose N first and trace GMA3,
+   GMA4, GMA5 and GMA6 through to the title. Choose Y on a second run.
+   Compare IEC activity, the drive PC and the first transfer where the
+   paths differ. Report the two results separately. Preserve the actual
+   disk code, including any drive-side execution.
+3. **Reach the station.** Start a new Jameson and confirm the status
+   screen at Lave. Check the [video setup][display] against CIA2 and
+   `$D018`. The expected VIC bank begins at `$4000`, bitmap at `$4000`
+   and screen matrix at `$6000`. Check a complete frame of palette
+   indices, sprite pointers and the effect of any mid-frame changes.
+4. **Launch and fire.** Capture the launch key, enable joystick input
+   and follow [RDKEY][keys] reading port 2 at `$DC00`. Compare idle,
+   steering and firing from one in-flight checkpoint. Find the first
+   changed ship or star position, a laser pixel and its writer, the sight
+   sprite and the first SID gate change. Replay the same input edges
+   after a page reload and compare CPU state, screen and remaining sound.
+   Use the C64 measurements for the comparison. The
+   [BBC](bbc-micro.md#flight-check) and
+   [Spectrum](zx-spectrum-48k.md#7-launch-from-lave-in-elite) versions provide the shared flight task.
+5. **Keep a commander.** From docked play buy one available unit of
+   cargo and record the price, credits and hold. Use the disk menu to
+   save a newly named commander to a separate writable disk. Trace
+   `SVE` through `KERNALSETUP`, inspect the directory and payload,
+   and export. Cold-boot the original game and use `LOD` to load that
+   commander. Verify the name, location, credits, cargo and equipment
+   after the disk swap in both emulators.
+
+Record each input relative to a named execution stop and compare at the
+same subsequent event. Keep drive clocks separate from C64 clocks.
+If runs diverge, locate the first different bank, register access, bus
+delay or interrupt before comparing screenshots. Checkpoints should
+preserve the current partial frame, pending interrupts, keys, audio
+phase and both sides of any transfer. A successful cold boot must also
+work without a checkpoint.
+
+[vice]: https://vice-emu.sourceforge.io/
+[guide]: https://www.commodore.ca/commodore-manuals/commodore-64-programmers-reference-guide/
+[drive]: https://www.zimmers.net/anonftp/pub/cbm/schematics/drives/new/1541/service/index.html
+[variants]: https://elite.bbcelite.com/c64/releases.html
+[files]: https://github.com/markmoxon/elite-source-code-commodore-64#building-the-firebird-gma86-pal-variant
+[map]: https://elite.bbcelite.com/c64/articles/map_of_the_source_code.html
+[first]: https://elite.bbcelite.com/c64/all/loader1.html
+[fast]: https://elite.bbcelite.com/c64/disk_loader_2/subroutine/offerfastloader.html
+[display]: https://elite.bbcelite.com/c64/game_loader/subroutine/elite_loader_part_4_of_7.html
+[keys]: https://elite.bbcelite.com/c64/main/subroutine/rdkey.html

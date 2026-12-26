@@ -100,6 +100,13 @@ board clock even when the screen panel is hidden. Preserving both the
 completed field and the partly scanned field makes a mid-screen mode
 change reproducible across restores.
 
+The [PAL Commodore 64 audit](machines/commodore-64.md#1-take-the-bus-away-from-the-processor)
+identifies a timing requirement for the next board. The VIC-II can
+delay a processor read while allowing writes to finish. Two executions
+of the same increment can leave identical RAM yet put the write on
+opposite sides of a display fetch. The 6510 will need to expose when
+each transfer happens within the instruction.
+
 The current flat-RAM examples use [defineRamExample](../src/machines/ram-example.ts)
 to share setup code. Each definition supplies a concrete CPU constructor,
 initial state, RAM size, addressed byte blocks (including any reset vector),

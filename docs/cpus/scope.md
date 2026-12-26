@@ -80,7 +80,7 @@ they are selected.
 | CPU group | Specific targets | Machine targets |
 | --- | --- | --- |
 | Intel 8080 | 8080 | Altair 8800 |
-| MOS 6502 family | 6502, 6507, 6510, Ricoh 2A03 | Apple II, BBC Micro, Atari 2600, C64, NES |
+| MOS 6502 family | 6502, 6507, 6510, Ricoh 2A03 | Apple II, BBC Micro, Atari 2600, [Commodore 64](../machines/commodore-64.md), NES |
 | Motorola 6809 | 6809 / 6809E | TRS-80 Color Computer |
 | Zilog Z80 | Z80 | [ZX Spectrum 48K](../machines/zx-spectrum-48k.md) |
 | Motorola 6800 | 6800 | To be selected |
@@ -90,8 +90,10 @@ they are selected.
 | Intel x86 | 8088 / 8086, 80286, 80386 | PC/XT, PC AT, later DOS machines |
 | ARM | ARM2, ARM7TDMI | Archimedes, Game Boy Advance |
 
-The [BBC Micro Model B](../machines/bbc-micro.md) targets the disc
-version of **Elite**.
+The [BBC Micro Model B](../machines/bbc-micro.md) targets the Acornsoft
+disc edition of **Elite**. The [PAL Commodore 64](../machines/commodore-64.md)
+targets BASIC V2 and the Firebird GMA86 PAL disk edition of **Elite**.
+The C64 needs a 6510 on the main board and a 6502 in the 1541 drive.
 
 The [pedagogical roadmap](../pedagogy.md#7-understand-substantial-software-through-guided-execution)
 also includes detailed software studies, with Ultima IV and Elite as examples

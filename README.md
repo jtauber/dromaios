@@ -22,6 +22,10 @@ replay half a sector write and boot the exported disc. See
 [CPU and machine scope](docs/cpus/scope.md#intended-eventual-scope) for the
 full target list and selected software targets.
 
+The [PAL Commodore 64 audit](docs/machines/commodore-64.md) sets the
+next machine target. Replay the BASIC boot trace from VICE with the
+existing 6502 and see [where the video chip takes the bus](docs/machines/commodore-64.md#1-take-the-bus-away-from-the-processor).
+
 The purpose is primarily pedagogical. Users should be able to follow an
 instruction, inspect registers and memory, understand a device, and explore how
 the parts of a machine interact. Running software gives those explorations a

@@ -248,6 +248,13 @@ of representative software for each machine, then carry it through boot,
 loading, interaction, and repeatable use. Agree those acceptance criteria before
 implementation, using existing emulators and hardware documentation as references.
 
+The next machine is the [PAL Commodore 64](docs/machines/commodore-64.md).
+Start with 6510 bus timing and the processor port. Match VICE through
+the [BASIC prompt](docs/machines/commodore-64.md#cold-boot-stops), then
+follow a keypress, a joystick movement and a SID voice. Run the 1541's own
+6502 to [save and reload a program](docs/machines/commodore-64.md#4-save-answer-and-load-it-on-a-fresh-machine)
+before tackling [the Firebird PAL disk of *Elite*](docs/machines/commodore-64.md#5-fly-from-lave-and-save-a-commander).
+
 The [BBC Micro Model B laboratory](src/machines/6502/bbc-micro.md#using-the-laboratory)
 traces BBC BASIC from keyboard to MODE 7 and [replays sound and tape](docs/machines/bbc-micro.md#browser-laboratory-check)
 across a page reload. [Drive 0](src/machines/6502/bbc-micro.md#booting-a-disc-in-drive-0)
