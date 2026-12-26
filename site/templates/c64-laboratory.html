@@ -1,0 +1,175 @@
+{% extends "base.html" %}
+{% from "execution-controls.html" import run_speed, clock_measurements %}
+{% block description %}Run Commodore BASIC on a PAL C64. Trace a keystroke through the 6510, CIA and VIC-II.{% endblock %}
+{% block body_class %}laboratory-page{% endblock %}
+{% block head %}<script type="module" src="{{ calc_url(c64_lab_script) }}"></script>{% endblock %}
+{% block styles %}
+<link rel="stylesheet" href="{{ calc_url('assets/laboratory.css') }}">
+<link rel="stylesheet" href="{{ calc_url('assets/workspace.css') }}">
+<link rel="stylesheet" href="{{ calc_url('assets/c64.css') }}">
+{% endblock %}
+{% block header %}
+<header class="laboratory-header">
+  <a class="laboratory-brand" href="{{ calc_url('') }}">microcomputer.world</a>
+  <h1>Commodore 64 <span>/ Laboratory</span></h1>
+  <div id="c64-layout-controls" class="workspace-toolbar" role="group" aria-label="Workspace layout"></div>
+</header>
+{% endblock %}
+{% block footer %}{% endblock %}
+{% block main %}
+<main id="main" class="laboratory lab-6502 c64-laboratory" data-c64-laboratory>
+  <script type="application/json" data-instructions>{{ instructions | tojson }}</script>
+  <script type="application/json" data-guide>{{ guide | tojson }}</script>
+  <noscript><p>Enable JavaScript to run Commodore BASIC. <a href="{{ calc_url(c64_url) }}">Read the guide</a>.</p></noscript>
+  <div class="workspace-scroll"><div class="workspace-dock" data-workspace-root aria-label="Commodore 64 laboratory workspace"></div></div>
+  <div data-workspace-panels hidden>
+    <section class="lab-tool lab-tool-screen" data-workspace-panel="screen" data-panel-title="Screen" data-panel-heading="Commodore 64" data-panel-detail="PAL" data-panel-live="true">
+      <div class="lab-panel-body">
+        <div class="lab-display-area">
+          <div class="c64-monitor">
+            <canvas width="384" height="272" tabindex="0" data-screen aria-label="Commodore 64 display and keyboard"></canvas>
+            <div class="c64-start" data-start>
+              <div class="c64-wordmark">Commodore <strong>64</strong></div>
+              <div class="c64-stripe"></div>
+              <p data-start-hint>Checking for local firmware…</p>
+              <button type="button" data-start-action disabled>Load ROMs…</button>
+              <p class="basic-message" data-start-error role="alert"></p>
+            </div>
+          </div>
+        </div>
+        <div class="lab-display-footer"><button type="button" data-input-mode aria-pressed="false" title="Switch between typing and port 2 with arrows and Space">Keyboard</button>
+          <span class="basic-readout" data-screen-status></span>
+          <a href="{{ calc_url(c64_url) }}#using-the-laboratory" target="_blank" rel="noopener">C64 guide ↗</a></div>
+        <p data-input-error class="basic-message" role="alert"></p>
+      </div>
+    </section>
+    <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="walkthrough" data-panel-title="Walkthrough">
+      <div class="basic-controls">
+        <button type="button" data-command>PRINT 6*7</button>
+        <span class="lab-hint">From fresh power-on</span>
+        <button type="button" data-cancel hidden>Cancel typing</button>
+      </div>
+      <p class="lab-hint" data-guide-hint></p>
+      <div class="basic-controls">
+        <select data-guide-choice aria-label="Walkthrough stop"></select>
+        <button type="button" data-guide-run>Run to stop</button>
+        <button type="button" data-guide-next>Next stop →</button>
+      </div>
+      <div class="c64-observation">
+        <button type="button" class="lab-memory-link" data-guide-pc></button>
+        <span data-guide-kind></span>
+        <button type="button" class="lab-memory-link" data-guide-address></button>
+        <span data-guide-value></span>
+      </div>
+      <p data-guide-note></p>
+      <a href="{{ calc_url(c64_url) }}#follow-print-67" target="_blank" rel="noopener">Follow the keys to the screen ↗</a>
+    </section>
+    <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="keyboard" data-panel-title="Keyboard" data-panel-live="true">
+      <div class="c64-grid" data-keys></div>
+      <div class="basic-controls">
+        <button type="button" data-restore-key>RESTORE</button>
+        <span data-contacts></span>
+      </div>
+      <div class="basic-controls">
+        <select data-stick aria-label="Joystick port"><option value="2">Port 2</option><option value="1">Port 1</option></select>
+        {% for bit, label in [(1,'↑'), (2,'↓'), (4,'←'), (8,'→'), (16,'Fire')] %}
+        <button type="button" data-joy="{{ bit }}">{{ label }}</button>
+        {% endfor %}
+      </div>
+      <p class="lab-hint">PA rows × PB columns. Click a key to queue a press. Hold joystick controls while running.</p>
+    </section>
+    <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="debugger" data-panel-title="Debugger">
+      <p class="basic-message" data-debug-detail></p>
+      <p class="lab-hint">Use KERNAL:E5CD or RAM:E5CD to match a specific bank. A bare address matches any mapping.</p>
+      {% set point_width = 11 %}
+      {% set read_hint = "Data and I/O reads, excluding instruction fetches" %}
+      {% set write_hint = "Bus writes, including RAM and I/O" %}
+      {% include "byte-points.html" %}
+    </section>
+    <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="rom" data-panel-title="Firmware">
+      <div class="basic-controls">
+        <input type="file" accept=".rom,.bin" multiple hidden data-rom-file>
+        <button type="button" data-rom-load disabled>Load ROMs…</button>
+        <button type="button" data-rom-forget disabled>Forget ROMs</button>
+      </div>
+      <dl class="c64-files">
+        {% for slot, title in [('basic','BASIC'), ('kernal','KERNAL'), ('characters','Characters')] %}
+        <dt>{{ title }}</dt><dd data-slot="{{ slot }}">Empty</dd>
+        {% endfor %}
+      </dl>
+      <p data-rom-status class="basic-message" role="status"></p>
+      <p class="lab-hint">Choose basic-901226-01.bin, kernal-901227-03.bin and chargen-901225-01.bin together or separately. Verified files stay in this browser.</p>
+    </section>
+    <section class="lab-tool lab-panel-body lab-scroll lab-machine-controls" data-workspace-panel="execution" data-panel-title="Execution">
+      <div class="basic-controls">
+        {% for id, title in [('run','Run'), ('pause','Pause'), ('step','Step'), ('over','Over'), ('out','Out')] %}
+        <button type="button" data-machine-{{ id }} disabled{% if id in ['over','out'] %} title="Step {{ id }}"{% endif %}>{{ title }}</button>
+        {% endfor %}
+      </div>
+      <div class="basic-controls"><button type="button" data-machine-reset disabled>Reset CPU</button>
+        <button type="button" data-machine-power disabled>Fresh power-on</button></div>
+      <p class="basic-readout" data-machine-status></p>
+      <p class="basic-message" data-debug-status role="status"></p>
+      <p class="basic-message" data-machine-error role="alert"></p>
+      <div class="c64-clock">{{ run_speed() }}{{ clock_measurements() }}</div>
+    </section>
+    {% set processor = "MOS 6510" %}
+    {% include "6502-inspectors.html" %}
+    <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="stack" data-panel-title="Call Stack" data-panel-live="true">
+      <p class="lab-hint" data-power-hint>No calls yet.</p>
+      <p data-call-stack-status class="lab-hint"></p><div data-call-stack></div>
+    </section>
+    <section class="lab-tool lab-tool-memory" data-workspace-panel="memory" data-panel-title="Memory" data-panel-live="true">
+      <div class="lab-panel-body">
+        <div class="c64-addresses">
+          {% for view, label in [('cpu','CPU'), ('ram','RAM'), ('vic','VIC-II')] %}
+          <button type="button" data-view="{{ view }}">{{ label }}</button>
+          {% endfor %}
+          <span data-memory-source></span>
+        </div>
+        <div class="lab-memory-scroll" data-memory-scroll><div class="lab-memory-space" data-memory-space><pre data-memory-output aria-label="Observed memory"></pre></div></div>
+        <div class="c64-addresses">
+          {% for address, label in [('0001','Port'),('0277','Keys'),('0400','Screen'),('D800','Colour')] %}
+          <button type="button" data-address="{{ address }}">{{ label }}</button>
+          {% endfor %}
+          <button type="button" data-watch-read>Watch reads</button><button type="button" data-watch-write>Watch writes</button>
+        </div>
+      </div>
+    </section>
+    <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="video" data-panel-title="VIC-II" data-panel-live="true">
+      <p class="lab-hint" data-power-hint>The VIC-II reads its own 16 KiB window. Load the ROMs to follow a screen code to its character bitmap.</p>
+      <div class="c64-line"><button class="lab-memory-link" data-address="D011">$D011</button><span data-raster></span></div>
+      <div class="c64-line"><button class="lab-memory-link" data-address="D018">$D018</button><span data-bases></span></div>
+      <div class="c64-line"><button class="lab-memory-link" data-address="D013">$D013</button><span data-pen></span></div>
+      <div class="c64-line" data-cell>
+        <canvas width="8" height="8" data-glyph aria-label="Character bitmap"></canvas>
+        <div>
+          <div class="c64-line"><span data-cell-label></span><button class="lab-memory-link" data-cell-code></button></div>
+          <div class="c64-line"><button class="lab-memory-link" data-cell-ink></button><button class="lab-memory-link" data-cell-glyph></button></div>
+        </div>
+      </div>
+      <p class="lab-hint">Click the display to inspect a character in memory.</p>
+    </section>
+    {% for n in [1, 2] %}
+    <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="cia{{ n }}" data-panel-title="CIA{{ n }}" data-panel-live="true">
+      <table class="c64-cia">
+        <thead><tr><th>Port</th><th>Latch</th><th>DDR</th><th>Read</th><th>Bits 7–0</th></tr></thead>
+        <tbody data-ports></tbody>
+        <tbody><tr><th>Timer</th><th>Count</th><th>Latch</th><th>Ctrl</th><th>State</th></tr></tbody>
+        <tbody data-timers></tbody>
+      </table>
+      <div class="c64-line"><button class="lab-memory-link" data-icr></button><span data-events></span></div>
+    </section>
+    {% endfor %}
+    <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="bus" data-panel-title="Bus" data-panel-live="true">
+      <p class="lab-hint" data-power-hint>Step after reset to see bus cycles.</p>
+      <div class="c64-line"><button class="lab-memory-link" data-address="0001">$0001</button><span data-banks></span></div>
+      <pre data-transfers></pre>
+    </section>
+    <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="states" data-panel-title="Checkpoints">
+      {% include "checkpoint-controls.html" %}
+      <p class="lab-hint">Pause to save or restore the machine, raster, keyboard and walkthrough together. ROMs are stored separately.</p>
+    </section>
+  </div>
+</main>
+{% endblock %}

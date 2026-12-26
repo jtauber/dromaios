@@ -5,10 +5,10 @@ BASIC printed `SAVING ANSWER` and returned to `READY.`. The difference
 was visible inside a second computer. One 1541 wrote a directory entry
 and a program. The other left error 26 at drive address `$02D5`.
 
-**Status.** The [standalone PAL machine](../../src/machines/6510/commodore-64.md)
+**Status.** The [PAL laboratory](../../src/machines/6510/commodore-64.md#using-the-laboratory)
 boots the three ROMs and evaluates `PRINT 6*7`. The [VICE comparison](#replay-the-processor)
 covers both keyboard waits, the display, and restoration during the first
-key scan. Sound, the 1541 and a browser laboratory remain ahead.
+key scan across a page reload. Sound and the 1541 remain ahead.
 
 The software targets are Commodore
 BASIC V2, the `ANSWER` disk round trip and Firebird's PAL disk edition of
@@ -312,8 +312,8 @@ P    R    I    N    T   space  6    *    7   Return
 ```
 
 For Return use `km 0 1 on`, `watch store $0519` and `x`. At the watch
-use `km clear`, `delete` and `until $e5cd`. The following are candidate
-named stops for the laboratory.
+use `km clear`, `delete` and `until $e5cd`. Compare the monitor with the
+[named laboratory stops](../../src/machines/6510/commodore-64.md#follow-print-67).
 
 | Stop | Observation |
 | --- | --- |
@@ -337,10 +337,18 @@ including the partially drawn screen and interrupt lines. At the separate
 restored `$7F`. The board reproduces this change and the tests cover
 simultaneous key closures on the same wires.
 
-**Laboratory follow-up.** Release host inputs on focus loss. Add the
-screen, execution controls, CPU,
-disassembly, bank-aware memory and named checkpoints to the laboratory.
-Replay the calculation across a page reload.
+**Browser replay.** At **Scan P**, save **P held**. Run to **See 42**,
+reload the page, restore **P held** and repeat with **Next stop**. In
+Chromium, both runs finished at 2,770,752 clocks with identical saved
+state. The 384 × 272 canvas matched all 104,448 RGB pixels of the VICE
+capture at both **BASIC prompt** and **See 42**. The first matching
+`$E5CD` at **Wait for input** is too early to compare the answer on screen.
+
+For the [session test](../../tests/site/c64-laboratory.test.ts), run
+`C64_MEDIA=media/commodore-64/C64 node --test dist/tests/site/c64-laboratory.test.js`
+after building. It checks the ROM identities, each stop, the screen RAM
+digest, both full frames against VICE and the first dot before and after
+the beam passes it.
 
 ### Why did the light pen move?
 

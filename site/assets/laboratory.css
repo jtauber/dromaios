@@ -307,3 +307,11 @@
 .lab-state-differences pre { white-space: pre-wrap; }
 .laboratory-page .lab-disk-set { width: 100%; margin: 6px 0; font: 12px/1.6 var(--mono); color-scheme: dark; }
 [data-disk-set-count] { color: var(--muted); font-size: .8em; }
+
+/* Shared MOS 6502 and 6510 inspectors */
+.lab-6502 .lab-registers { grid-template-columns: repeat(5, max-content); font-size: 15px; column-gap: clamp(6px, 1vw, 16px); }
+.lab-6502 .lab-flags { grid-template-columns: repeat(6, minmax(0, 1fr)); margin-top: 8px; max-width: 234px; }
+.lab-6502 .lab-cpu-flag { font-size: 13px; height: 24px; }
+.lab-6502 .lab-code { width: 100%; font-size: 11px; }
+.lab-6502 .lab-code td, .lab-6502 .lab-code th { padding-inline: 2px; }
+.lab-6502 [data-preview] pre { white-space: pre-wrap; }

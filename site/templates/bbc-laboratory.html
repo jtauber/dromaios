@@ -17,7 +17,7 @@
 {% endblock %}
 {% block footer %}{% endblock %}
 {% block main %}
-<main id="main" class="laboratory bbc-laboratory" data-bbc-laboratory>
+<main id="main" class="laboratory lab-6502 bbc-laboratory" data-bbc-laboratory>
   <script type="application/json" data-instructions>{{ instructions | tojson }}</script>
   <script type="application/json" data-guide>{{ guide | tojson }}</script>
   <noscript><p>Enable JavaScript to run BBC BASIC. <a href="{{ calc_url(bbc_url) }}">Read the guide</a>.</p></noscript>
@@ -105,23 +105,8 @@
       <p class="basic-message" data-machine-error role="alert"></p>
       <div class="bbc-clock">{{ run_speed() }}{{ sound_controls() }}{{ clock_measurements() }}</div>
     </section>
-    <section class="lab-tool lab-panel-body lab-scroll lab-tool-registers" data-workspace-panel="registers" data-panel-title="Registers" data-panel-heading="MOS 6502" data-panel-live="true">
-      <div class="lab-registers"></div><div class="lab-flags"></div>
-      <p data-interrupts class="basic-readout"></p>
-      <p data-last-transfer class="basic-readout"></p>
-    </section>
-    <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="code" data-panel-title="Disassembly" data-panel-live="true">
-      <p class="basic-readout" data-code-status></p>
-      <table class="lab-code"><thead><tr><th aria-label="Execution position"></th><th>Address</th><th>Bytes</th><th>Instruction</th></tr></thead><tbody data-code-rows></tbody></table>
-    </section>
-    <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="instruction" data-panel-title="Instruction" data-panel-live="true">
-      <p data-pending class="basic-message"></p>
-      <div data-preview>
-        <p data-instruction-location class="lab-hint"></p><pre data-instruction-preview></pre>
-        <details><summary>How this instruction works</summary><p data-instruction-explanation class="lab-hint"></p><pre data-instruction-calculations class="lab-instruction-calculations"></pre></details>
-        <details><summary>Previewed memory accesses</summary><pre data-instruction-accesses></pre></details>
-      </div>
-    </section>
+    {% set processor = "MOS 6502" %}
+    {% include "6502-inspectors.html" %}
     <section class="lab-tool lab-tool-memory" data-workspace-panel="memory" data-panel-title="Memory" data-panel-live="true">
       <div class="lab-panel-body">
         <div class="lab-memory-scroll" data-memory-scroll><div class="lab-memory-space" data-memory-space><pre data-memory-output aria-label="Observed memory"></pre></div></div>

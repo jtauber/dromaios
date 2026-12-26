@@ -14,12 +14,6 @@
 .bbc-clock { display: flex; flex-wrap: wrap; gap: 5px 12px; margin-top: 6px; }
 .bbc-laboratory .bbc-clock :is(.execution-speed, .sound-controls, .basic-readout) { margin: 0; }
 .bbc-clock > .basic-readout { flex-basis: 100%; }
-.bbc-laboratory .lab-registers { grid-template-columns: repeat(5, max-content); font-size: 15px; column-gap: clamp(6px, 1vw, 16px); }
-.bbc-laboratory .lab-flags { grid-template-columns: repeat(6, minmax(0, 1fr)); margin-top: 8px; max-width: 234px; }
-.bbc-laboratory .lab-cpu-flag { font-size: 13px; height: 24px; }
-.bbc-laboratory .lab-code { width: 100%; font-size: 11px; }
-.bbc-laboratory .lab-code td, .bbc-laboratory .lab-code th { padding-inline: 2px; }
-.bbc-laboratory [data-preview] pre { white-space: pre-wrap; }
 .bbc-laboratory [data-workspace-panel="states"] h2 { display: none; }
 .bbc-laboratory .lab-state-form, .bbc-laboratory [data-checkpoint-choice] { margin-bottom: 6px; }
 .bbc-laboratory [data-checkpoint-choice] { width: 100%; }

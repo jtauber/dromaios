@@ -2,20 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Cpu6510 } from "../../../src/components/cpus/generated/6510-cpu.js";
 import { Mos6569 } from "../../../src/components/devices/generated/mos-6569.js";
-import { romImages } from "../../../src/machines/generated/6510/commodore-64.js";
-import { RomImage } from "../../../src/machines/rom-image.js";
 import { C64Bus, screenWidth } from "../../../src/machines/6510/commodore-64/bus.js";
-
-// Stand-ins with a distinct byte in each socket. The VICE comparison
-// verifies actual SHA-256 digests before connecting the three ROMs.
-function marker(socket: keyof typeof romImages, value: number) {
-  const identity = romImages[socket];
-  return RomImage.verify(new Uint8Array(identity.size).fill(value), identity, async () => identity.sha256);
-}
-const firmware = {
-  basic: await marker("basic", 0x94), kernal: await marker("kernal", 0x85),
-  characters: await marker("characters", 0x3c),
-};
+import { firmware } from "../../helpers/c64-firmware.js";
 
 function load(bus: C64Bus, program: number[]) {
   program.forEach((value, i) => bus.ram.write(entry.pc + i, value));

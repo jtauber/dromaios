@@ -13,7 +13,7 @@ from markdown import Markdown
 from check import check_site
 from diagrams import state_diagram
 from rendering import CHAPTERS, REPOSITORY, ChapterRendering, chapter_link, github_slug
-from machines import ALTAIR, ALTAIR_PANEL, APPLE2, BBC, COCO, MAC128K, SPECTRUM, GAME_BOY, MACHINES, altair_stops, bbc_walkthrough, game_boy_walkthrough, mac_file_traps, mac_lab_stops, mac_toolbox_traps, media_record, rom_container_record, spectrum_lab_stops
+from machines import ALTAIR, ALTAIR_PANEL, APPLE2, BBC, C64, COCO, MAC128K, SPECTRUM, GAME_BOY, MACHINES, altair_stops, bbc_walkthrough, c64_walkthrough, game_boy_walkthrough, mac_file_traps, mac_lab_stops, mac_toolbox_traps, media_record, rom_container_record, spectrum_lab_stops
 from lessons import BASIC_LESSONS
 from lesson_rendering import basic_lesson_catalogue, lesson_markdown
 from apple2_rom import APPLE2_ROM, rom_annotations, explorer_catalogue, dos_walkthroughs
@@ -577,6 +577,21 @@ class PublishingTests(unittest.TestCase):
                 game_boy_walkthrough(source.replace(old, new))
         self.assertEqual(chapter_link("game-boy.md#using-the-laboratory", GAME_BOY, "/demo/"),
                          f"/demo/{MACHINES[GAME_BOY]}#using-the-laboratory")
+
+    def test_c64_walkthrough_distinguishes_rom_accesses_from_raster_waits(self):
+        source = C64.read_text()
+        guide = c64_walkthrough(source)
+        self.assertEqual([s["label"] for s in guide],
+                         ["BASIC prompt", "Scan P", "Queue P", "Print 4", "Wait for input", "See 42"])
+        self.assertEqual([(s["pc"], s["kind"], s["address"], s["value"], s["line"]) for s in guide], [
+            (0xE5CD, "execute", 0x04C8, 0x12, 272), (0xEAAB, "read", 0xDC01, 0xFD, None),
+            (0xEB3C, "write", 0x0277, 0x50, None), (0xEA1E, "write", 0x0519, 0x34, None),
+            (0xE5CD, "execute", 0x051A, 0x32, None), (0xE5CD, "execute", 0x0519, 0x34, 300),
+        ])
+        for old, new in [("R DC01", "Q DC01"), ("| 300 |", "| 312 |"),
+                         ("| Scan P |", "| Queue P |"), ("EA1E | W", "8A1E | W")]:
+            with self.assertRaises(ValueError):
+                c64_walkthrough(source.replace(old, new))
 
     def test_bbc_walkthrough_follows_a_token_through_the_serial_port(self):
         source = BBC.read_text()

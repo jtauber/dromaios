@@ -1,0 +1,185 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+import { families } from "../../src/components/cpus/semantics/generated/6502.js";
+import { instructionCatalogue6502 } from "../../site/6502-instruction-catalogue.js";
+import { c64Breakpoints, createC64Debugger, inspectC64, type C64Stop } from "../../site/interactive/c64-debugger.js";
+import { c64Checkpoints, c64Firmware, c64Text, createC64Session } from "../../site/interactive/c64-session.js";
+import { memoryStorage } from "../helpers/browser-storage.js";
+import { firmware } from "../helpers/c64-firmware.js";
+
+const catalogue = instructionCatalogue6502(Object.values(families).flat());
+function program(...bytes: number[]) {
+  const snapshot = createC64Session(firmware).snapshot();
+  const { hardware } = snapshot.board;
+  const cpu = { ...hardware.cpu, pc: 0xc000, sp: 0xff };
+  const board = { ...snapshot.board, hardware: { ...hardware, cpu } };
+  const session = createC64Session(firmware, { ...snapshot, board });
+  bytes.forEach((value, i) => session.bus.ram.write(cpu.pc + i, value));
+  const debug = createC64Debugger(() => session, catalogue);
+  debug.reset();
+  return { session, debug, bus: session.bus };
+}
+
+test("C64 checkpoints retain typed chords, the live switch matrix and the remaining clocks together", async () => {
+  const { session } = program(0x4c, 0x00, 0xc0);
+  assert.throws(() => c64Text("π"));
+  assert.deepEqual(c64Text('p*"\r\n'), [["P"], ["*"], ["LeftShift", "2"], ["Return"]]);
+  session.keyboard.send(c64Text("P*"));
+  session.step();
+  const storage = memoryStorage(), saves = () => c64Checkpoints(() => storage);
+  await saves().save("P", session.snapshot());
+  const saved = await saves().restore("P");
+  assert.equal(saved.board.hardware.board.keys[5], 2);
+  assert.equal(saved.keyboard.remainingClocks, 39_997);
+  assert.throws(() => createC64Session(firmware, { ...saved, keyboard: { ...saved.keyboard, input: [["A"]] } }), /switches/);
+  const resumed = createC64Session(firmware, saved);
+  for (let i = 0; i < 27_000; i++) { session.step(); resumed.step(); }
+  assert.deepEqual(resumed.keyboard.held, ["*"]);
+  assert.deepEqual(resumed.snapshot(), session.snapshot());
+});
+
+test("C64 inspections distinguish the CPU, RAM and VIC-II, without acknowledging CIA interrupts", () => {
+  const { bus } = program();
+  bus.ram.write(0xe000, 0x42);
+  assert.equal(inspectC64(bus, 0xe000, "cpu"), 0x85);
+  assert.equal(inspectC64(bus, 0xe000, "ram"), 0x42);
+  assert.equal(inspectC64(bus, 0xe000, "vic"), undefined);
+  assert.equal(inspectC64(bus, 0x1000, "vic"), 0x3c);
+  assert.equal(inspectC64(bus, 0x1000, "cpu"), 0);
+  bus.write(0xdc0d, 0x81);
+  bus.write(0xdc04, 4); bus.write(0xdc05, 0); bus.write(0xdc0e, 0x19);
+  for (let i = 0; i < 12; i++) bus.cia1.tick();
+  assert.ok(bus.cia1.irq());
+  const before = bus.snapshot();
+  assert.equal(inspectC64(bus, 0xdc0d, "cpu"), 0x81);
+  assert.deepEqual(bus.snapshot(), before);
+  assert.equal(bus.read(0xdc0d), 0x81);
+  assert.equal(bus.cia1.irq(), false);
+});
+
+test("C64 data watches omit JSR operands, include stack stores and distinguish calls from returns", () => {
+  for (const over of [true, false]) {
+    const { debug } = program(0x20, 0x04, 0xc0, 0xea, 0x60);
+    debug.setReads([0xc000, 0xc001, 0xc002]);
+    if (over) debug.over();
+    else { debug.start(); debug.setWrites([0x1ff]); }
+    debug.step();
+    if (over) assert.equal(debug.beforeStep(), false);
+    else {
+      assert.match(debug.stop!.detail!, /wrote \$C0 at \$01FF/);
+      assert.equal(debug.frames.length, 1);
+      debug.out();
+    }
+    debug.setReads([]); // RTS will read the last operand again as a discarded data read.
+    debug.step();
+    assert.equal(debug.beforeStep(), true);
+    assert.equal(debug.stop?.kind, over ? "over" : "out");
+    assert.equal(debug.cpu.pc, 0xc003);
+  }
+});
+
+test("An RTS discarded read is observable even when it hits the last JSR operand", () => {
+  const { debug } = program(0x20, 0x04, 0xc0, 0xea, 0x60);
+  debug.setReads([0xc002]);
+  debug.start();
+  debug.step();
+  assert.equal(debug.beforeStep(), false);
+  debug.step();
+  assert.match(debug.stop!.detail!, /RAM:C004 read \$C0 at \$C002/);
+});
+
+test("A KERNAL breakpoint ignores code at the same address after banking in RAM", () => {
+  const { debug, bus } = program(0xa9, 0x07, 0x85, 0, 0xa9, 0, 0x85, 1, 0x4c, 0xcd, 0xe5);
+  const point = c64Breakpoints.parseAddress("kernal:e5cd");
+  assert.equal(point.space, "KERNAL");
+  assert.throws(() => c64Breakpoints.parseAddress("BASIC:E5CD"));
+  assert.deepEqual(c64Breakpoints.decode('[{"address":57344,"enabled":true,"space":"IO"}]'), []);
+  assert.equal(bus.readSpace(point.address), "KERNAL");
+  debug.setBreakpoints([{ ...point, enabled: true }]);
+  debug.start();
+  for (let i = 0; i < 5; i++) debug.step();
+  assert.equal(debug.cpu.pc, point.address);
+  assert.equal(debug.beforeStep(), false);
+  debug.setBreakpoints([{ ...point, space: "RAM", enabled: true }]);
+  assert.equal(debug.beforeStep(), true);
+  assert.equal(debug.stop?.kind, "breakpoint");
+});
+
+test("RESTORE preempts a RAM breakpoint and the NMI vector reads remain observable", () => {
+  const { bus, debug } = program(0xea, 0xea);
+  debug.setBreakpoints([{ address: 0xc001, enabled: true }]);
+  debug.setReads([0xc001, 0xfffa]);
+  bus.setKey("Restore", true);
+  debug.start();
+  debug.step();
+  assert.equal(debug.cpu.pendingInterrupt, "nmi");
+  // The NOP itself reads the next byte. Resume after that discarded read.
+  assert.match(debug.stop!.detail!, /at \$C001/);
+  debug.start();
+  assert.equal(debug.beforeStep(), false);
+  assert.equal(debug.step().record.outcome, "accepted");
+  assert.match(debug.stop!.detail!, /at \$FFFA/);
+  assert.equal(debug.frames.length, 1);
+});
+
+const media = process.env.C64_MEDIA;
+test("C64 laboratory replays the VICE scan, keyboard queue, screen writes and raster after a reload", { skip: !media }, async () => {
+  const storage = memoryStorage(), sockets = () => c64Firmware(() => storage), saves = () => c64Checkpoints(() => storage);
+  const files = sockets();
+  const [characters, kernal, basic] = ["chargen-901225-01.bin", "kernal-901227-03.bin", "basic-901226-01.bin"]
+    .map(name => new File([Uint8Array.from(readFileSync(join(media!, name)))], name));
+  await assert.rejects(files.load([characters!, new File([new Uint8Array(8192)], "fake.bin")]));
+  assert.equal(files.missing.length, 3);
+  assert.ok(await files.load([characters!]));
+  assert.ok(await files.load([kernal!, basic!]));
+  const roms = await files.roms();
+  let session = createC64Session(roms);
+  const debug = createC64Debugger(() => session, catalogue);
+  function reach(label: string, pc: number, kind: C64Stop["kind"], address: number, value: number, clocks: number, line: number | null = null) {
+    debug.start({ label, pc, kind, address, value, line, note: "" });
+    while (!debug.beforeStep() && session.bus.clock < clocks) debug.step();
+    assert.equal(debug.stop?.kind, "event", label);
+    assert.equal(session.stop, label);
+    assert.equal(session.bus.clock, clocks);
+  }
+  // VICE's unscaled BMPs, unpacked top to bottom to one colour index per pixel.
+  const picture = () => createHash("sha256").update(session.bus.pixels).digest("hex");
+  debug.reset();
+  reach("BASIC prompt", 0xe5cd, "execute", 0x4c8, 0x12, 2_159_645, 272);
+  assert.equal(picture(), "9f4d344e719cb32b5e57250bc1dbfe4cc1a309d6f8fe5c61fb1b183f77d10e00");
+  session = createC64Session(roms);
+  debug.reset();
+  session.trace();
+  reach("Scan P", 0xeaab, "read", 0xdc01, 0xfd, 2_143_502);
+  assert.deepEqual(session.keyboard.held, ["P"]);
+  assert.equal(session.bus.peek(0xdc00), 0xdf);
+  await saves().save("P held", session.snapshot());
+  function finish() {
+    reach("Queue P", 0xeb3c, "write", 0x277, 0x50, 2_144_113);
+    reach("Print 4", 0xea1e, "write", 0x519, 0x34, 2_746_675);
+    reach("Wait for input", 0xe5cd, "execute", 0x51a, 0x32, 2_751_975);
+    const screen = session.bus.snapshot().hardware.ram.slice(0x400, 0x7e8);
+    assert.equal(createHash("sha256").update(Uint8Array.from(screen)).digest("hex"),
+      "42d4cd56e021b65f6b2be2edae215d11ced7655a9772e173add220fcc82ce416");
+    const dot = 91 * 384 + 45;
+    assert.equal(session.bus.pixels[dot], 6);
+    reach("See 42", 0xe5cd, "execute", 0x519, 0x34, 2_770_752, 300);
+    assert.equal(picture(), "25719491e6d1750580718b82d0f37fd4205282438e3f16b3ecd16b4fc1478f96");
+    assert.equal(session.bus.videoRead(0x11a0), 6);
+    assert.equal(session.bus.pixels[dot], 14);
+    assert.ok(session.keyboard.settled && !session.guiding);
+    return session.snapshot();
+  }
+  const expected = finish();
+  const restored = sockets();
+  assert.ok(await restored.restore() && restored.ready);
+  session = createC64Session(await restored.roms(), await saves().restore("P held"));
+  debug.reset();
+  assert.deepEqual(finish(), expected);
+  restored.forget();
+  assert.ok(!restored.ready);
+  assert.deepEqual(saves().names(), ["P held"]);
+});

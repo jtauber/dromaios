@@ -96,7 +96,8 @@ they are selected.
 
 The [BBC Micro Model B](../machines/bbc-micro.md) targets the Acornsoft
 disc edition of **Elite**. The [PAL Commodore 64](../machines/commodore-64.md)
-targets BASIC V2 and the Firebird GMA86 PAL disk edition of **Elite**.
+runs [BASIC V2 in the laboratory](../../src/machines/6510/commodore-64.md#using-the-laboratory)
+and targets the Firebird GMA86 PAL disk edition of **Elite**.
 The C64 needs a 6510 on the main board and a 6502 in the 1541 drive.
 
 The [pedagogical roadmap](../pedagogy.md#7-understand-substantial-software-through-guided-execution)

@@ -111,6 +111,10 @@ and [CIA timers](../src/components/devices/specifications/mos-6526.md)
 during held reads as well as completed transfers. The
 [machine chapter](../src/machines/6510/commodore-64.md) maps CPU memory
 through the processor port. CIA2 selects the independent VIC-II bank.
+The [laboratory](../src/machines/6510/commodore-64.md#using-the-laboratory)
+shares the BBC Micro's register, instruction and disassembly views. Its
+memory inspector can follow either chip or show physical RAM. It reads
+CIA state without acknowledging interrupts.
 A checkpoint includes the current row of screen codes, ink colours
 and partially drawn display, alongside the keyboard contacts and pending
 interrupts.

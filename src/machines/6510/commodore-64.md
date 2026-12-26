@@ -11,6 +11,64 @@ Here we follow a PAL machine with no cartridge, tape or disk drive attached.
 with the three external ROMs. The [reference experiments](../../../docs/machines/commodore-64.md#replay-the-processor)
 compare the result with VICE.
 
+## Using the laboratory
+
+Choose **Load ROMs** and select `basic-901226-01.bin`, `kernal-901227-03.bin`
+and `chargen-901225-01.bin` together or separately. The laboratory matches
+the contents to the three sockets below. It remembers verified files in
+this browser. **Forget ROMs** leaves named checkpoints intact.
+
+Choose **Start BASIC** to run to a visible prompt. **Run** focuses the
+display. Type or paste a line and press Enter. Each contact closes for
+40,000 board clocks followed by the same gap. Escape sends RUN/STOP.
+Page Up operates RESTORE. In **Joystick** mode use the arrow keys
+and Space for port 2. The on-screen controls operate either port.
+Pausing or losing focus releases live joystick directions and fire.
+
+**Step** executes an instruction or an interrupt entry. **Over** follows
+a call through its return. **Out** uses the most recent caller observed
+since reset or restoration. Click the circle in Disassembly to stop before
+a fetch in the displayed bank. In Debugger a bare `E5CD` matches any
+mapping. `KERNAL:E5CD` ignores a program in RAM at the same address.
+
+Memory can show the CPU view, physical RAM, or the VIC-II's 16 KiB
+window at its physical addresses. Watches always refer to the CPU bus.
+Reads omit instruction bytes and include discarded data reads. A device
+peek leaves pending interrupts alone. The Instruction panel previews
+ordinary 6502 effects. The bus history shows the actual transfers,
+including the 6510's extra reads and any clocks spent waiting.
+
+## Follow PRINT 6*7
+
+In Walkthrough, **PRINT 6*7** starts from fresh power-on. Save any work
+you want to keep first. The laboratory reproduces the
+[VICE experiment](../../../docs/machines/commodore-64.md#follow-the-first-digit-of-42)
+by pressing P at the first keyboard wait, holding each contact for two
+visits to the keyboard IRQ routine and releasing it for two more.
+Return stays down until the first digit is stored. The ROM scans every
+switch and BASIC evaluates the expression.
+
+At **Scan P**, look at the keyboard grid and CIA1. Save a checkpoint
+called **P held**, reload the page and restore it. **Next stop** continues
+the same input sequence. The screen at **Wait for input** still shows
+the previous scan. Compare the codes at `$0519` with the display, then
+advance once more. At **See 42**, look up the first digit in the VIC-II
+panel. Its top row has just two dots set.
+
+The laboratory reads these stops directly from the table. R and W stop
+after the named KERNAL instruction accesses the byte. X checks the byte
+before the next fetch. A line number restricts a wait to the indicated
+PAL raster line, counted from zero.
+
+| Stop | KERNAL PC | Test | Byte | Line | What to look for |
+| --- | --- | --- | --- | --- | --- |
+| BASIC prompt | E5CD | X 04C8 | 12 | 272 | The beam has drawn READY. The editor is waiting for a key. |
+| Scan P | EAAB | R DC01 | FD | — | PA5 is low. The P switch pulls PB1 low, so the load returns $FD. Inspect CIA1 and the keyboard matrix. |
+| Queue P | EB3C | W 0277 | 50 | — | The KERNAL queues PETSCII $50. The editor will display P as screen code $10 at $04F0. |
+| Print 4 | EA1E | W 0519 | 34 | — | STA ($D1),Y puts the first digit at row 7, column 1. Its colour byte is at $D919. |
+| Wait for input | E5CD | X 051A | 32 | — | Both digits are in screen RAM. The beam has yet to reach the answer on this scan. |
+| See 42 | E5CD | X 0519 | 34 | 300 | Character 4 starts at $11A0 in the video bank. Its top byte $06 lights dots (13,56) and (14,56) inside the border. |
+
 ## The board
 
 The interpreter and the KERNAL (Commodore's operating system) each

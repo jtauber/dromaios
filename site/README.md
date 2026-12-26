@@ -7,7 +7,7 @@ the site’s other tools, Ryland and Sauvignon.
 Ryland builds the home page, the lesson index, the introductory lessons, one
 guide per processor, and the Altair, Apple II Plus, Color Computer, IBM PC/XT,
 Macintosh 128K, [BBC Micro Model B](../src/machines/6502/bbc-micro.md),
-[ZX Spectrum 48K](../src/machines/z80/spectrum-48k.md),
+[PAL Commodore 64](../src/machines/6510/commodore-64.md), [ZX Spectrum 48K](../src/machines/z80/spectrum-48k.md),
 [Game Boy](../src/machines/sm83/game-boy.md) and [Game Boy Color](../src/machines/sm83/game-boy-color.md)
 machine guides from executable specifications. Sauvignon renders both
 architecture diagrams and state maps
@@ -97,6 +97,19 @@ with the display focused also lets you hold several keys together.
 F10 sends BBC f0. A pause or blur releases live keys. A mid-shot
 checkpoint keeps the guided key’s remaining clocks and the
 [bitmap](../src/machines/6502/bbc-micro/bitmap.ts) as scanned so far.
+
+## Commodore 64 laboratory
+
+`/machines/commodore-64/laboratory/` runs the [PAL board](../src/machines/6510/commodore-64.md#using-the-laboratory).
+The BBC Micro and C64 share [firmware verification](interactive/firmware-sockets.ts)
+and [6502-family inspectors](interactive/6502-inspectors.ts). The
+[C64 debugger](interactive/c64-debugger.ts) identifies the bank at fetch
+and distinguishes instruction bytes from discarded bus reads.
+The [walkthrough](../src/machines/6510/commodore-64.md#follow-print-67)
+uses the KERNAL's keyboard scans to time input. The [session](interactive/c64-session.ts)
+saves the scan count and switch contacts with the partially drawn screen.
+See the [reload check](../docs/machines/commodore-64.md#follow-the-first-digit-of-42)
+for a replay with the local ROMs.
 
 ## ZX Spectrum 48K laboratory
 

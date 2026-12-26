@@ -1,0 +1,19 @@
+    <section class="lab-tool lab-panel-body lab-scroll lab-tool-registers" data-workspace-panel="registers" data-panel-title="Registers" data-panel-heading="{{ processor }}" data-panel-live="true">
+      <div class="lab-registers"></div><div class="lab-flags"></div>
+      <p data-interrupts class="basic-readout"></p>
+      <p data-last-transfer class="basic-readout"></p>
+    </section>
+    <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="code" data-panel-title="Disassembly" data-panel-live="true">
+      {% if processor == "MOS 6510" %}<p class="lab-hint" data-power-hint>On reset, the 6510 reads $FFFC and $FFFD from the KERNAL ROM. The first instruction will appear here.</p>{% endif %}
+      <p class="basic-readout" data-code-status></p>
+      <table class="lab-code"><thead><tr><th aria-label="Execution position"></th><th>Address</th><th>Bytes</th><th>Instruction</th></tr></thead><tbody data-code-rows></tbody></table>
+    </section>
+    <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="instruction" data-panel-title="Instruction" data-panel-live="true">
+      {% if processor == "MOS 6510" %}<p class="lab-hint" data-power-hint>Load ROMs to preview the next instruction.</p>{% endif %}
+      <p data-pending class="basic-message"></p>
+      <div data-preview>
+        <p data-instruction-location class="lab-hint"></p><pre data-instruction-preview></pre>
+        <details><summary>How this instruction works</summary><p data-instruction-explanation class="lab-hint"></p><pre data-instruction-calculations class="lab-instruction-calculations"></pre></details>
+        <details><summary>Previewed memory accesses</summary><pre data-instruction-accesses></pre></details>
+      </div>
+    </section>

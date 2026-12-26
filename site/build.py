@@ -20,7 +20,7 @@ from check import check_site
 from diagrams import state_diagram
 from lessons import BASIC_LESSONS, LESSON_GROUPS
 from lesson_rendering import basic_lesson_catalogue, lesson_markdown
-from machines import ALTAIR, ALTAIR_PANEL, APPLE2, BBC, COCO, XT, MAC128K, SPECTRUM, GAME_BOY, GAME_BOY_COLOR, MACHINES, altair_stops, bbc_walkthrough, game_boy_walkthrough, mac_file_traps, mac_lab_stops, mac_toolbox_traps, media_record, rom_container_record, spectrum_lab_stops
+from machines import ALTAIR, ALTAIR_PANEL, APPLE2, BBC, C64, COCO, XT, MAC128K, SPECTRUM, GAME_BOY, GAME_BOY_COLOR, MACHINES, altair_stops, bbc_walkthrough, c64_walkthrough, game_boy_walkthrough, mac_file_traps, mac_lab_stops, mac_toolbox_traps, media_record, rom_container_record, spectrum_lab_stops
 from apple2_rom import APPLE2_ROM, explorer_catalogue, dos_walkthroughs
 from apple2_software import MYSTERY_HOUSE, ULTIMA_IV, software_walkthroughs
 from coco_rom import coco_annotations
@@ -90,6 +90,7 @@ def build(base):
     site.set_global("mac_lab_script", f"{interactive}/site/interactive/mac128k-laboratory.js")
     site.set_global("game_boy_lab_script", f"{interactive}/site/interactive/game-boy-laboratory.js")
     site.set_global("spectrum_lab_script", f"{interactive}/site/interactive/spectrum-laboratory.js")
+    site.set_global("c64_lab_script", f"{interactive}/site/interactive/c64-laboratory.js")
     site.set_global("bbc_lab_script", f"{interactive}/site/interactive/bbc-laboratory.js")
     site.set_global("xt_lab_script", f"{interactive}/site/interactive/xt-laboratory.js")
     site.write_output("assets/highlight.css", HtmlFormatter(style="friendly").get_style_defs(".code-block"))
@@ -100,6 +101,7 @@ def build(base):
     site.add_hash("assets/coco.css")
     site.add_hash("assets/spectrum.css")
     site.add_hash("assets/bbc.css")
+    site.add_hash("assets/c64.css")
     site.add_hash("assets/game-boy.css")
     site.add_hash("assets/xt.css")
     site.add_hash("assets/mac128k.css")
@@ -190,6 +192,11 @@ def build(base):
                          {"bbc_url": MACHINES[BBC], "title": "BBC Micro Model B laboratory",
                           "instructions": catalogue["instructions"],
                           "guide": bbc_walkthrough(BBC.read_text())})
+    c64_lab = machine_guide(C64, "MOS 6510", "Commodore 64",
+                            "Trace PRINT 6*7 from the keyboard through the KERNAL to the VIC-II display.")
+    site.render_template("c64-laboratory.html", f"{c64_lab}index.html",
+                         {"c64_url": MACHINES[C64], "title": "Commodore 64 laboratory",
+                          "instructions": catalogue["instructions"], "guide": c64_walkthrough(C64.read_text())})
     spectrum_lab = machine_guide(SPECTRUM, "Zilog Z80", "Spectrum",
                                  "Explore the Spectrum keyboard and display, then run Sinclair BASIC in the laboratory.")
     spectrum_source = SPECTRUM.read_text()
@@ -268,7 +275,7 @@ def build(base):
         "hero_diagram": diagram(state_diagram(chapters[0]["state"], width=400), "8008-state-compact"),
     })
     check_site(site.output_dir, base)
-    print(f"Built home + lesson index + {len(lessons)} introductory lessons + {len(chapters)} CPU chapters + {len(MACHINES)} machine guides + Altair, Apple II, BBC Micro, CoCo, XT, Macintosh, Spectrum and Game Boy laboratories in {site.output_dir} (base {base}).")
+    print(f"Built home + lesson index + {len(lessons)} introductory lessons + {len(chapters)} CPU chapters + {len(MACHINES)} machine guides + Altair, Apple II, BBC Micro, CoCo, Commodore 64, XT, Macintosh, Spectrum and Game Boy laboratories in {site.output_dir} (base {base}).")
 
 
 if __name__ == "__main__":

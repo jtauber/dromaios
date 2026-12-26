@@ -10,6 +10,7 @@ ALTAIR = ROOT / "src/machines/8080/altair-basic.md"
 ALTAIR_PANEL = ROOT / "src/machines/8080/altair-panel.md"
 APPLE2 = ROOT / "src/machines/6502/apple2.md"
 BBC = ROOT / "src/machines/6502/bbc-micro.md"
+C64 = ROOT / "src/machines/6510/commodore-64.md"
 COCO = ROOT / "src/machines/6809/coco.md"
 XT = ROOT / "src/machines/8088/pc-xt.md"
 MAC128K = ROOT / "src/machines/68000/mac-128k.md"
@@ -21,6 +22,7 @@ MACHINES = {
     ALTAIR_PANEL: "machines/altair-8800/front-panel/",
     APPLE2: "machines/apple-ii-plus/",
     BBC: "machines/bbc-micro/",
+    C64: "machines/commodore-64/",
     COCO: "machines/color-computer/",
     XT: "machines/ibm-pc-xt/",
     MAC128K: "machines/macintosh-128k/",
@@ -49,6 +51,22 @@ def altair_stops(source):
         if any(stop["name"] == name for stop in stops):
             raise ValueError(f"Duplicate Altair laboratory stop: {name}")
         stops.append(dict(name=name, pc=int(pc, 16), register=register.lower(), value=int(value, 16), note=note))
+    return stops
+
+
+def c64_walkthrough(source):
+    stops = []
+    for row in _chapter_table(source, "| Stop | KERNAL PC | Test | Byte | Line | What to look for |"):
+        match = re.fullmatch(r"\| ([^|]+) \| ([EF][0-9A-F]{3}) \| ([RWX]) ([0-9A-F]{4}) \| ([0-9A-F]{2}) \| (—|[0-9]+) \| ([^|]+) \|", row)
+        if not match:
+            raise ValueError(f"Invalid C64 stop: {row}")
+        label, pc, test, address, byte, line, note = match.groups()
+        if any(s["label"] == label for s in stops) or (line != "—" and int(line) >= 312):
+            raise ValueError(f"Duplicate C64 stop or invalid raster line: {row}")
+        stops.append(dict(label=label, pc=int(pc, 16), kind=dict(R="read", W="write", X="execute")[test],
+                          address=int(address, 16), value=int(byte, 16), line=None if line == "—" else int(line), note=note))
+    if len(stops) < 2 or stops[0]["kind"] != "execute":
+        raise ValueError("The C64 laboratory needs a boot target followed by the PRINT walkthrough")
     return stops
 
 

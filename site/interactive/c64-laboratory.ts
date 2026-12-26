@@ -1,0 +1,234 @@
+import { create6510Commodore64 } from "../../src/machines/generated/6510/commodore-64.js";
+import type { C64Firmware } from "../../src/machines/6510/commodore-64/bus.js";
+import { createCallStack } from "./call-stack-view.js";
+import { c64Breakpoints, createC64Debugger, inspectC64, type C64Stop, type MemoryView } from "./c64-debugger.js";
+import { createC64Hardware } from "./c64-hardware.js";
+import { createC64Screen } from "./c64-screen.js";
+import { c64Checkpoints, c64Firmware, createC64Session, type C64Session } from "./c64-session.js";
+import { createC64Walkthrough } from "./c64-walkthrough.js";
+import { c64Layout } from "./c64-workspace.js";
+import { create6502Inspectors } from "./6502-inspectors.js";
+import { hex, type InstructionCatalogue } from "./6502-disassembly.js";
+import { preview6502 } from "./6502-instruction-preview.js";
+import { createBytePoints } from "./byte-points.js";
+import { createCheckpointView } from "./checkpoint-view.js";
+import { debuggerStatus } from "./debugger-status.js";
+import { createExecutionController } from "./execution-controller.js";
+import { createExecutionIntervalView } from "./execution-interval-view.js";
+import { createExecutionSpeedControls } from "./execution-speed-controls.js";
+import { mountInspectorWorkspace } from "./inspector-workspace.js";
+import { createMemoryInspector } from "./memory-inspector.js";
+import { captureMemory } from "./memory-window.js";
+import { createRefreshCadence } from "./refresh-cadence.js";
+
+for (const root of document.querySelectorAll<HTMLElement>("[data-c64-laboratory]")) mountC64(root);
+
+function mountC64(root: HTMLElement) {
+  const at = <T extends HTMLElement = HTMLElement>(key: string) => root.querySelector<T>(`[data-${key}]`)!;
+  const button = (key: string) => at<HTMLButtonElement>(key);
+  const panels = [...root.querySelectorAll<HTMLElement>("[data-workspace-panel]")];
+  const panel = (id: string) => panels.find(item => item.dataset.workspacePanel === id)!;
+  const run = button("machine-run"), pause = button("machine-pause"), step = button("machine-step");
+  const over = button("machine-over"), out = button("machine-out"), power = button("machine-power");
+  const reset = button("machine-reset"), start = button("start-action");
+  const file = at<HTMLInputElement>("rom-file"), load = button("rom-load"), forget = button("rom-forget");
+  const catalogue: InstructionCatalogue = JSON.parse(at("instructions").textContent!);
+  const guide: C64Stop[] = JSON.parse(at("guide").textContent!);
+  const files = c64Firmware(() => localStorage);
+  // Physical RAM and device reset state can be inspected with empty sockets.
+  const idle = create6510Commodore64({ basic: null, kernal: null, characters: null });
+  let session: C64Session | undefined, roms: C64Firmware | undefined, selecting = true;
+  const debug = createC64Debugger(() => session!, catalogue);
+  const execution = createExecutionController({
+    canStep: () => !!session && !selecting && !checkpoints.busy,
+    pauseBeforeStep: debug.beforeStep, step: debug.step,
+    batchSize: 10_000, batchTimeMs: 8, scheduleAhead: true,
+    schedule(callback, delay) {
+      const id = window.setTimeout(callback, delay);
+      return () => clearTimeout(id);
+    },
+    onChange: () => refresh(),
+  });
+  execution.setDelay(1);
+  const clock = () => session?.bus.timing ?? idle.clock;
+  const speed = createExecutionSpeedControls(root, { clock, setPacing: execution.setPacing, changed: () => refresh("execution") });
+  const intervals = createExecutionIntervalView(root, clock, "clocks", idle.clock.hertz);
+
+  let view: MemoryView = "cpu";
+  const views = [...root.querySelectorAll<HTMLButtonElement>("[data-view]")];
+  const memory = createMemoryInspector(panel("memory"), "dromaios:c64:memory", () => {
+    code.moved(); points.refresh(); showSource();
+  }, { initialAddress: 0x400, selectOnClick: true });
+  function showSource() {
+    if (!session) return;
+    const { bus } = session, address = memory.address;
+    const device = view === "cpu" ? bus.readSpace(address) : view === "ram" ? "RAM"
+      : (address & 0xc000) !== bus.videoBank ? "Outside bank" : (address & 0x7000) === 0x1000 ? "CHAR" : "RAM";
+    at("memory-source").textContent = "$" + hex(address) + " · " + device;
+  }
+  function changeView(next: MemoryView) {
+    if (view !== next) memory.reset();
+    view = next;
+    for (const button of views) button.setAttribute("aria-pressed", String(button.dataset.view === view));
+  }
+  for (const button of views) button.onclick = () => {
+    changeView(button.dataset.view as MemoryView);
+    if (view === "vic" && session && (memory.address & 0xc000) !== session.bus.videoBank) {
+      memory.browse(session.bus.videoBank + session.bus.video.screenBase());
+    }
+    refresh("memory");
+  };
+  function browse(address: number, next: MemoryView = "cpu") {
+    changeView(session ? next : "ram");
+    memory.browse(address);
+    workspace.show("memory");
+    refresh("memory");
+  }
+  for (const link of root.querySelectorAll<HTMLButtonElement>("[data-address]")) {
+    link.onclick = () => browse(parseInt(link.dataset.address!, 16));
+  }
+  const points = createBytePoints(root, debug, memory, () => { code.draw(); points.refresh(); }, "c64", 0, c64Breakpoints);
+  memory.controls.addEventListener("input", points.refresh);
+  const { code, instruction, registers } = create6502Inspectors(panel, catalogue, memory, browse, points.breaks);
+  const calls = createCallStack(root, {
+    stackName: "SP", stackWidth: 2, label: point => point.space,
+    browse(address) { browse(address); workspace.show("code"); },
+  })!;
+  const hardware = createC64Hardware(panel, browse);
+  const screen = createC64Screen(root, () => session, () => refresh("screen"), cell => {
+    hardware.select(cell); workspace.show("video"); refresh("video");
+  });
+  const walkthrough = createC64Walkthrough(panel("walkthrough"), guide, {
+    start(stop) {
+      replace(createC64Session(roms!));
+      session!.trace();
+      hardware.select(7 * 40 + 1);
+      resume(stop);
+    },
+    cancel() { session!.cancel(); session!.stop = ""; refresh(); },
+    resume, browse,
+  });
+  const checkpoints = createCheckpointView(panel("states"), c64Checkpoints(() => localStorage), {
+    capture: () => session!.snapshot(),
+    restore: saved => replace(createC64Session(roms!, saved)), refresh,
+  });
+  const { workspace, updates } = mountInspectorWorkspace(root, panels, {
+    machine: "c64", storageKey: "dromaios:workspace:c64:1", defaults: c64Layout,
+    controls: new Map([["memory", memory.controls], ["code", code.controls]]), refresh,
+  });
+
+  const screenCadence = createRefreshCadence(40), inspectors = createRefreshCadence(100);
+  function refresh(requested?: string) {
+    const { running, error, records } = execution, bus = session?.bus;
+    const busy = selecting || checkpoints.busy, unavailable = busy || !session;
+    const now = performance.now(), started = running && pause.disabled;
+    const visible = (id: string) => requested === id || updates.shouldUpdate(id, running) && panel(id).getClientRects().length > 0;
+    if (bus && (screenCadence.due(now, running) || requested === "screen") && visible("screen")) screen.draw(bus);
+    if (!inspectors.due(now, running) && !requested && !started) return;
+    const runnable = !unavailable && !running && !error;
+    pause.disabled = !running;
+    run.disabled = step.disabled = over.disabled = !runnable;
+    out.disabled = !runnable || !debug.canStepOut;
+    power.disabled = reset.disabled = unavailable || running;
+    load.disabled = busy || running || files.ready;
+    forget.disabled = busy || running || files.missing.length === 3;
+    start.disabled = busy;
+    at("start").hidden = running || (bus !== undefined && bus.clock !== 6) || !!error;
+    start.textContent = files.ready ? "Start BASIC" : "Load ROMs…";
+    at("start-hint").textContent = files.ready ? "PAL · BASIC V2 · 64 KiB" : "Choose the missing ROMs\n" +
+      files.missing.map(slot => ({ basic: "basic-901226-01.bin", kernal: "kernal-901227-03.bin", characters: "chargen-901225-01.bin" })[slot]).join("\n");
+    for (const slot of ["basic", "kernal", "characters"] as const) at(`slot="${slot}"`).textContent = files.name(slot) ?? "Empty";
+    at("machine-status").textContent = bus ? `${running ? "Running" : "Paused"} · ${bus.clock.toLocaleString()} clocks` : "Waiting for ROMs";
+    const detail = bus ? debuggerStatus(debug.stop, debug.request, running) : "";
+    at("debug-status").textContent = at("debug-detail").textContent = detail;
+    at("machine-error").textContent = error ?? "";
+    screen.enable(!unavailable && !error && bus?.clock !== 6, running);
+    walkthrough.refresh(session, runnable, running, debug.target);
+    checkpoints.refresh(!unavailable && !running, !busy && !running);
+    points.refresh(); speed.refresh(busy);
+    intervals.refresh({ running, unavailable, stop: error ? "error" : debug.stop?.kind ?? "step" });
+    if (!session || !bus) {
+      registers.show(idle.cpu.snapshot());
+      at("interrupts").textContent = "Initial state · before reset";
+      at("last-transfer").textContent = "";
+      if (visible("memory")) memory.refresh(address => idle.ram.read(address), undefined);
+      at("memory-source").textContent = "64 KiB · before reset";
+      for (const id of ["cia1", "cia2"] as const) if (visible(id)) hardware[id](idle);
+      return;
+    }
+    const cpu = debug.cpu;
+    if (visible("keyboard")) screen.keyboard(session);
+    for (const id of ["video", "cia1", "cia2"] as const) if (visible(id)) hardware[id](bus);
+    if (visible("bus")) hardware.bus(bus, records);
+    if (visible("registers")) {
+      registers.show(cpu, records.at(-1)?.record.before);
+      const pending = cpu.pendingInterrupt ? ` · ${cpu.pendingInterrupt.toUpperCase()} pending` : "";
+      at("interrupts").textContent = `DDR $${hex(cpu.ddr, 2)} · port $${hex(cpu.port, 2)} · pins $${hex(bus.peek(1), 2)}${pending}`;
+      at("last-transfer").textContent = `IRQ ${+(bus.video.irq() || bus.cia1.irq())} · CIA2 NMI ${+bus.cia2.irq()} · PC in ${bus.readSpace(cpu.pc)}`;
+    }
+    if (visible("stack")) calls.refresh(debug.frames, debug.trackingNote, address => ({ address, space: bus.readSpace(address) }));
+    if (visible("instruction")) {
+      at("preview").hidden = !!cpu.pendingInterrupt;
+      at("pending").textContent = cpu.pendingInterrupt ? `${cpu.pendingInterrupt.toUpperCase()} entry precedes the next opcode fetch.` : "";
+      const { ddr, port, ...core } = cpu;
+      if (!cpu.pendingInterrupt) instruction(preview6502(core, address => bus.peek(address), catalogue, 0xa000));
+    }
+    const wantMemory = visible("memory"), wantCode = visible("code");
+    if (wantMemory || wantCode) {
+      const image = wantCode || view === "cpu" ? captureMemory(address => bus.peek(address)) : undefined;
+      if (wantMemory) {
+        memory.refreshImage(view === "cpu" ? image! : captureMemory(address => inspectC64(bus, address, view)), cpu.pc);
+        showSource();
+      }
+      if (wantCode) code.refresh(cpu, image!, records.flatMap(({ record, bank }) =>
+        record.instruction ? [{ ...record.instruction, bank }] : []).slice(-3), address => bus.readSpace(address));
+    }
+  }
+
+  function replace(next?: C64Session) {
+    screen.release(); session = next; execution.reset(); intervals.clearStep(); memory.reset();
+    if (session) debug.reset();
+    else screen.keyboard(undefined);
+    root.classList.toggle("c64-empty", !session);
+    for (const button of views) button.disabled = !session && button.dataset.view !== "ram";
+    changeView(session ? "cpu" : "ram");
+    walkthrough.select(session?.stop ?? "");
+    at("input-error").textContent = at("screen-status").textContent = "";
+  }
+  function resume(target?: C64Stop) {
+    intervals.clearStep(); debug.start(target); execution.run();
+  }
+  run.onclick = () => { resume(); screen.focus(); };
+  pause.onclick = () => execution.stop();
+  step.onclick = () => { intervals.begin("step"); debug.start(); execution.step(); };
+  over.onclick = () => { intervals.begin("over"); debug.over(); execution.run(); };
+  out.onclick = () => { intervals.begin("out"); debug.out(); execution.run(); };
+  reset.onclick = () => {
+    session!.cancel(); session!.stop = ""; session!.bus.cpu.reset(); replace(session); refresh();
+  };
+  power.onclick = () => { replace(createC64Session(roms!)); refresh(); };
+  start.onclick = () => files.ready ? resume(walkthrough.prompt) : load.click();
+  load.onclick = () => file.click();
+  async function firmware(work: () => Promise<boolean>) {
+    selecting = true; refresh();
+    at("start-error").textContent = "";
+    try {
+      const stored = await work();
+      roms = files.ready ? await files.roms() : undefined;
+      replace(roms ? createC64Session(roms) : undefined);
+      at("rom-status").textContent = !stored ? "Browser storage is unavailable or a saved ROM failed verification."
+        : files.missing.length === 3 ? "" : "Files verified and remembered locally.";
+    } catch (cause) { at("rom-status").textContent = at("start-error").textContent = (cause as Error).message; }
+    finally { selecting = false; file.value = ""; refresh(); }
+  }
+  file.onchange = () => {
+    if (file.files?.length && !load.disabled) void firmware(() => files.load([...file.files!]));
+  };
+  forget.onclick = () => {
+    if (confirm("Forget local firmware and clear the running machine? Saved checkpoints will remain.")) {
+      void firmware(async () => { files.forget(); return true; });
+    }
+  };
+  window.addEventListener("blur", () => { if (execution.running) execution.stop(); });
+  void firmware(files.restore);
+}

@@ -1,9 +1,8 @@
-import type { Cpu6502Snapshot } from "../../src/components/cpus/generated/6502-cpu.js";
+import { create6502Inspectors } from "./6502-inspectors.js";
 import type { BbcRoms } from "../../src/machines/6502/bbc-micro/runtime.js";
 import { bbcSampleRate } from "../../src/machines/6502/bbc-micro/sound.js";
-import { decode6502, hex, type InstructionCatalogue } from "./6502-disassembly.js";
+import { hex, type InstructionCatalogue } from "./6502-disassembly.js";
 import { preview6502 } from "./6502-instruction-preview.js";
-import { create6502InstructionView } from "./6502-instruction-view.js";
 import { createBbcCassetteView, recordingName } from "./bbc-cassette-view.js";
 import { bbcBank, bbcBreakpoints, createBbcDebugger, inspectBbc, previewBbc, type BbcTarget } from "./bbc-debugger.js";
 import { createBbcDriveView } from "./bbc-drive-view.js";
@@ -14,7 +13,6 @@ import { createBbcWalkthrough, type WalkthroughStop } from "./bbc-walkthrough.js
 import { bbcLayout } from "./bbc-workspace.js";
 import { createBytePoints } from "./byte-points.js";
 import { createCheckpointView } from "./checkpoint-view.js";
-import { createCodeView } from "./code-view.js";
 import { debuggerStatus } from "./debugger-status.js";
 import { createExecutionController } from "./execution-controller.js";
 import { createExecutionIntervalView } from "./execution-interval-view.js";
@@ -24,7 +22,6 @@ import { createSampledMachineSound } from "./machine-sound-view.js";
 import { createMemoryInspector } from "./memory-inspector.js";
 import { captureMemory } from "./memory-window.js";
 import { createRefreshCadence } from "./refresh-cadence.js";
-import { registerFields } from "./register-fields.js";
 
 for (const root of document.querySelectorAll<HTMLElement>("[data-bbc-laboratory]")) mountBbc(root);
 
@@ -71,19 +68,7 @@ function mountBbc(root: HTMLElement) {
   }
   const points = createBytePoints(root, debug, memory, () => { code.draw(); points.refresh(); }, "bbc", 0, bbcBreakpoints);
   memory.controls.addEventListener("input", points.refresh);
-  const code = createCodeView(panel("code"), (address, read) => {
-    const row = decode6502(catalogue, address, read);
-    const opcode = row.bytes[0];
-    return { ...row, controlFlow: opcode === undefined ? "sequential" : catalogue[opcode]?.controlFlow ?? "sequential" };
-  }, { get address() { return memory.address; }, browse }, points.breaks);
-  const instruction = create6502InstructionView(panel("instruction"), browse)!;
-  const registers = registerFields<Cpu6502Snapshot>(panel("registers"));
-  for (const key of ["pc", "sp", "a", "x", "y"] as const) {
-    registers.field(key.toUpperCase(), cpu => cpu[key], key === "pc" ? 4 : 2);
-  }
-  for (const flag of ["n", "v", "d", "i", "z", "c"] as const) {
-    registers.field(flag.toUpperCase(), cpu => +cpu.flags[flag], 1, true);
-  }
+  const { code, instruction, registers } = create6502Inspectors(panel, catalogue, memory, browse, points.breaks);
   const walkthrough = createBbcWalkthrough(panel("walkthrough"), guide.stops, () => session, resume, browse);
   const cassette = createBbcCassetteView(panel("cassette"), () => session, {
     selecting(busy) { selecting = busy; refresh(); }, changed: () => refresh("cassette"),

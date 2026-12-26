@@ -189,7 +189,8 @@ examples add polling and consuming input reads with the same devices.
   [commander save and reload](machines/bbc-micro.md#commander-check) with jsbeeb.
 - [PAL Commodore 64](../src/machines/6510/commodore-64.md) connects the
   [6526 CIAs](../src/components/devices/specifications/mos-6526.md) and
-  [VIC-II](../src/components/devices/specifications/mos-6569.md). Compare
+  [VIC-II](../src/components/devices/specifications/mos-6569.md). Trace
+  [the first digit of `42` in the laboratory](../src/machines/6510/commodore-64.md#follow-print-67). Compare
   [boot and keyboard input](machines/commodore-64.md#replay-the-processor)
   with VICE and see the planned checks for SID, the 1541 and *Elite*.
 - [Altair serial example](../src/machines/8080/altair-serial.md): an executable

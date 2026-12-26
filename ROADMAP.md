@@ -248,11 +248,10 @@ of representative software for each machine, then carry it through boot,
 loading, interaction, and repeatable use. Agree those acceptance criteria before
 implementation, using existing emulators and hardware documentation as references.
 
-The [standalone PAL Commodore 64](src/machines/6510/commodore-64.md)
-boots BASIC and [matches VICE](docs/machines/commodore-64.md#replay-the-processor)
-through `PRINT 6*7`, including keyboard interrupts and VIC-II text output.
-Next bring the keyboard, display and checkpoints into the laboratory and
-[follow a SID voice](docs/machines/commodore-64.md#run-the-sid-through-a-video-delay).
+The [PAL Commodore 64 laboratory](src/machines/6510/commodore-64.md#using-the-laboratory)
+boots BASIC, traces `PRINT 6*7` through the keyboard and VIC-II, and
+[replays the calculation](docs/machines/commodore-64.md#follow-the-first-digit-of-42)
+after a page reload. Next [follow a SID voice](docs/machines/commodore-64.md#run-the-sid-through-a-video-delay).
 Run the 1541's own 6502 to
 [save and reload a program](docs/machines/commodore-64.md#4-save-answer-and-load-it-on-a-fresh-machine)
 before tackling [the Firebird PAL disk of *Elite*](docs/machines/commodore-64.md#5-fly-from-lave-and-save-a-commander).

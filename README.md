@@ -22,11 +22,11 @@ replay half a sector write and boot the exported disc. See
 [CPU and machine scope](docs/cpus/scope.md#intended-eventual-scope) for the
 full target list and selected software targets.
 
-The [PAL Commodore 64](src/machines/6510/commodore-64.md)
-[boots BASIC V2](docs/machines/commodore-64.md#run-the-standalone-machine).
-Follow the P key through the keyboard matrix and a timer interrupt, then
-[compare the result of `PRINT 6*7` with VICE](docs/machines/commodore-64.md#replay-the-processor)
-down to the individual pixels.
+In the [PAL Commodore 64 laboratory](src/machines/6510/commodore-64.md#using-the-laboratory),
+boot BASIC V2 and [follow `PRINT 6*7`](src/machines/6510/commodore-64.md#follow-print-67)
+from the P key to the VIC-II character bitmap. Save a checkpoint with P
+held and replay the calculation after a page reload. Both the prompt
+and the answer [match VICE pixel for pixel](docs/machines/commodore-64.md#follow-the-first-digit-of-42).
 
 The purpose is primarily pedagogical. Users should be able to follow an
 instruction, inspect registers and memory, understand a device, and explore how

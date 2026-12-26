@@ -74,6 +74,17 @@ export class C64Bus implements ClockedByteConnection {
   get cia1() { return this.#machine.cia1; }
   get cia2() { return this.#machine.cia2; }
   get clock() { return this.#machine.clock.ticks; }
+  get timing() { return this.#machine.clock; }
+
+  /** Which socket will answer a CPU read? ROM selection never redirects a store. */
+  readSpace(address: number) {
+    const { board } = this.#machine;
+    if (address < 2) return "PORT";
+    if (address >= 0xe000) return board.kernalVisible() ? "KERNAL" : "RAM";
+    if (address >= 0xd000) return board.ioVisible() ? "IO" : board.charactersVisible() ? "CHAR" : "RAM";
+    if (address >= 0xa000 && address < 0xc000 && board.basicVisible()) return "BASIC";
+    return "RAM";
+  }
 
   snapshot(): C64Snapshot {
     return { hardware: this.#machine.snapshot(), pixels: Array.from(this.pixels), nmi: this.#nmi, edge: this.#edge };
