@@ -39,7 +39,8 @@ a subroutine to its return. **Out** needs a call observed since boot or
 restore. Select an address in Disassembly to inspect it in Memory or use
 the circle to set a breakpoint. In the paged area, `BASIC:8000` and
 `DFS:8000` distinguish physical sockets. A bare `8000` matches either.
-Memory shows VIA pins and serial latches without acknowledging interrupts.
+Memory shows VIA pins, serial latches and the 8271’s data and result
+registers without acknowledging interrupts.
 A dash marks an unavailable byte. An I/O watch uses the actual bus transfer.
 
 For sound, select **Normal**, enable **Sound** and try **SOUND** at a
@@ -49,7 +50,8 @@ the rest. Unlimited speed still clocks the chip with the speaker muted.
 
 ## Following ANSWER through the cassette interface
 
-1. Choose **Fresh power-on**, then **Start BASIC**. Eject any previous
+1. Select **Cassette** beside Drive 0. Choose **Fresh power-on**,
+   then **Start BASIC**. Eject any previous
    tape after exporting it. Choose **Save ANSWER**. The keyboard enters
    `*TAPE`, the numbered line and the SAVE command. Follow **Next stop**
    to the recording prompt. Choose **Record + Return** to start a new tape.
@@ -62,8 +64,47 @@ the rest. Unlimited speed still clocks the chip with the speaker muted.
    **Receive PRINT** and save another checkpoint. The next stop shows
    the token in RAM. Continue to **Loaded**, then choose **Run ANSWER**.
 
-Each stop below observes a completed instruction. The letter following
-the PC tells whether the CPU read or wrote the byte. The laboratory
+## Booting a disc in Drive 0
+
+Choose **Drive 0** beside Cassette or open it from **Panels**.
+Choose **Load SSD** and select a single-sided DFS disc.
+The laboratory makes a read-only copy. Each 256-byte sector in the file
+follows the previous one in logical order. The drive supplies zeroes
+beyond a short image, up to 80 tracks. The file selector interprets the
+catalogue independently of the 6502. Select a file to see its starting
+track and sector, length and load address in main RAM, where applicable.
+
+For the guided example use the [reference disc](../../../docs/machines/bbc-micro.md#one-machine-and-one-disc).
+With *Elite* inserted, try the following experiments.
+
+1. Choose **Start BASIC** at power-on and press **\*CAT**. DFS prints
+   the title, cycle 05, option 3 and 26 filenames. The last lines wrap
+   around the end of screen RAM. The CRTC moves the top of the display.
+2. Select **Pause at first stop** and press **Shift-Break**. This repeats
+   the comparison from cold power-on with Shift held for the first
+   2,000,000 clocks. At **Read catalogue**, DFS has issued the command.
+   Choose **Next stop** to see how the first byte passes through the
+   8271 into RAM. Click the status line to inspect the registers.
+3. At **Half a sector**, save a named checkpoint. The disc, rotational
+   position, controller and interrupt state travel with the checkpoint.
+   Reload the page, restore it and continue. Compare **Catalogue RAM**
+   with sectors 0 and 1. The first 14 bytes of sector 2 at $1200
+   select BASIC and chain the loader.
+4. Select **T.CODE** in Drive 0. When **Enter docked code** stops
+   before $11E6, all 19,997 bytes match RAM starting at $11E3.
+   **Step** follows the jump to $11FB. With **Pause at first stop**
+   clear, **Shift-Break** runs directly to this entry. The game has
+   switched to bitmap graphics, beyond the MODE 7 display in this lab.
+
+A fresh power-on preserves the inserted disc. A checkpoint also survives
+a page reload. Restoring a checkpoint replaces the current media with
+the saved copies. Only this disc has automatic stops. Other SSDs run
+until you pause or hit a debugger stop.
+
+## Laboratory stops
+
+R and W observe a completed instruction that read or wrote the byte.
+X stops before the processor fetches the indicated opcode. The laboratory
 uses the table itself to match the instruction, direction, address and
 value. Screen addresses assume each example starts at a fresh prompt.
 For **Recording prompt** let the final Return go and give the operator
@@ -85,6 +126,17 @@ This keeps the wait for the operator out of the recorded leader.
 | LOAD | Restore PRINT | F5FE | W 1905 | F1 | The token is back at $1905. The rest of the line and CRC still follow. |
 | LOAD | Loaded | CFE6 | W 7E30 | 3E | The prompt returns after the OS checks the block. Inspect $1900 through $190B. |
 | RUN | Run ANSWER | CFE6 | W 7E61 | 32 | BASIC executed the reloaded line. The final digit of 42 is on screen. |
+| CAT | Request directory | DFS:ACA0 | W FE80 | 53 | DFS asks the controller to read sectors. The next three writes supply track, sector and count. |
+| CAT | Directory in RAM | 0D1B | W 0FFF | 00 | All 512 bytes match the disc now. Watch $0E08 as DFS marks entries in RAM while listing them. |
+| CAT | Catalogue listed | CFE6 | W 7C38 | 3E | The OS prints the next prompt after the 26 files. The title occupies the first eight catalogue bytes. |
+| BOOT | Read catalogue | DFS:ACA0 | W FE80 | 53 | Track 0, sector 0 and size/count $22 follow at $FE81. The motor is already up to speed. |
+| BOOT | First disc byte | 0D0A | R FE84 | 45 | The NMI routine collects the E of Elite in A. Reading the data port lowers INTRQ. |
+| BOOT | Store the E | 0D1B | W 0E00 | 45 | The CPU stores the first character in the catalogue buffer. |
+| BOOT | Half a sector | 0D1B | W 0E7F | C4 | Save a checkpoint here. The drive still has 128 bytes of this sector to send. |
+| BOOT | Catalogue complete | 0D1B | W 0FFF | 00 | Both sectors are in RAM. Option 3 tells DFS to execute the boot file. |
+| BOOT | Boot script | 0D1B | W 120D | 0D | Inspect the fourteen bytes starting at $1200. This Return ends the second command. |
+| BOOT | Load T.CODE | 0D1B | W 11E3 | 4C | Sector 267 starts at image offset $10B00. Its first byte is a JMP opcode. |
+| BOOT | Enter docked code | 11E6 | X 11E6 | 4C | Compare T.CODE with RAM now. Step executes JMP $11FB. |
 
 ## The address decoder
 
@@ -106,6 +158,7 @@ components {
     video = bbc-video
     sound = sn76489
     serial = bbc-serial
+    fdc = intel-8271
 }
 
 image os external sha256 2d9fea69017864f6962704481829f95fee08446c8c3a13826d5d4e44000ac9de
@@ -152,9 +205,13 @@ map 10000 {
         read = user mirror 10
         write = user mirror 10
     }
-    FE80 = window 80 {
-        read = board offset 80
-        write = board offset 80
+    FE80 = window 20 {
+        read = fdc mirror 8
+        write = fdc mirror 8
+    }
+    FEA0 = window 60 {
+        read = board offset A0
+        write = board offset A0
     }
     FF00 = window 100 {
         read = os offset 3F00
@@ -207,8 +264,6 @@ state {
   register ADC: 8
   register CONVERSION: 16
   register RESULT: 8
-  register PARAMETERS: 8
-  latch COMMAND
   register FLOATING: 8
   array KEYS: 8[16]
 }
@@ -219,16 +274,13 @@ action reset "Release all switches and leave the converters idle" {
   ADC <- u8($40)
   CONVERSION <- u16(0)
   RESULT <- u8(0)
-  PARAMETERS <- u8(0)
-  COMMAND <- 0
   FLOATING <- u8(0)
   KEYS[] <- u8(0)
 }
 
-source valid "The command parser accepts at most four parameters" : flag {
-  remaining = register PARAMETERS
+source valid "No conversion lasts more than ten milliseconds" : flag {
   count = register CONVERSION
-  return and(lessThan(remaining, u8(5), unsigned), lessThan(count, u16(20001), unsigned))
+  return lessThan(count, u16(20001), unsigned)
 }
 
 source waitClocks "Stretch a slow transfer to the trailing edge of the peripheral clock" (address: 16, odd: flag): 8 {
@@ -306,15 +358,12 @@ source column "Sense the selected column" (index: 8): 8 {
 }
 ```
 
-## What else does a disc-less boot need?
+## The analogue converter
 
 The OS enables analogue conversions even with no joystick. A conversion
 pulls CB1 high until completion, then returns a centred input (`$8000`).
 The [6522](../../components/devices/specifications/bbc-via.md) latches
-the falling edge. DFS initialises
-the 8271 with Specify and Write Special Register. This profile accepts
-their command and parameter bytes only. Sector data, the disc motor
-and drive timing are outside this profile.
+the falling edge.
 
 ```device
 source busy "CB1 level from the converter" : flag {
@@ -335,38 +384,20 @@ action tick "One CPU clock of an analogue conversion" {
 }
 
 source readPort "SHEILA and the undriven socket latch" (address: 8): 8 {
-  waiting = register PARAMETERS
-  command = latch COMMAND
   status = register ADC
   high = register RESULT
   bus = register FLOATING
   adc = and(address, u8($E3))
   data = select(equal(adc, u8($C1)), high, select(equal(adc, u8($C2)), u8(0), u8($40)))
   analogue = select(equal(adc, u8($C0)), status, data)
-  fdc = select(zero(waiting), u8(0), select(command, u8($90), u8($80)))
   idle = select(lessThan(address, u8($20), unsigned), u8($FF), u8($FE))
-  controller = select(zero(and(address, u8(7))), fdc, u8(0))
-  other = select(equal(and(address, u8($E0)), u8($80)), controller, idle)
-  result = select(equal(and(address, u8($E0)), u8($C0)), analogue, other)
+  result = select(equal(and(address, u8($E0)), u8($C0)), analogue, idle)
   return select(zero(address), bus, result)
 }
 
-source writePort "ROM paging, command handshakes and analogue selection" (address: 8, byte: 8): flag {
+source writePort "ROM paging and analogue selection" (address: 8, byte: 8): flag {
   when equal(and(address, u8($F0)), u8($30)) {
     ROMSEL <- and(byte, u8(15))
-  }
-  port = and(address, u8($E7))
-  when equal(port, u8($80)) {
-    command = and(byte, u8($3F))
-    COMMAND <- 1
-    PARAMETERS <- select(equal(command, u8($35)), u8(4), select(equal(command, u8($3A)), u8(2), u8(0)))
-  }
-  when equal(port, u8($81)) {
-    remaining = register PARAMETERS
-    COMMAND <- 0
-    when not(zero(remaining)) {
-      PARAMETERS <- subtract(remaining, u8(1))
-    }
   }
   when equal(and(address, u8($E3)), u8($C0)) {
     ADC <- or(and(byte, u8(15)), u8($80))
@@ -396,6 +427,39 @@ interface BbcIo {
   write * writePort
 }
 ```
+
+## Interrupts from Drive 0
+
+The [Intel 8271](../../components/devices/specifications/intel-8271.md)
+has its own path to the processor. Unlike the VIAs and serial interface,
+it asserts **NMI**. DFS installs a handler at $0D00. The board remembers
+a new edge through the CPU poll and the CPU remembers the pending entry.
+After entry the controller may still be asserting its line. Only a
+transition from inactive to active can trigger another NMI.
+
+Two seek completions interrupt the processor before the first catalogue
+byte arrives. At the end of the read a third command result follows
+the 512 data requests. So even this two-sector read involves **515**
+entries into the NMI handler. On a data request, follow the handler
+from the read at $0D0A to the store at $0D1B. The controller supplies the
+byte. The handler chooses its address in RAM.
+
+The [drive](bbc-micro/drive.ts) models a single-density track as 3,125
+FM byte positions. At 300 rpm one turn takes 400,000 CPU clocks. Each
+of the ten slots is 310 positions wide. The ID mark is at position 22
+in a slot, the first data byte at 47 and the second CRC byte at 304.
+The remaining 25 positions finish the track. Sector zero moves three
+slots later on each successive track. A seek therefore changes which
+sector comes under the head even at the same angle.
+
+For reproducible timing we follow the [reference drive][drive]. The
+first 4 ms of a turn cover the index hole. Speed as a fraction of 300 rpm
+approaches 1 with a 150 ms time constant, or decays towards zero with a
+500 ms time constant when the motor stops. Intervals use the integer
+clock positions at either end of each byte divided by the current speed.
+A step converts the angular fraction back to a whole position on the new
+track. These are comparison conventions for an SSD, which contains no
+rotational measurements.
 
 ## From a keystroke to a MODE 7 dot
 
@@ -494,15 +558,18 @@ their actual completion ticks. Use `runUntil(tick)` for absolute deadlines.
 The board finishes the instruction and any recognised interrupt before
 returning. Use `setKey("P", true)` and `setKey("P", false)` to close
 and open a switch. Pass `bbc.machine` and the glyphs to `renderMode7`.
+Use `bbc.drive.mount(bytes)` to insert a read-only SSD and
+`bbc.drive.eject()` to remove it between commands.
 
 At a completed step, `new BbcMicro(roms, bbc.snapshot())` restores the
-clock, CPU (including a recognised IRQ), RAM, physical keys, VIA pins,
+clock, CPU (including a recognised IRQ or NMI), RAM, physical keys, VIA pins,
 timer phases, converter, video counters, sound divider and noise state,
-ACIA handshakes and the cassette. A recording includes completed frames
+8271, Drive 0, ACIA handshakes and the cassette. A recording includes completed frames
 and the in-flight transmit clock. Playback includes the image and the
 position within the current cell. Supply the same ROMs and reconnect any
 audio callbacks when restoring.
 The [comparison procedure](../../../docs/machines/bbc-micro.md#native-board-check)
 tests both the first IRQ and a key held across a restore.
 
+[drive]: https://github.com/mattgodbolt/jsbeeb/blob/3e4fb79f160f8edbf4b89030672b7ef10143d4a7/src/disc-drive.js
 [service]: https://acorn.huininga.nl/pub/docs/manuals/Acorn/BBC%20B/BBC%20Microcomputer%20Service%20Manual.pdf

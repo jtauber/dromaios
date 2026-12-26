@@ -2,6 +2,9 @@ import { bbcKeyColumns, connectKeyboard, type BbcKey } from "../../src/machines/
 import { BbcMicro, type BbcRoms, type BbcSnapshot } from "../../src/machines/6502/bbc-micro/runtime.js";
 import type { BbcAudio } from "../../src/machines/6502/bbc-micro/sound.js";
 import { tapeLimit } from "../../src/machines/6502/bbc-micro/uef.js";
+import { BbcDrive } from "../../src/machines/6502/bbc-micro/drive.js";
+import { Intel8271 } from "../../src/components/devices/generated/intel-8271.js";
+import { dfsCatalogue } from "./bbc-disc.js";
 import { checkMachineSnapshot } from "../../src/machines/snapshot.js";
 import { compressCheckpoint, expandCheckpoint, namedCheckpoints } from "./checkpoint-storage.js";
 import { createKeyboardTransport, type KeyboardTransportState } from "./keyboard-transport.js";
@@ -11,7 +14,22 @@ export interface BbcCheckpoint {
   readonly board: BbcSnapshot;
   readonly keyboard: KeyboardTransportState<BbcKey>;
   readonly tapeName: string;
+  readonly discName: string;
   readonly stop: string;
+}
+
+/** Pre-disc laboratory saves had a parameter counter in the board's I/O latch. */
+function upgradeCheckpoint(saved: BbcCheckpoint): BbcCheckpoint {
+  if (Object.hasOwn(saved, "discName")) return saved;
+  checkMachineSnapshot(saved, ["board", "keyboard", "tapeName", "stop"]);
+  const { board, ...hardware } = saved.board;
+  const { command, parameters, ...io } = board as typeof board & { command: boolean; parameters: number };
+  if (command !== false || parameters !== 0 || "fdc" in hardware || "drive" in hardware) {
+    throw new Error("Cannot recover an incomplete legacy disc command.");
+  }
+  const fdc = new Intel8271();
+  const drive = new BbcDrive(fdc, 0);
+  return { ...saved, discName: "", board: { ...saved.board, board: io, fdc: fdc.snapshot(), drive: drive.snapshot() } };
 }
 
 export function bbcCheckpoints(storage: () => StateStorage) {
@@ -21,7 +39,7 @@ export function bbcCheckpoints(storage: () => StateStorage) {
     state => compressCheckpoint(JSON.stringify(state)), async text => {
       const json = await expandCheckpoint(text, maximum);
       if (json.length > maximum) throw new RangeError("BBC Micro checkpoint is too large.");
-      return JSON.parse(json);
+      return upgradeCheckpoint(JSON.parse(json));
     });
 }
 
@@ -60,15 +78,18 @@ export type BbcSession = ReturnType<typeof createBbcSession>;
 
 export function createBbcSession(roms: BbcRoms, audio: BbcAudio = {}, saved?: BbcCheckpoint) {
   if (saved !== undefined) {
-    checkMachineSnapshot(saved, ["board", "keyboard", "tapeName", "stop"]);
+    checkMachineSnapshot(saved, ["board", "keyboard", "tapeName", "discName", "stop"]);
     if (typeof saved.tapeName !== "string" || saved.tapeName.length > 1024 || typeof saved.stop !== "string"
-      || !saved.board || !saved.keyboard || !!saved.tapeName !== (saved.board.tape.mode !== "empty")) {
+      || typeof saved.discName !== "string" || saved.discName.length > 1024 || !saved.board || !saved.keyboard
+      || !!saved.discName !== !!saved.board.drive.image.length || !!saved.tapeName !== (saved.board.tape.mode !== "empty")) {
       throw new Error("Invalid BBC Micro checkpoint.");
     }
   }
   const bbc = new BbcMicro(roms, saved?.board, audio);
   const { machine, tape } = bbc;
   const keyboard = createKeyboardTransport<BbcKey>(140_000, {
+    // Shift by itself is the power-on boot switch. A shifted character uses normal timing.
+    holdClocks: keys => keys.length === 1 && keys[0] === "SHIFT" ? 2_000_000 : 140_000,
     gapClocks: 120_000, current: machine.board.snapshot().keys, rows: bbcKeyColumns,
     apply(keys) {
       bbcKeyColumns(keys).forEach((value, i) => machine.board.setColumn(i, value));
@@ -76,8 +97,19 @@ export function createBbcSession(roms: BbcRoms, audio: BbcAudio = {}, saved?: Bb
     },
   }, saved?.keyboard);
   let name = saved?.tapeName ?? "";
+  let discName = saved?.discName ?? "";
+  let catalogue = dfsCatalogue(bbc.drive.image());
   return {
     bbc, machine, keyboard, tape,
+    get catalogue() { return catalogue; },
+    get discName() { return discName; },
+    insertDisc(filename: string, image: Uint8Array) {
+      if (!filename || filename.length > 1024) throw new Error("Invalid SSD filename.");
+      bbc.drive.mount(image);
+      discName = filename;
+      catalogue = dfsCatalogue(image);
+    },
+    ejectDisc() { bbc.drive.eject(); discName = ""; catalogue = undefined; },
     get tapeName() { return name; },
     mount(filename: string, image: Uint8Array) {
       tape.mount(image);
@@ -92,7 +124,7 @@ export function createBbcSession(roms: BbcRoms, audio: BbcAudio = {}, saved?: Bb
       return record;
     },
     snapshot(stop = ""): BbcCheckpoint {
-      return { board: bbc.snapshot(), keyboard: keyboard.snapshot(), tapeName: name, stop };
+      return { board: bbc.snapshot(), keyboard: keyboard.snapshot(), tapeName: name, discName, stop };
     },
   };
 }

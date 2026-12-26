@@ -9,7 +9,7 @@ const commands = {
   RUN: "RUN\n",
 };
 type Command = keyof typeof commands;
-export type WalkthroughStop = BbcStop & { readonly command: Command };
+export type WalkthroughStop = BbcStop & { readonly command: Command | "CAT" | "BOOT" };
 
 export function createBbcWalkthrough(panel: HTMLElement, stops: readonly WalkthroughStop[],
   current: () => BbcSession, resume: (target: BbcTarget) => void, browse: (address: number) => void) {
@@ -30,9 +30,10 @@ export function createBbcWalkthrough(panel: HTMLElement, stops: readonly Walkthr
   function describe() {
     const point = stop();
     at("pc").textContent = (point.bank ? point.bank + ":" : "$") + hex(point.pc);
-    at("kind").textContent = point.kind === "read" ? "reads" : "writes";
+    at("kind").textContent = point.kind === "execute" ? "will fetch" : point.kind === "read" ? "reads" : "writes";
+    at("address").hidden = point.kind === "execute";
     at("address").textContent = "$" + hex(point.address);
-    at("value").textContent = "= $" + hex(point.value, 2);
+    at("value").textContent = (point.kind === "execute" ? "$" : "= $") + hex(point.value, 2);
     at("note").textContent = point.note;
     next.disabled = !canAdvance();
     next.textContent = point.label === "Recording prompt" ? "Record + Return" : "Next stop →";
@@ -69,6 +70,12 @@ export function createBbcWalkthrough(panel: HTMLElement, stops: readonly Walkthr
   };
   select("");
   return {
+    disc(command: "CAT" | "BOOT", trace: boolean) {
+      const sequence = stops.filter(stop => stop.command === command);
+      const point = trace ? sequence[0]! : sequence.at(-1)!;
+      select(point.label);
+      resume(point);
+    },
     select, get selected() { return choice.value; },
     refresh(runnable: boolean, running: boolean) {
       const session = current(), state = session.tape.inspect();
@@ -84,6 +91,7 @@ export function createBbcWalkthrough(panel: HTMLElement, stops: readonly Walkthr
       next.disabled = !canAdvance();
       at("hint").textContent = running ? "Following the live machine. Pause to inspect it or save a checkpoint."
         : !session.bbc.ticks ? "Start BASIC to pause at the first prompt. Choose an example to type it and reach its first stop."
+        : stop().command === "CAT" || stop().command === "BOOT" ? "Use Drive 0 to start the disc example. Next stop follows a transfer without restarting it."
         : stop().label === "Recording prompt" && canAdvance() ? "Record + Return arms the tape, sends Return and waits for the first block."
         : "Start each example at a fresh prompt. Next stop continues it. Run to stop waits without typing.";
     },

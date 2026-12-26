@@ -250,9 +250,11 @@ implementation, using existing emulators and hardware documentation as reference
 
 The [BBC Micro Model B laboratory](src/machines/6502/bbc-micro.md#using-the-laboratory)
 traces BBC BASIC from keyboard to MODE 7 and [replays sound and tape](docs/machines/bbc-micro.md#browser-laboratory-check)
-across a page reload. Next follow DFS through the 8271
-to launch *Elite*, trace a laser shot across the split screen and reload
-a saved commander after a cold boot.
+across a page reload. [Drive 0](src/machines/6502/bbc-micro.md#booting-a-disc-in-drive-0)
+follows Acorn DFS through the 8271 to *Elite*’s docked program.
+Next render the bitmap display, launch from Lave and trace a laser shot
+across the split screen. Then add writable disc copies and reload a saved
+commander after a cold boot.
 
 The original [Nintendo Game Boy](src/machines/sm83/game-boy.md) now runs
 *Tetris* from cartridge entry through [moving the first piece](src/machines/sm83/game-boy.md#from-left-to-four-moving-blocks).

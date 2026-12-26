@@ -33,9 +33,14 @@
 .bbc-laboratory [data-guide-note] { margin: 6px 0; }
 .bbc-laboratory a { font-size: 12px; }
 .bbc-deck { display: flex; gap: 10px; justify-content: space-between; font: 12px/1.5 var(--mono); margin-bottom: 8px; }
-.bbc-deck [data-medium] { overflow-wrap: anywhere; }
-.bbc-deck [data-motor] { display: flex; align-items: center; gap: 6px; white-space: nowrap; color: var(--muted); }
-.bbc-deck [data-motor]::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #526179; }
+.bbc-deck [data-medium], .bbc-deck [data-disc-name] { overflow-wrap: anywhere; }
+.bbc-deck :is([data-motor], [data-disc-motor]) { display: flex; align-items: center; gap: 6px; white-space: nowrap; color: var(--muted); }
+.bbc-deck :is([data-motor], [data-disc-motor])::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #526179; }
 .bbc-deck [data-on]::before { background: #70dea3; box-shadow: 0 0 6px #70dea3; }
 .bbc-deck [data-recording]::before { background: #ff726e; box-shadow: 0 0 6px #ff726e; }
 .bbc-laboratory [data-tape-record]:enabled { color: #ff9993; }
+.bbc-disc-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin-top: 6px; font: 12px/1.5 var(--mono); }
+.bbc-disc-line select { font: inherit; padding: 2px 6px; }
+.bbc-laboratory [data-disc-guide]:not([hidden]) { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; }
+.bbc-laboratory [data-disc-guide] input { width: auto; margin: 0; }
+.bbc-monitor [data-bitmap] { pointer-events: none; background: transparent; }

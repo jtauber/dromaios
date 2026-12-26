@@ -113,6 +113,8 @@ examples add polling and consuming input reads with the same devices.
   6845 timing, interlace, character addresses and the cursor.
 - [SN76489](../src/components/devices/specifications/sn76489.md) explains the
   write strobe, three tones, noise feedback and attenuation.
+- [Intel 8271](../src/components/devices/specifications/intel-8271.md) follows
+  drive selection, seek timing and sector reads through the 6502’s NMI input.
 - [BBC Micro serial interface](../src/components/devices/specifications/bbc-serial.md)
   connects the serial ULA and MC6850 to the cassette recorder.
 - [Byte input](devices/byte-input.md): a pending-byte latch, readiness, consuming
@@ -178,10 +180,10 @@ examples add polling and consuming input reads with the same devices.
 - [Apple II Plus target](machines/apple2.md): selected configuration, pinned
   dromaios-apple2 audit, literate implementation gaps, and acceptance checkpoints.
 - [BBC Micro Model B laboratory](../src/machines/6502/bbc-micro.md#using-the-laboratory)
-  traces a calculation and a cassette recording through BBC BASIC.
-  Compare [MODE 7 output](machines/bbc-micro.md#native-board-check) and
-  [sound and tape](machines/bbc-micro.md#sound-and-tape-check) with jsbeeb
-  and follow the acceptance plan through *Elite*.
+  traces a calculation, a cassette recording and a disc boot. Compare
+  [MODE 7 output](machines/bbc-micro.md#native-board-check),
+  [sound and tape](machines/bbc-micro.md#sound-and-tape-check) and
+  [loading *Elite*](machines/bbc-micro.md#disc-read-check) with jsbeeb.
 - [Altair serial example](../src/machines/8080/altair-serial.md): an executable
   composition that polls and echoes through the historical serial port pair.
 - [Altair BASIC chapter](../src/machines/8080/altair-basic.md): executable

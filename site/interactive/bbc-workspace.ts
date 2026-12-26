@@ -9,6 +9,6 @@ export const bbcLayout: WorkspaceLayout = {
   root: { kind: "split", id: "bbc-columns", axis: "horizontal", items: [
     { weight: .41, node: column("computer", panel(.65, "screen"), panel(.35, "walkthrough", "debugger", "rom")) },
     { weight: .27, node: column("processor", panel(.32, "execution"), panel(.21, "registers"), panel(.47, "code", "instruction")) },
-    { weight: .32, node: column("storage", panel(.45, "memory"), panel(.27, "cassette"), panel(.28, "states")) },
+    { weight: .32, node: column("storage", panel(.45, "memory"), panel(.27, "drive", "cassette"), panel(.28, "states")) },
   ] },
 };

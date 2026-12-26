@@ -56,22 +56,24 @@ def bbc_walkthrough(source):
     digest, = re.findall(r"dot array described below, with SHA-256\s+`([a-f0-9]{64})`", source)
     stops = []
     for row in _chapter_table(source, "| Walkthrough | Stop | PC | Access | Byte | What to look for |"):
-        match = re.fullmatch(r"\| (PRINT|SAVE|LOAD|RUN) \| ([^|]+) \| (?:(BASIC|DFS):)?([0-9A-F]{4}) "
-                             r"\| ([RW]) ([0-9A-F]{4})(?: after ([0-9]+))? "
+        match = re.fullmatch(r"\| (PRINT|SAVE|LOAD|RUN|CAT|BOOT) \| ([^|]+) \| (?:(BASIC|DFS):)?([0-9A-F]{4}) "
+                             r"\| ([RWX]) ([0-9A-F]{4})(?: after ([0-9]+))? "
                              r"\| ([0-9A-F]{2}) \| ([^|]+) \|", row)
         if not match:
             raise ValueError(f"Invalid BBC Micro stop: {row}")
         command, label, bank, pc, direction, address, earliest, value, note = match.groups()
+        if direction == "X" and pc != address:
+            raise ValueError(f"BBC execution stop must test the opcode at the PC: {row}")
         if bool(bank) != (0x8000 <= int(pc, 16) < 0xc000):
             raise ValueError(f"Expected a socket name only for paged BBC Micro code: {row}")
         if any(stop["label"] == label for stop in stops):
             raise ValueError(f"Duplicate BBC Micro stop: {label}")
         stops.append(dict(command=command, label=label, bank=bank, pc=int(pc, 16),
                           earliest=int(earliest or 0), address=int(address, 16),
-                          kind="read" if direction == "R" else "write", value=int(value, 16), note=note))
+                          kind={"R": "read", "W": "write", "X": "execute"}[direction], value=int(value, 16), note=note))
     commands = [stop["command"] for stop in stops]
-    if [command for command, _ in groupby(commands)] != ["PRINT", "SAVE", "LOAD", "RUN"]:
-        raise ValueError("Expected the PRINT, SAVE, LOAD and RUN sequences.")
+    if [command for command, _ in groupby(commands)] != ["PRINT", "SAVE", "LOAD", "RUN", "CAT", "BOOT"]:
+        raise ValueError("Expected the PRINT, SAVE, LOAD, RUN, CAT and BOOT sequences.")
     if not any(stop["label"] == "Recording prompt" and stop["earliest"] and
                commands[i:i + 2] == ["SAVE", "SAVE"] for i, stop in enumerate(stops)):
         raise ValueError("Expected a timed Recording prompt before the next SAVE stop.")

@@ -86,8 +86,11 @@ describe memory maps, device connections, reset wiring, clocks and initial
 state. The [Apple II](../src/machines/6502/apple2.md) and
 [BBC Micro](../src/machines/6502/bbc-micro.md) share the generated 6502.
 The BBC's [board runtime](../src/machines/6502/bbc-micro/runtime.ts)
-advances peripherals during slow bus transfers and supplies the interrupt
-level at each CPU poll. This scheduling belongs to the board.
+advances peripherals during slow bus transfers and supplies the IRQ
+level and latched NMI edge at each CPU poll. Its [drive](../src/machines/6502/bbc-micro/drive.ts)
+presents rotating sector records to the [8271](../src/components/devices/specifications/intel-8271.md).
+The controller raises an interrupt for each byte. Acorn DFS runs in
+sideways ROM and moves those bytes into RAM.
 
 The current flat-RAM examples use [defineRamExample](../src/machines/ram-example.ts)
 to share setup code. Each definition supplies a concrete CPU constructor,

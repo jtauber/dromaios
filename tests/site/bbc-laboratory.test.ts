@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { families } from "../../src/components/cpus/semantics/generated/6502.js";
 import { renderMode7 } from "../../src/machines/6502/bbc-micro/display.js";
 import { instructionCatalogue6502 } from "../../site/6502-instruction-catalogue.js";
 import { preview6502 } from "../../site/interactive/6502-instruction-preview.js";
+import { dfsCatalogue } from "../../site/interactive/bbc-disc.js";
 import { bbcBreakpoints, createBbcDebugger, inspectBbc, previewBbc } from "../../site/interactive/bbc-debugger.js";
 import { bbcCheckpoints, bbcText, createBbcSession } from "../../site/interactive/bbc-session.js";
 import { bbcFirmware } from "../../site/interactive/bbc-media.js";
@@ -250,4 +251,114 @@ test("BBC lab checkpoints replay a tone, a cassette frame and a received token a
   lab.keyboard.send(bbcText("RUN\n"));
   until(30_040_000, "Result");
   assert.ok(renderMode7(lab.machine, font).text.some(row => row.trim() === "42"));
+});
+
+test("The DFS inspector decodes the split title, locked name and high sector and length bits", () => {
+  const image = new Uint8Array(512);
+  image.set(Buffer.from("AN ACORNFILE   T"));
+  image[15] = 0xd4;
+  image.set(Buffer.from(" SSD"), 256);
+  image.set([8, 0x33, 0x20, 0x00, 0x12, 0x03, 0x12, 0x34, 0x02, 0x11, 0x0b], 0x105);
+  assert.deepEqual(dfsCatalogue(image), {
+    title: "AN ACORN SSD", option: 3,
+    files: [{ name: "T.FILE", locked: true, start: 267, length: 0x10234, load: 0x1200, track: 26, sector: 7 }],
+  });
+  image[0x10e] = 0x33;
+  assert.equal(dfsCatalogue(image), undefined);
+  image[0x105] = 7;
+  assert.equal(dfsCatalogue(image), undefined);
+});
+
+test("Inspecting 8271 mirrors leaves the byte for the CPU and a checkpoint retains its own disc", () => {
+  const { session } = program(0xea);
+  const bytes = Buffer.alloc(512, 0x44);
+  session.insertDisc("test.ssd", bytes);
+  bytes[0] = 0;
+  const { fdc } = session.machine;
+  fdc.write(0, 0x3a); fdc.write(1, 0x23); fdc.write(1, 0x48);
+  session.bbc.drive.sync(0);
+  fdc.pins(true, false, true);
+  fdc.write(0, 0x53);
+  for (const byte of [0, 0, 0x21]) fdc.write(1, byte);
+  fdc.header(0); fdc.receive(0x44);
+  const before = fdc.snapshot();
+  for (let base = 0xfe80; base < 0xfea0; base += 8) {
+    assert.equal(inspectBbc(session.machine, base), 0x8c);
+    assert.equal(inspectBbc(session.machine, base + 4), 0x44);
+    assert.equal(previewBbc(session.machine, base + 4), undefined);
+  }
+  assert.deepEqual(fdc.snapshot(), before);
+  assert.equal(fdc.read(4), 0x44);
+  fdc.write(2, 1);
+  session.bbc.drive.sync(0);
+  const saved = session.snapshot();
+  session.ejectDisc();
+  const restored = createBbcSession(empty, {}, saved);
+  assert.equal(restored.discName, "test.ssd");
+  assert.equal(restored.bbc.drive.image()[0], 0x44);
+  assert.throws(() => createBbcSession(empty, {}, { ...saved, discName: "" }));
+});
+
+test("Pre-8271 lab checkpoints reopen with an empty drive and the original keyboard queue", async () => {
+  const lab = createBbcSession(empty);
+  lab.keyboard.send(bbcText("42"));
+  const { board, discName, ...session } = lab.snapshot();
+  const { fdc, drive, board: io, ...hardware } = board;
+  const old = { ...session, board: { ...hardware, board: { ...io, command: false, parameters: 0 } } };
+  const storage = memoryStorage(), saves = bbcCheckpoints(() => storage);
+  await saves.save("Earlier", old as unknown as ReturnType<typeof lab.snapshot>);
+  const restored = createBbcSession(empty, {}, await saves.restore("Earlier"));
+  assert.deepEqual(restored.snapshot(), lab.snapshot());
+});
+
+test("DFS lists Elite and restores a half-read sector before fetching the docked program", {
+  skip: !media || !existsSync(join(media, "elite.ssd")),
+}, async () => {
+  const { roms, font } = await loadFiles(), storage = memoryStorage();
+  const image = readFileSync(join(media!, "elite.ssd"));
+  let lab = createBbcSession(roms);
+  const debug = createBbcDebugger(() => lab, catalogue);
+  function runTo(target: Parameters<typeof debug.start>[0]) {
+    debug.start(target);
+    while (!debug.beforeStep()) debug.step();
+    assert.equal(debug.stop?.kind, "event", debug.stop?.detail);
+  }
+  const write = (label: string, pc: number, address: number, value: number) =>
+    runTo({ label, kind: "write", pc, address, value, bank: null, earliest: 0, note: "" });
+  lab.insertDisc("elite.ssd", image);
+  runTo({ label: "Prompt", tick: 4_000_000 });
+  lab.keyboard.send(bbcText("*CAT\n"));
+  // DFS marks entries in its RAM copy as it lists them. Compare before the first mark.
+  write("Directory in RAM", 0x0d1b, 0x0fff, 0);
+  assert.deepEqual(lab.bbc.snapshot().ram.slice(0xe00, 0x1000), Array.from(image.subarray(0, 512)));
+  write("Catalogue listed", 0xcfe6, 0x7c38, 0x3e);
+  assert.equal(lab.catalogue?.files.length, 26);
+  assert.ok(renderMode7(lab.machine, font).text.some(line => line.includes("Option 3 (EXEC)")));
+  assert.equal(lab.bbc.ticks, 7_455_678);
+
+  lab = createBbcSession(roms);
+  debug.reset();
+  lab.insertDisc("elite.ssd", image);
+  lab.keyboard.send([["SHIFT"]]);
+  write("Half a sector", 0x0d1b, 0x0e7f, 0xc4);
+  assert.equal(lab.bbc.ticks, 2_263_020);
+  assert.equal(lab.machine.fdc.snapshot().count, 128);
+  assert.throws(() => lab.ejectDisc(), /transfer/);
+  await bbcCheckpoints(() => storage).save("Half", lab.snapshot("Half a sector"));
+  function enter() {
+    runTo({ label: "Enter docked code", kind: "execute", pc: 0x11e6, address: 0x11e6, value: 0x4c,
+      bank: null, earliest: 0, note: "" });
+    assert.equal(lab.bbc.ticks, 19_189_400);
+    const saved = lab.snapshot();
+    assert.deepEqual(saved.board.ram.slice(0x11e3, 0x11e3 + 19_997), Array.from(image.subarray(0x10b00, 0x10b00 + 19_997)));
+    debug.step();
+    assert.equal(debug.cpu.pc, 0x11fb);
+    return saved;
+  }
+  const expected = enter();
+  lab.ejectDisc();
+  lab = createBbcSession(roms, {}, await bbcCheckpoints(() => storage).restore("Half"));
+  debug.reset();
+  assert.equal(lab.discName, "elite.ssd");
+  assert.deepEqual(enter(), expected);
 });

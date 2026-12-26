@@ -6,9 +6,10 @@ import { preview6502 } from "./6502-instruction-preview.js";
 import { create6502InstructionView } from "./6502-instruction-view.js";
 import { createBbcCassetteView, recordingName } from "./bbc-cassette-view.js";
 import { bbcBank, bbcBreakpoints, createBbcDebugger, inspectBbc, previewBbc, type BbcTarget } from "./bbc-debugger.js";
+import { createBbcDriveView } from "./bbc-drive-view.js";
 import { bbcFirmware } from "./bbc-media.js";
 import { createBbcScreen } from "./bbc-screen.js";
-import { bbcCheckpoints, createBbcSession } from "./bbc-session.js";
+import { bbcCheckpoints, bbcText, createBbcSession } from "./bbc-session.js";
 import { createBbcWalkthrough, type WalkthroughStop } from "./bbc-walkthrough.js";
 import { bbcLayout } from "./bbc-workspace.js";
 import { createBytePoints } from "./byte-points.js";
@@ -87,6 +88,20 @@ function mountBbc(root: HTMLElement) {
   const cassette = createBbcCassetteView(panel("cassette"), () => session, {
     selecting(busy) { selecting = busy; refresh(); }, changed: () => refresh("cassette"),
   });
+  const drive = createBbcDriveView(panel("drive"), () => session, {
+    selecting(busy) { selecting = busy; refresh(); }, changed: () => refresh("drive"), browse,
+    start(command, trace) {
+      if (command === "BOOT") {
+        if (!powerOn()) return;
+        session.keyboard.send([["SHIFT"]]);
+      } else session.keyboard.send(bbcText("*CAT\n"));
+      if (trace === undefined) resume();
+      else {
+        workspace.show("walkthrough");
+        walkthrough.disc(command, trace);
+      }
+    },
+  });
   const checkpoints = createCheckpointView(panel("states"), bbcCheckpoints(() => localStorage), {
     capture: () => session.snapshot(walkthrough.selected),
     restore: saved => replace(createBbcSession(roms, audio, saved), saved.stop), refresh,
@@ -125,6 +140,7 @@ function mountBbc(root: HTMLElement) {
     screen.enable(!unavailable && !error && ticks > 0);
     walkthrough.refresh(runnable, running);
     cassette.refresh(unavailable || running);
+    drive.refresh(unavailable, running);
     checkpoints.refresh(!unavailable && !running, !busy && !running);
     points.refresh(); speed.refresh(busy);
     sound.refresh({ running, normal: speed.normal, unavailable });
@@ -133,7 +149,7 @@ function mountBbc(root: HTMLElement) {
     const cpu = debug.cpu, bank = debug.socket;
     if (visible("registers")) {
       registers.show(cpu, records.at(-1)?.record.before);
-      const pending = cpu.pendingInterrupt ? " · IRQ pending" : "";
+      const pending = cpu.pendingInterrupt ? ` · ${cpu.pendingInterrupt.toUpperCase()} pending` : "";
       at("interrupts").textContent = `Socket ${bank} · ${bbcBank(0x8000, bank)}${pending}`;
       const access = debug.lastTransfer;
       at("last-transfer").textContent = access
@@ -142,7 +158,7 @@ function mountBbc(root: HTMLElement) {
     }
     if (visible("instruction")) {
       at("preview").hidden = !!cpu.pendingInterrupt;
-      at("pending").textContent = cpu.pendingInterrupt ? "IRQ entry precedes the next opcode fetch." : "";
+      at("pending").textContent = cpu.pendingInterrupt ? `${cpu.pendingInterrupt.toUpperCase()} entry precedes the next opcode fetch.` : "";
       if (!cpu.pendingInterrupt) instruction(preview6502(cpu, address => previewBbc(machine, address), catalogue, 0x8000));
     }
     const wantMemory = visible("memory"), wantCode = visible("code");
@@ -156,7 +172,7 @@ function mountBbc(root: HTMLElement) {
 
   function replace(next: typeof session, label = "") {
     session = next; execution.reset(); intervals.clearStep(); debug.reset(); memory.reset();
-    walkthrough.select(label); cassette.clear(); at("input-error").textContent = "";
+    walkthrough.select(label); drive.clear(); cassette.clear(); at("input-error").textContent = "";
   }
   function resume(target?: BbcTarget) {
     intervals.clearStep(); debug.start(target); execution.run();
@@ -169,16 +185,23 @@ function mountBbc(root: HTMLElement) {
   reset.onclick = () => {
     session.keyboard.release(); session.machine.reset(); replace(session); refresh();
   };
-  power.onclick = () => {
+  function powerOn() {
     try {
       const next = createBbcSession(roms, audio), tape = session.tape.inspect();
       if (tape.mode !== "empty") {
         const image = session.tape.exportUef();
         next.mount(tape.mode === "record" ? recordingName(image) : session.tapeName, image);
       }
+      if (session.discName) next.insertDisc(session.discName, session.bbc.drive.image());
       replace(next); refresh();
-    } catch (error) { at("tape-message").textContent = (error as Error).message + " Finish or eject the tape before power-on."; }
-  };
+      return true;
+    } catch (error) {
+      workspace.show("cassette");
+      at("tape-message").textContent = (error as Error).message + " Finish or eject the tape before power-on.";
+      return false;
+    }
+  }
+  power.onclick = powerOn;
   start.onclick = () => files.ready ? resume({ tick: 4_000_000, label: "BASIC prompt" }) : load.click();
   load.onclick = () => file.click();
   async function firmware(work: () => Promise<boolean>) {

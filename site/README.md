@@ -78,11 +78,16 @@ The browser verifies and remembers these files locally. The [debugger](interacti
 shares 6502 instruction previews and call tracking with the Apple II.
 The Model B supplies the socket selected at fetch and the actual I/O transfers.
 
-The [chapter table](../src/machines/6502/bbc-micro.md#following-answer-through-the-cassette-interface)
-drives the PRINT and ANSWER stops. The [session](interactive/bbc-session.ts)
+The [chapter table](../src/machines/6502/bbc-micro.md#laboratory-stops)
+drives the PRINT, ANSWER, `*CAT` and Shift-Break stops. The [session](interactive/bbc-session.ts)
 keeps pending keystrokes, cassette position and the selected stop in each
 compressed checkpoint. Sound plays at Normal speed. Cassette controls use
-uncompressed UEF images. See the [replay checks](../docs/machines/bbc-micro.md#browser-laboratory-check).
+uncompressed UEF images. [Drive 0](interactive/bbc-drive-view.ts) accepts
+read-only SSD images. A [catalogue](interactive/bbc-disc.ts) lists files
+for inspection while DFS on the 6502 handles all disc operations.
+Checkpoints include the mounted SSD and the in-flight transfer. See the
+[tape](../docs/machines/bbc-micro.md#browser-laboratory-check) and
+[disc](../docs/machines/bbc-micro.md#disc-read-check) replays.
 
 ## ZX Spectrum 48K laboratory
 

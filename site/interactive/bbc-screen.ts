@@ -3,6 +3,7 @@ import { bbcChord, bbcText, type BbcSession } from "./bbc-session.js";
 
 export function createBbcScreen(root: HTMLElement, current: () => BbcSession, changed: () => void) {
   const screen = root.querySelector<HTMLCanvasElement>("[data-screen]")!;
+  const bitmap = root.querySelector<HTMLElement>("[data-bitmap]")!;
   const status = root.querySelector<HTMLElement>("[data-screen-status]")!;
   const message = root.querySelector<HTMLElement>("[data-input-error]")!;
   const context = screen.getContext("2d", { alpha: false })!;
@@ -30,10 +31,12 @@ export function createBbcScreen(root: HTMLElement, current: () => BbcSession, ch
     enable(active: boolean) { enabled = active; },
     draw(font: Uint8Array | undefined, running: boolean) {
       const { bbc, machine, keyboard } = current();
-      if (!font || !bbc.ticks || !mode7Active(machine.video.snapshot())) {
+      const video = machine.video.snapshot();
+      bitmap.hidden = !font || bbc.ticks < 700_000 || !!(video.ula & 2);
+      if (!font || !bbc.ticks || !mode7Active(video)) {
         context.clearRect(0, 0, screen.width, screen.height);
         screen.textContent = "";
-        status.textContent = !bbc.ticks ? "32 KiB RAM · 2 MHz" : "Waiting for MODE 7";
+        status.textContent = !bbc.ticks ? "32 KiB RAM · 2 MHz" : bitmap.hidden ? "Waiting for MODE 7" : "Bitmap mode";
         return;
       }
       const { pixels, text } = renderMode7(machine, font);

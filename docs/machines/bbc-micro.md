@@ -11,9 +11,10 @@ boots BBC BASIC, scans the keyboard and displays `42` in MODE 7. The
 the answer. The [sound and tape check](#sound-and-tape-check) follows a
 tone and a BBC BASIC program saved to cassette through a cold boot.
 The [browser check](#browser-laboratory-check) repeats these experiments
-across page reloads. Disc transfers and bitmap graphics remain acceptance
-targets. The *Elite* numbers below are reference
-measurements, with a separate [CPU replay](#what-the-cpu-replay-establishes).
+across page reloads. The [disc read check](#disc-read-check) matches
+`*CAT` and *Elite* through the docked program at Lave. The flight,
+bitmap and commander-save measurements are jsbeeb targets. A separate
+[CPU replay](#what-the-cpu-replay-establishes) checks the processor.
 
 ## One machine and one disc
 
@@ -339,7 +340,7 @@ following stops and reload the page before restoring each one.
 
 The [laboratory tests](../../tests/site/bbc-laboratory.test.ts) exercise
 ROM socket breakpoints, interrupt entry, read and write watches, Step over
-and Step out. Reading a VIA or ACIA in Memory must leave its interrupt
+and Step out. Reading a VIA, ACIA or 8271 in Memory must leave its interrupt
 pending. Set `BBC_MICRO_MEDIA` to the directory containing the four files
 when running `npm test` to include the firmware replays.
 
@@ -362,15 +363,54 @@ destination in RAM.
 | Stop | Reference observation |
 | --- | --- |
 | Read catalogue | At `$ACA0` DFS sends `$53` to `$FE80`. At `$AC8E` it sends parameters `00 00 22` to `$FE81` for two sectors starting at track 0, sector 0. |
-| First byte | At 2,246,615 clocks `$0D0A` reads `$45` (E of Elite) from `$FE84`. At 2,246,633 clocks `$0D1B` stores it at `$0E00`. At 2,314,362 clocks all 512 bytes at `$0E00–$0FFF` match the catalogue. |
+| First byte | At 2,246,615 clocks `$0D0A` reads `$45` (E of Elite) from `$FE84`. At 2,246,633 clocks `$0D1B` stores it at `$0E00`. At 2,314,362 clocks all 512 bytes at `$0E00–$0FFF` match the catalogue because the remaining padding is already zero. The last store completes at 2,319,521. |
 | Execute `$.!BOOT` | `53 00 02 21` reads sector 2. Its 14-byte script selects BASIC and chains `$.LOAD` from sectors 449–450. |
 | Enter the docked program | `T.CODE` starts in sector 267 (track 26, sector 7). The first visit to `$11E6` at 19,189,400 clocks jumps to `$11FB`. Compare **19,997 bytes** starting at `$11E3` with image offset `$10B00`. |
 | Launch | Answer **N** to start with Jameson at Lave. Press **f0**. DFS reads `D.CODE` from sector 198 (track 19, sector 8) over the docked program. At 39,173,186 clocks `$11E3` jumps to `$1201`. Compare **17,437 bytes** at the same RAM address with image offset `$C600`. |
 
-Both complete file comparisons passed at entry. Later the docked code
+Both complete file comparisons passed at entry in jsbeeb. Later the docked code
 alters two bytes in its first sector. Sampling at the status screen is
 too late. Breakpoints in the overlapping area should identify the
 resident code by its bytes. The processor's ROM bank alone cannot do so.
+
+### Disc read check
+
+After the [native build](#native-board-check), run the [Drive 0 comparison](../../scripts/check-bbc-disc.ts).
+It sets write protection in jsbeeb to match the read-only drive in Dromaios.
+Both machines boot the original ROMs. The [8271](../../src/components/devices/specifications/intel-8271.md)
+and [drive](../../src/machines/6502/bbc-micro/drive.ts) supply the bytes
+to DFS. Neither uses the file list in the laboratory.
+
+```sh
+node dist/scripts/check-bbc-disc.js /path/to/jsbeeb
+```
+
+Compare CPU state and elapsed clocks at every instruction and check
+each peripheral transfer against jsbeeb. In each run restore Dromaios
+alone after the 128th data read, with the next byte waiting and its NMI
+recognised. Continue against uninterrupted jsbeeb and compare all
+32 KiB of RAM at the catalogue, keyboard and program checkpoints.
+
+| Cold boot | Bytes read at `$FE84` | NMIs | Result |
+| --- | ---: | ---: | --- |
+| BASIC, then `*CAT` | 512 | 515 | First byte at 6,576,563 clocks. Both sectors in RAM at 6,649,465. MODE 7 lists all 26 files. |
+| Shift held, then **N** | 30,976 | 31,000 | All 19,997 bytes of `T.CODE` match at entry. After **N**, RAM still agrees at 30,400,002 clocks. |
+
+In [Drive 0](../../src/machines/6502/bbc-micro.md#booting-a-disc-in-drive-0)
+load the pinned `elite.ssd`. From a fresh prompt, **\*CAT** reaches the
+next prompt at 7,455,678 clocks. Enable **Pause at first stop** and
+use **Shift-Break**. Save at **Half a sector**, after the store to
+`$0E7F` at 2,263,020 clocks. Follow the remaining stops to **Enter
+docked code**. Eject the disc, reload the page and restore. The same
+disc and remaining 128 bytes of sector 0 must be available. In Chromium,
+the restored run, uninterrupted run and direct Shift-Break produced
+identical checkpoints before `JMP $11FB`. The monitor identifies bitmap
+mode at this point. Only MODE 7 text is rendered.
+
+Include `elite.ssd` alongside the four firmware files in
+`BBC_MICRO_MEDIA` to run the [lab replay](../../tests/site/bbc-laboratory.test.ts)
+with `npm test`. The [controller tests](../../tests/machines/6502/bbc-disc.test.ts)
+exercise seek, rotation, missed bytes and error results without external media.
 
 ## 5. Fly, fire and recover a checkpoint
 
@@ -461,10 +501,9 @@ copy separately and verify that failed writes leave the image intact.
 
 ## Remaining hardware and laboratory checks
 
-- Verify DFS reads and writes through the 8271. Add beam-timed bitmap
-  output for the split screen in *Elite*.
-- Extend the walkthroughs with **Read catalogue**,
-  **Launch**, **Read A**, **Light the laser** and **Save BEEB**. Link the
+- Render the split screen in *Elite* as the beam advances. Verify the
+  switch to the flight program and implement DFS writes on a copy.
+- Extend the walkthroughs with **Launch**, **Read A**, **Light the laser** and **Save BEEB**. Link the
   selected byte to Memory and the relevant switch, dot or disc sector.
   Accept the machine when the browser can repeat the native sessions
   from local media and restore the checkpoints across a reload.

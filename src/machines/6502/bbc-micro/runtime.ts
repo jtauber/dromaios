@@ -4,10 +4,11 @@ import { create6502BbcMicro } from "../../generated/6502/bbc-micro.ts";
 import { connectKeyboard, scanKeyboard, setKey } from "./keyboard.ts";
 import type { BbcKey } from "./keyboard.ts";
 import { clockSound, type BbcAudio } from "./sound.ts";
+import { BbcDrive, type DriveSnapshot } from "./drive.ts";
 import { BbcCassette, type BbcTapeSnapshot } from "./cassette.ts";
 
 export type BbcHardware = ReturnType<typeof create6502BbcMicro>;
-export type BbcSnapshot = ReturnType<BbcHardware["snapshot"]> & { readonly tape: BbcTapeSnapshot };
+export type BbcSnapshot = ReturnType<BbcHardware["snapshot"]> & { readonly tape: BbcTapeSnapshot; readonly drive: DriveSnapshot };
 export type BbcRoms = Parameters<typeof create6502BbcMicro>[0];
 
 export interface BbcTransfer {
@@ -20,41 +21,47 @@ export interface BbcTransfer {
 
 const peripheral = (address: number) => address >= 0xfc00 && address < 0xff00;
 
-function hardwareState({ tape, ...hardware }: BbcSnapshot) {
+function hardwareState({ tape, drive, ...hardware }: BbcSnapshot) {
+  if (drive === undefined) throw new TypeError("Missing drive state.");
   if (tape === undefined) throw new TypeError("Missing cassette state.");
   return hardware;
 }
 
-/** Advance the board to each peripheral transfer and remember the IRQ level at earlier CPU polls. */
+/** Advance the board to each peripheral transfer and retain IRQ levels and NMI edges for CPU polls. */
 class BbcBus {
   readonly size = 0x10000;
   readonly machine: BbcHardware;
   readonly #audio: BbcAudio;
   readonly tape: BbcCassette;
+  readonly drive: BbcDrive;
   transfers: BbcTransfer[] = [];
   waits = 0;
   #nominal = 0;
   #interrupts = 0;
+  #edges = 0;
   #access = 0;
   #opcode = 0;
   #basePage = 0;
   #indexCycle = 0;
 
-  constructor(machine: BbcHardware, audio: BbcAudio, tape: BbcCassette) {
+  constructor(machine: BbcHardware, audio: BbcAudio, tape: BbcCassette, drive: BbcDrive) {
     this.machine = machine;
     this.#audio = audio;
     this.tape = tape;
+    this.drive = drive;
   }
 
   begin(): void {
     this.transfers = [];
-    this.waits = this.#nominal = this.#interrupts = this.#access = this.#indexCycle = 0;
+    this.waits = this.#nominal = this.#interrupts = this.#edges = this.#access = this.#indexCycle = 0;
     this.#opcode = this.#basePage = 0;
   }
 
   readonly sample: Cpu6502Sampler = clock => {
     this.advance(clock);
-    return { irq: !!(this.#interrupts & (1 << clock)), nmi: false };
+    const nmi = !!(this.#edges & (1 << clock));
+    if (nmi) this.machine.fdc.acknowledge();
+    return { irq: !!(this.#interrupts & (1 << clock)), nmi };
   };
 
   advance(target: number, wait = 0): void {
@@ -68,6 +75,7 @@ class BbcBus {
         tick++;
         clockSound(sound, tick, this.#audio);
         this.tape.tick();
+        this.drive.tick(tick);
         serial.tick();
         system.tick();
         user.tick();
@@ -77,6 +85,7 @@ class BbcBus {
         system.verticalSync(video.verticalSync());
         if (!(tick & 1)) scanKeyboard(this.machine, tick);
       }
+      if (this.machine.fdc.pending()) this.#edges |= 1 << this.#nominal;
       if (system.irq() || user.irq() || serial.irq()) this.#interrupts |= 1 << this.#nominal;
     }
   }
@@ -92,6 +101,7 @@ class BbcBus {
       memory.write(address, byte);
       this.tape.write(address - 0xfe08, byte, motor);
     } else if (byte !== undefined) memory.write(address, byte);
+    if (byte !== undefined && address >= 0xfe80 && address < 0xfea0) this.drive.sync(clock.ticks + cycle + this.waits);
     this.transfers.push({ kind: byte === undefined ? "read" : "write", address, value, waits,
       tick: clock.ticks + cycle + this.waits });
     return value;
@@ -158,12 +168,14 @@ class BbcBus {
 export class BbcMicro {
   readonly machine: BbcHardware;
   readonly tape: BbcCassette;
+  readonly drive: BbcDrive;
   readonly #bus: BbcBus;
 
   constructor(roms: BbcRoms, state?: BbcSnapshot, audio: BbcAudio = {}) {
     const machine = this.machine = create6502BbcMicro(roms, state && hardwareState(state));
     this.tape = new BbcCassette(machine.serial, state?.tape);
-    this.#bus = new BbcBus(machine, audio, this.tape);
+    this.drive = new BbcDrive(machine.fdc, machine.clock.ticks, state?.drive);
+    this.#bus = new BbcBus(machine, audio, this.tape, this.drive);
     machine.cpu = new Cpu6502(this.#bus, machine.cpu.snapshot());
     if (!state) {
       for (let i = 0x100; i < machine.ram.size; i++) machine.ram.write(i, 0xff);
@@ -173,7 +185,7 @@ export class BbcMicro {
   }
 
   get ticks(): number { return this.machine.clock.ticks; }
-  snapshot(): BbcSnapshot { return { ...this.machine.snapshot(), tape: this.tape.snapshot() }; }
+  snapshot(): BbcSnapshot { return { ...this.machine.snapshot(), tape: this.tape.snapshot(), drive: this.drive.snapshot() }; }
   setKey(key: BbcKey, pressed: boolean): void { setKey(this.machine, key, pressed); }
 
   step() {

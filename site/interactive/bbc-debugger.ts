@@ -11,7 +11,7 @@ export interface BbcStop {
   readonly pc: number;
   readonly bank: string | null;
   readonly earliest: number;
-  readonly kind: "read" | "write";
+  readonly kind: "read" | "write" | "execute";
   readonly address: number;
   readonly value: number;
   readonly note: string;
@@ -51,6 +51,7 @@ export const bbcBreakpoints = {
 export function inspectBbc(machine: BbcHardware, address: number): number | undefined {
   if (address < 0x8000) return machine.ram.read(address);
   if (io(address)) {
+    if (address >= 0xfe80 && address < 0xfea0) return machine.fdc.inspect(address & 7);
     if (address >= 0xfe40 && address < 0xfe80) {
       return (address < 0xfe60 ? machine.system : machine.user).inspect(address & 15);
     }
@@ -146,7 +147,16 @@ export function createBbcDebugger(current: () => BbcSession, catalogue: Instruct
     setBreakpoints: policy.setBreakpoints,
     setReads(values: readonly number[]) { reads = new Set(values); },
     setWrites(values: readonly number[]) { writes = new Set(values); },
-    beforeStep: () => policy.beforeStep(location),
+    beforeStep() {
+      if (policy.beforeStep(location)) return true;
+      if (target && "pc" in target && target.kind === "execute" && !cpu.pendingInterrupt && cpu.pc === target.pc
+        && (!target.bank || target.bank === bbcBank(cpu.pc, bank)) && current().bbc.ticks >= target.earliest
+        && previewBbc(current().machine, target.address) === target.value) {
+        policy.event(location(), `${target.label} · stopped before executing $${hex(cpu.pc)}.`);
+        return true;
+      }
+      return false;
+    },
     step,
     start(next?: BbcTarget) {
       policy.run(location());
