@@ -55,6 +55,7 @@
         <select data-guide-choice aria-label="Walkthrough stop"></select>
         <button type="button" data-guide-run>Run to stop</button>
         <button type="button" data-guide-next>Next stop →</button>
+        <button type="button" data-guide-other hidden></button>
         <button type="button" data-guide-idle hidden>Idle replay</button>
       </div>
       <div class="bbc-observation">
@@ -67,6 +68,7 @@
       <a href="{{ calc_url(bbc_url) }}#following-answer-through-the-cassette-interface" target="_blank" rel="noopener">ANSWER on cassette ↗</a>
       · <a href="{{ calc_url(bbc_url) }}#booting-a-disc-in-drive-0" target="_blank" rel="noopener">Elite in Drive 0 ↗</a>
       · <a href="{{ calc_url(bbc_url) }}#flying-from-lave" target="_blank" rel="noopener">Flight controls ↗</a>
+      · <a href="{{ calc_url(bbc_url) }}#saving-a-commander" target="_blank" rel="noopener">Save BEEB ↗</a>
     </section>
     <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="debugger" data-panel-title="Debugger">
       <p class="basic-message" data-debug-detail></p>
@@ -137,6 +139,8 @@
         <input type="file" accept=".ssd" data-disc-file hidden>
         <button type="button" data-disc-load disabled>Load SSD…</button>
         <button type="button" data-disc-eject disabled>Eject</button>
+        <button type="button" data-disc-copy disabled>Writable copy</button>
+        <button type="button" data-disc-export disabled>Export SSD</button>
         <button type="button" data-disc-cat disabled>*CAT</button>
         <button type="button" data-disc-boot disabled>Shift-Break</button>
         <label data-disc-guide hidden><input type="checkbox" data-disc-trace> Pause at first stop</label>
@@ -154,6 +158,13 @@
           <span data-disc-info></span>
           <button type="button" class="lab-memory-link" data-disc-address title="Inspect the load address in Memory"></button>
         </div>
+      </div>
+      <div class="bbc-disc-line" data-disc-commander hidden>
+        <button type="button" class="lab-memory-link" data-address="0350">Name</button>
+        <button type="button" class="lab-memory-link" data-address="0361">Cash</button>
+        <button type="button" class="lab-memory-link" data-address="036F">Cargo</button>
+        <button type="button" class="lab-memory-link" data-address="038D">Market</button>
+        <button type="button" class="lab-memory-link" data-address="0B00">File buffer</button>
       </div>
       <p class="basic-message" data-disc-error role="alert"></p>
       <p class="lab-hint" data-disc-hint></p>

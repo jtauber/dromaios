@@ -16,7 +16,9 @@ Both Dromaios and jsbeeb [load the exported tape](docs/machines/bbc-micro.md#sou
 and print `42`. On [Drive 0](src/machines/6502/bbc-micro.md#booting-a-disc-in-drive-0),
 follow `*CAT` through Acorn DFS or use Shift-Break to boot *Elite*.
 [Launch from Lave](src/machines/6502/bbc-micro.md#flying-from-lave) and trace
-a laser shot from the keyboard to a white pixel above the colour dashboard. See
+a laser shot from the keyboard to a white pixel above the colour dashboard.
+Or [save a commander](src/machines/6502/bbc-micro.md#saving-a-commander),
+replay half a sector write and boot the exported disc. See
 [CPU and machine scope](docs/cpus/scope.md#intended-eventual-scope) for the
 full target list and selected software targets.
 

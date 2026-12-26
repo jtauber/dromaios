@@ -1,6 +1,6 @@
 import { discCapacity, sectorSize, sectorsPerTrack } from "../../src/machines/6502/bbc-micro/drive.js";
 
-/** A read-only view of the two catalogue sectors. The guest always reads the original bytes. */
+/** A read-only view of the two catalogue sectors. DFS owns all changes to the disc. */
 export function dfsCatalogue(image: Uint8Array) {
   if (image.length < sectorSize * 2) return undefined;
   const text = (offset: number, length: number) =>

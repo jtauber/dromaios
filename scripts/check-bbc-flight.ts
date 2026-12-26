@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { BbcMicro } from "../src/machines/6502/bbc-micro/runtime.ts";
 import type { BbcKey } from "../src/machines/6502/bbc-micro/keyboard.ts";
-import { BBC, digest, newBenchmarkMachine, roms } from "./bbc-reference.ts";
+import { BBC, checkBbcState, digest, eliteDisplay, newBenchmarkMachine, roms } from "./bbc-reference.ts";
 
 const disc = readFileSync(resolve(process.argv[2]!, "public/discs/elite.ssd"));
 assert.equal(digest(disc), "548dc8f36378d4f216bb882e465a4fa07474724fae2de8f3af4d08727019d6e6");
@@ -20,26 +20,10 @@ const reference = await newBenchmarkMachine("B-stock", {}, {
   },
 });
 reference.loadDiscData(disc, "elite.ssd");
-const cpu = reference.processor, video = cpu.video;
+const cpu = reference.processor;
 cpu.fdc.drives[0].disc.isWriteable = false;
 
-// Capture before jsbeeb clears its paint buffer. Skip borders and the duplicate of each scanline.
-const paint = video.paint.bind(video), dots = new Uint8Array(512 * 248);
-let painted = 0;
-video.paint = (...args: unknown[]) => {
-  if (video.lastDisplayedWidth === 512 && video.lastDisplayedHeight === 496) {
-    for (let y = 0; y < 248; y++) {
-      const row = (video.lastDisplayedY + 2 * y) * 1024 + video.lastDisplayedX;
-      for (let x = 0; x < 512; x++) {
-        const rgb = video.fb32[row + x];
-        dots[y * 512 + x] = (rgb & 1) | ((rgb >> 7) & 2) | ((rgb >> 14) & 4);
-      }
-    }
-    painted = reference.elapsedCycles;
-  }
-  return paint(...args);
-};
-
+const display = eliteDisplay(reference);
 let deadline = 0;
 function key(name: BbcKey, down: boolean) {
   bbc.setKey(name, down);
@@ -50,22 +34,12 @@ async function until(tick: number) {
   await reference.runFor(tick - deadline);
   deadline = tick;
   bbc.runUntil(tick);
-  const { pc, sp, a, x, y, flags: f } = bbc.machine.cpu.snapshot();
-  const flags = (+f.n << 7) | (+f.v << 6) | (+f.d << 3) | (+f.i << 2) | (+f.z << 1) | +f.c;
-  assert.deepEqual([bbc.ticks, pc, sp, a, x, y, flags],
-    [reference.elapsedCycles, cpu.pc, cpu.s, cpu.a, cpu.x, cpu.y, cpu.p.asByte() & 0xcf]);
-  const ram = Buffer.from(bbc.machine.snapshot().ram);
-  assert.ok(ram.equals(cpu.ramRomOs.subarray(0, 0x8000)), `RAM differs at ${tick}`);
+  const ram = checkBbcState(bbc, reference);
   assert.deepEqual(sound, expected);
   return ram;
 }
 function picture(label?: string) {
-  const frame = bbc.bitmap.frame()!;
-  assert.ok(painted > deadline - 40_000, "Expected a new field");
-  assert.deepEqual([frame.width, frame.height], [512, 248]);
-  const mismatch = dots.findIndex((colour, i) => colour !== frame.pixels[i]);
-  assert.equal(mismatch, -1, `First differing dot at ${mismatch % 512},${Math.floor(mismatch / 512)} on clock ${bbc.ticks}`);
-  if (label) console.log(label, bbc.ticks, digest(dots));
+  const dots = display(bbc, deadline, label);
   return dots[191 * 512 + 64];
 }
 async function press(name: BbcKey, release: number) {

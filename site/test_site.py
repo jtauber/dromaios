@@ -587,8 +587,14 @@ class PublishingTests(unittest.TestCase):
         self.assertEqual(stops["Read catalogue"]["bank"], "DFS")
         self.assertEqual(stops["Half a sector"]["address"], 0x0e7f)
         self.assertEqual(stops["Enter docked code"]["kind"], "execute")
-        self.assertEqual(stops["Docked at Lave"]["press"], {"key": "F0", "until": 30_800_000})
-        self.assertEqual(stops["Flight"]["press"], {"key": "A", "until": 47_400_000})
+        launch, trade = stops["Docked at Lave"]["actions"]
+        self.assertEqual(launch["strokes"], [dict(key="F0", down=30_400_000, up=30_800_000)])
+        self.assertEqual([s["key"] for s in trade["strokes"]], ["F1", "K1", "RETURN", "F8"])
+        self.assertEqual(stops["Flight"]["actions"][0]["strokes"], [dict(key="A", down=46_800_000, up=47_400_000)])
+        self.assertEqual(stops["After purchase"]["actions"][0]["target"], "Write catalogue")
+        self.assertEqual(stops["Half written"]["pc"], 0x0d1a)
+        self.assertEqual(stops["Read BEEB"]["address"], 0x0bff)
+        self.assertEqual(stops["Saved title"]["actions"][0]["strokes"][-1]["up"], 30_240_000)
         self.assertEqual(stops["Laser on screen"]["earliest"], 47_058_000)
         self.assertEqual(stops["Light the laser"]["address"], 0x7727)
         self.assertEqual(stops["Tokenise PRINT"]["bank"], "BASIC")
@@ -596,8 +602,8 @@ class PublishingTests(unittest.TestCase):
                           for stop in guide["stops"] if stop["value"] == 0xf1],
                          [(0xbd0a, "write", 0x1905), (0xf5a5, "write", 0xfe09),
                           (0xf5a9, "read", 0xfe09), (0xf5fe, "write", 0x1905)])
-        for old, new in (("R FE4F", "X FE4F"), ("X 11E6", "X 11E7"), ("| Flight | A |", "| Flight | N |"),
-                         ("| N | 26400000", "| N | 26000000"), ("BASIC:BD0A", "BD0A"), ("Send PRINT |", "Scan P |"),
+        for old, new in (("R FE4F", "X FE4F"), ("X 11E6", "X 11E7"), ("A 4680–4740", "A 4681–4740"),
+                         ("N 2600–2640", "N 2600–2600"), ("E 3902", "E 3880"), ("| Buy food | Food aboard", "| Buy food | Missing"), ("BASIC:BD0A", "BD0A"), ("Send PRINT |", "Scan P |"),
                          (" after 14080000", ""), ("| LOAD | Read block", "| RUN | Read block")):
             with self.subTest(old=old), self.assertRaises(ValueError):
                 bbc_walkthrough(source.replace(old, new))

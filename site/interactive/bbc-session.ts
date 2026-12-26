@@ -10,7 +10,14 @@ import { compressCheckpoint, expandCheckpoint, namedCheckpoints } from "./checkp
 import { createKeyboardTransport, type KeyboardTransportState } from "./keyboard-transport.js";
 import type { StateStorage } from "./named-state-storage.js";
 
+export interface BbcStroke {
+  readonly key: BbcKey;
+  readonly down: number;
+  readonly up: number;
+}
+
 export interface BbcCheckpoint {
+  readonly sequence?: readonly BbcStroke[];
   readonly board: BbcSnapshot;
   readonly keyboard: KeyboardTransportState<BbcKey>;
   readonly tapeName: string;
@@ -25,7 +32,14 @@ function upgradeCheckpoint(saved: BbcCheckpoint): BbcCheckpoint {
     const bitmap = { displayed: null, scanning: null, pending: 0, data: 0 };
     saved = { ...saved, board: { ...saved.board, bitmap } };
   }
-  if (Object.hasOwn(saved, "discName")) return saved;
+  if (Object.hasOwn(saved, "discName")) {
+    // All SSDs in the original drive were protected. No byte could be waiting to be written.
+    const { fdc } = saved.board;
+    if (!Object.hasOwn(fdc, "writable") && !Object.hasOwn(fdc, "shifter")) {
+      return { ...saved, board: { ...saved.board, fdc: { ...fdc, writable: false, shifter: 0 } } };
+    }
+    return saved;
+  }
   checkMachineSnapshot(saved, ["board", "keyboard", "tapeName", "stop"]);
   const { board, ...hardware } = saved.board;
   const { command, parameters, ...io } = board as typeof board & { command: boolean; parameters: number };
@@ -83,7 +97,8 @@ export type BbcSession = ReturnType<typeof createBbcSession>;
 
 export function createBbcSession(roms: BbcRoms, audio: BbcAudio = {}, saved?: BbcCheckpoint) {
   if (saved !== undefined) {
-    checkMachineSnapshot(saved, ["board", "keyboard", "tapeName", "discName", "stop"]);
+    checkMachineSnapshot(saved, ["board", "keyboard", "tapeName", "discName", "stop",
+      ...(saved.sequence === undefined ? [] : ["sequence"])]);
     if (typeof saved.tapeName !== "string" || saved.tapeName.length > 1024 || typeof saved.stop !== "string"
       || typeof saved.discName !== "string" || saved.discName.length > 1024 || !saved.board || !saved.keyboard
       || !!saved.discName !== !!saved.board.drive.image.length || !!saved.tapeName !== (saved.board.tape.mode !== "empty")) {
@@ -103,18 +118,46 @@ export function createBbcSession(roms: BbcRoms, audio: BbcAudio = {}, saved?: Bb
   }, saved?.keyboard);
   let name = saved?.tapeName ?? "";
   let discName = saved?.discName ?? "";
-  let catalogue = dfsCatalogue(bbc.drive.image());
+  let revision = -1, catalogue: ReturnType<typeof dfsCatalogue>;
+
+  // Guided keys use absolute board clocks. The transport owns the current press,
+  // so saving between two letters only needs the strokes still to start.
+  function upcoming(strokes: readonly BbcStroke[]) {
+    if (!Array.isArray(strokes) || strokes.length > 64) throw new RangeError("Invalid BBC key sequence.");
+    let end = 0;
+    for (const stroke of strokes) {
+      checkMachineSnapshot(stroke, ["key", "down", "up"]);
+      const { key, down, up } = stroke;
+      bbcKeyColumns([key]);
+      if (!Number.isSafeInteger(down) || !Number.isSafeInteger(up) || down < end || up <= down ||
+          up - down > 2_000_000 || up <= bbc.ticks) throw new RangeError("Invalid BBC key interval.");
+      end = up;
+    }
+    return strokes.map(stroke => ({ ...stroke }));
+  }
+  let sequence = upcoming(saved?.sequence ?? []);
   return {
     bbc, machine, keyboard, tape,
-    get catalogue() { return catalogue; },
-    get discName() { return discName; },
-    insertDisc(filename: string, image: Uint8Array) {
-      if (!filename || filename.length > 1024) throw new Error("Invalid SSD filename.");
-      bbc.drive.mount(image);
-      discName = filename;
-      catalogue = dfsCatalogue(image);
+    get inputReady() { return !sequence.length && keyboard.settled; },
+    play(strokes: readonly BbcStroke[]) {
+      if (!this.inputReady) throw new Error("Wait for the keyboard to finish.");
+      sequence = upcoming(strokes);
     },
-    ejectDisc() { bbc.drive.eject(); discName = ""; catalogue = undefined; },
+    release() { sequence = []; keyboard.release(); },
+    get catalogue() {
+      if (revision !== bbc.drive.revision) {
+        revision = bbc.drive.revision;
+        catalogue = dfsCatalogue(bbc.drive.image(0, 512));
+      }
+      return catalogue;
+    },
+    get discName() { return discName; },
+    insertDisc(filename: string, image: Uint8Array, writable = false) {
+      if (!filename || filename.length > 1024) throw new Error("Invalid SSD filename.");
+      bbc.drive.mount(image, writable);
+      discName = filename;
+    },
+    ejectDisc() { bbc.drive.eject(); discName = ""; },
     get tapeName() { return name; },
     mount(filename: string, image: Uint8Array) {
       tape.mount(image);
@@ -123,6 +166,11 @@ export function createBbcSession(roms: BbcRoms, audio: BbcAudio = {}, saved?: Bb
     eject() { tape.eject(); name = ""; },
     record() { tape.record(); name = "Recording.uef"; },
     step() {
+      const stroke = sequence[0];
+      if (stroke && bbc.ticks >= stroke.down && keyboard.settled) {
+        sequence.shift();
+        if (bbc.ticks < stroke.up) keyboard.holdFor([stroke.key], stroke.up - bbc.ticks);
+      }
       if (!keyboard.settled) keyboard.beforeStep();
       const record = bbc.step();
       if (!keyboard.settled) keyboard.afterStep(record.clocks);
@@ -133,7 +181,8 @@ export function createBbcSession(roms: BbcRoms, audio: BbcAudio = {}, saved?: Bb
       // A detached host cannot release a physical key. Only timed input travels with the save.
       const board = keyboard.holds.keys.length
         ? { ...state, board: { ...state.board, keys: bbcKeyColumns(keyboard.held) } } : state;
-      return { board, keyboard: keyboard.snapshot(), tapeName: name, discName, stop };
+      return { board, keyboard: keyboard.snapshot(), tapeName: name, discName, stop,
+        ...(sequence.length && { sequence: sequence.map(stroke => ({ ...stroke })) }) };
     },
   };
 }

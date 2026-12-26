@@ -1,6 +1,6 @@
 /** Export the current drive contents under a new filename, including on repeated exports. */
-export function downloadDiskImage(name: string, extension: ".dsk" | ".img", bytes: Uint8Array): string {
-  const filename = name.replace(/(?:-saved)?\.(?:dsk|do|img|ima)$/i, "") + "-saved" + extension;
+export function downloadDiskImage(name: string, extension: ".dsk" | ".img" | ".ssd", bytes: Uint8Array): string {
+  const filename = name.replace(/(?:-saved)?\.(?:dsk|do|img|ima|ssd)$/i, "") + "-saved" + extension;
   return downloadImage(filename, bytes);
 }
 

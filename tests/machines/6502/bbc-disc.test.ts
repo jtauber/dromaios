@@ -19,7 +19,7 @@ test("8271 drive status qualifies Ready, seek completion and data use separate N
   command(fdc, 0x69, 0);
   assert.equal(fdc.read(1), 0x10); // No disc ready.
   fdc.acknowledge();
-  fdc.pins(true, false, true);
+  fdc.pins(true, false, true, false);
   command(fdc, 0x6c);
   assert.equal(fdc.read(1), 0x8b);
   command(fdc, 0x6c);
@@ -55,7 +55,7 @@ test("8271 drive status qualifies Ready, seek completion and data use separate N
 
 test("8271 rejects a write to protected media and times out a missing ID before unloading", () => {
   const fdc = select();
-  fdc.pins(true, false, true);
+  fdc.pins(true, false, true, false);
   command(fdc, 0x4b, 0, 0, 0x21);
   assert.equal(fdc.read(1), 0x12);
   command(fdc, 0x53, 0, 10, 0x21);
@@ -124,4 +124,114 @@ test("Drive 0 rejects malformed images, impossible mechanical state and inconsis
   for (const change of [{ speed: 0 }, { position: 3125 }, { changed: 1 }, { image: Array(256).fill(0) }]) {
     assert.throws(() => new BbcDrive(fdc, 0, { ...surface, ...change }));
   }
+});
+
+test("The 8271 requests two bytes ahead of the surface and aborts a late write without erasing the sector", () => {
+  const fdc = select();
+  fdc.pins(true, false, true, true);
+  command(fdc, 0x6c);
+  assert.equal(fdc.read(1), 0x83);
+  command(fdc, 0x4b, 0, 0, 0x21);
+  fdc.header(0);
+  assert.ok(fdc.writing());
+  fdc.writeCell(45);
+  assert.equal(fdc.status(), 0x8c);
+  fdc.acknowledge();
+  fdc.write(4, 0x81);
+  assert.equal(fdc.status(), 0x80);
+  fdc.writeCell(46);
+  assert.ok(fdc.pending());
+  fdc.acknowledge();
+  fdc.write(7, 0x42);
+  assert.equal(fdc.outputByte(), 0x81);
+  assert.equal(fdc.inspect(4), 0x42);
+  fdc.writeCell(47);
+  assert.equal(fdc.outputByte(), 0x42);
+  fdc.acknowledge();
+  fdc.writeCell(48); // No third byte.
+  assert.equal(fdc.status(), 0x18);
+  assert.ok(fdc.pending() && !fdc.writing());
+  assert.equal(fdc.read(1), 0x0a);
+  fdc.reset();
+  assert.ok(fdc.writable());
+});
+
+test("Drive 0 replays two 256-byte writes with distinct host and shift bytes, then reads them through the controller", () => {
+  const original = Buffer.alloc(256, 0x55);
+  const bytes = Uint8Array.from({ length: 512 }, (_, i) => (i * 13 + (i >> 8)) & 255);
+  let fdc = new Intel8271(), drive = new BbcDrive(fdc, 0), tick = 0;
+  function wait(ready: () => boolean) {
+    const limit = tick + 2_000_000;
+    while (!ready() && tick < limit) drive.tick(++tick);
+    assert.ok(ready());
+  }
+  function request() {
+    wait(() => fdc.pending());
+    fdc.acknowledge();
+    assert.equal(fdc.status(), 0x8c);
+  }
+  function result() {
+    wait(() => fdc.pending());
+    fdc.acknowledge();
+    assert.equal(fdc.status(), 0x18);
+    assert.equal(fdc.read(1), 0);
+  }
+  assert.throws(() => drive.makeWritable(), /Insert/);
+  drive.mount(original);
+  select(fdc);
+  drive.sync(0);
+  wait(() => drive.position === 1 && fdc.snapshot().ready);
+  command(fdc, 0x4b, 0, 0, 0x22);
+  assert.equal(fdc.read(1), 0x12);
+  fdc.acknowledge();
+  assert.deepEqual(Buffer.from(drive.exportSsd()), original);
+  drive.makeWritable();
+  assert.equal(drive.size, discCapacity);
+  command(fdc, 0x4b, 0, 0, 0x22);
+  let half;
+  for (const [i, byte] of bytes.entries()) {
+    request();
+    fdc.write(4, byte);
+    if (i === 129) {
+      assert.equal(drive.recorded, 128);
+      assert.equal(fdc.outputByte(), bytes[128]);
+      assert.equal(fdc.inspect(4), bytes[129]);
+      assert.deepEqual(drive.image(0, 128), bytes.slice(0, 128));
+      assert.equal(drive.image(128, 129)[0], 0x55);
+      assert.throws(() => drive.exportSsd(), /transfer/);
+      assert.throws(() => drive.mount(original), /transfer/);
+      assert.throws(() => drive.makeWritable(), /transfer/);
+      half = { fdc: fdc.snapshot(), drive: drive.snapshot(), tick };
+    }
+  }
+  wait(() => drive.recorded === 256);
+  assert.equal(fdc.status(), 0x80); // Still writing CRC and trailing gap.
+  result();
+  const finished = drive.snapshot(), end = tick;
+  assert.ok(half);
+  tick = half.tick;
+  assert.throws(() => new Intel8271({ ...half.fdc, writable: false }));
+  assert.throws(() => new BbcDrive(new Intel8271(half.fdc), tick, { ...half.drive, position: half.drive.position + 1 }));
+  fdc = new Intel8271(half.fdc);
+  drive = new BbcDrive(fdc, tick, half.drive);
+  for (const byte of bytes.slice(130)) {
+    request();
+    fdc.write(4, byte);
+  }
+  result();
+  assert.equal(tick, end);
+  assert.deepEqual(drive.snapshot(), finished);
+  const image = drive.exportSsd();
+  assert.deepEqual(image.slice(0, 512), bytes);
+  assert.ok(image.subarray(512).every(byte => !byte));
+  assert.ok(original.every(byte => byte === 0x55));
+  image.fill(0);
+  command(fdc, 0x53, 0, 0, 0x22);
+  for (const byte of bytes) {
+    request();
+    assert.equal(fdc.read(4), byte);
+  }
+  result();
+  drive.eject();
+  assert.ok(!drive.writable);
 });

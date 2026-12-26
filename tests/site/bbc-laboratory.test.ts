@@ -277,7 +277,7 @@ test("Inspecting 8271 mirrors leaves the byte for the CPU and a checkpoint retai
   const { fdc } = session.machine;
   fdc.write(0, 0x3a); fdc.write(1, 0x23); fdc.write(1, 0x48);
   session.bbc.drive.sync(0);
-  fdc.pins(true, false, true);
+  fdc.pins(true, false, true, false);
   fdc.write(0, 0x53);
   for (const byte of [0, 0, 0x21]) fdc.write(1, byte);
   fdc.header(0); fdc.receive(0x44);
@@ -467,4 +467,112 @@ test("Elite launches from Lave and replays the split field and remaining laser a
   lab = createBbcSession(roms, audio, await saves().restore("Laser"));
   debug.reset();
   assert.deepEqual(finish(), expected);
+});
+
+test("An older SSD checkpoint stays protected and a timed sequence resumes between keys", async () => {
+  const { session } = program(...Array(16).fill(0xea));
+  const image = new Uint8Array(512);
+  session.insertDisc("before.ssd", image);
+  const saved = session.snapshot();
+  const { writable, shifter, ...fdc } = saved.board.fdc;
+  const legacy = { ...saved, board: { ...saved.board, fdc } };
+  const store = memoryStorage(), saves = bbcCheckpoints(() => store);
+  await saves.save("Earlier", legacy as typeof saved);
+  const lab = createBbcSession(empty, {}, await saves.restore("Earlier"));
+  assert.deepEqual(lab.snapshot(), saved);
+  lab.bbc.drive.makeWritable();
+  lab.play([{ key: "E", down: 0, up: 4 }, { key: "E", down: 8, up: 12 }]);
+  lab.step();
+  const held = lab.snapshot();
+  assert.throws(() => lab.play([]), /keyboard/);
+  lab.step();
+  assert.ok(!lab.inputReady);
+  assert.deepEqual(lab.keyboard.held, []);
+  const between = lab.snapshot();
+  assert.ok(between.board.fdc.writable);
+  for (const snapshot of [held, between]) {
+    const replay = createBbcSession(empty, {}, snapshot);
+    while (replay.bbc.ticks < 10) replay.step();
+    assert.deepEqual(replay.keyboard.held, ["E"]);
+    replay.step();
+    assert.ok(replay.inputReady);
+    assert.deepEqual(replay.keyboard.held, []);
+    assert.ok(replay.bbc.drive.writable);
+  }
+  assert.throws(() => createBbcSession(empty, {}, { ...held, sequence: [{ key: "E", down: 8, up: 7 }] }));
+  lab.release();
+  assert.ok(lab.inputReady);
+});
+
+test("Elite saves BEEB through DFS, resumes a half-written sector and reloads the exported SSD after power-on", {
+  skip: !media || !existsSync(join(media, "elite.ssd")),
+}, async () => {
+  const { roms } = await loadFiles(), storage = memoryStorage();
+  const saves = () => bbcCheckpoints(() => storage);
+  const original = readFileSync(join(media!, "elite.ssd"));
+  let lab = createBbcSession(roms);
+  const debug = createBbcDebugger(() => lab, catalogue);
+  function until(tick: number) {
+    debug.start({ label: String(tick), tick });
+    while (!debug.beforeStep()) debug.step();
+    assert.equal(debug.stop?.kind, "event", debug.stop?.detail);
+  }
+  function boot(name: string, image: Uint8Array) {
+    lab = createBbcSession(roms);
+    lab.insertDisc(name, image);
+    debug.reset();
+    lab.keyboard.send([["SHIFT"]]);
+    until(26_000_000);
+  }
+  function typeName(start: number) {
+    const name = (["B", "E", "E", "B"] as const).map((key, index) => {
+      const down = start + index * 260_000;
+      return { key, down, up: down + 140_000 };
+    });
+    lab.play([...name, { key: "RETURN", down: start + 1_040_000, up: start + 1_240_000 },
+      { key: "K0", down: start + 1_840_000, up: start + 2_040_000 }]);
+  }
+  boot("elite.ssd", original);
+  lab.play([{ key: "N", down: 26_000_000, up: 26_400_000 }]);
+  until(30_400_000);
+  lab.bbc.drive.makeWritable();
+  lab.play([
+    { key: "F1", down: 30_400_000, up: 30_600_000 }, { key: "K1", down: 31_200_000, up: 31_400_000 },
+    { key: "RETURN", down: 32_000_000, up: 32_200_000 }, { key: "F8", down: 35_700_000, up: 35_900_000 },
+    { key: "AT", down: 36_900_000, up: 37_100_000 }, { key: "K2", down: 37_700_000, up: 37_900_000 },
+  ]);
+  until(38_500_000);
+  typeName(38_500_000);
+  assert.equal(lab.catalogue?.files.length, 26);
+  until(43_742_673);
+  const file = lab.catalogue!.files.find(f => f.name === "E.BEEB")!;
+  assert.deepEqual([file.track, file.sector, file.length, file.start], [45, 1, 256, 451]);
+  assert.ok(lab.bbc.drive.image(0x1c300).every(byte => !byte));
+  until(46_324_764);
+  assert.equal(lab.bbc.drive.recorded, 128);
+  assert.throws(() => lab.bbc.drive.exportSsd(), /transfer/);
+  await saves().save("Half", lab.snapshot("Half written"));
+  until(52_540_000);
+  const image = lab.bbc.drive.exportSsd();
+  assert.equal(createHash("sha256").update(image).digest("hex"),
+    "6976334a81b49ead6458a009eebce7e94c828266d063ad242b7464839a25fe8b");
+  lab = createBbcSession(roms, {}, await saves().restore("Half"));
+  debug.reset();
+  assert.equal(lab.bbc.drive.recorded, 128);
+  assert.ok(lab.bbc.drive.writable);
+  until(52_540_000);
+  assert.deepEqual(lab.bbc.drive.exportSsd(), image);
+  boot("elite-saved.ssd", image);
+  assert.ok(!lab.bbc.drive.writable);
+  lab.play([{ key: "Y", down: 26_000_000, up: 26_200_000 }, { key: "K1", down: 27_400_000, up: 27_600_000 }]);
+  until(28_200_000);
+  typeName(28_200_000);
+  until(35_640_407);
+  const sector = Array.from(image.slice(0x1c300, 0x1c400));
+  assert.deepEqual(lab.machine.snapshot().ram.slice(0xb00, 0xc00), sector);
+  until(37_240_000);
+  const ram = lab.machine.snapshot().ram;
+  assert.deepEqual(ram.slice(0x358, 0x3a3), sector.slice(0, 75));
+  assert.equal(String.fromCharCode(...ram.slice(0x350, 0x354)), "BEEB");
+  assert.deepEqual([ram[0x363], ram[0x364], ram[0x36f], ram[0x38d]], [3, 196, 1, 15]);
 });

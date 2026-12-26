@@ -13,8 +13,9 @@ tone and a BBC BASIC program saved to cassette through a cold boot.
 The [browser check](#browser-laboratory-check) repeats these experiments
 across page reloads. The [disc read check](#disc-read-check) matches
 `*CAT` and *Elite* through the docked program at Lave. The [flight check](#flight-check)
-compares the split display, controls and laser sound. Saving a commander
-remains a jsbeeb target. A separate
+compares the split display, controls and laser sound. The
+[commander check](#commander-check) matches a complete exported SSD
+and both screens after a cold boot. A separate
 [CPU replay](#what-the-cpu-replay-establishes) checks the processor.
 
 ## One machine and one disc
@@ -377,7 +378,7 @@ resident code by its bytes. The processor's ROM bank alone cannot do so.
 ### Disc read check
 
 After the [native build](#native-board-check), run the [Drive 0 comparison](../../scripts/check-bbc-disc.ts).
-It sets write protection in jsbeeb to match the read-only drive in Dromaios.
+It sets write protection in jsbeeb to match the protected original in Dromaios.
 Both machines boot the original ROMs. The [8271](../../src/components/devices/specifications/intel-8271.md)
 and [drive](../../src/machines/6502/bbc-micro/drive.ts) supply the bytes
 to DFS. Neither uses the file list in the laboratory.
@@ -526,23 +527,51 @@ Require the data transfer to finish before accepting the export.
 | Food in hold | `$036F` | `$17` | 0 → 1 |
 | Food on market | `$038D` | `$35` | 16 → 15 |
 
-The 204,800-byte export from [`toSsdOrDsd`][disc] preserved the original
-program files. The new sector's SHA-256 was
+### Commander check
+
+Run the [commander comparison](../../scripts/check-bbc-commander.ts)
+after the [native build](#native-board-check). It uses the original
+disc in memory and needs no existing save.
+
+```sh
+node dist/scripts/check-bbc-commander.js /path/to/jsbeeb
+```
+
+Compare CPU state, clocks and all RAM at each input boundary. Match
+the clocks, instructions and values of the controller writes and
+result reads with jsbeeb. The 768 stores to `$FE84` supply the two
+catalogue sectors and one data sector in that order. On the protected
+original DFS instead reads `$12` on clock 43,662,125. Its retries
+leave both images unchanged.
+
+| Stop on the writable copy | Board clock | Observation |
+| --- | ---: | --- |
+| Catalogue on disc | 43,742,673 | DFS reads success for the first two sectors. The data sector still contains zeroes. |
+| Cash to disc | 46,309,789 | The store at `$0D1A` supplies `$C4` from the commander's cash balance. |
+| Half written | 46,324,764 | 128 bytes have reached the surface. The 129th is in the shifter and the 130th in the host register. |
+| Write complete | 46,341,580 | `$ACAA` reads result zero after the CRC and trailing byte. |
+| BEEB saved | 52,540,002 | The restarted and uninterrupted runs match in all state. Export the SSD here. |
+
+The full 204,800 bytes match [jsbeeb's export][disc], SHA-256
+`6976334a81b49ead6458a009eebce7e94c828266d063ad242b7464839a25fe8b`.
+The new sector's SHA-256 is
 `aff8c270867c7f17f6aecbef92ecf9c9d5d28865718ebb5d23f8c6c8254cb62a`.
-A fresh reference machine read all 256 bytes back to `$0B00`. The first
-75 matched `$0358–$03A2`. The name at `$0350` came from the filename.
-Verify **BEEB**, Lave, 96.4 Cr and one tonne of food on the status and
-inventory screens. In the native lab also restore halfway through the
-sector write and compare both exports byte for byte. Test a protected
-copy separately and verify that failed writes leave the image intact.
+Cold-boot that export on both machines. The extra catalogue entry
+moves the first `T.CODE` instruction to 19,189,784 clocks and the
+title stop to `$184F`. At 35,640,407 clocks all 256 bytes match RAM
+at `$0B00`. The first 75 then match `$0358–$03A2`. The name at
+`$0350` comes from the filename. Compare all 126,976 dots of the
+**BEEB** status screen at Lave with **96.4 Cr** at 38,240,002 clocks
+and the **one tonne of food** inventory at 39,240,002.
 
-## Remaining hardware and laboratory checks
-
-- Implement DFS writes on a copy and export a cold-bootable SSD.
-- Extend the walkthrough with **Save BEEB**. Link the changed commander
-  bytes to Memory and the sectors written by DFS.
-  Accept the machine when the browser can repeat the native sessions
-  from local media and restore the checkpoints across a reload.
+In the [laboratory walkthrough](../../src/machines/6502/bbc-micro.md#saving-a-commander)
+save **Half written**, finish the write and export. Reload the page
+and restore that checkpoint. Check write permission and the byte count
+before continuing. Both Chromium downloads matched the native export
+byte for byte. Reinserting the download as a protected disc reproduced
+the file buffer, status and inventory. The [drive tests](../../tests/machines/6502/bbc-disc.test.ts)
+also use a varying byte pattern to catch a shifted or lost byte where
+the commander file has trailing zeroes.
 
 [service]: https://acorn.huininga.nl/pub/docs/manuals/Acorn/BBC%20B/BBC%20Microcomputer%20Service%20Manual.pdf
 [dfs]: https://chrisacorns.computinghistory.org.uk/docs/Acorn/Manuals/Acorn_DiscSystemUG.pdf#page=81

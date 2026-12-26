@@ -84,14 +84,15 @@ drives the PRINT, ANSWER, `*CAT`, Shift-Break and flight stops. The [session](in
 keeps pending keystrokes, cassette position and the selected stop in each
 compressed checkpoint. Sound plays at Normal speed. Cassette controls use
 uncompressed UEF images. [Drive 0](interactive/bbc-drive-view.ts) accepts
-read-only SSD images. A [catalogue](interactive/bbc-disc.ts) lists files
-for inspection while DFS on the 6502 handles all disc operations.
-Checkpoints include the mounted SSD and the in-flight transfer. See the
-[tape](../docs/machines/bbc-micro.md#browser-laboratory-check) and
-[disc](../docs/machines/bbc-micro.md#disc-read-check) replays.
+protected SSD images and can export a writable copy. The [catalogue](interactive/bbc-disc.ts) follows changes
+to the first two sectors while DFS on the 6502 handles all disc operations.
+Checkpoints include the mounted SSD, its permissions and any transfer in
+progress. See the [tape](../docs/machines/bbc-micro.md#browser-laboratory-check),
+[disc boot](../docs/machines/bbc-micro.md#disc-read-check) and
+[commander](../docs/machines/bbc-micro.md#commander-check) replays.
 
 The [flight walkthrough](../src/machines/6502/bbc-micro.md#flying-from-lave)
-takes its key releases from the same chapter. In bitmap mode, running
+takes its timed key sequences from the same chapter. In bitmap mode, running
 with the display focused also lets you hold several keys together.
 F10 sends BBC f0. A pause or blur releases live keys. A mid-shot
 checkpoint keeps the guided key’s remaining clocks and the

@@ -3,6 +3,7 @@ import { checkUnsigned } from "../../../components/validation.ts";
 import { checkMachineSnapshot } from "../../snapshot.ts";
 
 export const sectorSize = 256, sectorsPerTrack = 10, discCapacity = 80 * sectorsPerTrack * sectorSize;
+const slotSize = 310, payloadStart = 47;
 const cells = 3125, clocksPerTurn = 400_000, readyTimeout = 524_288;
 const index = (position: number) => position < cells * 4 / 200;
 const phase = (position: number) => Math.floor(position / cells * clocksPerTurn);
@@ -23,10 +24,22 @@ function checkSize(length: number) {
   }
 }
 
-/** A read-only SSD surface. The controller sees rotating records, never DFS files. */
+function surface(bytes: Uint8Array, writable: boolean) {
+  const copy = new Uint8Array(writable ? discCapacity : bytes.length);
+  copy.set(bytes);
+  return copy;
+}
+
+function trackSector(track: number, position: number) {
+  // Acorn *FORM shifts sector zero by three slots on each successive track.
+  return (Math.floor(position / slotSize) + 7 * track) % sectorsPerTrack;
+}
+
+/** An SSD surface with an optional writable copy. The controller sees rotating records, never DFS files. */
 export class BbcDrive {
   readonly #fdc: Intel8271;
   #image = new Uint8Array();
+  #revision = 0;
   #position = 0;
   #next = 0;
   #changed = 0;
@@ -52,8 +65,16 @@ export class BbcDrive {
     if (lastIndex !== null) checkUnsigned("Index pulse", lastIndex, tick);
     const pins = fdc.snapshot();
     if (!Number.isFinite(speed) || speed < minimumSpeed || speed > 1 || (next ? next <= tick : this.#motor)
+      || (pins.writable && image.length !== discCapacity)
       || pins.present !== !!image.length || (pins.ready && (lastIndex === null || !image.length || tick - lastIndex >= readyTimeout))
       || pins.index !== (this.#motor && (!image.length || index(position)))) throw new RangeError("Invalid Drive 0 state.");
+    if (fdc.writing()) {
+      // At the next position the shifter holds the byte about to pass under the head.
+      const offset = position % slotSize;
+      const latched = Math.min(sectorSize, Math.max(0, offset - (payloadStart - 1)));
+      if (offset <= 22 || offset > 305 || pins.sector !== trackSector(this.#track, position)
+          || pins.count !== sectorSize - latched) throw new RangeError("Invalid Drive 0 write position.");
+    }
     this.#image = Uint8Array.from(image);
     this.#position = position;
     this.#next = next;
@@ -69,26 +90,55 @@ export class BbcDrive {
   }
 
   get size() { return this.#image.length; }
+  get writable() { return this.#fdc.writable(); }
+  get revision() { return this.#revision; }
   get position() { return this.#position; }
+  get recorded() {
+    return this.#fdc.writing() ? Math.max(0, Math.min(sectorSize, this.#position % slotSize - payloadStart)) : 0;
+  }
   image(start?: number, end?: number) { return this.#image.slice(start, end); }
 
-  mount(bytes: Uint8Array) {
-    checkSize(bytes.length);
-    this.#change(Uint8Array.from(bytes));
+  #requireIdle() {
+    if (this.#fdc.status() & 0x80) throw new Error("Wait for the disc transfer to finish.");
   }
 
-  eject() { this.#change(new Uint8Array()); }
+  mount(bytes: Uint8Array, writable = false) {
+    checkSize(bytes.length);
+    this.#requireIdle();
+    this.#image = surface(bytes, writable);
+    this.#change(writable);
+  }
 
-  #change(image: Uint8Array<ArrayBuffer>) {
-    if (this.#fdc.status() & 0x80) throw new Error("Wait for the disc transfer to finish.");
-    this.#image = image;
+  /** Lift protection without restarting the spindle. Short images omit trailing zero sectors. */
+  makeWritable() {
+    this.#requireIdle();
+    if (!this.size) throw new Error("Insert a disc first.");
+    if (this.writable) return;
+    this.#image = surface(this.#image, true);
+    this.#pins(true);
+  }
+
+  exportSsd() {
+    this.#requireIdle();
+    if (!this.size) throw new Error("Insert a disc first.");
+    return this.image();
+  }
+
+  eject() {
+    this.#requireIdle();
+    this.#image = new Uint8Array();
+    this.#change(false);
+  }
+
+  #change(writable: boolean) {
+    this.#revision++;
     this.#lastIndex = null;
     this.#ready = false;
-    this.#pins();
+    this.#pins(writable);
   }
 
-  #pins() {
-    this.#fdc.pins(!!this.size, this.#motor && (!this.size || index(this.#position)), this.#ready);
+  #pins(writable = this.writable) {
+    this.#fdc.pins(!!this.size, this.#motor && (!this.size || index(this.#position)), this.#ready, writable);
   }
 
   // Match the reference spindle's exponential run-up and coast, including a restart while turning.
@@ -150,15 +200,18 @@ export class BbcDrive {
   }
 
   #record(position: number) {
-    // Acorn *FORM shifts sector zero by three slots on each successive track.
-    const slot = Math.floor(position / 310), offset = position % 310;
-    if (slot >= sectorsPerTrack) return;
-    const sector = (slot + 7 * this.#track) % sectorsPerTrack;
+    if (position >= slotSize * sectorsPerTrack) return;
+    const offset = position % slotSize, sector = trackSector(this.#track, position);
     if (offset === 22) this.#fdc.header(sector);
-    if (offset >= 47 && offset < 47 + sectorSize) {
-      const start = (sectorsPerTrack * this.#track + sector) * sectorSize;
-      this.#fdc.receive(this.#image[start + offset - 47] ?? 0);
+    const writing = this.#fdc.writing();
+    if (offset >= payloadStart && offset < payloadStart + sectorSize) {
+      const address = (sectorsPerTrack * this.#track + sector) * sectorSize + offset - payloadStart;
+      if (writing) {
+        this.#image[address] = this.#fdc.outputByte();
+        this.#revision++;
+      } else this.#fdc.receive(this.#image[address] ?? 0);
     }
-    if (offset === 304) this.#fdc.endRecord();
+    if (writing) this.#fdc.writeCell(offset);
+    else if (offset === 304) this.#fdc.endRecord();
   }
 }

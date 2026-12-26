@@ -68,7 +68,7 @@ the rest. Unlimited speed still clocks the chip with the speaker muted.
 
 Choose **Drive 0** beside Cassette or open it from **Panels**.
 Choose **Load SSD** and select a single-sided DFS disc.
-The laboratory makes a read-only copy. Each 256-byte sector in the file
+Each 256-byte sector in the file
 follows the previous one in logical order. The drive supplies zeroes
 beyond a short image, up to 80 tracks. The file selector interprets the
 catalogue independently of the 6502. Select a file to see its starting
@@ -133,15 +133,77 @@ but mutes the speaker.
 | Space and slash | Accelerate and slow down |
 | A | Fire the laser |
 
-The guided run uses absolute board clocks so a pause never lengthens a
-press. Each row closes the specified switch when advancing from the stop
-and releases it on the first instruction boundary at or past the deadline.
+## Saving a commander
 
-| From stop | Hold key | Release at clock |
-| --- | --- | --- |
-| Title screen | N | 26400000 |
-| Docked at Lave | F0 | 30800000 |
-| Flight | A | 47400000 |
+The first time you load an SSD, Drive 0 protects it. **Writable copy**
+gives the emulated computer a private 80-track surface. It leaves the
+original file alone. **Export SSD** downloads the copy between commands.
+Power-on keeps the disc and its permission. A checkpoint keeps the
+partly written surface, both bytes in flight and any remaining keystrokes.
+
+1. Boot the original disc and stop at **Docked at Lave**. Choose
+   **Writable copy** in Drive 0. Save a checkpoint here so you can also
+   try launching. In Walkthrough choose **Buy food** instead of launching.
+2. At **Food aboard** the hold contains one tonne. Click the address
+   to inspect $036F. **Next stop** returns to the status screen. A tonne
+   costs 3.6 Cr, so the 100 Cr you started with have fallen to 96.4 Cr.
+3. Choose **Save BEEB**. The game asks DFS to create `E.BEEB`. Follow
+   **Next stop** from **Write catalogue** to **Catalogue on disc**.
+   Select `E.BEEB` in Drive 0. DFS has allocated sector 451, but has
+   yet to put a single byte of the commander there.
+4. Continue to **Cash to disc** and **Half written**. Check Drive 0
+   shows 128 bytes recorded. Save a checkpoint here. Follow the write
+   result to **BEEB saved** and choose **Export SSD**. Reload this page,
+   restore the checkpoint and finish again. The downloads should agree.
+5. Choose **Load SSD** and open the exported file. **Shift-Break**
+   cold-boots this disc. From **Enter docked code** continue to
+   **Saved title** and choose **Load BEEB**. Follow the sector into
+   the file buffer, then watch the game restore the hold. **Show status**
+   displays BEEB at Lave with 96.4 Cr. **Show inventory** shows the food.
+
+For comparison, repeat the purchase on the protected original. At
+**Write catalogue**, **Next stop** catches DFS reading result $12.
+The command never reaches the data transfer. The catalogue still has
+26 files.
+
+### From the hold to a sector
+
+The **Cash**, **Cargo** and **Market** links in Drive 0 point into
+the live commander. Cash occupies four bytes, most significant first.
+The game stores credits in tenths, so $03C4 means 964 tenths. Before
+the save the game puts the commander in a 256-byte buffer at $0B00.
+DFS also uses this buffer on reload. The first 75 bytes correspond to
+$0358–$03A2. The name at $0350 comes from the filename.
+
+| Value | Live RAM | File buffer | SSD offset | Change |
+| --- | --- | --- | --- | --- |
+| Cash | $0361–$0364 | $0B09–$0B0C | $1C309–$1C30C | 00 00 03 E8 → 00 00 03 C4 |
+| Food aboard | $036F | $0B17 | $1C317 | 00 → 01 |
+| Food for sale | $038D | $0B35 | $1C335 | 10 → 0F |
+
+The load address in the catalogue is zero. The game supplies its own
+buffer address. Track 45, sector 1 gives `(45 × 10 + 1) × 256 = $1C300`,
+exactly where the short original SSD ended.
+
+### Repeating the keyboard input
+
+The laboratory uses the following key sequences. Each pair of numbers
+gives the press and release clocks in **units of 10,000 board clocks**.
+For example F1 goes down at 30,400,000 clocks and comes up at 30,600,000.
+The keyboard changes at the first instruction boundary at or past
+each deadline. Pausing never lengthens a press. K0, K1 and K2 are the
+digit keys. AT is the BBC @ key.
+
+| From stop | Action | First stop | Key intervals |
+| --- | --- | --- | --- |
+| Title screen | N → Dock | Docked at Lave | N 2600–2640 |
+| Docked at Lave | f0 → Launch | Launch | F0 3040–3080 |
+| Flight | A → Fire | Space view | A 4680–4740 |
+| Docked at Lave | Buy food | Food aboard | F1 3040–3060, K1 3120–3140, RETURN 3200–3220, F8 3570–3590 |
+| After purchase | Save BEEB | Write catalogue | AT 3690–3710, K2 3770–3790, B 3850–3864, E 3876–3890, E 3902–3916, B 3928–3942, RETURN 3954–3974, K0 4034–4054 |
+| Saved title | Load BEEB | Read BEEB | Y 2600–2620, K1 2740–2760, B 2820–2834, E 2846–2860, E 2872–2886, B 2898–2912, RETURN 2924–2944, K0 3004–3024 |
+| BEEB loaded | Show status | Commander status | SPACE 3724–3744 |
+| Commander status | Show inventory | Commander inventory | F9 3824–3844 |
 
 ## Laboratory stops
 
@@ -180,7 +242,7 @@ This keeps the wait for the operator out of the recorded leader.
 | BOOT | Load T.CODE | 0D1B | W 11E3 | 4C | Sector 267 starts at image offset $10B00. Its first byte is a JMP opcode. |
 | BOOT | Enter docked code | 11E6 | X 11E6 | 4C | Compare T.CODE with RAM now. Step executes JMP $11FB. |
 | FLIGHT | Title screen | 470F | X 470F after 26000000 | 85 | N starts a new commander. The keyboard closes the N switch for one fifth of a second. |
-| FLIGHT | Docked at Lave | 2611 | X 2611 after 30400000 | F0 | Save Docked here. The station flag at $008E is $FF. BBC f0 launches the ship. |
+| FLIGHT | Docked at Lave | 2611 | X 2611 after 30400000 | F0 | Save Docked here. The station flag at $008E is $FF. Choose f0 to launch or Buy food to save a commander. |
 | FLIGHT | Launch | 11E3 | X 11E3 after 30800000 | 4C | Compare D.CODE in Drive 0 with RAM before this JMP $1201. The flight program has replaced the docked program. |
 | FLIGHT | Flight | 1782 | X 1782 after 46800000 | 65 | Save Flight here. Choose Run to steer, or fire a measured shot and compare with Idle replay. |
 | FLIGHT | Space view | 112F | W FE20 after 46800000 | 08 | The vertical sync interrupt has started VIA Timer 1. Each space pixel occupies two dots. |
@@ -191,6 +253,21 @@ This keeps the wait for the operator out of the recorded leader.
 | FLIGHT | Laser on screen | 16C4 | X 16C4 after 47058000 | 84 | Save here and replay the rest of the shot. Compare this field with Idle replay from Flight. |
 | FLIGHT | Erase the laser | 17F1 | W 7727 after 47058000 | 00 | The same instruction clears the byte. The completed field still shows the shot until the beam catches up. |
 | FLIGHT | End of shot | 285C | X 285C after 47400000 | D0 | The timed key is up. Restore Flight to compare with no shot, or Run to fly. |
+| TRADE | Food aboard | 297F | W 036F after 32000000 | 01 | One tonne enters the hold. The next store reduces the market supply. Continue to status. |
+| TRADE | After purchase | 3C96 | X 3C96 after 36900000 | 8D | Check 96.4 Cr. Choose Writable copy in Drive 0 before Save BEEB, or leave the disc protected to see the error. |
+| TRADE | Write catalogue | DFS:ACA0 | W FE80 after 43000000 | 4B | DFS issues Write Data. The next three parameters select track 0, sector 0 and two sectors. |
+| TRADE | Catalogue on disc | DFS:ACAA | R FE81 after 43742000 | 00 | Select E.BEEB in Drive 0. Its entry points to track 45 sector 1. Only the catalogue has been written. |
+| TRADE | Cash to disc | 0D1A | W FE84 after 46309000 | C4 | The low byte of 96.4 Cr passes from $0B0C through the 8271 to SSD offset $1C30C. |
+| TRADE | Half written | 0D1A | W FE84 after 46324700 | 00 | Save a checkpoint. 128 bytes are on the disc. Two more are in the controller. |
+| TRADE | Write complete | DFS:ACAA | R FE81 after 46341000 | 00 | DFS reads success after the sector and CRC. Compare the file buffer with the commander. |
+| TRADE | BEEB saved | 2611 | X 2611 after 52540000 | F0 | Export SSD in Drive 0. Load the download and choose Shift-Break to start a fresh machine. |
+| PROTECT | Write protected | DFS:ACAA | R FE81 after 43662000 | 12 | DFS sees the write protect tab before transferring any bytes. Restore Docked and choose Writable copy. |
+| RELOAD | Saved title | 184F | X 184F after 26000000 | 85 | The extra catalogue entry changes the boot timing. Load BEEB answers Y, chooses load and supplies the filename and drive. |
+| RELOAD | Read BEEB | 0D1B | W 0BFF after 35640000 | 00 | All 256 bytes are back at $0B00. Inspect the buffer before the game copies the commander. |
+| RELOAD | Restore food | 38BE | W 036F after 35643000 | 01 | The game restores the tonne of food from $0B17. Watch the same instruction restore cash and name. |
+| RELOAD | BEEB loaded | 3C27 | X 3C27 after 37240000 | E8 | Check BEEB at $0350. Show status presses Space to return to Lave. |
+| RELOAD | Commander status | 260F | X 260F after 38240000 | A5 | BEEB is docked at Lave with 96.4 Cr. Show inventory presses f9. |
+| RELOAD | Commander inventory | 260F | X 260F after 39240000 | A5 | The hold contains one tonne of food after a cold boot of the exported disc. |
 
 ## The address decoder
 
@@ -504,6 +581,12 @@ entries into the NMI handler. On a data request, follow the handler
 from the read at $0D0A to the store at $0D1B. The controller supplies the
 byte. The handler chooses its address in RAM.
 
+For a write DFS installs a different NMI routine at the same address.
+The store at $0D1A feeds $FE84. The [write pipeline](../../components/devices/specifications/intel-8271.md#writing-ahead-of-the-head)
+asks for data two positions ahead of the surface. The 130th store thus
+marks the halfway point of a sector. The final result arrives one byte
+time later than it would for a read.
+
 The [drive](bbc-micro/drive.ts) models a single-density track as 3,125
 FM byte positions. At 300 rpm one turn takes 400,000 CPU clocks. Each
 of the ten slots is 310 positions wide. The ID mark is at position 22
@@ -647,8 +730,10 @@ their actual completion ticks. Use `runUntil(tick)` for absolute deadlines.
 The board finishes the instruction and any recognised interrupt before
 returning. Use `setKey("P", true)` and `setKey("P", false)` to close
 and open a switch. Pass `bbc.machine` and the glyphs to `renderMode7`.
-Use `bbc.drive.mount(bytes)` to insert a read-only SSD and
-`bbc.drive.eject()` to remove it between commands.
+Use `bbc.drive.mount(bytes)` to insert a protected SSD. Call
+`bbc.drive.makeWritable()` to enable writes to a private copy.
+Between commands `bbc.drive.exportSsd()` returns detached bytes and
+`bbc.drive.eject()` removes the disc.
 
 At a completed step, `new BbcMicro(roms, bbc.snapshot())` restores the
 clock, CPU (including a recognised IRQ or NMI), RAM, physical keys, VIA pins,

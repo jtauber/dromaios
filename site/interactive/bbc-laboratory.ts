@@ -183,7 +183,7 @@ function mountBbc(root: HTMLElement) {
   over.onclick = () => { intervals.begin("over"); debug.over(); execution.run(); };
   out.onclick = () => { intervals.begin("out"); debug.out(); execution.run(); };
   reset.onclick = () => {
-    screen.release(); session.keyboard.release(); session.machine.reset(); replace(session); refresh();
+    screen.release(); session.release(); session.machine.reset(); replace(session); refresh();
   };
   function powerOn() {
     try {
@@ -192,7 +192,7 @@ function mountBbc(root: HTMLElement) {
         const image = session.tape.exportUef();
         next.mount(tape.mode === "record" ? recordingName(image) : session.tapeName, image);
       }
-      if (session.discName) next.insertDisc(session.discName, session.bbc.drive.image());
+      if (session.discName) next.insertDisc(session.discName, session.bbc.drive.image(), session.bbc.drive.writable);
       replace(next); refresh();
       return true;
     } catch (error) {

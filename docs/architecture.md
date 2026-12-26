@@ -89,8 +89,10 @@ The BBC's [board runtime](../src/machines/6502/bbc-micro/runtime.ts)
 advances peripherals during slow bus transfers and supplies the IRQ
 level and latched NMI edge at each CPU poll. Its [drive](../src/machines/6502/bbc-micro/drive.ts)
 presents rotating sector records to the [8271](../src/components/devices/specifications/intel-8271.md).
-The controller raises an interrupt for each byte. Acorn DFS runs in
-sideways ROM and moves those bytes into RAM.
+Acorn DFS runs in sideways ROM and installs an NMI routine in RAM
+to transfer each byte. On writes the controller requests data two
+byte times ahead of the head. Checkpoints retain both pending bytes
+and the partly written private surface.
 The [Video ULA](../src/components/devices/specifications/bbc-video.md)
 supplies fetch addresses, pixel timing and colours. The
 [bitmap renderer](../src/machines/6502/bbc-micro/bitmap.ts) runs on the

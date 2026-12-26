@@ -253,8 +253,9 @@ traces BBC BASIC from keyboard to MODE 7 and [replays sound and tape](docs/machi
 across a page reload. [Drive 0](src/machines/6502/bbc-micro.md#booting-a-disc-in-drive-0)
 boots *Elite* through the 8271. [Launch from Lave](src/machines/6502/bbc-micro.md#flying-from-lave),
 steer and trace a laser shot through the split display and sound chip.
-Next add writable DFS copies, save a changed commander, export the SSD
-and reload the commander after a cold boot.
+The [commander round trip](docs/machines/bbc-micro.md#commander-check)
+follows DFS writes through a mid-sector checkpoint, SSD export and a cold
+boot. This completes the initial Model B acceptance checks.
 
 The original [Nintendo Game Boy](src/machines/sm83/game-boy.md) now runs
 *Tetris* from cartridge entry through [moving the first piece](src/machines/sm83/game-boy.md#from-left-to-four-moving-blocks).
