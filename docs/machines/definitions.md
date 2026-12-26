@@ -47,6 +47,10 @@ The [Apple II chapter](../../src/machines/6502/apple2.md) adds conditional memor
 windows: device views choose separate read/write destinations, including RAM
 behind ROM. Windows own no storage or snapshot fields. The generated closures
 route transfers directly, and the chapter owns the hardware's bank-selection rules.
+The [BBC Micro chapter](../../src/machines/6502/bbc-micro.md) connects two
+instances of the same VIA and four sideways ROM sockets. The
+[board runtime](../../src/machines/6502/bbc-micro/runtime.ts) combines
+the chapter's bus waits with the 6502's interrupt sampling points.
 The [CoCo chapter](../../src/machines/6809/coco.md) composes the generated 6809,
 PIAs, SAM, and VDG with physical RAM and an externally verified Color BASIC ROM.
 Its concrete board helpers sample interrupt levels and render physical RAM;

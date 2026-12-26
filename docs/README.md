@@ -107,6 +107,10 @@ examples add polling and consuming input reads with the same devices.
   character/strobe latch, guest acknowledgement, aliases, and paced host input.
 - [Apple II video](../src/components/devices/specifications/apple2-video.md): display
   switches, text attributes, and low- and high-resolution graphics decoding.
+- [BBC Micro 6522s](../src/components/devices/specifications/bbc-via.md) cover
+  port directions, control inputs, timers and IRQ.
+- [BBC Micro video](../src/components/devices/specifications/bbc-video.md) follows
+  6845 timing, interlace, character addresses and the cursor.
 - [Byte input](devices/byte-input.md): a pending-byte latch, readiness, consuming
   reads, host offers, and detached inspection.
 - [Byte output](devices/byte-output.md): a write-only register, host notifications,
@@ -169,6 +173,9 @@ examples add polling and consuming input reads with the same devices.
   composition, external firmware identity, and browser BASIC controls.
 - [Apple II Plus target](machines/apple2.md): selected configuration, pinned
   dromaios-apple2 audit, literate implementation gaps, and acceptance checkpoints.
+- [BBC Micro Model B](../src/machines/6502/bbc-micro.md) boots BBC BASIC.
+  [Compare the answer with jsbeeb](machines/bbc-micro.md#native-board-check)
+  and follow the acceptance plan through *Elite*.
 - [Altair serial example](../src/machines/8080/altair-serial.md): an executable
   composition that polls and echoes through the historical serial port pair.
 - [Altair BASIC chapter](../src/machines/8080/altair-basic.md): executable

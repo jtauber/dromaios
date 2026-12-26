@@ -82,14 +82,12 @@ exposes the operations and connections that other components need. A CPU's
 registers, flags, instruction semantics, and timing remain specific to that CPU.
 
 **Machine compositions** select components and connect them. Current definitions
-describe memory maps, device connections, reset wiring, and initial state.
-Clock relationships and scheduling remain future work. Prefer extending the
-declarative wiring when a concrete machine needs a missing connection; shared
-TypeScript runtimes implement the resulting operations and host boundaries.
-
-For example, the Apple II and BBC Micro are intended to share the 6502
-component, with their memory maps and devices defined by their machine
-compositions.
+describe memory maps, device connections, reset wiring, clocks and initial
+state. The [Apple II](../src/machines/6502/apple2.md) and
+[BBC Micro](../src/machines/6502/bbc-micro.md) share the generated 6502.
+The BBC's [board runtime](../src/machines/6502/bbc-micro/runtime.ts)
+advances peripherals during slow bus transfers and supplies the interrupt
+level at each CPU poll. This scheduling belongs to the board.
 
 The current flat-RAM examples use [defineRamExample](../src/machines/ram-example.ts)
 to share setup code. Each definition supplies a concrete CPU constructor,

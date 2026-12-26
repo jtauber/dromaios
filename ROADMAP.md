@@ -248,10 +248,10 @@ of representative software for each machine, then carry it through boot,
 loading, interaction, and repeatable use. Agree those acceptance criteria before
 implementation, using existing emulators and hardware documentation as references.
 
-The [BBC Micro Model B audit](docs/machines/bbc-micro.md) sets the next
-target. The NMOS 6502 now matches both [reference replays](docs/machines/bbc-micro.md#what-the-cpu-replay-establishes)
-with sampled interrupts. Connect the memory map and VIAs, boot BBC BASIC
-and exercise the keyboard, sound and cassette. Follow DFS through the 8271
+The [BBC Micro Model B](src/machines/6502/bbc-micro.md) now boots BBC BASIC
+and runs `PRINT 6*7` through the keyboard and MODE 7 display. The
+[board check](docs/machines/bbc-micro.md#native-board-check) matches jsbeeb
+through the answer. Next, exercise sound and cassette. Follow DFS through the 8271
 to launch *Elite*, trace a laser shot across the split screen and reload
 a saved commander after a cold boot.
 

@@ -5,12 +5,12 @@ returns `$C1` instead of `$41`. At `$17F1` the 6502 sets bit 7 of `$7727`,
 lighting **(32,191)** just above the colour dashboard. The same instruction
 erases it a moment later. Looking only at RAM after the shot misses the dot.
 
-**Status.** The measurements below come from cold boots in [jsbeeb][ref].
-Dromaios's generated 6502 also ran the BASIC and flight instruction streams
-with external inputs supplied by the reference. Both [CPU replays](#what-the-cpu-replay-establishes)
-match through the final instruction, including interrupt timing. The native board, devices
-and laboratory are acceptance targets. They must run from reset with their
-own clocks, without a reference trace, host filing calls or a preloaded game.
+**Status.** The [native Model B](../../src/machines/6502/bbc-micro.md)
+boots BBC BASIC, scans the keyboard and displays `42` in MODE 7. The
+[board check](#native-board-check) matches [jsbeeb][ref] from reset through
+the answer. Sound, tape, disc transfers, bitmap graphics and the laboratory
+remain acceptance targets. The *Elite* numbers below are reference
+measurements, with a separate [CPU replay](#what-the-cpu-replay-establishes).
 
 ## One machine and one disc
 
@@ -140,6 +140,41 @@ An explicit offer after SEI correctly declines a new IRQ with I set.
 recognises the earlier request and preserves it through a checkpoint.
 This is the [NMOS CLI/SEI behaviour][irq] that the BBC OS relies on.
 
+### Native board check
+
+With the pinned jsbeeb checkout prepared above, run these commands from
+Dromaios using Node 24.
+
+```sh
+npm run build
+node dist/scripts/check-bbc-micro.js /path/to/jsbeeb
+```
+
+The [check](../../scripts/check-bbc-micro.ts) supplies both machines with
+the same three ROMs and physical switch changes. Dromaios calculates its
+own bus values, waits, video timing and interrupts. It checks PC, SP, A,
+X, Y, six flags and elapsed clocks at every instruction boundary. It also
+compares the address, direction, value and completion clock of every
+peripheral transfer, including provisional indexed reads.
+
+| Stop | PC | Instructions | IRQs | I/O transfers | Wait clocks | Elapsed clocks | Different RAM bytes |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| First prompt | `$DEED` | 1,123,069 | 405 | 15,649 | 5,252 | 4,000,003 | 0 / 32,768 |
+| After `PRINT 6*7` | `$E584` | 2,230,423 | 907 | 29,173 | 29,818 | 8,000,001 | 0 / 32,768 |
+
+Both boards use the same local SAA5050 character shapes. The native
+renderer produces the picture directly from RAM and CRTC state. At the
+last completed field before each stop, compare all 480 × 500 logical
+dots with the reference's antialiased output. The active area begins at
+(216,64) in its 1,024-wide buffer. Sample the centre of each logical
+dot and classify by majority coverage. Both fields matched, including
+the hidden cursor at (1,7) and the visible cursor at (1,9) in cell
+coordinates. These checks cover steady pictures.
+
+The run reconstructs the native board from JSON twice, just after the
+first `SEI` and during the P scan at 4,000,623 clocks. A second cold boot
+uses zero throughout RAM and reaches the prompt without running jsbeeb.
+
 ### What the CPU replay establishes
 
 With the pinned jsbeeb checkout prepared as above, run these commands from
@@ -183,7 +218,7 @@ Measure slow accesses at the bus, including their phase. In the reference
 clock if its nominal end is even and two if odd. The 8271 and Video ULA
 stay fast. Counting the extensions in [`polltimeAddr`][cpu] gave 3,358
 single and 13,230 double waits in BASIC, 38,210 single and 141,719 double
-in flight. The table gives reference targets for native scheduling.
+in flight. The native check reproduces the BASIC counts.
 A fixed surcharge per instruction cannot reproduce them.
 
 ## 2. Type a calculation and hear the machine
@@ -356,19 +391,11 @@ inventory screens. In the native lab also restore halfway through the
 sector write and compare both exports byte for byte. Test a protected
 copy separately and verify that failed writes leave the image intact.
 
-## Implementation and laboratory checks
+## Remaining hardware and laboratory checks
 
-- Connect the memory map and the two VIAs to the sampled CPU.
-  [Macintosh VIA](../../src/components/devices/specifications/mac-via.md)
-  models port direction, interrupt gating and Timer 2. The BBC needs
-  Timer 1, keyboard CA2 and the board's addressable latch. Share
-  independently tested register behaviour. Keep the two boards' pins,
-  wiring and clock sources in their own chapters.
-- Compare the [CGA 6845](../../src/components/devices/specifications/ibm-cga.md)
-  register masks and latches before extracting common behaviour. The BBC
-  uses its own RAM addressing, Teletext path, ULA and sync connections.
-  Keep display timing observable from the first BASIC screen.
-- Bring up BASIC, sound and cassette, then DFS reads, writes and *Elite*.
+- Extend the [slow data bus](../../src/machines/6502/bbc-micro.md#the-slow-data-bus)
+  to the sound chip. Check cassette transfers, then DFS reads and writes.
+  Add beam-timed bitmap output for the split screen in *Elite*.
   Use the shared debugger for instruction, memory and I/O stops. Give
   ROM stops a socket identity. Make inspection side-effect free, especially
   for interrupt acknowledgement and data registers.
