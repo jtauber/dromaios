@@ -1,0 +1,311 @@
+# Commodore 64 | From power-on to READY.
+
+Commodore's 1982 home computer has more memory than its processor can
+address at once. Its 64 KiB of RAM would fill the address space on its own.
+What happens when the [6510](../../components/cpus/specifications/6510.md)
+tries to read its reset vector? Why does BASIC announce only 38,911 bytes
+free? And who notices a key when BASIC is busy?
+
+Here we follow a PAL machine with no cartridge, tape or disk drive attached.
+[Run the standalone machine](../../../docs/machines/commodore-64.md#run-the-standalone-machine)
+with the three external ROMs. The [reference experiments](../../../docs/machines/commodore-64.md#replay-the-processor)
+compare the result with VICE.
+
+## The board
+
+The interpreter and the KERNAL (Commodore's operating system) each
+occupy 8 KiB. A separate 4 KiB chip holds the shapes of the characters.
+Beside the main memory sits a store just four bits wide. This is how
+the display fetches a colour at the same time as a screen code.
+
+```machine
+components {
+    ram = ram 10000
+    colour = ram 400
+    basic = rom 2000
+    kernal = rom 2000
+    characters = rom 1000
+    board = c64-board
+    video = mos-6569
+    cia1 = mos-6526
+    cia2 = mos-6526
+}
+
+image basic external sha256 89878cea0a268734696de11c4bae593eaaa506465d2029d619c0e0cbccdfa62d
+image kernal external sha256 83c60d47047d7beab8e5b7bf6f67f80daa088b7a6a27de0d7e016f6484042721
+image characters external sha256 fd0d53b8480e86163ac98998976c72cc58d5dd8eb824ed7b829774e74213b420
+```
+
+## Three pins select the memory
+
+The programmable logic array (PLA) sees the levels on the processor's
+port, including pull-ups on released lines. LORAM and HIRAM together
+enable BASIC. HIRAM alone suffices for the KERNAL. When either is high,
+CHAREN chooses between I/O and character shapes. These rules assume
+GAME and EXROM are high. The processor owns the port latches at `$00`
+and `$01`. The board sees their effect on the pins.
+
+```device
+device "c64-board"
+
+state {
+  register PINS: 8
+  array KEYS: 8[8]
+  register JOY1: 8
+  register JOY2: 8
+  latch RESTORE
+}
+
+action reset "Release the bank lines and cassette sense" {
+  PINS <- u8($17)
+  KEYS[] <- u8(0)
+  JOY1 <- u8(0)
+  JOY2 <- u8(0)
+  RESTORE <- 0
+}
+
+source pullUps "ROM selects and cassette sense" : 8 {
+  return u8($17)
+}
+
+source portLevels "Levels seen at the PLA" : 8 {
+  pins = register PINS
+  return pins
+}
+
+action drive "Combine driven outputs and pulled-up inputs" (direction: 8, data: 8) {
+  released = source pullUps()
+  inputs = and(xor(direction, u8($FF)), released)
+  PINS <- or(and(direction, data), inputs)
+}
+
+source basicVisible "LORAM and HIRAM" : flag {
+  pins = register PINS
+  return and(bit(pins, 0), bit(pins, 1))
+}
+
+source kernalVisible "HIRAM" : flag {
+  pins = register PINS
+  return bit(pins, 1)
+}
+
+source ioVisible "CHAREN with at least one ROM line high" : flag {
+  pins = register PINS
+  return and(bit(pins, 2), or(bit(pins, 0), bit(pins, 1)))
+}
+
+source charactersVisible "Character generator in place of I/O" : flag {
+  pins = register PINS
+  return and(not(bit(pins, 2)), or(bit(pins, 0), bit(pins, 1)))
+}
+
+source videoBank "Inverted PA1 and PA0 from CIA2" (port: 8): 16 {
+  bank = xor(and(port, u8(3)), u8(3))
+  return shiftBits(extend(bank, 16), left, 14)
+}
+
+source serialInputs "Inverted clock and data with no other IEC talker" (port: 8, direction: 8): 8 {
+  low = and(and(port, direction), u8($30))
+  return xor(shiftBits(low, left, 2), u8($FF))
+}
+
+action close "Closed contacts on a PA line" (row: 8, mask: 8) {
+  KEYS[and(row, u8(7))] <- mask
+}
+
+source contacts "PB switches on a PA line" (row: 8): 8 {
+  closed = array KEYS[and(row, u8(7))]
+  return closed
+}
+
+action restoreKey "The independent RESTORE switch" (down: flag) {
+  RESTORE <- down
+}
+
+source nmi "RESTORE pulls NMI low" : flag {
+  down = latch RESTORE
+  return down
+}
+
+action joysticks "Closed switches on the two control ports" (one: 8, two: 8) {
+  JOY1 <- and(one, u8(31))
+  JOY2 <- and(two, u8(31))
+}
+
+source portOne "Grounds on CIA1 port B" : 8 {
+  closed = register JOY1
+  return closed
+}
+
+source portTwo "Grounds on CIA1 port A" : 8 {
+  closed = register JOY2
+  return closed
+}
+
+source valid "Each joystick has five switches" : flag {
+  one = register JOY1
+  two = register JOY2
+  return lessThan(or(one, two), u8(32), unsigned)
+}
+
+interface C64Board {
+  size 1
+  initialize reset
+  reset reset
+  validate valid
+  view pullUps
+  view portLevels
+  input drive
+  input close
+  input restoreKey
+  view contacts
+  input joysticks
+  view portOne
+  view portTwo
+  view nmi
+  view basicVisible
+  view kernalVisible
+  view ioVisible
+  view charactersVisible
+  view videoBank
+  view serialInputs
+}
+```
+
+Writes pass through the ROMs to RAM. Only selected I/O takes a write
+away from the underlying memory. In the I/O area the video chip responds
+every 64 bytes and each CIA every 16. The sound and expansion windows
+are undriven in this profile. The bus supplies the open data bits, including
+the high nibble of a colour read.
+
+```machine
+map 10000 {
+    0000 = window A000 {
+        read = ram
+        write = ram
+    }
+    A000 = window 2000 {
+        read = basic when board.basicVisible
+        read = ram offset A000
+        write = ram offset A000
+    }
+    C000 = window 1000 {
+        read = ram offset C000
+        write = ram offset C000
+    }
+    D000 = window 400 {
+        read = video mirror 40 when board.ioVisible
+        read = characters when board.charactersVisible
+        read = ram offset D000
+        write = video mirror 40 when board.ioVisible
+        write = ram offset D000
+    }
+    D400 = window 400 {
+        read = unmapped when board.ioVisible
+        read = characters offset 400 when board.charactersVisible
+        read = ram offset D400
+        write = discard when board.ioVisible
+        write = ram offset D400
+    }
+    D800 = window 400 {
+        read = colour when board.ioVisible
+        read = characters offset 800 when board.charactersVisible
+        read = ram offset D800
+        write = colour when board.ioVisible
+        write = ram offset D800
+    }
+    DC00 = window 100 {
+        read = cia1 mirror 10 when board.ioVisible
+        read = characters offset C00 when board.charactersVisible
+        read = ram offset DC00
+        write = cia1 mirror 10 when board.ioVisible
+        write = ram offset DC00
+    }
+    DD00 = window 100 {
+        read = cia2 mirror 10 when board.ioVisible
+        read = characters offset D00 when board.charactersVisible
+        read = ram offset DD00
+        write = cia2 mirror 10 when board.ioVisible
+        write = ram offset DD00
+    }
+    DE00 = window 200 {
+        read = unmapped when board.ioVisible
+        read = characters offset E00 when board.charactersVisible
+        read = ram offset DE00
+        write = discard when board.ioVisible
+        write = ram offset DE00
+    }
+    E000 = window 2000 {
+        read = kernal when board.kernalVisible
+        read = ram offset E000
+        write = ram offset E000
+    }
+    unmapped = 00
+}
+
+cpu 6510 {
+    A = 00  X = 00  Y = 00  SP = 03  PC = 0000
+    DDR = 00  PORT = 00
+    flags { N = 0  V = 0  D = 0  I = 0  Z = 1  C = 0 }
+}
+clock board 985248 Hz
+reset { cpu }
+```
+
+## The first instruction
+
+With the port released, the KERNAL answers the vector reads at `$FFFC`
+and `$FFFD` with `E2 FC`. The stack pointer has counted down three places
+to zero. For comparison with the PAL reference the first discarded reset
+read marks time zero. The first opcode fetch is at clock six. The KERNAL
+programs the port, tests RAM, initialises video and sets up the timers.
+BASIC keeps `$0801` through `$9FFF` for the user. Subtract `$0801` from
+`$A000` to get the number in the greeting.
+
+The [VIC-II](../../components/devices/specifications/mos-6569.md)
+has its own 16 KiB view selected by CIA2. It sees character ROM at
+physical `$1000` and `$9000`, even while the CPU sees RAM there.
+At the prompt the screen starts at `$0400` and the glyphs at `$1000`.
+The CPU can write the last letter of `READY.` well before the beam
+gets there.
+
+## From a switch to an expression
+
+Both [6526s](../../components/devices/specifications/mos-6526.md)
+count board clocks, even when the VIC-II holds the processor. Their
+time-of-day inputs receive 50 pulses per second. CIA1 and the VIC-II
+share IRQ. CIA2 and the separate RESTORE switch share the edge-sensitive
+NMI input.
+
+On a timer interrupt the KERNAL scans the switches between CIA1's ports.
+Each row below is one PA bit. Each column is one PB bit. With P pressed,
+driving PA5 low (`$DF`) pulls PB1 low (`$FD`). Several closed switches
+can conduct a low level through more than one row and column. Joysticks
+share those wires. Up, down, left, right and fire ground bits 0 through
+4 of PB for joystick 1, PA for joystick 2. PB4 also connects to the
+[VIC-II light pen input](../../components/devices/specifications/mos-6569.md#why-does-the-space-bar-move-the-light-pen).
+Try left and fire on port 2
+at the prompt. The normal `$7F` on PA becomes `$6B`.
+
+| PA | PB0 | PB1 | PB2 | PB3 | PB4 | PB5 | PB6 | PB7 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 0 | Delete | Return | Right | F7 | F1 | F3 | F5 | Down |
+| 1 | 3 | W | A | 4 | Z | S | E | LeftShift |
+| 2 | 5 | R | D | 6 | C | F | T | X |
+| 3 | 7 | Y | G | 8 | B | H | U | V |
+| 4 | 9 | I | J | 0 | M | K | O | N |
+| 5 | + | P | L | - | . | : | @ | , |
+| 6 | £ | * | ; | Home | RightShift | = | ↑ | / |
+| 7 | 1 | ← | Control | 2 | Space | Commodore | Q | RunStop |
+
+At `$E5CD` the screen editor waits for input. Follow the scan through
+`$EAAE` to the store at `$EB3C`. The KERNAL queues PETSCII `$50` at
+`$0277`. Type `PRINT 6*7` and Return. The interpreter evaluates the line
+and the editor writes screen codes `$34 $32` at `$0519–$051A`. The
+next scan of that row displays **42**.
+
+The [runtime](commodore-64/bus.ts) saves the switch contacts, interrupt
+edges, both CIAs, processor, memory, raster, fetched row and partially
+drawn image together at instruction boundaries. No keyboard buffer,
+interrupt schedule or prompt is supplied by the host. This standalone
+profile omits SID sound, peripherals and cartridge logic.

@@ -132,3 +132,17 @@ test("a timer can assert IRQ during a held fetch and an edge during stalled entr
   assert.deepEqual(entry.accesses.map(a => a.address), [0x201, 0x201, 0x1ff, 0x1fe, 0x1fd, 0xfffa, 0xfffb]);
   assert.equal(entry.after.pc, 0x8800);
 });
+
+test("a held final read keeps the interrupt poll open until the last wait", () => {
+  for (const arrival of [45, 46]) {
+    let periods = 0;
+    const { cpu } = fixture([0xa5, 0x64], {}, {
+      ready: address => address !== 0x64 || periods >= 45,
+      tick: () => periods++,
+    });
+    const lda = cpu.stepSampled(period => ({ irq: period >= arrival, nmi: false }));
+    assert.equal(lda.clocks, 46);
+    assert.equal(lda.waits, 43);
+    assert.equal(lda.after.pendingInterrupt, arrival === 45 ? "irq" : undefined);
+  }
+});

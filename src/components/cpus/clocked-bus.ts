@@ -99,7 +99,10 @@ export function clockedBus(board: ClockedByteConnection, state: { ddr: number; p
           return measure(() => core.stepSampled(clock => {
             const period = transfers[clock - 1];
             if (period === undefined) throw new RangeError("Cannot sample a bus clock before it completes.");
-            return sample(period);
+            // A held following read stretches the poll up to the last wait.
+            // A live vector decision can only see transfers already made.
+            const next = transfers[clock];
+            return sample(next === undefined ? period : next - 1);
           }));
         },
         interrupt: (source: Source) => measure(() => core.interrupt(source)),

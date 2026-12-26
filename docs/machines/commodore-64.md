@@ -5,12 +5,10 @@ BASIC printed `SAVING ANSWER` and returned to `READY.`. The difference
 was visible inside a second computer. One 1541 wrote a directory entry
 and a program. The other left error 26 at drive address `$02D5`.
 
-**Status.** The [6510](../../src/components/cpus/specifications/6510.md),
-[PAL display bus timing](../../src/components/devices/specifications/mos-6569.md)
-and [memory banking](../../src/machines/6510/commodore-64/bus.ts) now run
-in Dromaios. The [boot replay](#replay-the-processor) matches VICE with
-recorded CIA inputs and IRQ boundaries. A standalone boot, video output,
-keyboard, sound, drive and laboratory remain ahead.
+**Status.** The [standalone PAL machine](../../src/machines/6510/commodore-64.md)
+boots the three ROMs and evaluates `PRINT 6*7`. The [VICE comparison](#replay-the-processor)
+covers both keyboard waits, the display, and restoration during the first
+key scan. Sound, the 1541 and a browser laboratory remain ahead.
 
 The software targets are Commodore
 BASIC V2, the `ANSWER` disk round trip and Firebird's PAL disk edition of
@@ -31,8 +29,9 @@ interface and the [1541 service manual][drive] for drive electronics.
   chip reports MOS6569R3. The `c64c` and `c64old` profiles differ.
 - Use 64 KiB of main RAM and 1,024 separate four-bit colour locations.
   Leave the cartridge port empty. Start with a keyboard, joystick in
-  port 2 and one stock 1541 as device 8. Defer tape, cartridges, RAM
-  expansion, other drives and NTSC.
+  port 2 and no drive for the standalone boot. Attach one stock 1541
+  as device 8 for disk experiments. Defer tape, cartridges, RAM expansion,
+  other drives and NTSC.
 - Use the timing in `src/c64/c64.h`. At 985,248 clocks per second,
   63 clocks per line and 312 lines give 19,656 clocks per frame, about
   50.1234 frames per second. The 50 Hz mains input to the CIAs, the
@@ -46,40 +45,67 @@ interface and the [1541 service manual][drive] for drive electronics.
 | `DRIVES/dos1541-325302-01+901229-05.bin` | 16,384 | `d1d45afb46fd4e2b48d93ca367b889d75654a3b7acf73044e51f6d880c09369e` |
 
 Keep firmware, traces and disks local. Validate each image before use.
-A cold boot starts both processors from their vectors. Attach disks
+Each processor starts from its reset vector. Attach disks
 without autostart, KERNAL traps, host filesystem access or program injection.
+
+## Run the standalone machine
+
+Place the three C64 files from the table in `media/commodore-64/C64/`
+or use a directory with the same layout. From the repository root run
+
+```sh
+npm run build
+node dist/scripts/replay-commodore-64.js media/commodore-64
+```
+
+This uses only the three ROMs and zero-filled RAM. The script allows
+2,170,000 clocks for startup, then presses each key for 40,000 clocks
+and leaves a gap of another 40,000. It saves a checkpoint with Return
+held, restores it, and checks that every byte and pixel agrees after
+releasing the key. It prints the first ten rows of screen memory.
+
+```text
+    **** COMMODORE 64 BASIC V2 ****
+
+ 64K RAM SYSTEM  38911 BASIC BYTES FREE
+
+READY.
+PRINT 6*7
+ 42
+
+READY.
+```
 
 ## Repeat the reference run
 
 The audit used the headless build with reSID. From the Dromaios root
 set `VICE` to the absolute path of the unpacked, built source tree.
 Use [the project’s Node version](../../README.md#development).
-Use an empty capture directory so monitor output cannot accumulate.
-The log is about 68 MiB.
+The [capture script](../../scripts/capture-commodore-64.ts) creates a new
+directory with monitor commands, two traces, RAM dumps, colour bytes,
+device registers and unfiltered BMP screenshots. Allow about 90 MiB. The
+[comparison script](../../scripts/replay-commodore-64.ts) verifies the firmware hashes
+and runs the same experiment in Dromaios.
 
 ```sh
-capture=$(mktemp -d)
-cat > "$capture/boot.mon" <<'MON'
-sidefx off
-bank ram
-bsave "start.bin" 0 0000 ffff
-bank cpu
-trace exec $0000 $ffff
-until $e5cd
-delete
-bank ram
-bsave "end.bin" 0 0000 ffff
-quit
-MON
-(
-  cd "$capture" || exit 1
-  "$VICE/src/x64sc" -default -directory "$VICE/data" -model c64 -seed 1 \
-    -drive8type 1541 -drive8truedrive +trapdevice8 -drive8idle 0 \
-    -drive8wobbleamplitude 0 -warp +sound -console -silent -limitcycles 40000000 \
-    -initbreak reset -moncommands boot.mon -monlog -monlogname boot.log
-)
-npm run generate
-node scripts/replay-commodore-64.ts "$VICE/data" "$capture"
+capture="$(mktemp -d)/standalone"
+npm run build
+node dist/scripts/capture-commodore-64.js "$VICE" "$capture"
+node dist/scripts/replay-commodore-64.js "$VICE/data" "$capture"
+```
+
+With a saved capture only the final command needs repeating after a build.
+The standalone run uses `-drive8type 0 +trapdevice8`. At the first read
+of CIA2 port A, the serial clock line is released (`$C7`). The stock 1541
+holds it low briefly during drive reset (`$47`). Use the following
+invocation for the separate disk experiments. Place the monitor script
+and local media in the working directory.
+
+```sh
+"$VICE/src/x64sc" -default -directory "$VICE/data" -model c64 -seed 1 \
+  -drive8type 1541 -drive8truedrive +trapdevice8 -drive8idle 0 \
+  -drive8wobbleamplitude 0 -warp +sound -console -silent -limitcycles 40000000 \
+  -initbreak reset -moncommands boot.mon -monlog -monlogname boot.log
 ```
 
 For each shorter monitor experiment keep the same options, replace
@@ -91,14 +117,13 @@ A store watch reports the writer with the clock after the instruction.
 
 ### Replay the processor
 
-The [replay script](../../scripts/replay-commodore-64.ts) reads the
-reset vector and starts with VICE's registers at the first opcode.
-The processor sees its own copy of power-on RAM and the three ROMs
-through the mapped bus. The VIC-II counts every period, even during
-a hold. It supplies the raster and raster-match status. Its BA signal
-controls RDY, so the trace supplies **no wait lengths or raster values**.
-Until the two CIAs run locally, the script provides their observed reads
-and offers an IRQ on entry to `$FF48`.
+The [6510](../../src/components/cpus/specifications/6510.md) resets
+through the mapped bus. The two emulators share the firmware,
+initial DRAM contents and a sequence of switch closures. The
+[VIC-II](../../src/components/devices/specifications/mos-6569.md)
+generates the raster, video bus holds and pixels. The two
+[CIAs](../../src/components/devices/specifications/mos-6526.md) count
+through the holds. All interrupt decisions are made on the board.
 
 Check each PC, opcode, A, X, Y, SP, six stored flags and the board clock
 before execution. At the first keyboard wait compare all 65,536 bytes of
@@ -106,14 +131,40 @@ underlying RAM. The monitor's `trace exec` records the start of the fetch
 attempt, while `chis` records the successful fetch. A single held opcode
 can have two different timestamps.
 
-The run matched **595,200 instructions and five IRQ entries**. Ordinary
-instruction and interrupt clocks account for 2,134,290 clocks. The
-remaining **7,492 clocks** fall in 175 delays of 40 to 43 clocks each.
+Ordinary instruction and interrupt clocks during boot account for
+2,134,290 clocks. The remaining 7,492 clocks fall in 175 delays
+of 40 to 43 clocks each.
 The first stretches the interval from `STA ($F3),Y` at `$E4DD` to the
 next opcode from six clocks to 49 (2,008,135 to 2,008,184). From the
 keyboard wait the script restores the same CPU and board checkpoint for
 each of the four timing probes below. Reset bus sequencing is checked
 separately in the [CPU tests](../../tests/components/cpus/6510/bus.test.ts).
+
+The fifth IRQ tests a subtle boundary. At clock 2,126,070, `LDA $64`
+at `$BE72` begins two clocks before BA falls. The VIC-II holds the
+data read for 43 clocks. CIA1 requests an interrupt during the hold.
+The CPU takes it immediately after completing the load, reaching
+`$FF48` at 2,126,123. Polling only on the last completed transfer before
+the hold would let the next instruction run first.
+
+| Measurement | Cold boot to first wait | From first wait through `PRINT 6*7` |
+| --- | ---: | ---: |
+| Instructions compared | 595,200 | 180,492 |
+| IRQ entries | 5 | 38 |
+| Held reads | 175 | 775 |
+| Wait clocks | 7,492 | 33,060 |
+| Clock at `$E5CD` | 2,141,788 | 2,751,975 |
+| CIA1 timer A | `$02DD` | `$38F6` |
+| Clock at screenshot | 2,159,645 | 2,770,752 |
+
+At **both waits** all 65,536 RAM bytes, all 1,000 visible colour
+nibbles and all 96 register reads matched VICE. The register comparison
+uses side-effect-free reads of the two CIAs and the VIC-II. The
+display is still catching up with the editor.
+From each wait, advance a separate copy to the indicated screenshot
+clock. All 104,448 palette indices matched, including the 320 × 200
+text area and the border. The same greeting appeared with RAM filled
+independently with `$00`, `$A5` and `$FF`.
 
 ## 1. Take the bus away from the processor
 
@@ -216,8 +267,9 @@ the current bank. Test RAM beneath ROM and the separate colour inputs.
 
 The [mapping tests](../../tests/machines/6510/commodore-64.test.ts)
 run the eight-way probe with marker bytes, then check all four VIC banks,
-I/O mirrors, colour RAM and side-effect-free inspection. CIA and SID
-registers are connection points here. Repeating the probe with the three
+I/O mirrors, colour RAM and side-effect-free inspection. Both CIAs
+respond. The SID window remains undriven.
+Repeating the probe with the three
 VICE ROMs matched all 24 bytes at `$C100–$C117` and reached `$C030` at
 clock 2,142,127. The board tracks the CIA2 output
 and direction writes needed for video addressing. An undriven bus uses
@@ -235,14 +287,10 @@ a caller-supplied video byte, defaulting to zero.
 | `$A474` | 2,137,873 | BASIC prepares to print `READY.` |
 | `$E5CD` | 2,141,788 | First keyboard wait, raster 300, cycle 40. PAL flag `$02A6` is 1. BASIC starts at `$0801` and reports 38,911 bytes free. |
 
-**Acceptance.** Declare firmware, connections, clocks and reset in a
-[literate machine chapter](definitions.md#literate-machine-chapters).
-Boot with the real ROMs, deriving the device reads and IRQs locally.
-Compare stops relative to the first opcode, then all 1,000 screen codes
-at `$0400–$07E7` before cursor blink. Their SHA-256 is
+The [machine chapter](../../src/machines/6510/commodore-64.md)
+declares firmware, banking, clocks and reset. The SHA-256 of all 1,000
+screen codes at `$0400–$07E7` before cursor blink is
 `19273cbeb64f858da580206973f1701b433d27e166d1519335aefc3cf2766760`.
-Also compare colours and the rendered 320×200 text area. Repeat with
-different initial RAM to guard against dependence on the captured dump.
 
 ## 3. Type, steer and hear a voice
 
@@ -280,14 +328,43 @@ With the default character bank, the top row of the first digit comes
 from character ROM offset `$01A0`. Its `$06` lights dots (13,56) and
 (14,56) in colour 14 on background 6.
 
-**Acceptance.** Render those dots on the next scan. Restore with P held
-and release it, checking exactly one queued character. At the separate
+**Checkpoint.** Serialise the machine at `$EAAE` with P held. Run the
+remaining contacts, then restore and repeat. Each run queued exactly
+one P. Both ended with identical processor, device and memory state,
+including the partially drawn screen and interrupt lines. At the separate
 [bus probe](#1-take-the-bus-away-from-the-processor) stop, `joy 2 $14`
 (left and fire) changed `$DC00` from `$7F` to `$6B`. `joy clear`
-restored `$7F`. Test the shared lines with simultaneous keys and release
-host inputs on focus loss. Add the screen, execution controls, CPU,
+restored `$7F`. The board reproduces this change and the tests cover
+simultaneous key closures on the same wires.
+
+**Laboratory follow-up.** Release host inputs on focus loss. Add the
+screen, execution controls, CPU,
 disassembly, bank-aware memory and named checkpoints to the laboratory.
 Replay the calculation across a page reload.
+
+### Why did the light pen move?
+
+The [keyboard matrix](../../src/machines/6510/commodore-64.md#from-a-switch-to-an-expression)
+puts Space on PA7 and PB4. PB4 also connects to the
+[light pen input](../../src/components/devices/specifications/mos-6569.md#why-does-the-space-bar-move-the-light-pen).
+When the KERNAL leaves PA7 low, holding Space across the frame boundary
+latches `D1 00` at `$D013–$D014` and sets bit 3 of `$D019`. Both emulators
+read `00 00` and status `$71` at the first prompt, then `D1 00` and
+status `$79` after the calculation. The light pen interrupt is masked.
+
+To isolate the wire, restore the first prompt and drive PB4 low directly.
+Write `$EF` to the port latch, then make the pins outputs.
+
+```text
+> c000 78 a9 ef 8d 01 dc a9 ff 8d 03 dc ea
+break exec $c00b
+g $c000
+m d010 d01f
+```
+
+At clock 2,141,802 the beam is on line 300, cycle 54. The registers
+read `A6 2C` in VICE and Dromaios. Acknowledge the event by writing
+`$08` to `$D019`. The coordinates remain available.
 
 ### Run the SID through a video delay
 

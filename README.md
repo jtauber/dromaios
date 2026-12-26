@@ -22,9 +22,11 @@ replay half a sector write and boot the exported disc. See
 [CPU and machine scope](docs/cpus/scope.md#intended-eventual-scope) for the
 full target list and selected software targets.
 
-The [PAL Commodore 64 audit](docs/machines/commodore-64.md) sets the
-next machine target. Replay the BASIC boot trace from VICE with the
-[MOS 6510](src/components/cpus/specifications/6510.md) and see [where the video chip takes the bus](docs/machines/commodore-64.md#1-take-the-bus-away-from-the-processor).
+The [PAL Commodore 64](src/machines/6510/commodore-64.md)
+[boots BASIC V2](docs/machines/commodore-64.md#run-the-standalone-machine).
+Follow the P key through the keyboard matrix and a timer interrupt, then
+[compare the result of `PRINT 6*7` with VICE](docs/machines/commodore-64.md#replay-the-processor)
+down to the individual pixels.
 
 The purpose is primarily pedagogical. Users should be able to follow an
 instruction, inspect registers and memory, understand a device, and explore how

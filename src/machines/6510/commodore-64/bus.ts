@@ -1,151 +1,217 @@
 import type { BusCycle, ClockedByteConnection } from "../../../components/cpus/clocked-bus.ts";
-import { Mos6569, type Mos6569Snapshot } from "../../../components/devices/generated/mos-6569.ts";
+import { Cpu6510 } from "../../../components/cpus/generated/6510-cpu.ts";
+import { create6510Commodore64 } from "../../generated/6510/commodore-64.ts";
+import type { RomImage } from "../../rom-image.ts";
+import { checkMachineSnapshot, restoreRam } from "../../snapshot.ts";
+import { connectKeyboard, setContact, type C64Key } from "./keyboard.ts";
 
-export interface C64Firmware {
-  readonly basic: Uint8Array;
-  readonly kernal: Uint8Array;
-  readonly characters: Uint8Array;
+type Hardware = ReturnType<typeof create6510Commodore64>;
+export type C64Firmware = Record<"basic" | "kernal" | "characters", RomImage>;
+
+export interface C64Snapshot {
+  readonly hardware: ReturnType<Hardware["snapshot"]>;
+  readonly pixels: readonly number[];
+  readonly nmi: boolean;
+  readonly edge: number | null;
 }
 
-export interface C64Registers {
-  read(offset: number): number;
-  peek(offset: number): number;
-  write(offset: number, value: number): void;
-}
+export const screenWidth = 384, screenHeight = 272;
 
-export interface C64Connections {
-  readonly sid?: C64Registers;
-  readonly cia1?: C64Registers;
-  readonly cia2?: C64Registers;
-  /** Byte left on the data bus by the VIC-II during the preceding half period. */
-  readonly videoData?: () => number;
-  /** Timers and interrupt lines advance on held periods too. */
-  readonly tick?: (cycle: BusCycle) => void;
-}
-
-export interface C64BusSnapshot {
-  readonly ram: Uint8Array;
-  readonly colour: Uint8Array;
-  readonly video: Mos6569Snapshot;
-  readonly clock: number;
-  readonly portA: number;
-  readonly directionA: number;
-}
-
-function copy(bytes: Uint8Array, size: number, name: string) {
-  if (bytes.length !== size) throw new RangeError(`Expected ${size} bytes of ${name}.`);
-  return new Uint8Array(bytes);
-}
-
-/** PLA selection on a board with GAME and EXROM high. Only reads can select a ROM. */
-export function cpuBank(address: number, pins: number) {
-  const loram = pins & 1, hiram = pins & 2, charen = pins & 4;
-  if (address >= 0xe000 && hiram) return "kernal";
-  if (address >= 0xd000 && address < 0xe000 && (loram || hiram)) return charen ? "io" : "characters";
-  if (address >= 0xa000 && address < 0xc000 && loram && hiram) return "basic";
-  return "ram";
-}
-
-/** CPU, underlying RAM and VIC-II views share the same 64 KiB of DRAM.
- * The CPU owns the port latches and re-drives them on checkpoint attachment.
+/** The CPU and VIC-II share DRAM but see different address decoders.
+ * Only the clocked connection advances time, including on held reads.
  */
 export class C64Bus implements ClockedByteConnection {
   readonly size = 0x10000;
-  readonly ram: Uint8Array;
-  readonly colour: Uint8Array;
-  readonly video: Mos6569;
-  readonly #firmware: C64Firmware;
-  readonly #connections: C64Connections;
-  #clock: number;
+  readonly pixels = new Uint8Array(screenWidth * screenHeight);
+  readonly #machine: Hardware;
+  readonly #videoData: () => number;
+  readonly #irq: boolean[] = [];
+  #nmi = false;
+  #edge: number | null = null;
+  #origin = false;
   #direction = 0;
-  #pins = 0x17;
-  #portA: number;
-  #directionA: number;
+  #sampling = false;
 
-  constructor(rom: C64Firmware, connections: C64Connections = {}, initial?: C64BusSnapshot) {
-    this.#firmware = {
-      basic: copy(rom.basic, 8192, "BASIC"), kernal: copy(rom.kernal, 8192, "KERNAL"),
-      characters: copy(rom.characters, 4096, "character ROM"),
-    };
-    this.#connections = connections;
-    this.ram = initial ? copy(initial.ram, this.size, "RAM") : new Uint8Array(this.size);
-    this.colour = initial ? copy(initial.colour, 1024, "colour RAM") : new Uint8Array(1024);
-    this.#clock = initial?.clock ?? 0;
-    this.#portA = initial?.portA ?? 0;
-    this.#directionA = initial?.directionA ?? 0;
-    this.video = new Mos6569(initial?.video);
-    if (initial && this.#clock % (312 * 63) !== initial.video.line * 63 + initial.video.cycle) {
-      throw new RangeError("C64 clock and VIC-II raster disagree.");
+  constructor(rom: C64Firmware, initial?: C64Snapshot, videoData: () => number = () => 0) {
+    if (initial !== undefined) checkMachineSnapshot(initial, ["hardware", "pixels", "nmi", "edge"]);
+    const machine = this.#machine = create6510Commodore64(rom, initial?.hardware);
+    if (!machine.basic.loaded || !machine.kernal.loaded || !machine.characters.loaded) {
+      throw new Error("The C64 requires BASIC, KERNAL and character ROMs.");
     }
-    if (!Number.isSafeInteger(this.#clock) || this.#clock < 0 || this.colour.some(byte => byte > 15) ||
-        [this.#portA, this.#directionA].some(byte => !Number.isInteger(byte) || byte < 0 || byte > 255)) {
-      throw new RangeError("Invalid C64 bus state.");
+    this.#videoData = videoData;
+    machine.cpu = new Cpu6510(this, machine.cpu.snapshot());
+    if (initial) {
+      const { pixels, nmi, edge, hardware } = initial;
+      if (this.clock % (312 * 63) !== this.video.raster() * 63 + this.video.cycle()) {
+        throw new RangeError("C64 clock and VIC-II raster disagree.");
+      }
+      if (hardware.board.pins !== machine.board.portLevels()) throw new RangeError("C64 port and PLA disagree.");
+      if (!Array.isArray(pixels) || pixels.length !== this.pixels.length ||
+          pixels.some(dot => !Number.isInteger(dot) || dot < 0 || dot > 15) ||
+          hardware.colour.some(byte => byte > 15) || typeof nmi !== "boolean" ||
+          (edge !== null && (!Number.isSafeInteger(edge) || edge < 0 || edge > this.clock))) {
+        throw new RangeError("Invalid C64 checkpoint.");
+      }
+      this.pixels.set(pixels);
+      this.#nmi = nmi;
+      this.#edge = edge;
     }
   }
 
-  get clock() { return this.#clock; }
-  snapshot(): C64BusSnapshot {
-    return { ram: this.ram.slice(), colour: this.colour.slice(), video: this.video.snapshot(),
-      clock: this.#clock, portA: this.#portA, directionA: this.#directionA };
+  /** For differential testing the two machines can start with the same DRAM contents. */
+  static powerOn(rom: C64Firmware, ram?: Uint8Array) {
+    const bus = new C64Bus(rom);
+    if (ram) restoreRam(bus.ram, Array.from(ram));
+    bus.#origin = true;
+    bus.cpu.reset();
+    return bus;
+  }
+
+  get cpu() { return this.#machine.cpu; }
+  get ram() { return this.#machine.ram; }
+  get colour() { return this.#machine.colour; }
+  get video() { return this.#machine.video; }
+  get cia1() { return this.#machine.cia1; }
+  get cia2() { return this.#machine.cia2; }
+  get clock() { return this.#machine.clock.ticks; }
+
+  snapshot(): C64Snapshot {
+    return { hardware: this.#machine.snapshot(), pixels: Array.from(this.pixels), nmi: this.#nmi, edge: this.#edge };
+  }
+
+  #connectKeyboard() {
+    connectKeyboard(this.#machine.board, this.cia1);
+    this.video.penInput((this.cia1.inspect(1) & 0x10) === 0);
+  }
+
+  setKey(key: C64Key, down: boolean) {
+    setContact(this.#machine.board, key, down);
+    this.#connectKeyboard();
+    this.#senseNmi();
+  }
+
+  /** Bits 0 to 4 close up, down, left, right and fire respectively. */
+  setJoysticks(one: number, two: number) {
+    this.#machine.board.joysticks(one, two);
+    this.#connectKeyboard();
+  }
+
+  releaseKeys() {
+    for (let row = 0; row < 8; row++) this.#machine.board.close(row, 0);
+    this.setKey("Restore", false);
+  }
+
+  #senseNmi() {
+    const active = this.cia2.irq() || this.#machine.board.nmi();
+    if (active && !this.#nmi && this.#edge === null) this.#edge = this.clock;
+    this.#nmi = active;
+  }
+
+  /** An instruction may poll before its last transfer. Keep later edges for the next poll. */
+  step() {
+    const start = this.clock;
+    this.#irq.length = 0;
+    this.#sampling = true;
+    try {
+      return this.cpu.stepSampled(period => {
+        const nmi = this.#edge !== null && this.#edge < start + period;
+        if (nmi) this.#edge = null;
+        return { irq: this.#irq[period - 1]!, nmi };
+      });
+    } finally {
+      this.#sampling = false;
+    }
   }
 
   ready() { return this.video.available(); }
   tick(cycle: BusCycle) {
+    if (this.#origin) { // The first discarded reset read defines clock zero.
+      this.#origin = false;
+      return;
+    }
     if (cycle.kind !== "wait" && !this.video.addressEnabled()) throw new Error("Processor transfer with AEC low.");
+    // Sample the lines before the clock edge advances the timer pipelines.
+    if (this.#sampling) this.#irq.push(this.cia1.irq() || this.video.irq());
+    this.#scan();
     this.video.tick();
-    this.#clock++;
-    this.#connections.tick?.(cycle);
+    // A timer taking over PB6 or PB7 can change a whole group of key contacts.
+    const before = this.cia1.portB();
+    this.cia1.tick();
+    if (this.cia1.portB() !== before) this.#connectKeyboard();
+    this.cia2.tick();
+    const clock = this.#machine.clock;
+    clock.advance(1);
+    const hz = clock.hertz!;
+    if ((clock.ticks % hz) * 50 % hz < 50) {
+      this.cia1.mains();
+      this.cia2.mains();
+    }
+    this.#senseNmi();
   }
 
-  portInput() { return 0x17; } // Bank selects pulled high, cassette sense released.
+  portInput() { return this.#machine.board.pullUps(); }
   portChanged(direction: number, data: number) {
     this.#direction = direction;
-    this.#pins = (data & direction) | (this.portInput() & ~direction);
+    this.#machine.board.drive(direction, data);
   }
-  portWrite(address: number) { this.ram[address] = this.#videoData(); }
-  #videoData() { return this.#connections.videoData?.() ?? 0; }
+  portWrite(address: number) { this.ram.write(address, this.#videoData()); }
 
-  get videoBank() { return (~this.#portA & this.#directionA & 3) << 14; }
+  get videoBank() { return this.#machine.board.videoBank(this.cia2.portA()); }
   videoRead(offset: number) {
     const address = this.videoBank | (offset & 0x3fff);
-    return (address & 0x7000) === 0x1000 ? this.#firmware.characters[address & 0xfff]! : this.ram[address]!;
+    if ((address & 0x7000) !== 0x1000) return this.ram.read(address);
+    const byte = this.#machine.characters.read(address & 0xfff);
+    if (byte === "bus-error") throw new Error("Missing C64 character ROM.");
+    return byte;
+  }
+
+  #scan() {
+    const video = this.video, line = video.raster(), cycle = video.cycle();
+    if (line < 16 || line >= 288 || cycle < 11 || cycle >= 59) return;
+    const start = (line - 16) * screenWidth + (cycle - 11) * 8;
+    const text = video.text();
+    if (text && cycle >= 14 && cycle < 54 && video.badLine()) {
+      const column = cycle - 14, cell = video.cell(column);
+      video.fetch(column, this.videoRead(video.screenBase() + cell), this.colour.read(cell));
+    }
+    if (!text || cycle < 15 || cycle >= 55) {
+      this.pixels.fill(video.border(), start, start + 8);
+      return;
+    }
+    const column = cycle - 15, dots = this.videoRead(video.glyph(column));
+    const ink = video.ink(column), paper = video.paper();
+    for (let bit = 0; bit < 8; bit++) this.pixels[start + bit] = dots & (0x80 >> bit) ? ink : paper;
   }
 
   /** Inspection includes the internal CPU port and never acknowledges a device. */
   peek(address: number) {
     if (address === 0) return this.#direction;
-    if (address === 1) return this.#pins;
-    return this.#read(address, "peek");
-  }
-  read(address: number) { return this.#read(address, "read"); }
-  #read(address: number, method: "read" | "peek") {
-    switch (cpuBank(address, this.#pins)) {
-      case "basic": return this.#firmware.basic[address & 0x1fff]!;
-      case "kernal": return this.#firmware.kernal[address & 0x1fff]!;
-      case "characters": return this.#firmware.characters[address & 0xfff]!;
-      case "ram": return this.ram[address]!;
-      case "io": {
-        if (address < 0xd400) return this.video.read(address & 63);
-        if (address < 0xd800) return this.#connections.sid?.[method](address & 31) ?? this.#videoData();
-        if (address < 0xdc00) return (this.#videoData() & 0xf0) | this.colour[address & 1023]!;
-        if (address < 0xdd00) return this.#connections.cia1?.[method](address & 15) ?? this.#videoData();
-        if (address < 0xde00) return this.#connections.cia2?.[method](address & 15) ?? this.#videoData();
-        return this.#videoData(); // Unoccupied expansion windows.
-      }
+    if (address === 1) return this.#machine.board.portLevels();
+    if (address >= 0xdc00 && address < 0xde00 && this.#machine.board.ioVisible()) {
+      return (address < 0xdd00 ? this.cia1 : this.cia2).inspect(address & 15);
     }
+    return this.read(address);
+  }
+
+  read(address: number) {
+    const { memory, board } = this.#machine;
+    if (address >= 0xd400 && address < 0xe000 && board.ioVisible()) {
+      if (address < 0xd800 || address >= 0xde00) return this.#videoData();
+      if (address < 0xdc00) return (this.#videoData() & 0xf0) | memory.read(address);
+    }
+    return memory.read(address);
   }
 
   write(address: number, value: number) {
-    if (cpuBank(address, this.#pins) !== "io") this.ram[address] = value;
-    else if (address < 0xd400) this.video.write(address & 63, value);
-    else if (address < 0xd800) this.#connections.sid?.write(address & 31, value);
-    else if (address < 0xdc00) this.colour[address & 1023] = value & 15;
-    else if (address < 0xdd00) this.#connections.cia1?.write(address & 15, value);
-    else if (address < 0xde00) {
-      const offset = address & 15;
-      this.#connections.cia2?.write(offset, value);
-      if (offset === 0) this.#portA = value;
-      if (offset === 2) this.#directionA = value;
+    const { memory, board } = this.#machine;
+    const io = address >= 0xd800 && address < 0xde00 && board.ioVisible();
+    memory.write(address, io && address < 0xdc00 ? value & 15 : value);
+    if (!io || address < 0xdc00) return;
+    const register = address & 15;
+    if (address < 0xdd00) {
+      if (register < 4 || register >= 14) this.#connectKeyboard();
+    } else if (register === 0 || register === 2) {
+      this.cia2.inputs(board.serialInputs(this.cia2.portA(), this.cia2.inspect(2)), 0xff);
     }
   }
 }

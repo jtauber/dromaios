@@ -51,6 +51,11 @@ The [BBC Micro chapter](../../src/machines/6502/bbc-micro.md) connects two
 instances of the same VIA and four sideways ROM sockets. The
 [board runtime](../../src/machines/6502/bbc-micro/runtime.ts) combines
 the chapter's bus waits with the 6502's interrupt sampling points.
+The [Commodore 64 chapter](../../src/machines/6510/commodore-64.md)
+uses conditional windows with the 6510. Its
+[clocked bus](../../src/machines/6510/commodore-64/bus.ts) advances a
+board clock on each transfer and each wait. Use `C64Bus.powerOn(roms)`
+and `bus.step()` for execution with the two CIAs and VIC-II connected.
 The [CoCo chapter](../../src/machines/6809/coco.md) composes the generated 6809,
 PIAs, SAM, and VDG with physical RAM and an externally verified Color BASIC ROM.
 Its concrete board helpers sample interrupt levels and render physical RAM;

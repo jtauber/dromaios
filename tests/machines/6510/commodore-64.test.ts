@@ -1,20 +1,44 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Cpu6510 } from "../../../src/components/cpus/generated/6510-cpu.js";
+import type { Cpu6510 } from "../../../src/components/cpus/generated/6510-cpu.js";
 import { Mos6569 } from "../../../src/components/devices/generated/mos-6569.js";
-import { C64Bus, type C64Registers } from "../../../src/machines/6510/commodore-64/bus.js";
+import { romImages } from "../../../src/machines/generated/6510/commodore-64.js";
+import { RomImage } from "../../../src/machines/rom-image.js";
+import { C64Bus, screenWidth } from "../../../src/machines/6510/commodore-64/bus.js";
 
+// Stand-ins with a distinct byte in each socket. The VICE comparison
+// verifies actual SHA-256 digests before connecting the three ROMs.
+function marker(socket: keyof typeof romImages, value: number) {
+  const identity = romImages[socket];
+  return RomImage.verify(new Uint8Array(identity.size).fill(value), identity, async () => identity.sha256);
+}
 const firmware = {
-  basic: new Uint8Array(8192).fill(0x94), kernal: new Uint8Array(8192).fill(0x85),
-  characters: new Uint8Array(4096).fill(0x3c),
+  basic: await marker("basic", 0x94), kernal: await marker("kernal", 0x85),
+  characters: await marker("characters", 0x3c),
 };
+
+function load(bus: C64Bus, program: number[]) {
+  program.forEach((value, i) => bus.ram.write(entry.pc + i, value));
+}
+
 const entry = { a: 0, x: 0, y: 10, pc: 0xc000, sp: 0xf3, ddr: 0x2f, port: 0xe7,
   flags: { n: false, v: false, d: false, i: false, z: true, c: false } };
 
+const initial = new C64Bus(firmware).snapshot();
+function atEntry(cpu = entry, cycle?: number, videoData?: () => number) {
+  const pins = (cpu.port & cpu.ddr) | (0x17 & ~cpu.ddr);
+  const hardware = { ...initial.hardware, cpu, board: { ...initial.hardware.board, pins } };
+  if (cycle !== undefined) {
+    hardware.clock = { ticks: 2_145_717 + cycle };
+    hardware.video = { ...hardware.video, line: 51, cycle, enabled: true };
+  }
+  return new C64Bus(firmware, { ...initial, hardware }, videoData);
+}
+
 test("KERNAL port setup drives pins, keeps the latch and leaves video data in underlying RAM", () => {
-  const bus = new C64Bus(firmware, { videoData: () => 0x81 });
-  const cpu = new Cpu6510(bus, { ...entry, ddr: 0, port: 0 });
-  bus.ram.set([0xa9, 0xe7, 0x85, 1, 0xa9, 0x2f, 0x85, 0, 0xa5, 1, 0xa5, 0], entry.pc);
+  const bus = atEntry({ ...entry, ddr: 0, port: 0 }, undefined, () => 0x81);
+  const cpu = bus.cpu;
+  load(bus, [0xa9, 0xe7, 0x85, 1, 0xa9, 0x2f, 0x85, 0, 0xa5, 1, 0xa5, 0]);
   cpu.step(); cpu.step();
   assert.equal(bus.peek(1), 0x17);
   cpu.step(); cpu.step();
@@ -31,49 +55,43 @@ test("KERNAL port setup drives pins, keeps the latch and leaves video data in un
 });
 
 test("VICE's eight-way PLA probe stores through all three ROMs and reads the selected banks", () => {
-  const bus = new C64Bus(firmware);
-  const cpu = new Cpu6510(bus, entry);
-  bus.ram.set([
+  const bus = atEntry(), cpu = bus.cpu;
+  load(bus, [
     0x78, 0xa9, 0x33, 0x85, 1, 0xa9, 0x5a, 0x8d, 0, 0xa0, 0x8d, 0, 0xd0, 0x8d, 0, 0xe0, 0xa2, 7,
     0x8a, 9, 0x30, 0x85, 1, 0xad, 0, 0xa0, 0x9d, 0, 0xc1, 0xad, 0, 0xd0, 0x9d, 8, 0xc1,
     0xad, 0, 0xe0, 0x9d, 0x10, 0xc1, 0xca, 0x10, 0xe6, 0xa9, 0x37, 0x85, 1, 0xea,
-  ], entry.pc);
+  ]);
   while (bus.clock < 350 && cpu.snapshot().pc !== 0xc030) cpu.stepTimed();
   assert.equal(cpu.snapshot().pc, 0xc030);
   assert.equal(bus.clock, 339);
-  assert.deepEqual([...bus.ram.slice(0xc100, 0xc118)], [
+  assert.deepEqual(bus.snapshot().hardware.ram.slice(0xc100, 0xc118), [
     0x5a, 0x5a, 0x5a, 0x94, 0x5a, 0x5a, 0x5a, 0x94,
     0x5a, 0x3c, 0x3c, 0x3c, 0x5a, 0, 0, 0,
     0x5a, 0x5a, 0x85, 0x85, 0x5a, 0x5a, 0x85, 0x85,
   ]);
-  assert.deepEqual([bus.ram[0xa000], bus.ram[0xd000], bus.ram[0xe000]], [0x5a, 0x5a, 0x5a]);
+  assert.deepEqual([0xa000, 0xd000, 0xe000].map(a => bus.ram.read(a)), [0x5a, 0x5a, 0x5a]);
 });
 
 test("I/O mirrors, separate colour nibbles, undriven expansion windows and non-destructive peeks", () => {
-  const operations: number[] = [];
-  function registers(id: number): C64Registers {
-    return {
-      read(offset) { operations.push(id + offset); return 42; },
-      peek(offset) { return id + offset; },
-      write(offset, byte) { operations.push(id + offset, byte); },
-    };
-  }
-  const bus = new C64Bus(firmware, { sid: registers(32), cia1: registers(64), cia2: registers(80), videoData: () => 0xa5 });
+  const bus = new C64Bus(firmware, undefined, () => 0xa5);
   bus.write(0xd3c0, 0x34);
   assert.equal(bus.peek(0xd000), 0x34);
-  assert.deepEqual([bus.peek(0xd7ff), bus.peek(0xdcfd), bus.peek(0xddfd)], [63, 77, 93]);
-  assert.deepEqual(operations, []);
-  for (const address of [0xd41f, 0xdc0d, 0xdd0d]) {
-    bus.write(address, 7);
-    assert.equal(bus.read(address), 42);
+  assert.equal(bus.peek(0xd7ff), 0xa5);
+  for (const [base, cia] of [[0xdc00, bus.cia1], [0xdd00, bus.cia2]] as const) {
+    bus.write(base + 0xfd, 0x90);
+    cia.flagPin(true);
+    cia.tick();
+    assert.equal(bus.peek(base + 13), 0x90);
+    assert.equal(cia.irq(), true);
+    assert.equal(bus.read(base + 0xfd), 0x90);
+    assert.equal(cia.irq(), false);
   }
-  assert.deepEqual(operations, [63, 7, 63, 77, 7, 77, 93, 7, 93]);
   bus.write(0xdbff, 0xef);
-  assert.equal(bus.colour[1023], 15);
+  assert.equal(bus.colour.read(1023), 15);
   assert.equal(bus.read(0xdbff), 0xaf);
   for (const address of [0xd400, 0xdbff, 0xdc00, 0xdd00, 0xde00, 0xdfff]) {
     bus.write(address, 99);
-    assert.equal(bus.ram[address], 0);
+    assert.equal(bus.ram.read(address), 0);
   }
   assert.deepEqual([bus.read(0xde00), bus.read(0xdfff)], [0xa5, 0xa5]);
 });
@@ -85,8 +103,8 @@ test("CIA2 pins select four independent VIC banks, with character ROM in banks z
   bus.write(0xddf2, 3);
   for (let bank = 0; bank < 4; bank++) {
     bus.write(0xdd10, 3 - bank);
-    bus.ram[bank * 0x4000 + 0x1000] = 0xa0 + bank;
-    bus.ram[bank * 0x4000 + 0x2000] = 0xb0 + bank;
+    bus.ram.write(bank * 0x4000 + 0x1000, 0xa0 + bank);
+    bus.ram.write(bank * 0x4000 + 0x2000, 0xb0 + bank);
     assert.equal(bus.videoBank, bank * 0x4000);
     assert.equal(bus.videoRead(0x1000), bank % 2 ? 0xa0 + bank : 0x3c);
     assert.equal(bus.videoRead(0x2000), 0xb0 + bank);
@@ -95,7 +113,7 @@ test("CIA2 pins select four independent VIC banks, with character ROM in banks z
   }
   bus.write(0xd018, 0x1e);
   assert.deepEqual([bus.video.screenBase(), bus.video.characterBase(), bus.video.bitmapBase()], [0x400, 0x3800, 0x2000]);
-  assert.equal(new C64Bus(firmware, {}, bus.snapshot()).videoBank, 0xc000);
+  assert.equal(new C64Bus(firmware, bus.snapshot()).videoBank, 0xc000);
 });
 
 test("the PAL raster grants forty CPU halves on each of 25 bad lines with three clocks of warning", () => {
@@ -124,33 +142,30 @@ test("the PAL raster grants forty CPU halves on each of 25 bad lines with three 
   assert.equal(vic.badLine(), false);
 });
 
-function onLine51(cycle: number, program: number[]) {
-  const start = new C64Bus(firmware).snapshot();
-  const bus = new C64Bus(firmware, {}, { ...start, clock: 2_145_717 + cycle,
-    video: { ...start.video, line: 51, cycle, enabled: true } });
+function onLine51(cycle: number, program: number[], a = 0) {
+  const bus = atEntry({ ...entry, a }, cycle);
   bus.write(0xd011, 0x1b);
-  bus.ram.set(program, entry.pc);
+  load(bus, program);
   return bus;
 }
 
 test("VICE shows JMP waiting on its operand and a store finishing during the warning", () => {
   const read = onLine51(10, [0x4c, 1, 0xc0]);
-  const jump = new Cpu6510(read, entry).stepTimed();
+  const jump = read.cpu.stepTimed();
   assert.equal(jump.waits, 43);
   assert.equal(read.clock, 2_145_773);
   assert.ok(jump.cycles.slice(1, 44).every(c => c.kind === "wait" && c.address === 0xc001));
-  const write = onLine51(8, [0x8d, 0, 0xc1, 0xea]);
-  const cpu = new Cpu6510(write, { ...entry, a: 99 });
+  const write = onLine51(8, [0x8d, 0, 0xc1, 0xea], 99);
+  const cpu = write.cpu;
   assert.equal(cpu.stepTimed().clocks, 4);
-  assert.equal(write.ram[0xc100], 99);
+  assert.equal(write.ram.read(0xc100), 99);
   assert.equal(cpu.stepTimed().waits, 42);
 });
 
 test("VICE INC store reports and successful JMP fetches agree on both sides of BA, also after restore", () => {
   for (const [phase, store, fetch] of [[6, 2_145_729, 2_145_771], [8, 2_145_774, 2_145_774]] as const) {
     const bus = onLine51(phase, [0xee, 0, 0xc1, 0x4c, 0, 0xc0]);
-    const cpu = new Cpu6510(bus, entry);
-    const snapshot = bus.snapshot(), state = cpu.snapshot();
+    const snapshot = bus.snapshot();
     function run(machine: C64Bus, processor: Cpu6510) {
       const inc = processor.stepTimed();
       assert.equal(machine.clock, store);
@@ -159,15 +174,15 @@ test("VICE INC store reports and successful JMP fetches agree on both sides of B
       assert.equal(store + jmp.cycles.findIndex(c => c.kind === "read"), fetch);
       return { inc, jmp, board: machine.snapshot() };
     }
-    const first = run(bus, cpu);
-    const restored = new C64Bus(firmware, {}, snapshot);
-    assert.deepEqual(run(restored, new Cpu6510(restored, state)), first);
+    const first = run(bus, bus.cpu);
+    const restored = new C64Bus(firmware, snapshot);
+    assert.deepEqual(run(restored, restored.cpu), first);
   }
 });
 
 test("the three stack writes can all finish before AEC drops, then the IRQ vector waits forty clocks", () => {
   const board = onLine51(9, []);
-  const cpu = new Cpu6510(board, entry);
+  const cpu = board.cpu;
   const irq = cpu.interruptTimed("irq");
   assert.equal(irq.clocks, 47);
   assert.deepEqual(irq.cycles.slice(0, 5).map(c => c.kind), ["read", "read", "write", "write", "write"]);
@@ -175,15 +190,153 @@ test("the three stack writes can all finish before AEC drops, then the IRQ vecto
   assert.equal(irq.after.pc, 0x8585);
 });
 
-test("a board timer keeps running throughout a held operand and is visible at the elapsed IRQ poll", () => {
-  const start = onLine51(10, [0xad, 0, 0xc1]).snapshot();
-  let timer = 20;
-  const lines: boolean[] = [];
-  const bus = new C64Bus(firmware, { tick() { lines.push(--timer <= 0); } }, start);
-  const cpu = new Cpu6510(bus, entry);
-  const sample = cpu.stepSampled(period => ({ irq: lines[period - 1]!, nmi: false }));
+test("CIA1 asserts IRQ while the VIC-II holds the final data read at cycle 11", () => {
+  const bus = onLine51(9, [0xa5, 0x64]);
+  bus.write(0xdc04, 20);
+  bus.write(0xdc05, 0);
+  bus.write(0xdc0d, 0x81);
+  bus.write(0xdc0e, 1);
+  const start = bus.snapshot();
+  const sample = bus.step();
   assert.equal(sample.waits, 43);
-  assert.equal(lines.length, 47);
+  assert.equal(sample.clocks, 46);
   assert.equal(sample.after.pendingInterrupt, "irq");
-  assert.throws(() => new C64Bus(firmware, {}, { ...start, clock: 0 }), /raster/);
+  assert.deepEqual(new C64Bus(firmware, start).step(), sample);
+  const irq = new C64Bus(firmware, bus.snapshot()).step();
+  assert.equal(irq.outcome, "accepted");
+  assert.equal(irq.after.pc, 0x8585);
+  assert.throws(() => new C64Bus(firmware, { ...start,
+    hardware: { ...start.hardware, clock: { ticks: 0 } } }), /raster/);
+});
+
+test("power-on fetches the vector and clocks the raster and both CIAs from the same origin", () => {
+  const bus = C64Bus.powerOn(firmware);
+  const state = bus.cpu.snapshot();
+  assert.deepEqual([state.pc, state.sp, state.flags.i, bus.clock, bus.video.cycle()], [0x8585, 0, true, 6, 6]);
+  bus.write(0xdd02, 0x3f);
+  bus.write(0xdd00, 7);
+  assert.equal(bus.read(0xdd00), 0xc7);
+  bus.write(0xdd00, 0xd7);
+  assert.equal(bus.read(0xdd00), 0x97);
+  for (const cia of [bus.cia1, bus.cia2]) {
+    cia.write(4, 10);
+    cia.write(5, 0);
+    cia.write(14, 1);
+  }
+  bus.ram.write(state.pc, 0xea);
+  bus.ram.write(state.pc + 1, 0xea);
+  bus.step();
+  bus.step();
+  assert.deepEqual([bus.cia1.read(4), bus.cia2.read(4)], [8, 8]);
+});
+
+test("P bridges PA5 to PB1 in both directions and multiple keys can share a joystick ground", () => {
+  const bus = atEntry();
+  bus.write(0xdc02, 0xff);
+  bus.write(0xdc00, 0xdf);
+  bus.setKey("P", true);
+  assert.equal(bus.read(0xdc11), 0xfd);
+  const copy = new C64Bus(firmware, JSON.parse(JSON.stringify(bus.snapshot())));
+  bus.releaseKeys();
+  assert.equal(bus.read(0xdc01), 0xff);
+  assert.equal(copy.read(0xdc01), 0xfd);
+  copy.write(0xdc02, 0);
+  copy.write(0xdc03, 0xff);
+  copy.write(0xdc01, 0xfd);
+  assert.equal(copy.read(0xdc00), 0xdf);
+  copy.write(0xdc03, 0);
+  copy.setKey("I", true);
+  copy.setKey("O", true);
+  copy.setJoysticks(0, 0x10);
+  assert.deepEqual([copy.read(0xdc00), copy.read(0xdc01)], [0xcf, 0xbd]);
+  copy.setJoysticks(0, 0);
+  assert.deepEqual([copy.read(0xdc00), copy.read(0xdc01)], [0xff, 0xff]);
+  copy.releaseKeys();
+  copy.write(0xdc02, 0xff);
+  copy.write(0xdc00, 0x7f);
+  copy.setJoysticks(0, 0x14);
+  assert.equal(copy.read(0xdc00), 0x6b);
+});
+
+test("CIA2 and RESTORE each latch one NMI edge through checkpoint recovery", () => {
+  for (const source of ["cia2", "Restore"]) {
+    const bus = atEntry();
+    load(bus, [0xea, 0xea]);
+    bus.ram.write(0x8585, 0xea);
+    if (source === "Restore") bus.setKey("Restore", true);
+    else {
+      bus.write(0xdd0d, 0x90);
+      bus.cia2.flagPin(true);
+      assert.equal(bus.step().after.pendingInterrupt, undefined);
+    }
+    const restored = new C64Bus(firmware, bus.snapshot());
+    if (source === "Restore") restored.setKey("Restore", false);
+    assert.equal(restored.step().after.pendingInterrupt, "nmi");
+    const entry = restored.step();
+    assert.ok(entry.outcome === "accepted" && entry.source === "nmi");
+    assert.equal(restored.step().after.pendingInterrupt, undefined);
+  }
+});
+
+test("a latched screen code survives a later store and a checkpoint between matrix and glyph fetch", () => {
+  const bus = onLine51(14, []);
+  bus.write(0xd016, 8);
+  bus.write(0xd018, 0x10); // screen $0400, character shapes in low RAM
+  bus.write(0xd020, 14);
+  bus.write(0xd021, 6);
+  bus.write(0xd800, 3);
+  bus.ram.write(0x400, 4);
+  bus.ram.write(4 * 8, 0x81);
+  bus.tick({ kind: "wait", address: 0xc000 });
+  bus.write(0xd800, 5);
+  bus.ram.write(0x400, 9);
+  const restored = new C64Bus(firmware, bus.snapshot());
+  const first = 35 * screenWidth + 32;
+  for (const machine of [bus, restored]) {
+    machine.tick({ kind: "wait", address: 0xc000 });
+    assert.equal(machine.peek(0xd021), 0xf6);
+    assert.deepEqual(Array.from(machine.pixels.slice(first - 1, first + 8)), [14, 3, 6, 6, 6, 6, 6, 6, 3]);
+  }
+  assert.deepEqual(restored.snapshot(), bus.snapshot());
+});
+
+test("a timer driving PB6 also drives PA4 through the O key", () => {
+  const bus = atEntry();
+  load(bus, [0xea, 0xea, 0xea, 0xea]);
+  bus.setKey("O", true);
+  bus.write(0xdc04, 2);
+  bus.write(0xdc05, 0);
+  bus.write(0xdc0e, 7);
+  assert.equal(bus.read(0xdc00), 0xff);
+  bus.step();
+  bus.step();
+  assert.equal(bus.read(0xdc00), 0xef);
+  bus.step();
+  bus.step();
+  assert.equal(bus.read(0xdc00), 0xff);
+});
+
+test("Space and the light pen share PB4, with one capture per frame and separate acknowledgement", () => {
+  const bus = atEntry();
+  bus.write(0xdc02, 0xff);
+  bus.write(0xdc00, 0x7f);
+  bus.write(0xd01a, 8);
+  bus.setKey("Space", true);
+  const tick = () => bus.tick({ kind: "wait", address: 0xc000 });
+  tick();
+  assert.equal(bus.read(0xd013), 206);
+  assert.equal(bus.read(0xd019), 0xf8);
+  bus.write(0xd019, 8);
+  bus.write(0xd013, 0);
+  bus.releaseKeys();
+  tick();
+  bus.setKey("Space", true);
+  tick();
+  assert.equal(bus.read(0xd013), 206);
+  assert.equal(bus.video.irq(), false);
+  while (bus.clock < 312 * 63) tick();
+  assert.deepEqual([bus.read(0xd013), bus.read(0xd014), bus.read(0xd019)], [0xd1, 0, 0xf9]);
+  bus.write(0xd019, 8);
+  assert.equal(bus.read(0xd019), 0x71);
+  assert.equal(bus.video.irq(), false);
 });

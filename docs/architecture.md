@@ -107,8 +107,13 @@ The compiler includes discarded reads for the 6510, leaving the Apple II
 and BBC Micro with their instruction-level access records. The
 [board](../src/machines/6510/commodore-64/bus.ts) advances the
 [PAL raster](../src/components/devices/specifications/mos-6569.md)
-during held reads as well as completed transfers. The processor port
-drives CPU memory selection independently of the VIC-II bank.
+and [CIA timers](../src/components/devices/specifications/mos-6526.md)
+during held reads as well as completed transfers. The
+[machine chapter](../src/machines/6510/commodore-64.md) maps CPU memory
+through the processor port. CIA2 selects the independent VIC-II bank.
+A checkpoint includes the current row of screen codes, ink colours
+and partially drawn display, alongside the keyboard contacts and pending
+interrupts.
 
 The current flat-RAM examples use [defineRamExample](../src/machines/ram-example.ts)
 to share setup code. Each definition supplies a concrete CPU constructor,

@@ -1,93 +1,233 @@
-/** Replay one PAL x64sc boot. See docs/machines/commodore-64.md. */
+/** Boot a PAL C64 and type on the matrix, optionally comparing two x64sc captures. */
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { Cpu6510 } from "../src/components/cpus/generated/6510-cpu.ts";
-import { C64Bus, type C64Registers } from "../src/machines/6510/commodore-64/bus.ts";
+import { C64Bus, screenWidth, screenHeight } from "../src/machines/6510/commodore-64/bus.ts";
+import { romImages } from "../src/machines/generated/6510/commodore-64.ts";
+import { RomImage } from "../src/machines/rom-image.ts";
 
 const [data, capture] = process.argv.slice(2);
-if (!data || !capture) throw new Error("Supply VICE's data directory and the monitor capture directory.");
-const rom = (name: string) => readFileSync(join(data, "C64", name));
-const firmware = { basic: rom("basic-901226-01.bin"), kernal: rom("kernal-901227-03.bin"), characters: rom("chargen-901225-01.bin") };
-
-// Until there are 6526s, supply the observed device inputs and interrupt boundaries.
-// The ROM initialises the timer twice, on reset and after detecting PAL.
-function cia(read: (register: number) => number): C64Registers {
-  return { read, peek() { throw new Error("Unexpected CIA peek"); }, write() {} };
+if (!data) throw new Error("Supply the directory containing C64/ and optionally a monitor capture directory.");
+const directory = join(data, "C64");
+function rom(socket: keyof typeof romImages, name: string) {
+  return RomImage.verify(readFileSync(join(directory, name)), romImages[socket],
+    async bytes => createHash("sha256").update(bytes).digest("hex"));
 }
-const timerControl = [0x08, 0x01], serialPort = [0x47, 0x97];
-function input(sequence: number[]) {
-  const byte = sequence.shift();
-  assert.ok(byte !== undefined, "Unexpected extra CIA read");
-  return byte;
-}
-const connections = {
-  cia1: cia(register => {
-    switch (register) {
-      case 1: return 0xff;
-      case 13: return 0x81;
-      case 14: return input(timerControl);
-      default: throw new Error(`Unexpected CIA1 read at ${register}`);
-    }
-  }),
-  cia2: cia(register => { assert.equal(register, 0); return input(serialPort); }),
+const firmware = {
+  basic: await rom("basic", "basic-901226-01.bin"),
+  kernal: await rom("kernal", "kernal-901227-03.bin"),
+  characters: await rom("characters", "chargen-901225-01.bin"),
 };
 
-// The monitor starts after reset, six periods into line zero.
-const start = new C64Bus(firmware).snapshot();
-const bus = new C64Bus(firmware, connections, { ...start, ram: readFileSync(join(capture, "start.bin")),
-  clock: 6, video: { ...start.video, cycle: 6 } });
-const cpu = new Cpu6510(bus, {
-  pc: bus.read(0xfffc) | bus.read(0xfffd) << 8, a: 0, x: 0, y: 0, sp: 0, ddr: 0, port: 0,
-  flags: { n: false, v: false, d: false, i: true, z: true, c: false },
-});
-const log = readFileSync(join(capture, "boot.log"), "latin1");
-// Each monitor row describes the machine before a pending fetch, including any RDY hold.
-// VICE shows a B bit and a spare bit between V and D. Neither is stored.
-const row = /^\.C:([\da-f]{4}) +([\da-f]{2}) .* - A:(..) X:(..) Y:(..) SP:(..) (.{8}) +(\d+)$/gim;
-let instructions = 0, interrupts = 0, delays = 0, waits = 0;
-for (const match of log.matchAll(row)) {
-  const [pc, opcode, a, x, y, sp] = match.slice(1, 7).map(value => parseInt(value, 16));
-  if (pc === 0xff48) {
-    const entry = cpu.interruptTimed("irq");
-    assert.equal(entry.outcome, "accepted");
-    waits += entry.waits;
-    if (entry.waits) delays++;
-    interrupts++;
+// With just the ROMs use elapsed machine time alone. No monitor, known PC,
+// sampled RAM or keyboard buffer writes are required to run this experiment.
+if (!capture) {
+  let board = C64Bus.powerOn(firmware);
+  function run(clocks: number) {
+    const end = board.clock + clocks;
+    while (board.clock < end) board.step();
   }
-  const state = cpu.snapshot(), f = state.flags;
-  assert.deepEqual([state.pc, bus.peek(state.pc), state.a, state.x, state.y, state.sp], [pc, opcode, a, x, y, sp], match[0]);
-  const flags = [0, 1, 4, 5, 6, 7].map(bit => match[7]![bit] !== ".");
-  assert.deepEqual([f.n, f.v, f.d, f.i, f.z, f.c], flags, match[0]);
-  if (pc === 0xfd50) assert.deepEqual([bus.peek(0), bus.peek(1)], [0x2f, 0x37]);
-  assert.equal(bus.clock, Number(match[8]), match[0]);
-  if (pc === 0xe5cd) break;
-  const startClock = bus.clock;
-  const step = cpu.stepTimed();
-  assert.equal(step.outcome, "executed", match[0]);
-  assert.equal(bus.clock, startClock + step.clocks);
-  instructions++;
-  if (step.waits) {
-    assert.ok(step.waits >= 40 && step.waits <= 43, match[0]);
-    waits += step.waits;
-    delays++;
+
+  run(2_170_000);
+  for (const key of ["P", "R", "I", "N", "T", "Space", "6", "*", "7"] as const) {
+    board.setKey(key, true);
+    run(40_000);
+    board.setKey(key, false);
+    run(40_000);
+  }
+  board.setKey("Return", true);
+  run(10_000);
+  const held = JSON.stringify(board.snapshot());
+  function finish() {
+    run(30_000);
+    board.releaseKeys();
+    run(55_000);
+    assert.deepEqual([board.ram.read(0x519), board.ram.read(0x51a)], [0x34, 0x32]);
+    return board.snapshot();
+  }
+  const answer = finish();
+  board = new C64Bus(firmware, JSON.parse(held));
+  assert.deepEqual(finish(), answer);
+
+  // The greeting and calculation use only upper-case letters and punctuation.
+  const base = board.videoBank + board.video.screenBase();
+  for (let row = 0; row < 10; row++) {
+    const codes = answer.hardware.ram.slice(base + 40 * row, base + 40 * (row + 1));
+    console.log(String.fromCharCode(...codes.map(code => code < 32 ? code + 64 : code)).trimEnd());
+  }
+  process.exit(0);
+}
+
+const file = (name: string) => readFileSync(join(capture, name));
+// The monitor repeats rows on a breakpoint and prints the store again on a watch.
+// Keep the first fetch at each clock. B and the spare status bit aren't stored.
+function* instructions(name: string, start: number) {
+  const log = file(name + ".monlog").toString("latin1");
+  const row = /^\.C:([\da-f]{4}) +([\da-f]{2}) .* - A:(..) X:(..) Y:(..) SP:(..) (.{8}) +(\d+)$/gim;
+  let previous = start - 1;
+  for (const match of log.matchAll(row)) {
+    const clock = Number(match[8]);
+    if (clock <= previous) continue;
+    previous = clock;
+    yield match;
   }
 }
-assert.equal(cpu.snapshot().pc, 0xe5cd);
-assert.deepEqual(bus.ram, new Uint8Array(readFileSync(join(capture, "end.bin"))));
-const result = { instructions, interrupts, delays, waits, clock: bus.clock };
-assert.deepEqual(result, { instructions: 595_200, interrupts: 5, delays: 175, waits: 7_492, clock: 2_141_788 });
-console.log(result);
 
-// Restore the same first keyboard wait for each isolated monitor experiment.
-// Unlike "trace exec", instruction history reports the successful fetch.
-const checkpoint = bus.snapshot(), registers = cpu.snapshot();
+const bus = C64Bus.powerOn(firmware, file("cold-ram.bin"));
+function compare(name: string, end: number) {
+  const rows = instructions(name, bus.clock);
+  let count = 0, interrupts = 0, delays = 0, waits = 0;
+  function check() {
+    const match = rows.next().value;
+    assert.ok(match, "Missing VICE trace row");
+    const [pc, opcode, a, x, y, sp] = match.slice(1, 7).map(value => parseInt(value, 16));
+    const state = bus.cpu.snapshot(), f = state.flags;
+    assert.deepEqual([bus.clock, state.pc, bus.peek(state.pc), state.a, state.x, state.y, state.sp],
+      [Number(match[8]), pc, opcode, a, x, y, sp], match[0]);
+    const flags = [0, 1, 4, 5, 6, 7].map(bit => match[7]![bit] !== ".");
+    assert.deepEqual([f.n, f.v, f.d, f.i, f.z, f.c], flags, match[0]);
+    if (pc === 0xfd50) assert.deepEqual([bus.peek(0), bus.peek(1)], [0x2f, 0x37]);
+  }
+  return {
+    step() {
+      if (!bus.cpu.snapshot().pendingInterrupt) check();
+      const start = bus.clock, record = bus.step();
+      assert.equal(bus.clock, start + record.clocks);
+      if (record.outcome === "accepted") interrupts++;
+      else { assert.equal(record.outcome, "executed"); count++; }
+      if (record.waits) {
+        assert.ok(record.waits >= 40 && record.waits <= 43);
+        waits += record.waits;
+        delays++;
+      }
+      return record;
+    },
+    finish() {
+      check();
+      assert.equal(bus.clock, end);
+      assert.equal(bus.cpu.snapshot().pc, 0xe5cd);
+      console.log(name, { count, interrupts, delays, waits, clock: bus.clock });
+      return { count, interrupts, delays, waits };
+    },
+  };
+}
+
+const boot = compare("cold", 2_141_788);
+while (bus.clock < 2_141_788) boot.step();
+assert.deepEqual(boot.finish(), { count: 595_200, interrupts: 5, delays: 175, waits: 7_492 });
+const checkpoint = bus.snapshot();
+bus.setJoysticks(0, 0x14);
+assert.equal(bus.peek(0xdc00), 0x6b);
+bus.setJoysticks(0, 0);
+assert.equal(bus.peek(0xdc00), 0x7f);
+
+// VICE's unfiltered screenshot is a bottom-up, four-bit indexed BMP.
+// Compare after the beam has caught up with all writes at the keyboard wait.
+function screen(board: C64Bus, name: "prompt" | "answer", scan: number, timer: number) {
+  const snapshot = board.snapshot(), { ram, colour } = snapshot.hardware;
+  const digest = createHash("sha256").update(Uint8Array.from(ram.slice(0x400, 0x7e8))).digest("hex");
+  assert.equal(digest, name === "prompt"
+    ? "19273cbeb64f858da580206973f1701b433d27e166d1519335aefc3cf2766760"
+    : "42d4cd56e021b65f6b2be2edae215d11ced7655a9772e173add220fcc82ce416");
+  assert.equal(board.peek(0xdc04) | board.peek(0xdc05) << 8, timer);
+  assert.deepEqual(Buffer.from(ram), file(name + "-ram.bin"));
+  assert.deepEqual(colour.slice(0, 1000), Array.from(file(name + "-colour.bin"), byte => byte & 15));
+  for (const [part, base, size] of [["vic", 0xd000, 64], ["cia1", 0xdc00, 16], ["cia2", 0xdd00, 16]] as const) {
+    const bytes = Array.from({ length: size }, (_, i) => board.peek(base + i));
+    assert.deepEqual(bytes, Array.from(file(name + "-" + part + ".bin")), name + " " + part);
+  }
+  const bmp = file(name + ".bmp"), offset = bmp.readUInt32LE(10);
+  assert.deepEqual([bmp.readUInt32LE(18), bmp.readUInt32LE(22), bmp.readUInt16LE(28)], [screenWidth, screenHeight, 4]);
+  const beam = new C64Bus(firmware, snapshot);
+  while (beam.clock < scan) beam.step();
+  assert.equal(beam.clock, scan);
+  for (let y = 0; y < screenHeight; y++) {
+    for (let x = 0; x < screenWidth; x++) {
+      const pair = bmp[offset + (screenHeight - 1 - y) * (screenWidth / 2) + (x >> 1)]!;
+      assert.equal(beam.pixels[y * screenWidth + x], x & 1 ? pair & 15 : pair >> 4, name + " at " + x + "," + y);
+    }
+  }
+  console.log(name, "RAM, colour, VIC-II, both CIAs and", beam.pixels.length, "pixels match VICE");
+}
+screen(bus, "prompt", 2_159_645, 0x02dd);
+
+const calc = compare("calc", 2_751_975);
+bus.setKey("P", true);
+while (bus.clock < 2_142_562) calc.step();
+assert.equal(bus.cpu.snapshot().pc, 0xea31);
+while (bus.clock < 2_150_000 && (bus.cpu.snapshot().pc !== 0xeaae || bus.cpu.snapshot().a === 0xff)) calc.step();
+assert.equal(bus.cpu.snapshot().pc, 0xeaae);
+assert.deepEqual([bus.peek(0xdc00), bus.peek(0xdc01)], [0xdf, 0xfd]);
+const held = JSON.stringify(bus.snapshot());
+
+// The first scan is in progress. Hold each key to the next IRQ entry,
+// release it for two entries, then press the next one.
+function complete(board: C64Bus, step: () => ReturnType<C64Bus["step"]>) {
+  let queued = 0;
+  function scan() {
+    do {
+      assert.ok(board.clock < 2_750_000, "Missing keyboard IRQ");
+      const record = step();
+      if (record.before.pc === 0xeb3c && record.before.a === 0x50) {
+        assert.equal(board.ram.read(0x277), 0x50);
+        queued++;
+      }
+    } while (board.cpu.snapshot().pc !== 0xea31);
+  }
+  scan();
+  board.setKey("P", false);
+  scan();
+  scan();
+  assert.equal(queued, 1);
+  assert.equal(board.ram.read(0x4f0), 0x10);
+  for (const key of ["R", "I", "N", "T", "Space", "6", "*", "7"] as const) {
+    board.setKey(key, true);
+    scan();
+    scan();
+    board.setKey(key, false);
+    scan();
+    scan();
+  }
+  board.setKey("Return", true);
+  while (board.clock < 2_750_000) {
+    const record = step();
+    if (record.accesses.some(a => a.kind === "write" && a.address === 0x519)) {
+      assert.equal(record.before.pc, 0xea1e);
+      break;
+    }
+  }
+  assert.equal(board.clock, 2_746_675);
+  board.setKey("Return", false);
+  while (board.clock < 2_760_000 && board.cpu.snapshot().pc !== 0xe5cd) step();
+  assert.deepEqual([board.ram.read(0x519), board.ram.read(0x51a)], [0x34, 0x32]);
+  assert.equal(board.clock, 2_751_975);
+}
+complete(bus, calc.step);
+assert.deepEqual(calc.finish(), { count: 180_492, interrupts: 38, delays: 775, waits: 33_060 });
+screen(bus, "answer", 2_770_752, 0x38f6);
+const restored = new C64Bus(firmware, JSON.parse(held));
+complete(restored, () => restored.step());
+assert.deepEqual(restored.snapshot(), bus.snapshot());
+console.log("Restoring mid-scan with P held reproduced the entire machine and display");
+
+for (const fill of [0, 0xa5, 0xff]) {
+  const fresh = C64Bus.powerOn(firmware, new Uint8Array(65536).fill(fill));
+  while (fresh.clock < 2_141_788) fresh.step();
+  assert.equal(fresh.cpu.snapshot().pc, 0xe5cd);
+  assert.deepEqual(fresh.snapshot().hardware.ram.slice(0x400, 0x7e8), checkpoint.hardware.ram.slice(0x400, 0x7e8));
+}
+console.log("Same greeting with three independent RAM fills");
+
+// Restore the prompt for each isolated monitor experiment. Unlike
+// trace exec, instruction history reports the successful fetch.
 function probe(program: readonly number[]) {
-  const board = new C64Bus(firmware, {}, checkpoint);
-  board.ram.set(program, 0xc000);
-  board.ram[0xc100] = 0;
-  const processor = new Cpu6510(board, { ...registers, pc: 0xc000 });
-  return { board, processor };
+  const hardware = checkpoint.hardware;
+  const board = new C64Bus(firmware, { ...checkpoint,
+    hardware: { ...hardware, cpu: { ...hardware.cpu, pc: 0xc000 } } });
+  program.forEach((value, i) => board.ram.write(0xc000 + i, value));
+  board.ram.write(0xc100, 0);
+  return board;
 }
 
 for (const [program, loop, start, store, fetch, stop, counter] of [
@@ -95,25 +235,32 @@ for (const [program, loop, start, store, fetch, stop, counter] of [
   [[0x78, 0xee, 0, 0xc1, 0x4c, 1, 0xc0], 0xc001, 2_145_723, 2_145_729, 2_145_771, 2_145_783, 0xb7],
   [[0x78, 0xea, 0xee, 0, 0xc1, 0x4c, 2, 0xc0], 0xc002, 2_145_725, 2_145_774, 2_145_774, 2_145_786, 0xb7],
 ] as const) {
-  const { board, processor } = probe(program);
-  while (board.clock < start) processor.stepTimed();
+  const board = probe(program);
+  while (board.clock < start) board.step();
   assert.equal(board.clock, start);
-  assert.equal(processor.snapshot().pc, loop);
-  processor.stepTimed();
+  assert.equal(board.cpu.snapshot().pc, loop);
+  board.step();
   assert.equal(board.clock, store);
-  const jump = processor.stepTimed();
+  const jump = board.step();
   assert.equal(store + jump.cycles.findIndex(cycle => cycle.kind === "read"), fetch);
-  while (board.clock < stop) processor.stepTimed();
+  while (board.clock < stop) board.step();
   assert.equal(board.clock, stop);
-  assert.equal(processor.snapshot().pc, loop);
-  assert.equal(board.ram[0xc100], counter);
-  console.log({ start, store, fetch, counter: board.ram[0xc100] });
+  assert.equal(board.cpu.snapshot().pc, loop);
+  assert.equal(board.ram.read(0xc100), counter);
+  console.log({ start, store, fetch, counter: board.ram.read(0xc100) });
 }
 
-const { board, processor } = probe([0x78, 0xea, 0x4c, 1, 0xc0]);
-while (board.clock < 2_145_727) processor.stepTimed();
+const board = probe([0x78, 0xea, 0x4c, 1, 0xc0]);
+while (board.clock < 2_145_727) board.step();
 assert.equal(board.clock, 2_145_727);
-assert.equal(processor.stepTimed().waits, 43);
-assert.equal(processor.snapshot().pc, 0xc001);
+assert.equal(board.step().waits, 43);
+assert.equal(board.cpu.snapshot().pc, 0xc001);
 assert.equal(board.clock, 2_145_773);
 console.log("JMP reached the following NOP at", board.clock);
+
+// Pull CIA1 PB4 low directly by enabling its output on line 300, cycle 53.
+// The same VIC-II input sees the Space contact in the calculation.
+const pen = probe([0x78, 0xa9, 0xef, 0x8d, 1, 0xdc, 0xa9, 0xff, 0x8d, 3, 0xdc]);
+while (pen.clock < 2_141_802) pen.step();
+assert.equal(pen.cpu.snapshot().pc, 0xc00b);
+assert.deepEqual([pen.peek(0xd013), pen.peek(0xd014), pen.peek(0xd019)], [0xa6, 0x2c, 0x79]);

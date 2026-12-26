@@ -248,14 +248,13 @@ of representative software for each machine, then carry it through boot,
 loading, interaction, and repeatable use. Agree those acceptance criteria before
 implementation, using existing emulators and hardware documentation as references.
 
-The next machine is the [PAL Commodore 64](docs/machines/commodore-64.md).
-The [6510](src/components/cpus/specifications/6510.md), processor port and
-PAL display bus timing match the [VICE replay](docs/machines/commodore-64.md#replay-the-processor).
-Next replace the recorded CIA inputs and IRQ boundaries with local devices.
-Match VICE through
-the [BASIC prompt](docs/machines/commodore-64.md#cold-boot-stops), then
-follow a keypress, a joystick movement and a SID voice. Run the 1541's own
-6502 to [save and reload a program](docs/machines/commodore-64.md#4-save-answer-and-load-it-on-a-fresh-machine)
+The [standalone PAL Commodore 64](src/machines/6510/commodore-64.md)
+boots BASIC and [matches VICE](docs/machines/commodore-64.md#replay-the-processor)
+through `PRINT 6*7`, including keyboard interrupts and VIC-II text output.
+Next bring the keyboard, display and checkpoints into the laboratory and
+[follow a SID voice](docs/machines/commodore-64.md#run-the-sid-through-a-video-delay).
+Run the 1541's own 6502 to
+[save and reload a program](docs/machines/commodore-64.md#4-save-answer-and-load-it-on-a-fresh-machine)
 before tackling [the Firebird PAL disk of *Elite*](docs/machines/commodore-64.md#5-fly-from-lave-and-save-a-commander).
 
 The [BBC Micro Model B laboratory](src/machines/6502/bbc-micro.md#using-the-laboratory)

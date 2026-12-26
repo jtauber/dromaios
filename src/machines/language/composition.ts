@@ -321,7 +321,7 @@ export function compositionSyntax(syntax: MachineSyntax) {
         }
         connection = { kind: "direct", component: direct.text };
       } else if (mapSize !== undefined) {
-        if (!["68000", "8080", "6502", "6809", "8088", "z80", "sm83"].includes(cpu)) fail(declarations.get("map")!, "Mapped memory currently requires CPU 6502, 6809, 8080, 8088, Z80, 68000, or SM83");
+        if (!["68000", "8080", "6502", "6510", "6809", "8088", "z80", "sm83"].includes(cpu)) fail(declarations.get("map")!, "Mapped memory currently requires CPU 6502, 6510, 6809, 8080, 8088, Z80, 68000, or SM83");
         if (cpu !== "68000" && unmapped === undefined) fail(declarations.get("map")!, `A ${cpu} map requires an explicit unmapped bus value`);
         if (mapSize !== requiredSize) fail(declarations.get("map")!, `Address-space size for ${cpu} must be ${requiredSize.toString(16).toUpperCase()}`);
         for (const validate of windows) validate();

@@ -187,9 +187,11 @@ examples add polling and consuming input reads with the same devices.
   [loading *Elite*](machines/bbc-micro.md#disc-read-check),
   [flight from Lave](machines/bbc-micro.md#flight-check) and the
   [commander save and reload](machines/bbc-micro.md#commander-check) with jsbeeb.
-- [PAL Commodore 64 reference audit](machines/commodore-64.md) compares a
-  [6510 boot replay](machines/commodore-64.md#replay-the-processor) with VICE
-  and defines checks for BASIC, VIC-II bus timing, SID, the 1541 and *Elite*.
+- [PAL Commodore 64](../src/machines/6510/commodore-64.md) connects the
+  [6526 CIAs](../src/components/devices/specifications/mos-6526.md) and
+  [VIC-II](../src/components/devices/specifications/mos-6569.md). Compare
+  [boot and keyboard input](machines/commodore-64.md#replay-the-processor)
+  with VICE and see the planned checks for SID, the 1541 and *Elite*.
 - [Altair serial example](../src/machines/8080/altair-serial.md): an executable
   composition that polls and echoes through the historical serial port pair.
 - [Altair BASIC chapter](../src/machines/8080/altair-basic.md): executable

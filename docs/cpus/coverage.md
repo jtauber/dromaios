@@ -25,7 +25,7 @@ emulators do not count toward implementation here.
 | [Motorola 6809](#6809) | 1978 | [9,000][6809-transistors] | [0](../../src/components/cpus/specifications/6809.md) | [2,806](../../src/components/cpus/specifications/6809.md) | 1,453 | 268 / 268 | 100% |
 | [Intel 8088](#8088) | 1979 | [29,000][intel-transistors] | [0](../../src/components/cpus/specifications/8088.md) | [4,598](../../src/components/cpus/specifications/8088.md) | 2,954 | 291 / 291 | 100% |
 | [Motorola 68000](#68000) | 1979 | [68,000][68000-transistors] | [0](../../src/components/cpus/specifications/68000.md) | [7,822](../../src/components/cpus/specifications/68000.md) | 4,370 | 36,029 / 36,029 | 100% |
-| [MOS 6510](#6510) | 1982 | — | [0](../../src/components/cpus/specifications/6510.md) | [135](../../src/components/cpus/specifications/6510.md) | 9 | 151 / 151 | 100% |
+| [MOS 6510](#6510) | 1982 | — | [0](../../src/components/cpus/specifications/6510.md) | [138](../../src/components/cpus/specifications/6510.md) | 9 | 151 / 151 | 100% |
 | [Sharp SM83](#sm83) | 1989 | — | [0](../../src/components/cpus/specifications/sm83.md) | [1,086](../../src/components/cpus/specifications/sm83.md) | 773 | 500 / 500 | 100% |
 
 The 6510 and SM83 years refer to the original Commodore 64 and Game Boy.
@@ -1410,8 +1410,8 @@ The [MOS 6510 chapter](../../src/components/cpus/specifications/6510.md)
 uses all **151 documented forms (100%)** in the [6502 inventory](#6502).
 Its [bus tests](../../tests/components/cpus/6510/bus.test.ts) check the
 effects and transfer counts. The [PAL C64 replay](../machines/commodore-64.md#replay-the-processor)
-checks every instruction boundary through the first keyboard wait,
-including video bus holds. Undocumented instructions remain outside scope.
+checks every instruction boundary from reset through `PRINT 6*7`, including
+an IRQ during a held final read. Undocumented instructions remain outside scope.
 
 ## SM83
 
