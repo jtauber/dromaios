@@ -97,6 +97,10 @@ export function chapterStatements(lines: readonly ChapterTokens[], symbols: Symb
     do { name = `${prefix}${nextTemporary++}`; } while (usedNames.has(name));
     return name;
   };
+  function sourceRead(tokens: ChapterTokens, name: string) {
+    const source = definitionReference(tokens, sources), args = tokens.next === "(" ? callArguments(tokens, source.inputs) : {};
+    return readSource(name, source, Object.keys(args).length ? args : undefined);
+  }
   function parse(lines: readonly ChapterTokens[], validate: (steps: readonly Statement[]) => void,
     selectedOperands: ReadonlyMap<string, ChapterOperand> = operands,
     complete = validate): Statement[] {
@@ -142,6 +146,23 @@ export function chapterStatements(lines: readonly ChapterTokens[], symbols: Symb
       } else if (tokens.take("perform")) {
         const action = tokens.lookup(actions);
         result.push(perform(action, callArguments(tokens, action.inputs)));
+      } else if (tokens.next === "dummy" && tokens.peek(1) === "read") {
+        tokens.expect("dummy"); tokens.expect("read");
+        const reads: Statement[] = [];
+        if (tokens.take("memory")) {
+          tokens.expect("(");
+          reads.push(readMemory(temporary("discard"), address(tokens)));
+          tokens.expect(")");
+        } else {
+          const at = temporary("address");
+          const location = tokens.take("source") ? sourceRead(tokens, at) : readRegister(at, tokens.lookup(registers, true));
+          tokens.checked(() => checkStateEffects([location], "view"));
+          reads.push(location, readMemory(temporary("discard"), value(at)));
+        }
+        const effects = tokens.take("when") ? [when(flagExpression(tokens), reads)] : reads;
+        // Check both profiles. Only cycle-aware variants perform the discarded bus transfer.
+        if (cpu.busCycles) result.push(...effects);
+        else tokens.checked(() => validate([...result, ...effects]));
       } else if (tokens.take("reject")) {
         const failure = reject(tokens.quoted());
         result.push(tokens.take("if") ? when(flagExpression(tokens), [failure]) : failure);
@@ -279,8 +300,7 @@ export function chapterStatements(lines: readonly ChapterTokens[], symbols: Symb
             const array = tokens.lookup(arrays, true); tokens.expect("[");
             result.push(readElement(name, array, expression(tokens))); tokens.expect("]");
           } else if (tokens.take("source")) {
-            const source = definitionReference(tokens, sources), args = tokens.next === "(" ? callArguments(tokens, source.inputs) : {};
-            result.push(readSource(name, source, Object.keys(args).length ? args : undefined));
+            result.push(sourceRead(tokens, name));
           }
           else if (tokens.take("operand")) {
             const operand = tokens.lookup(selectedOperands);

@@ -1,4 +1,5 @@
 import { stripTypeScriptTypes } from "node:module";
+import type { ChapterSource } from "../../src/components/cpus/semantics/literate/bus.js";
 import { compileCpuChapter } from "../../src/components/cpus/semantics/literate/compile.js";
 import { generateInstructions } from "../../src/components/cpus/semantics/generate.js";
 import { generateChapterState } from "../../src/components/cpus/semantics/literate/state.js";
@@ -6,8 +7,8 @@ import { generateChapterExecution } from "../../src/components/cpus/semantics/li
 import { generateChapterInterface, generatePublicState } from "../../src/components/cpus/semantics/literate/interface.js";
 
 /** Resolve generated layers together without writing build output. */
-function chapterLayers(text: string, name: string, file: string) {
-  const chapter = compileCpuChapter(text, { name }, file), state = chapter.state!, api = chapter.interface;
+function chapterLayers(text: string, name: string, file: string, library?: ReadonlyMap<string, ChapterSource>) {
+  const chapter = compileCpuChapter(text, { name, library }, file), state = chapter.state!, api = chapter.interface;
   const base = new URL("../../src/components/cpus/generated/", import.meta.url);
   const url = (source: string, bindings: Readonly<Record<string, string>> = {}, relative = base) => {
     const code = stripTypeScriptTypes(source).replace(/from "([^"]+)"/g, (_, path: string) =>
@@ -32,8 +33,8 @@ export async function generateChapterExecutionModule(text: string, name: string,
 }
 
 /** Load all generated layers: every mutation must change the public CPU, not just compiler data. */
-export async function generateChapterModule(text: string, name: string, file: string) {
-  const { chapter, state, api, url, schema, actions, execution } = chapterLayers(text, name, file);
+export async function generateChapterModule(text: string, name: string, file: string, library?: ReadonlyMap<string, ChapterSource>) {
+  const { chapter, state, api, url, schema, actions, execution } = chapterLayers(text, name, file, library);
   if (!api) throw new Error("The chapter must declare its public interface.");
   const exports = await import(url(generateChapterInterface(name, state, api, chapter.execution!, chapter.reset), {
     [`../semantics/generated/state/${name}.ts`]: schema, [`./${name}-state.ts`]: actions, [`./${name}-execution.ts`]: execution,

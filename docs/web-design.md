@@ -13,7 +13,7 @@ use those experiences on the website.
 ## Current site
 
 [microcomputer.world](../site/README.md) is the first delivered website slice:
-a home page, an interactive bits-and-numbers lesson, and all nine processor
+a home page, an interactive bits-and-numbers lesson, and all ten processor
 guides. The guides come directly from their executable Markdown sources.
 Ryland supplies page generation; Sauvignon draws
 architecture diagrams authored in the chapters and storage maps derived from

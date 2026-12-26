@@ -1,6 +1,6 @@
 # Literate CPU specifications
 
-This is the reference for the executable `cpu` language. All nine
+This is the reference for the executable `cpu` language. All ten
 CPU models are authored in [Markdown specifications](../README.md#cpu-models),
 including their instructions, state, lifecycle, external events, and public
 interfaces. The [coverage report](coverage.md) records inventories and milestones;
@@ -20,7 +20,7 @@ come from compiled state declarations, so widths and groups have one source.
 | Values and reuse | [Typed inputs](#typed-values-and-inputs), [conditional values](#conditional-values), [width parameters](#width-parameters) |
 | Calculations and instruction families | [Expressions, operands, encodings, and policies](#expressions-and-policies), [bounded iteration](#bounded-iteration-and-arithmetic-outcomes) |
 | Conditions and decoding | [Conditions and control state](#conditions-and-stored-control-state), [opcode pages](#opcode-pages), [byte-pattern matches](#byte-pattern-matches) |
-| Lifecycle and public API | [Execution contracts](#execution-contracts), [reset with modeled faults](#reset-sequences-with-modeled-faults), [public interfaces](#public-interfaces), [vector instruction clocks](#vector-instruction-clocks), [decoded instruction clocks](#decoded-instruction-clocks) |
+| Lifecycle and public API | [Execution contracts](#execution-contracts), [reset with modeled faults](#reset-sequences-with-modeled-faults), [public interfaces](#public-interfaces), [clocked bus variants](#clocked-bus-variants), [vector instruction clocks](#vector-instruction-clocks), [decoded instruction clocks](#decoded-instruction-clocks) |
 | Segmented models | [Segmented execution](#segmented-execution), [instruction clocks](#optional-instruction-clock-accounting), [vector offers](#fixed-and-acknowledged-vector-offers) |
 | Word models | [Address boundaries and pending writes](#address-decoder-and-execution-boundaries), [word execution](#word-execution), [events](#word-exception-and-interrupt-entry), [public interfaces](#word-public-interfaces-and-catalogue-binding) |
 
@@ -771,6 +771,46 @@ Unknown fields, duplicate or missing policies, wrong references or action
 signatures, and unpaged opcodes wider than a byte fail at Markdown locations. Priority
 arbitration, repeated prefixes, segmented fetches, and bus wait cycles remain outside these
 execution contracts. Further CPUs should supply evidence before extending them.
+
+### Clocked bus variants
+
+The [6510](../../src/components/cpus/specifications/6510.md#one-instruction-set-two-bus-contracts)
+declares `cpu "6510" extends "6502"`, a `bus` and an `interface`. The
+chapter library resolves the quoted name. A base must be an independent
+16-bit vector core with sampled interrupts, an interrupt preparation
+action and no waiting state. The compiler specialises its definitions
+under the variant's name. Variants cannot chain, override families or
+import arbitrary files.
+
+```cpu
+bus {
+  ready stalls reads
+  direction at $0000 reset $00
+  data at $0001 reset $00
+  pins $3F
+}
+```
+
+These declarations add byte fields `ddr` and `port`, reserve distinct
+internal addresses and define reset values and the connected input mask.
+The generated interface accepts a [clocked byte connection](../../src/components/cpus/clocked-bus.ts).
+The two internal registers bypass external memory. The connection advances
+one board period per read attempt or write, including internal accesses.
+
+In the shared core, use `dummy read PC`, `dummy read source stackAddress(u8(0))`
+or `dummy read memory(address)` to locate a discarded read. The address
+can come from a register, a pure source or an expression. A trailing
+`when` applies a flag expression. Both profiles check these declarations.
+Only a bus variant emits the reads, including any register capture needed
+to compute their addresses. A read has ordinary device side effects and
+adds no instruction bytes. It accounts for a clock already included in
+the instruction's declared cost.
+
+In a vector execution contract, `prepare action stackFrame` names the
+common memory action before the source-specific vector fetch. A clocked
+variant can therefore account for RDY holds before resolving a late NMI.
+The instruction-level sampler uses core clocks. The clocked sampler uses
+one-based elapsed periods, including waits up to the sampled transfer.
 
 ### Vector instruction clocks
 

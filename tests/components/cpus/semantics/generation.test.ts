@@ -76,10 +76,11 @@ test("chapter aliases preserve named bodies, decoded inputs, and explicit opcode
 test("the catalogue and chapter bindings name exactly the generated modules, each reproducible without changing its inputs", () => {
   const directory = "src/components/cpus/generated";
   const sources = "src/components/cpus/specifications";
-  const chapters = readdirSync(sources).filter(file => file.endsWith(".md")).map(file => {
-    const cpu = file.slice(0, -3);
-    return { cpu, chapter: compileCpuChapter(readFileSync(`${sources}/${file}`, "utf8"), { name: cpu }) };
-  });
+  const library = new Map(readdirSync(sources).filter(file => file.endsWith(".md")).map(file =>
+    [file.slice(0, -3), { file, markdown: readFileSync(`${sources}/${file}`, "utf8") }]));
+  const chapters = [...library].map(([cpu, source]) => ({
+    cpu, chapter: compileCpuChapter(source.markdown, { name: cpu, library }, source.file),
+  }));
   const filenames = [...instructionModules.map(({ name }) => `${name}.ts`),
     ...chapters.flatMap(({ cpu, chapter }) => [...(chapter.execution ? [`${cpu}-execution.ts`] : []), ...(chapter.execution?.mode === "word" && chapter.execution.events ? [`${cpu}-events.ts`] : []), ...(chapter.reset ? [`${cpu}-reset.ts`] : []), ...(chapter.interface ? [`${cpu}-cpu.ts`] : [])])];
   assert.equal(new Set(filenames).size, filenames.length, "module names must not overwrite one another");

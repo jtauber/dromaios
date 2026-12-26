@@ -32,11 +32,12 @@ interface VectorExecutionPolicy<Source extends string, Declined extends Declined
   readonly handlers: Readonly<Partial<Record<number, (context: WordInstructionContext & InstructionTimingContext & VectorSamplingContext) => void>>>;
   readonly timing?: Readonly<Record<Source, number | (() => number)>>;
   readonly polling?: VectorPolling<Source>;
+  readonly prepare?: (memory: ByteMemory) => void;
   readonly entries: Readonly<Record<Source, (memory: ByteMemory) => void>>;
   readonly decline?: (source: Source) => Declined | undefined;
 }
 
-interface VectorExecution<Snapshot, Source extends string, Declined extends DeclinedVector<Source>, Step> {
+export interface VectorExecution<Snapshot, Source extends string, Declined extends DeclinedVector<Source>, Step> {
   reset(): StateTransition<Snapshot>;
   step(): Step;
   stepTimed(): Step & { readonly clocks: number };
@@ -45,7 +46,7 @@ interface VectorExecution<Snapshot, Source extends string, Declined extends Decl
 }
 
 type Accepted<Snapshot, Source extends string> = VectorInterrupt<Snapshot, Source, never>;
-interface SampledExecution<Snapshot, Source extends string, Step> {
+export interface SampledExecution<Snapshot, Source extends string, Step> {
   readonly pendingInterrupt: Source | undefined;
   stepSampled(sample: VectorSampler<Source>): (Step | Accepted<Snapshot, Source>) & { readonly clocks: number };
 }
@@ -98,10 +99,13 @@ export function vectorExecution<Snapshot, Source extends string, Declined extend
     return executed ? { ...transition, outcome: policy.waiting?.() ? "waiting" : "executed" }
       : { ...transition, outcome: "unsupported", reason: "opcode" };
   };
-  const enter = (source: Source, before: Snapshot, timing?: { clocks: number }): Accepted<Snapshot, Source> => {
+  const enter = (source: Source, before: Snapshot, timing?: { clocks: number }, sample?: VectorSampler<Source>): Accepted<Snapshot, Source> => {
+    const memory = recordMemory(ram);
+    // A stalled entry can encounter a new edge while stacking the return address.
+    policy.prepare?.(memory);
+    if (sample && polling) source = polling.select(sample) ?? source;
     if (timing) timing.clocks = interruptClocks(requireTiming()[source]);
     polling?.clear();
-    const memory = recordMemory(ram);
     policy.entries[source](memory);
     return { before, after: snapshot(), instruction: null, accesses: memory.accesses, source, outcome: "accepted" };
   };
@@ -135,9 +139,9 @@ export function vectorExecution<Snapshot, Source extends string, Declined extend
     }),
     stepSampled: (sample: VectorSampler<Source>) => atBoundary(() => {
       if (typeof sample !== "function") throw new TypeError("Expected an interrupt sampler.");
-      const source = polling?.select(sample);
+      const source = polling?.pending;
       const timing = new InstructionClocks();
-      const record = source === undefined ? runStep(timing, sample) : enter(source, snapshot(), timing);
+      const record = source === undefined ? runStep(timing, sample) : enter(source, snapshot(), timing, sample);
       return { ...record, clocks: timing.clocks };
     }),
     interrupt: (source: Source) => atBoundary(() => runInterrupt(source)),

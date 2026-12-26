@@ -51,7 +51,8 @@ const mosCases: Case<Cpu6502State>[] = [
     s.flags = unpack(pop(), mosBits); const low = pop(), high = pop(); s.pc = low + high * 256;
   } },
   ...[0xfffa, 0xfffe].map(vector => ({ name: "external " + vector,
-    actual: (s: Cpu6502State, c: Context) => mosEntry.enter(s, vector, c), reference: (s: Cpu6502State, c: Context) => enter6502(s, c, vector, false) })),
+    actual: (s: Cpu6502State, c: Context) => { mosEntry.stackFrame(s, c); mosEntry.enter(s, vector, c); },
+    reference: (s: Cpu6502State, c: Context) => enter6502(s, c, vector, false) })),
 ];
 function save6800(s: Cpu6800State, c: Context) {
   const push = (value: number) => { c.writeByte(s.sp, value); s.sp = word(s.sp - 1); };

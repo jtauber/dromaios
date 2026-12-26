@@ -7,13 +7,17 @@ import { wordExecutionSources } from "../src/components/cpus/semantics/literate/
 /** Read and validate the chapters and bind their catalogues without generating or writing files. */
 export function compileCpuChapters() {
   const root = new URL("../src/components/cpus/", import.meta.url);
-  const chapters = readdirSync(new URL("specifications/", root)).filter(file => file.endsWith(".md")).sort().map(file => {
+  const sources = readdirSync(new URL("specifications/", root)).filter(file => file.endsWith(".md")).sort().map(file => {
     const name = file.slice(0, -3);
     if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name) || ["catalogue", "interfaces", "state"].includes(name)) {
       throw new Error(`Invalid or reserved chapter filename: ${file}`);
     }
     const source = new URL(`specifications/${name}.md`, root);
-    const chapter = compileCpuChapter(readFileSync(source, "utf8"), {}, fileURLToPath(source));
+    return { name, file: fileURLToPath(source), markdown: readFileSync(source, "utf8") };
+  });
+  const library = new Map(sources.map(source => [source.name, source]));
+  const chapters = sources.map(({ name, file, markdown }) => {
+    const chapter = compileCpuChapter(markdown, { library }, file);
     const cpu = chapter.cpu;
     return { name, cpu, chapter };
   });

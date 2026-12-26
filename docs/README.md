@@ -38,6 +38,7 @@ see the [development instructions](../README.md#development).
 - [Intel 8008](../src/components/cpus/specifications/8008.md)
 - [Intel 8080](../src/components/cpus/specifications/8080.md)
 - [MOS 6502](../src/components/cpus/specifications/6502.md)
+- [MOS 6510](../src/components/cpus/specifications/6510.md)
 - [Motorola 6800](../src/components/cpus/specifications/6800.md)
 - [Motorola 6809](../src/components/cpus/specifications/6809.md)
 - [Zilog Z80](../src/components/cpus/specifications/z80.md)
@@ -45,7 +46,7 @@ see the [development instructions](../README.md#development).
 - [Motorola 68000](../src/components/cpus/specifications/68000.md)
 - [Sharp SM83](../src/components/cpus/specifications/sm83.md)
 
-All nine are complete executable specifications. Each keeps its stored state,
+All ten are complete executable specifications. Each keeps its stored state,
 initialization, snapshots, execution records, unsupported-instruction policies,
 reset contract, and hardware references alongside the formal definitions.
 Coverage stays in the combined tracker, while program behavior and acceptance
@@ -187,7 +188,7 @@ examples add polling and consuming input reads with the same devices.
   [flight from Lave](machines/bbc-micro.md#flight-check) and the
   [commander save and reload](machines/bbc-micro.md#commander-check) with jsbeeb.
 - [PAL Commodore 64 reference audit](machines/commodore-64.md) compares a
-  [6502 boot replay](machines/commodore-64.md#replay-the-processor) with VICE
+  [6510 boot replay](machines/commodore-64.md#replay-the-processor) with VICE
   and defines checks for BASIC, VIC-II bus timing, SID, the 1541 and *Elite*.
 - [Altair serial example](../src/machines/8080/altair-serial.md): an executable
   composition that polls and echoes through the historical serial port pair.

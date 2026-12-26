@@ -1,6 +1,6 @@
 # CPU implementation coverage
 
-All nine CPU models implement **100% of their documented opcode
+All ten CPU models implement **100% of their documented opcode
 forms through [shared, inspectable instruction definitions](instruction-semantics.md)**
 that generate executable code and explanations. Their whole declared models
 are authored in literate chapters. The table records current support and source
@@ -20,15 +20,19 @@ emulators do not count toward implementation here.
 | [Intel 8008](#8008) | 1972 | [3,500][intel-transistors] | [0](../../src/components/cpus/specifications/8008.md) | [1,439](../../src/components/cpus/specifications/8008.md) | 341 | 250 / 250 | 100% |
 | [Intel 8080](#8080) | 1974 | [6,000][intel-transistors] | [0](../../src/components/cpus/specifications/8080.md) | [1,616](../../src/components/cpus/specifications/8080.md) | 510 | 244 / 244 | 100% |
 | [Motorola 6800](#6800) | 1974 | [4,100][6800-transistors] | [0](../../src/components/cpus/specifications/6800.md) | [1,784](../../src/components/cpus/specifications/6800.md) | 745 | 197 / 197 | 100% |
-| [MOS 6502](#6502) | 1975 | [3,510][6502-transistors] | [0](../../src/components/cpus/specifications/6502.md) | [2,016](../../src/components/cpus/specifications/6502.md) | 705 | 151 / 151 | 100% |
+| [MOS 6502](#6502) | 1975 | [3,510][6502-transistors] | [0](../../src/components/cpus/specifications/6502.md) | [2,082](../../src/components/cpus/specifications/6502.md) | 760 | 151 / 151 | 100% |
 | [Zilog Z80](#z80) | 1976 | [8,500][z80-transistors] | [0](../../src/components/cpus/specifications/z80.md) | [3,455](../../src/components/cpus/specifications/z80.md) | 1,871 | 698 / 698 | 100% |
 | [Motorola 6809](#6809) | 1978 | [9,000][6809-transistors] | [0](../../src/components/cpus/specifications/6809.md) | [2,806](../../src/components/cpus/specifications/6809.md) | 1,453 | 268 / 268 | 100% |
 | [Intel 8088](#8088) | 1979 | [29,000][intel-transistors] | [0](../../src/components/cpus/specifications/8088.md) | [4,598](../../src/components/cpus/specifications/8088.md) | 2,954 | 291 / 291 | 100% |
 | [Motorola 68000](#68000) | 1979 | [68,000][68000-transistors] | [0](../../src/components/cpus/specifications/68000.md) | [7,822](../../src/components/cpus/specifications/68000.md) | 4,370 | 36,029 / 36,029 | 100% |
+| [MOS 6510](#6510) | 1982 | — | [0](../../src/components/cpus/specifications/6510.md) | [135](../../src/components/cpus/specifications/6510.md) | 9 | 151 / 151 | 100% |
 | [Sharp SM83](#sm83) | 1989 | — | [0](../../src/components/cpus/specifications/sm83.md) | [1,086](../../src/components/cpus/specifications/sm83.md) | 773 | 500 / 500 | 100% |
 
-The SM83 year refers to the original Game Boy. The dash indicates that
-we have no separate transistor count for the CPU core inside the DMG chip.
+The 6510 and SM83 years refer to the original Commodore 64 and Game Boy.
+A dash indicates that we have no verified transistor count for that CPU.
+The 6510 chapter extends the 6502. Its nine formal lines select the core,
+its bus policy and its public interface. The shared definitions count
+towards both models' opcode coverage and once towards the source footprint.
 
 **Literate instruction coverage** measures documented opcode forms authored in
 executable chapters. This percentage alone does not measure the wider CPU
@@ -48,7 +52,7 @@ current lines.
 including comments and blank lines, using `wc -l`. State schemas, instruction
 definitions, chapters, shared helpers, generated code, tests, and machine
 definitions are excluded. A fully generated core counts as zero.
-All nine CPUs have **zero CPU-specific handwritten implementation lines**, including their
+All ten CPUs have **zero CPU-specific handwritten implementation lines**, including their
 former state and definition adapters. Each chapter generates its public class and types,
 snapshot assembly, instruction catalogue, execution bindings, and machine
 integration metadata. Model discovery and test selection also use the generated
@@ -60,7 +64,7 @@ for the roles of its generated files.
 
 ## Model ownership and validation
 
-All nine executable chapters own instruction definitions and encodings, stored
+All ten executable chapters own instruction definitions and encodings, stored
 state, derived register views and writes, reset, normal execution, and external
 events. They also generate their public classes, snapshots, and integration
 metadata. Shared validation, access recording, guarding, and execution runtimes
@@ -86,16 +90,16 @@ judging source reduction; all counts include comments and blank lines.
 
 | Scope | Lines |
 | --- | ---: |
-| Handwritten CPU cores (all nine) | 0 |
+| Handwritten CPU cores (all ten) | 0 |
 | CPU-specific instruction definition files | 0 |
-| Other authored CPU source: shared helpers, state schemas, semantic model, builders, validation, generator, reporter, and literate front end | 7,234 |
-| **All authored TypeScript under `src/components/cpus`, excluding both generated directories** | **7,234** |
+| Other authored CPU source: shared helpers, state schemas, semantic model, builders, validation, generator, reporter, and literate front end | 7,668 |
+| **All authored TypeScript under `src/components/cpus`, excluding both generated directories** | **7,668** |
 | Shared CPU/machine Markdown reader (`src/literate.ts`, outside the CPU directory) | 30 |
-| Authored CPU chapters (Markdown, including prose and formal blocks) | 26,540 |
-| CPU compilation and generation scripts (`compile-cpu-chapters.ts`, `generate-cpu-chapters.ts`, and `generate-cpu-semantics.ts`) | 166 |
-| Generated executable CPU output, counted separately | 621,911 |
-| Generated chapter data, catalogues, and entry-point metadata, counted separately | 1,053,198 |
-| Generated state schemas/types, counted separately | 241 |
+| Authored CPU chapters (Markdown, including prose and formal blocks) | 26,823 |
+| CPU compilation and generation scripts (`compile-cpu-chapters.ts`, `generate-cpu-chapters.ts`, and `generate-cpu-semantics.ts`) | 171 |
+| Generated executable CPU output, counted separately | 626,181 |
+| Generated chapter data, catalogues, and entry-point metadata, counted separately | 1,072,696 |
+| Generated state schemas/types, counted separately | 261 |
 
 Chapter-data generation reuses an existing reference when it encounters the same
 object with the same semantic type. Distinct objects still compare ordered plain
@@ -220,6 +224,7 @@ encodings and instructions belonging to other CPU variants are excluded.
 | Zilog Z80 | 698 | [Zilog Z80 CPU User Manual, UM008011-0816](https://www.zilog.com/docs/z80/um0080.pdf): 252 unprefixed + 248 CB + 58 ED + 39 DD + 39 FD + 31 DD CB + 31 FD CB forms |
 | Intel 8088 | 291 | [Intel 8086 Family User's Manual, October 1979, table 4-13](https://www.ardent-tool.com/CPU/docs/Intel/808x/manuals/9800722-03_alt.pdf): 226 documented non-prefix first bytes + 65 additional ModR/M opcode-extension forms; audit below |
 | Motorola 68000 | 36,029 | [Motorola M68000 Family Programmer's Reference Manual](https://www.nxp.com/docs/en/reference-manual/M68000PRM.pdf): original-68000 operation words with register/addressing selectors expanded and literal operand values collapsed; [family audit](68000/opcode-count.md) |
+| MOS 6510 | 151 | [Production 6510 data sheet](https://www.zimmers.net/anonftp/pub/cbm/documents/chipdata/6510.zip) and the [6502 inventory](#6502). The port adds no instructions. |
 | Sharp SM83 | 500 | [Game Boy opcode tables](https://gbdev.io/gb-opcodes/optables/) give 244 base instructions (excluding the CB prefix and eleven unused bytes) and 256 CB instructions |
 
 For the 8008, the six absent encodings are `22`, `2A`, `32`, `38`, `39`,
@@ -1294,8 +1299,8 @@ the source mode then register. Mode `001` in the destination selects MOVEA.
 | `0100 1110 0111 0011` | RTE | 1 | 2 | Privileged six-byte SR/PC return through SSP; restore the selected stack bank |
 | `0100 1110 0111 0110` | TRAPV | 1 | 2 | Vector 7 if V is set; otherwise advance PC |
 | `0100 1110 0111 0111` | RTR | 1 | 2 | Restore CCR and full PC through active stack; preserve system state |
-| `0101 qqq 0 ss mmm rrr` | `ADDQ.B/W/L #n,<ea>` | 166 | 2–6 | Counts 1–8; 50 byte or 58 word/long destinations; An uses all 32 bits and preserves flags |
-| `0101 qqq 1 ss mmm rrr` | `SUBQ.B/W/L #n,<ea>` | 166 | 2–6 | Same sizes, counts, and destinations as ADDQ; data subtraction flags |
+| `0101 qqq 0 ss mmm rrr` | `ADDQ.B/W/L #n,<ea>` | 171 | 2–6 | Counts 1–8; 50 byte or 58 word/long destinations; An uses all 32 bits and preserves flags |
+| `0101 qqq 1 ss mmm rrr` | `SUBQ.B/W/L #n,<ea>` | 171 | 2–6 | Same sizes, counts, and destinations as ADDQ; data subtraction flags |
 | `0101 cccc 11 mmm rrr` (`mmm ≠ 001`) | `Scc <ea>` | 800 | 2–6 | Sixteen conditions × 50 byte destinations; write FF/00; read memory first; preserve flags |
 | `0101 cccc 11001 rrr` | `DBcc Dn,<label>` | 128 | 4 | All conditions/registers; decrement only Dn.W when false; preserve flags |
 | `0110 0000 dddddddd` | `BRA <label>` | 2 | 2/4 | Signed byte/word displacement; preserve flags |
@@ -1399,6 +1404,15 @@ intermediate overflow, register aliases, and memory updates.
 See the [model checks and limitations](../../src/components/cpus/specifications/68000.md#checks-and-limits)
 and [program specifications](../README.md#cpu-examples) for acceptance evidence.
 
+## 6510
+
+The [MOS 6510 chapter](../../src/components/cpus/specifications/6510.md)
+uses all **151 documented forms (100%)** in the [6502 inventory](#6502).
+Its [bus tests](../../tests/components/cpus/6510/bus.test.ts) check the
+effects and transfer counts. The [PAL C64 replay](../machines/commodore-64.md#replay-the-processor)
+checks every instruction boundary through the first keyboard wait,
+including video bus holds. Undocumented instructions remain outside scope.
+
 ## SM83
 
 The [Sharp SM83 chapter](../../src/components/cpus/specifications/sm83.md)
@@ -1425,7 +1439,6 @@ its counting rules when implementation starts.
 | CPU or variant | Opcode completion | Dromaios implementation |
 | --- | --- | --- |
 | MOS 6507 | 0% | Not started |
-| MOS 6510 | 0% | Not started |
 | Ricoh 2A03 | 0% | Not started |
 | Intel 8086 | 0% | Not started as a separate model |
 | Intel 80286 | 0% | Not started |
@@ -1441,7 +1454,7 @@ When chapter ownership changes, update the literate instruction counts and
 [model ownership](#model-ownership-and-validation), linking to the definitions
 and checks that establish the supported behavior.
 Refresh chapter, fence, and shared-source counts whenever their authored files
-change. All nine public CPU modules are generated, so handwritten core lines
+change. All ten public CPU modules are generated, so handwritten core lines
 remain zero unless a new CPU introduces a handwritten implementation.
 
 Keep each denominator tied to its stated CPU variant and counting rules.

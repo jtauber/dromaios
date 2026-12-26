@@ -67,6 +67,10 @@ will be organized for learning, exploration, and reference as support develops.
   startup against the [reference audit](../machines/game-boy.md).
   The [Game Boy Color](../../src/machines/sm83/game-boy-color.md#changing-speed)
   uses the same instruction set at two clock rates.
+- The **MOS 6510 is the tenth CPU**. Its [chapter](../../src/components/cpus/specifications/6510.md)
+  extends the NMOS 6502 with a processor port and a bus that can hold
+  reads. The [PAL C64 replay](../machines/commodore-64.md#replay-the-processor)
+  checks instruction boundaries and memory against VICE.
 - Choose implementation order independently of the microcomputer tutorial's
   historical teaching order.
 

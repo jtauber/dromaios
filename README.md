@@ -24,7 +24,7 @@ full target list and selected software targets.
 
 The [PAL Commodore 64 audit](docs/machines/commodore-64.md) sets the
 next machine target. Replay the BASIC boot trace from VICE with the
-existing 6502 and see [where the video chip takes the bus](docs/machines/commodore-64.md#1-take-the-bus-away-from-the-processor).
+[MOS 6510](src/components/cpus/specifications/6510.md) and see [where the video chip takes the bus](docs/machines/commodore-64.md#1-take-the-bus-away-from-the-processor).
 
 The purpose is primarily pedagogical. Users should be able to follow an
 instruction, inspect registers and memory, understand a device, and explore how
@@ -38,7 +38,7 @@ path from individual calculations to understanding substantial programs.
 
 ## Processor guides
 
-[microcomputer.world](site/README.md) presents guides to all nine processors,
+[microcomputer.world](site/README.md) presents guides to all ten processors,
 drawn directly from their executable specifications. Ryland builds the pages;
 Sauvignon renders architecture diagrams and state maps derived from the
 specifications. Build and preview it locally with the separate site toolchain.
@@ -88,7 +88,7 @@ agents follow this rule in [AGENTS.md](AGENTS.md).
 ## Status
 
 The platform has instruction-level models with complete documented opcode coverage
-for the 8008, 8080, 6800, 6502, Z80, 6809, 8088, 68000 and SM83. Small examples cover
+for the 8008, 8080, 6800, 6502, Z80, 6809, 8088, 68000, 6510 and SM83. Small examples cover
 CPU-and-RAM programs, ROM boot, mapped memory, and shared byte-input and
 byte-output devices. They run through a shared CPU runner and are tested
 independently of the browser. The [example catalog](docs/README.md#cpu-examples)
@@ -168,11 +168,11 @@ Both models share [one laboratory](src/machines/sm83/game-boy-color.md#using-the
 Follow a dot back to its tile and palette, [continue a saved game](docs/machines/game-boy-color.md#3-laboratory-and-software)
 in *Pokémon Crystal* or switch back to *Tetris* on the original hardware.
 
-All nine documented instruction sets use shared definitions that generate
+All ten models use shared instruction definitions that generate
 execution and explanations. [CPU implementation coverage](docs/cpus/coverage.md)
 tracks literate authoring, source footprint, supported features, and remaining
 gaps, including timing. Executable [literate CPU chapters](docs/cpus/literate-specifications.md)
-define all nine models, including public classes and integration
+define all ten models, including public classes and integration
 metadata; no CPU-specific handwritten implementation remains. The [roadmap](ROADMAP.md) describes the
 development stages.
 

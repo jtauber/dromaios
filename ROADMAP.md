@@ -9,7 +9,7 @@ is a point to discuss the next slice. Later stages are provisional.
 Every commit requires maintainer review and an explicit go-ahead.
 
 The introductory examples were built in the order **8080 → 6502 → 6809**.
-All nine CPU models have **complete documented opcode coverage** and
+All ten CPU models have **complete documented opcode coverage** and
 use executable literate specifications that generate execution and explanations.
 [CPU implementation coverage](docs/cpus/coverage.md) tracks current support,
 source footprint, validation evidence, and remaining fidelity limits.
@@ -130,7 +130,7 @@ validation against each machine's requirements.
 
 The instruction sets are defined in the CPU chapters. The [typed definitions](docs/cpus/instruction-semantics.md)
 generate execution and explanations. Chapter execution contracts bind decoding,
-reset, retirement, and external-event policies to shared runtimes. All nine
+reset, retirement, and external-event policies to shared runtimes. All ten
 chapters generate their public interfaces and integration metadata, with
 no CPU-specific handwritten implementation remaining. Refining the literate
 authoring format and simplifying shared generation remain ongoing work; the
@@ -249,7 +249,10 @@ loading, interaction, and repeatable use. Agree those acceptance criteria before
 implementation, using existing emulators and hardware documentation as references.
 
 The next machine is the [PAL Commodore 64](docs/machines/commodore-64.md).
-Start with 6510 bus timing and the processor port. Match VICE through
+The [6510](src/components/cpus/specifications/6510.md), processor port and
+PAL display bus timing match the [VICE replay](docs/machines/commodore-64.md#replay-the-processor).
+Next replace the recorded CIA inputs and IRQ boundaries with local devices.
+Match VICE through
 the [BASIC prompt](docs/machines/commodore-64.md#cold-boot-stops), then
 follow a keypress, a joystick movement and a SID voice. Run the 1541's own
 6502 to [save and reload a program](docs/machines/commodore-64.md#4-save-answer-and-load-it-on-a-fresh-machine)

@@ -5,10 +5,14 @@ BASIC printed `SAVING ANSWER` and returned to `READY.`. The difference
 was visible inside a second computer. One 1541 wrote a directory entry
 and a program. The other left error 26 at drive address `$02D5`.
 
-**Status.** The measurements below come from VICE. Dromaios's
-[6502 replay](#replay-the-processor) matches the boot trace with recorded
-device inputs and interrupt boundaries. Native 6510, board, drive and
-laboratory support are still to build. The software targets are Commodore
+**Status.** The [6510](../../src/components/cpus/specifications/6510.md),
+[PAL display bus timing](../../src/components/devices/specifications/mos-6569.md)
+and [memory banking](../../src/machines/6510/commodore-64/bus.ts) now run
+in Dromaios. The [boot replay](#replay-the-processor) matches VICE with
+recorded CIA inputs and IRQ boundaries. A standalone boot, video output,
+keyboard, sound, drive and laboratory remain ahead.
+
+The software targets are Commodore
 BASIC V2, the `ANSWER` disk round trip and Firebird's PAL disk edition of
 *Elite*. The [game checks](#5-fly-from-lave-and-save-a-commander) are based
 on the published disassembly and await a local disk and a VICE run.
@@ -74,7 +78,7 @@ MON
     -drive8wobbleamplitude 0 -warp +sound -console -silent -limitcycles 40000000 \
     -initbreak reset -moncommands boot.mon -monlog -monlogname boot.log
 )
-npm run generate:cpus
+npm run generate
 node scripts/replay-commodore-64.ts "$VICE/data" "$capture"
 ```
 
@@ -89,30 +93,37 @@ A store watch reports the writer with the clock after the instruction.
 
 The [replay script](../../scripts/replay-commodore-64.ts) reads the
 reset vector and starts with VICE's registers at the first opcode.
-It uses its own copy of power-on RAM, the two CPU ROMs and the fixed
-boot mapping. It supplies the observed port and CIA values, derives
-`$D012` from the reference read clock and offers an IRQ when the trace
-enters `$FF48`. It compares each PC, opcode, A, X, Y, SP and six stored
-flags. It also compares all 65,536 bytes of underlying RAM at the first
-keyboard wait.
+The processor sees its own copy of power-on RAM and the three ROMs
+through the mapped bus. The VIC-II counts every period, even during
+a hold. It supplies the raster and raster-match status. Its BA signal
+controls RDY, so the trace supplies **no wait lengths or raster values**.
+Until the two CIAs run locally, the script provides their observed reads
+and offers an IRQ on entry to `$FF48`.
+
+Check each PC, opcode, A, X, Y, SP, six stored flags and the board clock
+before execution. At the first keyboard wait compare all 65,536 bytes of
+underlying RAM. The monitor's `trace exec` records the start of the fetch
+attempt, while `chis` records the successful fetch. A single held opcode
+can have two different timestamps.
 
 The run matched **595,200 instructions and five IRQ entries**. Ordinary
 instruction and interrupt clocks account for 2,134,290 clocks. The
 remaining **7,492 clocks** fall in 175 delays of 40 to 43 clocks each.
 The first stretches the interval from `STA ($F3),Y` at `$E4DD` to the
-next opcode from six clocks to 49 (2,008,135 to 2,008,184). The trace
-supplies the timing of those delays.
-The [6502 chapter](../../src/components/cpus/specifications/6502.md#model-boundary)
-defines the documented instruction effects. This experiment
-leaves reset sequencing, interrupt generation and bus arbitration for
-the native machine to prove.
+next opcode from six clocks to 49 (2,008,135 to 2,008,184). From the
+keyboard wait the script restores the same CPU and board checkpoint for
+each of the four timing probes below. Reset bus sequencing is checked
+separately in the [CPU tests](../../tests/components/cpus/6510/bus.test.ts).
 
 ## 1. Take the bus away from the processor
 
-Start with the documented NMOS instruction definitions shared by the
+The [6510 chapter](../../src/components/cpus/specifications/6510.md)
+uses the documented NMOS instruction definitions shared by the
 [Apple II](../../src/machines/6502/apple2.md) and
-[BBC Micro](../../src/machines/6502/bbc-micro.md). The first missing capability is
-stalling a read inside an instruction. In `src/c64/c64cpusc.c`
+[BBC Micro](../../src/machines/6502/bbc-micro.md). It enables
+[discarded reads](../cpus/literate-specifications.md#clocked-bus-variants)
+so a read can stall even when its byte has no architectural destination.
+In `src/c64/c64cpusc.c`
 each clock advances the VIC-II. In `src/mainc64cpu.c` opcode fetches
 and reads can wait for the bus, while writes can finish. In
 `src/viciisc/vicii-cycle.c` the VIC-II requests the bus in advance
@@ -151,14 +162,19 @@ In the first run it finishes in six clocks and the next fetch waits.
 In the second the increment itself has to wait. Both leave `$B7` at
 `$C100` by the stop. A RAM comparison alone misses the difference.
 
-**Acceptance.** Expose the cycle of each fetch, read and write needed
-for arbitration, including dummy accesses. Test a read, a pending write
-and both writes of a read-modify-write operation at the same boundary.
-Check BA (bus available), RDY and AEC (address enable) against the VIC-II
-fetch schedule. Advance timers and interrupt lines during stalls. A fixed
-charge per row cannot tell which store the display saw. Keep the existing
-Apple II and BBC timing tests green. Inventory any undocumented opcodes
-encountered beyond BASIC against the actual running program.
+For a pending single write, use `78 EA EA EA EA 8D 00 C1 4C 05 C0`
+and loop at `$C005`. At **2,145,725**, the same start as the second
+increment, `STA $C100` needs only three reads. Its write completes at
+**2,145,729**. The next fetch succeeds at **2,145,771**.
+
+**Verified.** The [board tests](../../tests/machines/6510/commodore-64.test.ts)
+check BA, RDY and AEC for a full PAL frame. Writes can complete during
+the three warning periods, including both writes of an increment or
+all three pushes of an IRQ. The board clock and attached timer advance
+during the hold. A pending interrupt survives restoration. Sprite DMA
+and changes to the scroll condition within a line remain outside this
+first timing model. Inventory any undocumented opcodes encountered beyond
+BASIC against the actual running program.
 
 ## 2. Boot with three views of memory
 
@@ -197,6 +213,15 @@ collision latches intact.
 The VIC-II can see character ROM at `$1000–$1FFF` and `$9000–$9FFF`.
 Register `$D018` selects the screen and glyph or bitmap bases within
 the current bank. Test RAM beneath ROM and the separate colour inputs.
+
+The [mapping tests](../../tests/machines/6510/commodore-64.test.ts)
+run the eight-way probe with marker bytes, then check all four VIC banks,
+I/O mirrors, colour RAM and side-effect-free inspection. CIA and SID
+registers are connection points here. Repeating the probe with the three
+VICE ROMs matched all 24 bytes at `$C100–$C117` and reached `$C030` at
+clock 2,142,127. The board tracks the CIA2 output
+and direction writes needed for video addressing. An undriven bus uses
+a caller-supplied video byte, defaulting to zero.
 
 ### Cold-boot stops
 

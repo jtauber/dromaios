@@ -27,7 +27,10 @@ Generated TypeScript → compiled JavaScript
 
 1. [`compile-cpu-chapters.ts`](../../scripts/compile-cpu-chapters.ts) discovers
    Markdown files directly under `specifications/` in filename order. The `cpu`
-   declaration supplies model identity. Filenames use lowercase letters, digits,
+   declaration supplies model identity. The compiler resolves a
+   [bus variant](literate-specifications.md#clocked-bus-variants) against the full
+   set of discovered chapters, so the base may come later in filename order.
+   Filenames use lowercase letters, digits,
    and single hyphen separators; `catalogue`, `interfaces`, and `state` are reserved.
 2. [`compile.ts`](../../src/components/cpus/semantics/literate/compile.ts) extracts
    declarations with document locations, resolves names and operand selections,

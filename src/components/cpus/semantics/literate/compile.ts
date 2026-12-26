@@ -1,3 +1,4 @@
+import { busVariant, portState, type ChapterSource } from "./bus.ts";
 import { chapterWordExecution, checkWordEffects } from "./word-execution.ts";
 import type { StateFields } from "../../state.ts";
 import type { OpcodeEntry } from "../../opcodes.ts";
@@ -43,8 +44,18 @@ export interface CpuChapter {
   readonly families: Readonly<Record<string, readonly OpcodeEntry<InstructionDefinition>[]>>;
 }
 
+interface Target {
+  readonly name?: string;
+  readonly state?: StateFields;
+  readonly library?: ReadonlyMap<string, ChapterSource>;
+}
+
 /** Compile a bounded literate language to the existing IR, without evaluating host-language code. */
-export function compileCpuChapter(markdown: string, target: { readonly name?: string; readonly state?: StateFields } = {}, file = "<chapter>"): CpuChapter {
+export function compileCpuChapter(markdown: string, target: Target = {}, file = "<chapter>"): CpuChapter {
+  return compile(markdown, target, file);
+}
+
+function compile(markdown: string, target: Target, file: string, variant?: string): CpuChapter {
   const registers = new Map<string, Register>(), flags = new Map<string, Flag>();
   const flagGroups = new Map<string, FlagGroup>();
   const arrays = new Map<string, RegisterArray>(), latches = new Map<string, Latch>(), choices = new Map<string, Choice>();
@@ -91,7 +102,7 @@ export function compileCpuChapter(markdown: string, target: { readonly name?: st
   }
 
   const blocks = chapterBlocks(markdown, file);
-  for (const block of blocks) {
+  for (const [blockIndex, block] of blocks.entries()) {
     const lines = block.lines.map(line => new ChapterTokens(line, file)).filter(line => line.next !== undefined);
     for (let index = 0; index < lines.length; index++) {
       const header = lines[index]!, kind = header.word();
@@ -100,10 +111,19 @@ export function compileCpuChapter(markdown: string, target: { readonly name?: st
         const name = header.quoted();
         if (target.name !== undefined && name !== target.name) header.fail(`Expected CPU ${target.name}.`);
         if (!/^[a-z0-9]+$/.test(name)) header.fail("CPU names must contain lowercase letters or digits.");
+        if (header.take("extends")) {
+          if (variant || target.state) return header.fail("Only a complete, independent core can be extended.");
+          const rest = blocks.slice(blockIndex + 1).map(block =>
+            block.lines.map(line => new ChapterTokens(line, file)).filter(line => line.next !== undefined));
+          return busVariant(header, [lines.slice(index + 1), ...rest], base => {
+            const source = target.library?.get(base) ?? header.fail(`Unknown CPU core ${base}.`);
+            return compile(source.markdown, { name: base }, source.file, name);
+          });
+        }
         const boundary = header.take("boundary") ? header.word() : undefined;
         if (boundary !== undefined && boundary !== "segmented" && boundary !== "word") header.fail("Expected segmented or word boundary.");
-        cpu = { ...cpu, name, ...(boundary === "segmented" ? { segmentedBoundary: true } : boundary === "word" ? { wordBoundary: true } : {}) };
-        if (cpu.state.flags?.kind === "group") flagGroups.set("FLAGS", { kind: "flag-group", cpu: name });
+        cpu = { ...cpu, name: variant ?? name, ...(variant ? { busCycles: true } : {}), ...(boundary === "segmented" ? { segmentedBoundary: true } : boundary === "word" ? { wordBoundary: true } : {}) };
+        if (cpu.state.flags?.kind === "group") flagGroups.set("FLAGS", { kind: "flag-group", cpu: cpu.name });
         declared = true; header.end(); continue;
       }
       if (!declared) header.fail("Declare the CPU before its contents.");
@@ -133,7 +153,8 @@ export function compileCpuChapter(markdown: string, target: { readonly name?: st
           declarations.push({ symbol: { kind: grouped, field, fields }, tokens });
           if (fields.flags?.kind === "group") flagGroups.set(`${name}.FLAGS`, { kind: "flag-group", cpu: cpu.name, bank: field });
         }
-        cpu = { ...cpu, state: chapterState(declarations) }; ownsState = true;
+        const fields = chapterState(declarations);
+        cpu = { ...cpu, state: variant ? portState(fields, header) : fields }; ownsState = true;
         if (cpu.state.flags?.kind === "group") flagGroups.set("FLAGS", { kind: "flag-group", cpu: cpu.name });
         continue;
       }

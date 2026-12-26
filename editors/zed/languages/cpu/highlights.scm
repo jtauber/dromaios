@@ -1,4 +1,5 @@
 [
+  "extends" "ready" "stalls" "reads" "direction" "data" "pins" "dummy"
   "cpu" "device" "size" "initialize" "input" "state" "bank" "group" "register" "flag" "array" "latch" "choice" "source" "view" "action" "perform" "exchange"
   "policy" "operands" "pair" "codes" "conditions" "family" "page" "encoding" "for" "in"
   "with" "named" "except" "fetch" "operand" "apply" "replace" "when" "test" "return"

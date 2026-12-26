@@ -13,6 +13,8 @@ export interface Choice<Value extends string | number = string | number> { reado
 export interface CpuDeclaration {
   readonly name: string;
   readonly state: StateFields;
+  /** Include otherwise discarded reads in the ordered memory effects. */
+  readonly busCycles?: true;
   /** A chapter execution contract supplies an IRQ-deferral destination at retirement. */
   readonly irqDeferral?: true;
   /** Segmented boundaries supply deferral, software delivery reporting, and TEST/ESC effects. */

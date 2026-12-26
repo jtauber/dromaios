@@ -87,13 +87,22 @@ ${resume === undefined ? "" : `            if (state[${q(resume.field)}] === ${q
           }
           return undefined;`;
   }).join("\n");
+  const bus = policy.bus;
+  const reset = invoke(policy.reset, [], policy.resetMemory);
+  const prepare = policy.prepare && invoke(policy.prepare, [], true);
+  // Only a clocked core needs to advance the board before asking for the vector.
+  const entries = policy.entries.map(entry => {
+    const load = invoke(entry.action, entry.arguments, entry.memory);
+    const body = prepare && !bus ? `{ ${prepare}; ${load}; }` : load;
+    return `      ${q(entry.source)}: memory => ${body},`;
+  });
   const waiting = policy.waiting;
   const polling = policy.polling;
   const sources = policy.entries.map(entry => q(entry.source)).join(" | ");
   const timing = policy.timing && generateOfferTiming(policy.timing);
   return `// Generated from the chapter's execution contract. Do not edit.
 import { checkByteMemory } from "../byte-execution.ts";
-import { vectorExecution } from "../vector-execution.ts";
+import { vectorExecution } from "../vector-execution.ts";${bus ? '\nimport { clockedBus, type ClockedByteConnection } from "../clocked-bus.ts";' : ""}
 import { programCounter } from "../execute-byte-instruction.ts";
 import { opcodeTable } from "../opcodes.ts";
 import type { ByteMemoryConnection } from "../../memory/connection.ts";
@@ -102,24 +111,24 @@ import { instructions as actions, sourceReaders } from "./${module}-state.ts";
 
 export const checkMemory = (ram: ByteMemoryConnection): void => checkByteMemory(${q(cpu)}, ram, ${policy.memoryBits});
 
-export function createExecution<Snapshot>(state: Parameters<typeof opcodeEntries>[0], ram: ByteMemoryConnection, snapshot: () => Snapshot${polling ? `, pending?: ${sources}` : ""}) {
+export function createExecution<Snapshot>(state: Parameters<typeof opcodeEntries>[0], ram: ${bus ? "ClockedByteConnection" : "ByteMemoryConnection"}, snapshot: () => Snapshot${polling ? `, pending?: ${sources}` : ""}) {
   const views = sourceReaders(state).views;
-  return vectorExecution(${q(cpu)}, ram, snapshot, {
+${bus ? `  const bus = clockedBus(ram, state, ${q(bus)});\n  const core = vectorExecution(${q(cpu)}, bus.memory, snapshot, {` : `  return vectorExecution(${q(cpu)}, ram, snapshot, {`}
     counter: programCounter(views[${q(policy.counter)}], value => actions[${q(policy.writeCounter)}](state, value)),
     word: ${q(policy.word)}, opcodeAdvance: ${q(policy.opcodeAdvance)},
 ${timing ? `    timing: ${timing},\n` : ""}${polling ? `    polling: {
       level: ${q(polling.level)}, edge: ${q(polling.edge)}, redirect: ${polling.redirect},
       masked: () => state.flags[${q(polling.mask)}], rules: ${q(polling.rules)},
-    },\n` : ""}${waiting === undefined ? "" : `    waiting: () => state[${q(waiting.field)}]${waiting.unless === undefined ? "" : ` !== ${q(waiting.unless)}`},\n`}    reset: memory => ${invoke(policy.reset, [], policy.resetMemory)},
-    handlers: opcodeTable(opcodeEntries(state)),
+    },\n` : ""}${waiting === undefined ? "" : `    waiting: () => state[${q(waiting.field)}]${waiting.unless === undefined ? "" : ` !== ${q(waiting.unless)}`},\n`}    reset: memory => ${bus ? `{ bus.reset(); ${reset}; }` : reset},
+${bus && prepare ? `    prepare: memory => ${prepare},\n` : ""}    handlers: opcodeTable(opcodeEntries(state)),
     entries: {
-${policy.entries.map(entry => `      ${q(entry.source)}: memory => ${invoke(entry.action, entry.arguments, entry.memory)},`).join("\n")}
+${entries.join("\n")}
     },
 ${declines ? `    decline: source => {
       switch (source) {
 ${declines}
       }
-    },\n` : ""}  }${polling ? ", pending" : ""});
+    },\n` : ""}  }${polling ? ", pending" : ""});${bus ? "\n  return bus.connect(core);" : ""}
 }
 `;
 }

@@ -7,17 +7,21 @@ module.exports = grammar({
   extras: $ => [/\s/, $.comment],
   word: $ => $.identifier,
   // A local named pending can precede an operand write on the next line.
-  conflicts: $ => [[$.pending_read, $._local_name], [$.clocks_statement]],
+  conflicts: $ => [[$.pending_read, $._local_name], [$.clocks_statement], [$.dummy_read]],
 
   rules: {
     source_file: $ => repeat(choice(
-      $.cpu_declaration, $.device_declaration, $.device_interface, $.state_declaration, $._state_field,
+      $.cpu_declaration, $.bus_declaration, $.device_declaration, $.device_interface, $.state_declaration, $._state_field,
       $.source_declaration, $.action_declaration, $.policy_declaration,
       $.operands_declaration, $.codes_declaration, $.conditions_declaration,
       $.family_declaration, $.page_declaration, $.execution_declaration, $.reset_declaration, $.interface_declaration,
     )),
 
-    cpu_declaration: $ => seq('cpu', field('model', $.string), optional(seq('boundary', choice('segmented', 'word')))),
+    cpu_declaration: $ => seq('cpu', field('model', $.string), optional(choice(
+      seq('boundary', choice('segmented', 'word')), seq('extends', $.string)))),
+    bus_declaration: $ => seq('bus', '{', 'ready', 'stalls', 'reads',
+      'direction', 'at', $.number, 'reset', $.number, 'data', 'at', $.number, 'reset', $.number,
+      'pins', $.number, '}'),
     device_declaration: $ => seq('device', $.string),
     device_interface: $ => seq('interface', field('name', $.identifier), '{', repeat(choice(
       seq('size', $.number),
@@ -79,7 +83,7 @@ module.exports = grammar({
 
     body: $ => seq('{', repeat($._statement), '}'),
     _statement: $ => choice(
-      $.choose_capture, $.match_capture, $.match_statement, $.capture, $.write, $.apply_statement, $.exchange_statement, $.perform_statement, $.when_statement,
+      $.choose_capture, $.match_capture, $.match_statement, $.capture, $.write, $.apply_statement, $.exchange_statement, $.perform_statement, $.when_statement, $.dummy_read,
       $.iterate_capture, $.iterate_statement, $.divide_capture, $.reject_statement, $.return_statement, $.fault_statement, $.commit_statement, $.defer_statement, $.notify_statement, $.report_statement, $.clocks_statement, $.escape_statement, $.target_statement, $.reset_statement, $.stage_statement,
     ),
     choose_capture: $ => seq(field('name', $._local_name), '=', 'choose', $._expression, ':', $._value_type,
@@ -124,10 +128,11 @@ module.exports = grammar({
     commit_statement: _ => seq('commit', 'addresses'),
     defer_statement: _ => seq('defer', choice('irq', 'intr', 'all')),
     notify_statement: _ => seq('notify', 'reti'),
+    dummy_read: $ => seq('dummy', 'read', choice($._state_name, $.source_read, seq('memory', '(', $._expression, ')')), optional(seq('when', $._expression))),
     clocks_statement: $ => seq('clocks', choice(seq('+', $._expression), seq($._expression, optional(seq('when', $._expression))))),
     report_statement: $ => seq('report', 'interrupt', $.arguments),
     escape_statement: $ => seq('send', 'escape', $.arguments, optional(seq('with', 'memory', $.arguments))),
-    _local_name: $ => choice($.identifier, ...['exchange', 'port', 'next', 'reset', 'select', 'target', 'stage', 'pending', 'staging', 'notify', 'report', 'send', 'clocks'].map(word => alias(word, $.identifier))),
+    _local_name: $ => choice($.identifier, ...['dummy', 'exchange', 'port', 'next', 'reset', 'select', 'target', 'stage', 'pending', 'staging', 'notify', 'report', 'send', 'clocks'].map(word => alias(word, $.identifier))),
     _expression: $ => choice($._local_name, $.number, $.call),
     call: $ => seq(field('function', $._local_name), optional($.width_argument), $.arguments),
     arguments: $ => seq('(', optional(commaSeparated($._expression)), ')'),
@@ -188,7 +193,7 @@ module.exports = grammar({
     pending_irq_policy: $ => seq('pending', 'irq', 'before', $.identifier, 'after', $.identifier),
     operand_policy: _ => seq('operand', 'advance', 'after', 'read'),
     failure_policy: _ => seq('failure', 'retain'),
-    action_policy: $ => seq(choice('reset', 'retire'), choice('none', seq('action', $.identifier, optional(seq('sampling', commaSeparated(seq(choice('flag', 'latch'), $._state_name))))))),
+    action_policy: $ => seq(choice('reset', 'retire', 'prepare'), choice('none', seq('action', $.identifier, optional(seq('sampling', commaSeparated(seq(choice('flag', 'latch'), $._state_name))))))),
     retirement_policy: $ => seq('retire', 'irq', 'into', $._state_name, optional(seq('then', 'action', $.identifier))),
     notification_policy: _ => seq('notify', 'reti', 'after', 'retire'),
     interrupt_policy: $ => seq('interrupt', choice('external', 'events', seq('offers', '{', repeat($.vector_offer), '}'), seq('entries', '{', repeat($.interrupt_entry), '}'), seq(optional('vectors'), '{', repeat(choice(

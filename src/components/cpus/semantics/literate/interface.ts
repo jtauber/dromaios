@@ -70,7 +70,9 @@ export function generateChapterInterface(module: string, state: StateFields, api
   if (execution.mode === "word") return generateWordInterface(module, state, api, execution, reset);
   const vectors = execution.interrupt === "vectors", segmented = execution.mode === "segmented";
   const sampled = vectors && execution.polling;
+  const bus = vectors && execution.bus;
   const timed = "timing" in execution && execution.timing !== undefined;
+  const connection = bus ? "ClockedByteConnection" : "ByteMemoryConnection";
   const stoppedStep = vectors ? execution.waiting === undefined ? undefined : "WaitingStep" : "HaltedStep";
   const name = api.name, schema = `${name[0]!.toLowerCase() + name.slice(1)}StateDescription`, quoted = JSON.stringify;
   const aliases = [...stateAliases(state), ...(api.banks ?? [])].map(alias => `${name}${alias.name}`);
@@ -108,8 +110,8 @@ import { sourceReaders } from "./${module}-state.ts";
 import { checkMemory, createExecution${segmented ? ", recordDevices" : ""} } from "./${module}-execution.ts";
 import { ${schema} } from "../semantics/generated/state/${module}.ts";
 import type { ${name}State, ${name}StoredState } from "../semantics/generated/state/${module}.ts";
-import type { ByteMemoryConnection } from "../../memory/connection.ts";
-import type { FetchedInstruction, StateTransition${segmented ? "" : `, InstructionStep${stoppedStep ? `, ${stoppedStep}` : ""}`} } from "../execution-records.ts";
+${bus ? 'import type { ClockedByteConnection } from "../clocked-bus.ts";' : 'import type { ByteMemoryConnection } from "../../memory/connection.ts";'}
+import type { FetchedInstruction${bus ? "" : ", StateTransition"}${segmented || bus ? "" : `, InstructionStep${stoppedStep ? `, ${stoppedStep}` : ""}`} } from "../execution-records.ts";
 ${vectors ? "" : `import type { ${segmented ? "" : "InterruptInstruction, "}InterruptAcknowledge } from "../interrupt-instruction.ts";`}
 import type { MemoryAccess } from "../memory-access.ts";
 ${vectors ? "" : 'import type { BytePorts, PortAccess } from "../port-access.ts";'}
@@ -130,8 +132,8 @@ ${segmented ? `export interface ${name}Connections extends CoprocessorConnection
 export type ${name}Escape = CoprocessorEscape;
 export interface ${name}Delivery { readonly source: "software" | ${quoted(execution.pending.source)} | ${quoted(execution.fault.source)}; readonly vector: number }` : ""}
 export type ${name}Instruction = FetchedInstruction;
-export type ${name}StepRecord = ${segmented ? `ReturnType<ReturnType<typeof createExecution<${name}Snapshot>>["step"]>` : `InstructionStep<${name}Snapshot, ${name}Access>${stoppedStep ? ` | ${stoppedStep}<${name}Snapshot, ${name}Access>` : ""}`};
-export type ${name}ResetRecord = StateTransition<${name}Snapshot>;
+export type ${name}StepRecord = ${segmented || bus ? `ReturnType<ReturnType<typeof createExecution<${name}Snapshot>>["step"]>` : `InstructionStep<${name}Snapshot, ${name}Access>${stoppedStep ? ` | ${stoppedStep}<${name}Snapshot, ${name}Access>` : ""}`};
+export type ${name}ResetRecord = ${bus ? `ReturnType<ReturnType<typeof createExecution<${name}Snapshot>>["reset"]>` : `StateTransition<${name}Snapshot>`};
 ${timed ? `export type ${name}TimedStepRecord = ReturnType<ReturnType<typeof createExecution<${name}Snapshot>>["stepTimed"]>;
 export type ${name}TimedInterruptRecord = ReturnType<ReturnType<typeof createExecution<${name}Snapshot>>["interruptTimed"]>;` : ""}
 ${interruptTypes}${sampled ? `
@@ -144,7 +146,7 @@ export class ${name} {
   readonly #state: ${name}StoredState;
   readonly #execution: ReturnType<typeof createExecution<${name}Snapshot>>;
 
-  constructor(ram: ByteMemoryConnection, initialState: ${initialState}${segmented ? `, connections?: ${name}Connections` : vectors ? "" : ", ports?: BytePorts"}${notification ? ", onReti?: () => void" : ""}) {
+  constructor(ram: ${connection}, initialState: ${initialState}${segmented ? `, connections?: ${name}Connections` : vectors ? "" : ", ports?: BytePorts"}${notification ? ", onReti?: () => void" : ""}) {
     checkMemory(ram);
     this.#state = readState(${schema}, initialState);
     this.#execution = createExecution(this.#state, ram, () => this.snapshot()${sampled ? ", initialState.pendingInterrupt" : segmented ? ", () => connections?.ports, record => recordDevices(connections, record)" : vectors ? "" : ", ports"}${notification ? ", onReti" : ""});

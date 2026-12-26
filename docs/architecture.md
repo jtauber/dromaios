@@ -18,7 +18,7 @@ independently against hardware documentation.
 
 The CPU language implements **literate programming**: each
 [executable chapter](cpus/literate-specifications.md) combines explanations with
-formal definitions in Markdown `cpu` fences. All nine current models are
+formal definitions in Markdown `cpu` fences. All ten current models are
 authored entirely in these chapters at their declared instruction-level fidelity,
 including state, instruction behavior, lifecycle policies, and public APIs.
 The chapters are both readable documentation and the sole processor-specific
@@ -53,8 +53,8 @@ snapshot views and actions on stored state, using the same ordered representatio
 and generator as instructions. Runtime boundaries invoke those operations and
 assemble public snapshots and records.
 
-The [instruction definitions](cpus/instruction-semantics.md) cover all nine
-documented instruction sets, pairing formal behavior with prose. Validation
+The [instruction definitions](cpus/instruction-semantics.md) cover the documented
+instructions of all ten models, pairing formal behavior with prose. Validation
 and generation produce both expanded explanations and
 typed TypeScript bodies. Generated tables bind those bodies to stored state and
 narrow execution contexts. Chapter execution contracts select shared byte,
@@ -67,7 +67,7 @@ Schema generation precedes instruction generation and machine parsing, while
 runtime consumers load small schema modules separately from expanded instruction data.
 
 The rule of three applies to these generalizations too. The 8080, 6502, and
-6809 examples established the first comparisons; all nine CPUs now exercise
+6809 examples established the first comparisons; all ten CPUs now exercise
 the shared definitions. Further language and component descriptions should
 likewise develop through concrete examples that preserve hardware distinctions.
 
@@ -101,11 +101,14 @@ completed field and the partly scanned field makes a mid-screen mode
 change reproducible across restores.
 
 The [PAL Commodore 64 audit](machines/commodore-64.md#1-take-the-bus-away-from-the-processor)
-identifies a timing requirement for the next board. The VIC-II can
-delay a processor read while allowing writes to finish. Two executions
-of the same increment can leave identical RAM yet put the write on
-opposite sides of a display fetch. The 6510 will need to expose when
-each transfer happens within the instruction.
+shows why the [6510](../src/components/cpus/specifications/6510.md) needs
+individual bus transfers. It shares the 6502 instruction definitions.
+The compiler includes discarded reads for the 6510, leaving the Apple II
+and BBC Micro with their instruction-level access records. The
+[board](../src/machines/6510/commodore-64/bus.ts) advances the
+[PAL raster](../src/components/devices/specifications/mos-6569.md)
+during held reads as well as completed transfers. The processor port
+drives CPU memory selection independently of the VIC-II bank.
 
 The current flat-RAM examples use [defineRamExample](../src/machines/ram-example.ts)
 to share setup code. Each definition supplies a concrete CPU constructor,

@@ -10,6 +10,7 @@ import type { InterruptEntry } from "./interrupt-entries.ts";
 import { generateDecodedExecution } from "./decoded-execution.ts";
 import { chapterOfferTiming } from "./instruction-timing.ts";
 import type { OfferTiming } from "./instruction-timing.ts";
+import type { BusProfile } from "../../clocked-bus.ts";
 import type { VectorEntry } from "./vector-execution.ts";
 import { chapterPolling } from "./vector-polling.ts";
 import type { ChapterPolling } from "./vector-polling.ts";
@@ -48,6 +49,8 @@ export interface VectorExecution extends ExecutionBase {
   readonly entries: readonly VectorEntry[];
   readonly timing?: OfferTiming;
   readonly polling?: ChapterPolling;
+  readonly prepare?: string;
+  readonly bus?: BusProfile;
 }
 interface DecodedBase extends ExecutionBase {
   readonly opcodeAdvance: "decode";
@@ -242,6 +245,12 @@ export function chapterExecution(header: ChapterTokens, lines: readonly ChapterT
     if (stopped !== undefined && !waiting) stop.fail("Vector execution requires stopped none or a latch or choice declared as waiting.");
     if (retire !== undefined || retireDeferral !== undefined) retireAt.fail("Vector execution currently requires retire none.");
     const entries = chapterVectorEntries(header, vectorLines, symbols);
+    let prepare;
+    if (fields.has("prepare")) {
+      const field = required("prepare"); field.expect("action");
+      prepare = action(field, undefined, true); field.end();
+      if (!usesMemory(symbols.actions.get(prepare)!.steps)) field.fail("Interrupt preparation requires memory.");
+    }
     const timing = fields.has("timing") ? chapterOfferTiming(required("timing"), entries, symbols.views) : undefined;
     let polling;
     if (polls) {
@@ -252,7 +261,7 @@ export function chapterExecution(header: ChapterTokens, lines: readonly ChapterT
     for (const [name, tokens] of fields) tokens.fail(`Unknown execution field ${name}.`);
     const waitingPolicy = waiting && stopped !== undefined
       ? { field: stopped, ...(stoppedUnless === undefined ? {} : { unless: stoppedUnless }) } : undefined;
-    return { ...common, opcodeAdvance, interrupt: "vectors", entries, ...(timing ? { timing } : {}),
+    return { ...common, opcodeAdvance, interrupt: "vectors", entries, ...(prepare ? { prepare } : {}), ...(timing ? { timing } : {}),
       ...(polling ? { polling } : {}), ...(waitingPolicy === undefined ? {} : { waiting: waitingPolicy }) };
   }
   if (waiting || stoppedUnless !== undefined) stop.fail("A waiting outcome requires vector interrupts.");
