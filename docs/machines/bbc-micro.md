@@ -12,8 +12,9 @@ the answer. The [sound and tape check](#sound-and-tape-check) follows a
 tone and a BBC BASIC program saved to cassette through a cold boot.
 The [browser check](#browser-laboratory-check) repeats these experiments
 across page reloads. The [disc read check](#disc-read-check) matches
-`*CAT` and *Elite* through the docked program at Lave. The flight,
-bitmap and commander-save measurements are jsbeeb targets. A separate
+`*CAT` and *Elite* through the docked program at Lave. The [flight check](#flight-check)
+compares the split display, controls and laser sound. Saving a commander
+remains a jsbeeb target. A separate
 [CPU replay](#what-the-cpu-replay-establishes) checks the processor.
 
 ## One machine and one disc
@@ -404,8 +405,8 @@ use **Shift-Break**. Save at **Half a sector**, after the store to
 docked code**. Eject the disc, reload the page and restore. The same
 disc and remaining 128 bytes of sector 0 must be available. In Chromium,
 the restored run, uninterrupted run and direct Shift-Break produced
-identical checkpoints before `JMP $11FB`. The monitor identifies bitmap
-mode at this point. Only MODE 7 text is rendered.
+identical checkpoints before `JMP $11FB`. Choose **Next stop** to reach
+the title screen.
 
 Include `elite.ssd` alongside the four firmware files in
 `BBC_MICRO_MEDIA` to run the [lab replay](../../tests/site/bbc-laboratory.test.ts)
@@ -456,11 +457,47 @@ The coordinates below count from the top left of the active picture.
    `$285C`, with SHA-256 over `$0000–$7FFF` of
    `24277ffe352989e4e00cee5bc27a27562fe67c9f9e87d42a46e99d8358187eea`.
 
-Restoring **Flight** and repeating A reproduced all RAM, the last completed
-field and every timestamped sound write. For the native laboratory also
-check steering and acceleration, then reload the page with a checkpoint
-mid-shot. Require identical CPU and device state, screen and remaining
-audio samples. Releasing keys or losing focus must stop held input.
+### Flight check
+
+After the [native build](#native-board-check), run the
+[flight comparison](../../scripts/check-bbc-flight.ts) with the same
+write-protected disc as the read check.
+
+```sh
+node dist/scripts/check-bbc-flight.js /path/to/jsbeeb
+```
+
+The check takes jsbeeb’s completed field before the display buffer is
+cleared. It discards the border and duplicate scanlines, keeping **512 × 248**
+RGB dots. Compare every dot at the title, docked view, flight and in
+each of 15 fields during the shot. Compare CPU registers, flags, clocks,
+all RAM and the ordered sound writes at the observation points. Check
+the complete D.CODE payload at launch before allowing the jump.
+
+Restore **Flight** for each held key. At the end of the same 600,000-clock
+interval, compare the picture and RAM with jsbeeb. These bytes help
+identify the different responses.
+
+| Hold | RAM byte | First key | Second key |
+| --- | --- | ---: | ---: |
+| Space or slash | `$007D` | `$0E` | `$0A` |
+| Comma or full stop | `$008D` | `$01` | `$81` |
+| S or X | `$007B` | `$80` | `$00` |
+
+In the [browser](../../src/machines/6502/bbc-micro.md#flying-from-lave),
+**Idle replay** from **Flight** leaves the dot black. At **Laser on
+screen** the same dot is white at 47,058,002 clocks. Save here, continue
+to **End of shot**, reload the page and restore. In Chromium both runs
+produced identical CPU and device state, RAM, canvas pixels and all
+**8,208** remaining samples at 48 kHz. Enable Normal speed and Sound for
+both runs. The cross-emulator comparison checks the timestamped register
+writes. The sample comparison checks Dromaios against its own replay.
+
+Also hold Space and comma together during free flight. Verify the speed
+increases, then move focus away and check that all switches open. The
+[video tests](../../tests/machines/6502/bbc-video.test.ts) exercise
+mid-byte palette writes, fetches overlapping CPU stores and a restore
+between the halves of a 1 MHz character without external media.
 
 ## 6. Save a changed commander and start again
 
@@ -501,10 +538,9 @@ copy separately and verify that failed writes leave the image intact.
 
 ## Remaining hardware and laboratory checks
 
-- Render the split screen in *Elite* as the beam advances. Verify the
-  switch to the flight program and implement DFS writes on a copy.
-- Extend the walkthroughs with **Launch**, **Read A**, **Light the laser** and **Save BEEB**. Link the
-  selected byte to Memory and the relevant switch, dot or disc sector.
+- Implement DFS writes on a copy and export a cold-bootable SSD.
+- Extend the walkthrough with **Save BEEB**. Link the changed commander
+  bytes to Memory and the sectors written by DFS.
   Accept the machine when the browser can repeat the native sessions
   from local media and restore the checkpoints across a reload.
 

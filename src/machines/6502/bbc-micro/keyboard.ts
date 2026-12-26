@@ -28,8 +28,9 @@ export function setKey(machine: BbcHardware, key: BbcKey, pressed: boolean): voi
   connectKeyboard(machine);
 }
 
-export function bbcKeyColumns(keys: readonly BbcKey[]): number[] {
-  const columns = Array<number>(16).fill(0);
+export function bbcKeyColumns(keys: readonly BbcKey[]) {
+  const columns: [...ReturnType<BbcHardware["board"]["snapshot"]>["keys"]] =
+    [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
   for (const key of keys) {
     const { column, mask } = contact(key);
     columns[column] = columns[column]! | mask;

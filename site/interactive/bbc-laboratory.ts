@@ -137,7 +137,7 @@ function mountBbc(root: HTMLElement) {
     const detail = debuggerStatus(debug.stop, debug.request, running);
     at("debug-status").textContent = at("debug-detail").textContent = detail;
     at("machine-error").textContent = error ?? "";
-    screen.enable(!unavailable && !error && ticks > 0);
+    screen.enable(!unavailable && !error && ticks > 0, running);
     walkthrough.refresh(runnable, running);
     cassette.refresh(unavailable || running);
     drive.refresh(unavailable, running);
@@ -171,7 +171,7 @@ function mountBbc(root: HTMLElement) {
   }
 
   function replace(next: typeof session, label = "") {
-    session = next; execution.reset(); intervals.clearStep(); debug.reset(); memory.reset();
+    screen.release(); session = next; execution.reset(); intervals.clearStep(); debug.reset(); memory.reset();
     walkthrough.select(label); drive.clear(); cassette.clear(); at("input-error").textContent = "";
   }
   function resume(target?: BbcTarget) {
@@ -183,7 +183,7 @@ function mountBbc(root: HTMLElement) {
   over.onclick = () => { intervals.begin("over"); debug.over(); execution.run(); };
   out.onclick = () => { intervals.begin("out"); debug.out(); execution.run(); };
   reset.onclick = () => {
-    session.keyboard.release(); session.machine.reset(); replace(session); refresh();
+    screen.release(); session.keyboard.release(); session.machine.reset(); replace(session); refresh();
   };
   function powerOn() {
     try {

@@ -93,13 +93,55 @@ With *Elite* inserted, try the following experiments.
 4. Select **T.CODE** in Drive 0. When **Enter docked code** stops
    before $11E6, all 19,997 bytes match RAM starting at $11E3.
    **Step** follows the jump to $11FB. With **Pause at first stop**
-   clear, **Shift-Break** runs directly to this entry. The game has
-   switched to bitmap graphics, beyond the MODE 7 display in this lab.
+   clear, **Shift-Break** runs directly to this entry. Continue with
+   **Next stop** to see the title screen.
 
 A fresh power-on preserves the inserted disc. A checkpoint also survives
 a page reload. Restoring a checkpoint replaces the current media with
 the saved copies. Only this disc has automatic stops. Other SSDs run
 until you pause or hit a debugger stop.
+
+## Flying from Lave
+
+After **Enter docked code** choose **Next stop**. You are watching the
+original BBC program from the disc in Drive 0. Select **Normal** and
+enable **Sound** to listen. **Unlimited** still clocks the sound chip
+but mutes the speaker.
+
+1. At **Title screen**, choose **N → Dock** to start a new commander.
+   At **Docked at Lave**, save a named checkpoint. The view number at
+   $0087 is 8 and the docked flag at $008E is $FF.
+2. Choose **f0 → Launch**. The drive reads D.CODE over T.CODE at
+   $11E3. At **Launch**, select D.CODE in Drive 0 and compare all
+   17,437 bytes with RAM. **Next stop** follows the jump into flight.
+3. Save **Flight**. For free flight press **Run**, click the screen
+   and hold the keys below. Try steering and accelerating together.
+   Pausing or leaving the screen releases live keys. For a repeatable
+   shot restore **Flight** and choose **A → Fire**.
+4. Follow **Next stop** through both video modes, the keyboard read,
+   the store to $7727 and the first sound command. At **Laser on screen**
+   save a checkpoint. Reload the page, restore it, then follow the
+   erasure and **End of shot**. The timed A press finishes on its own.
+5. Restore **Flight** and choose **Idle replay**. The lab runs without
+   A to the same field as **Laser on screen**. The dot stays black.
+
+| Physical keyboard | BBC control |
+| --- | --- |
+| N, then F10 | Answer N, then press BBC f0 to launch |
+| Comma and full stop | Roll |
+| S and X | Pitch |
+| Space and slash | Accelerate and slow down |
+| A | Fire the laser |
+
+The guided run uses absolute board clocks so a pause never lengthens a
+press. Each row closes the specified switch when advancing from the stop
+and releases it on the first instruction boundary at or past the deadline.
+
+| From stop | Hold key | Release at clock |
+| --- | --- | --- |
+| Title screen | N | 26400000 |
+| Docked at Lave | F0 | 30800000 |
+| Flight | A | 47400000 |
 
 ## Laboratory stops
 
@@ -137,6 +179,18 @@ This keeps the wait for the operator out of the recorded leader.
 | BOOT | Boot script | 0D1B | W 120D | 0D | Inspect the fourteen bytes starting at $1200. This Return ends the second command. |
 | BOOT | Load T.CODE | 0D1B | W 11E3 | 4C | Sector 267 starts at image offset $10B00. Its first byte is a JMP opcode. |
 | BOOT | Enter docked code | 11E6 | X 11E6 | 4C | Compare T.CODE with RAM now. Step executes JMP $11FB. |
+| FLIGHT | Title screen | 470F | X 470F after 26000000 | 85 | N starts a new commander. The keyboard closes the N switch for one fifth of a second. |
+| FLIGHT | Docked at Lave | 2611 | X 2611 after 30400000 | F0 | Save Docked here. The station flag at $008E is $FF. BBC f0 launches the ship. |
+| FLIGHT | Launch | 11E3 | X 11E3 after 30800000 | 4C | Compare D.CODE in Drive 0 with RAM before this JMP $1201. The flight program has replaced the docked program. |
+| FLIGHT | Flight | 1782 | X 1782 after 46800000 | 65 | Save Flight here. Choose Run to steer, or fire a measured shot and compare with Idle replay. |
+| FLIGHT | Space view | 112F | W FE20 after 46800000 | 08 | The vertical sync interrupt has started VIA Timer 1. Each space pixel occupies two dots. |
+| FLIGHT | Colour dashboard | 1159 | W FE20 after 46818000 | 04 | Timer 1 interrupts the CPU. The ULA now repeats each pixel four times and the palette writes follow. |
+| FLIGHT | Read A | 4447 | R FE4F after 47000000 | C1 | Row 4, column 1 selects A. A closed switch sets bit 7. The same read returns $41 when idle. |
+| FLIGHT | Light the laser | 17F1 | W 7727 after 47000000 | 80 | STA ($07),Y sets bit 7. The beam has yet to fetch the white pixel at (32,191). |
+| FLIGHT | Laser sound | EB28 | W FE4F after 47017000 | BE | The OS puts $BE on the sound bus. The following strobe writes the chip at clock 47,048,915. |
+| FLIGHT | Laser on screen | 16C4 | X 16C4 after 47058000 | 84 | Save here and replay the rest of the shot. Compare this field with Idle replay from Flight. |
+| FLIGHT | Erase the laser | 17F1 | W 7727 after 47058000 | 00 | The same instruction clears the byte. The completed field still shows the shot until the beam catches up. |
+| FLIGHT | End of shot | 285C | X 285C after 47400000 | D0 | The timed key is up. Restore Flight to compare with no shot, or Run to fly. |
 
 ## The address decoder
 
@@ -343,6 +397,11 @@ source autoscan "IC32 output 3" : flag {
   return bit(outputs, 3)
 }
 
+source screenSize "IC32 outputs 4 and 5 select the bitmap wrap" : 8 {
+  outputs = register IC32
+  return and(shiftBits(outputs, right, 4), u8(3))
+}
+
 source soundEnabled "IC32 output 0 is active low" : flag {
   outputs = register IC32
   return not(bit(outputs, 0))
@@ -419,6 +478,7 @@ interface BbcIo {
   view basicSelected
   view dfsSelected
   view autoscan
+  view screenSize
   view soundEnabled
   view column
   view waitClocks
@@ -483,6 +543,35 @@ one-byte dots, left to right. It expands each dot in both directions
 and rounds diagonal edges. The result is a detached 480 × 500 picture
 with three-bit colour indices. It reconstructs a steady screen from
 current memory. Changes partway through a field are outside this model.
+
+## Two displays in one field
+
+The 6845 counts 32 columns of eight scanlines for each of 31 character
+rows. Starting at $6000 the screen occupies 7,936 bytes. The
+[Video ULA](../../components/devices/specifications/bbc-video.md)
+emits sixteen dots per byte at this clock rate. The same **512 × 248**
+active dots can represent 256 narrow pixels across the space view or
+128 wider pixels across the instruments.
+
+How does the change happen? Vertical sync reaches CA1 on the system VIA.
+The interrupt routine programs Timer 1 through $FE44 and $FE45 and
+writes $08 to $FE20. A later timer interrupt writes $04 to the same
+register and changes the palette at $FE21. Neither the split nor its
+height is wired into the display. Follow the interrupt routines in
+Disassembly. The first 192 lines contain the view and the last 56 the
+instruments, with a transition while the beam crosses the dividing line.
+
+Take the leftmost laser pixel at (32,191). It is four bytes across,
+on raster 7 of character row 23. Its address is
+`$6000 + 23 × 256 + 4 × 8 + 7 = $7727`. Bit 7 paints **two** dots at
+horizontal positions 64 and 65. Inspect the byte after the store, then
+again when the completed field appears. A display reconstructed from
+the final palette and RAM would lose the timing of both changes.
+
+The [renderer](bbc-micro/bitmap.ts) keeps the last completed field and
+the part already scanned. A checkpoint also preserves the fetched byte
+between the two halves of a 1 MHz character. The active picture omits
+the border. MODE 7 uses the character generator described above.
 
 ## Hearing a BBC BASIC tone
 

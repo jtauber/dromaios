@@ -28,10 +28,6 @@
         <div class="lab-display-area">
           <div class="bbc-monitor">
             <canvas width="480" height="500" tabindex="0" data-screen aria-label="BBC Micro display and keyboard"></canvas>
-            <div class="bbc-start" data-bitmap role="status" hidden>
-              <strong>Bitmap mode</strong>
-              <p>This display supports MODE 7 text. Follow the disc load in Drive 0 and Disassembly.</p>
-            </div>
             <div class="bbc-start" data-start>
               <div class="bbc-wordmark"><span aria-hidden="true">B</span><span aria-hidden="true">B</span><span aria-hidden="true">C</span> Micro</div>
               <div class="bbc-stripe"></div>
@@ -59,6 +55,7 @@
         <select data-guide-choice aria-label="Walkthrough stop"></select>
         <button type="button" data-guide-run>Run to stop</button>
         <button type="button" data-guide-next>Next stop →</button>
+        <button type="button" data-guide-idle hidden>Idle replay</button>
       </div>
       <div class="bbc-observation">
         <button type="button" class="lab-memory-link" data-guide-pc></button>
@@ -69,6 +66,7 @@
       <p data-guide-note></p>
       <a href="{{ calc_url(bbc_url) }}#following-answer-through-the-cassette-interface" target="_blank" rel="noopener">ANSWER on cassette ↗</a>
       · <a href="{{ calc_url(bbc_url) }}#booting-a-disc-in-drive-0" target="_blank" rel="noopener">Elite in Drive 0 ↗</a>
+      · <a href="{{ calc_url(bbc_url) }}#flying-from-lave" target="_blank" rel="noopener">Flight controls ↗</a>
     </section>
     <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="debugger" data-panel-title="Debugger">
       <p class="basic-message" data-debug-detail></p>

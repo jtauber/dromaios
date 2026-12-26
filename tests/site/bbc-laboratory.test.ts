@@ -8,8 +8,8 @@ import { renderMode7 } from "../../src/machines/6502/bbc-micro/display.js";
 import { instructionCatalogue6502 } from "../../site/6502-instruction-catalogue.js";
 import { preview6502 } from "../../site/interactive/6502-instruction-preview.js";
 import { dfsCatalogue } from "../../site/interactive/bbc-disc.js";
-import { bbcBreakpoints, createBbcDebugger, inspectBbc, previewBbc } from "../../site/interactive/bbc-debugger.js";
-import { bbcCheckpoints, bbcText, createBbcSession } from "../../site/interactive/bbc-session.js";
+import { bbcBreakpoints, createBbcDebugger, inspectBbc, previewBbc, type BbcTarget } from "../../site/interactive/bbc-debugger.js";
+import { bbcCheckpoints, bbcChord, bbcText, createBbcSession } from "../../site/interactive/bbc-session.js";
 import { bbcFirmware } from "../../site/interactive/bbc-media.js";
 import { memoryStorage } from "../helpers/browser-storage.js";
 
@@ -303,7 +303,7 @@ test("Pre-8271 lab checkpoints reopen with an empty drive and the original keybo
   const lab = createBbcSession(empty);
   lab.keyboard.send(bbcText("42"));
   const { board, discName, ...session } = lab.snapshot();
-  const { fdc, drive, board: io, ...hardware } = board;
+  const { fdc, drive, bitmap, board: io, ...hardware } = board;
   const old = { ...session, board: { ...hardware, board: { ...io, command: false, parameters: 0 } } };
   const storage = memoryStorage(), saves = bbcCheckpoints(() => storage);
   await saves.save("Earlier", old as unknown as ReturnType<typeof lab.snapshot>);
@@ -318,7 +318,7 @@ test("DFS lists Elite and restores a half-read sector before fetching the docked
   const image = readFileSync(join(media!, "elite.ssd"));
   let lab = createBbcSession(roms);
   const debug = createBbcDebugger(() => lab, catalogue);
-  function runTo(target: Parameters<typeof debug.start>[0]) {
+  function runTo(target: BbcTarget) {
     debug.start(target);
     while (!debug.beforeStep()) debug.step();
     assert.equal(debug.stop?.kind, "event", debug.stop?.detail);
@@ -361,4 +361,110 @@ test("DFS lists Elite and restores a half-read sector before fetching the docked
   debug.reset();
   assert.equal(lab.discName, "elite.ssd");
   assert.deepEqual(enter(), expected);
+});
+
+test("BBC held keys share switches, release independently and stay out of timed checkpoint input", () => {
+  const { session } = program(0x4c, 0x00, 0x02);
+  const { keyboard, machine } = session;
+  assert.deepEqual(bbcChord("F10"), ["F0"]);
+  keyboard.holdFor(["A"], 10);
+  keyboard.holds.down("keyboard", ["A"]);
+  keyboard.holds.down(1, ["A", "SPACE"]);
+  keyboard.holds.down(2, ["COMMA"]);
+  session.step();
+  assert.equal(machine.board.column(1), 0x10);
+  assert.equal(machine.board.column(2), 0x40);
+  assert.equal(machine.board.column(6), 0x40);
+  const saved = session.snapshot();
+  assert.equal(saved.keyboard.remainingClocks, 7);
+  const replay = createBbcSession(empty, {}, saved);
+  assert.deepEqual(replay.keyboard.held, ["A"]);
+  assert.deepEqual(replay.keyboard.holds.keys, []);
+  assert.equal(replay.machine.board.column(2), 0);
+  assert.equal(replay.machine.board.column(6), 0);
+  assert.throws(() => replay.keyboard.holdFor(["X"], 100));
+  keyboard.holds.up(1);
+  assert.equal(machine.board.column(2), 0);
+  for (let i = 0; i < 3; i++) { session.step(); replay.step(); }
+  assert.equal(machine.board.column(1), 0x10);
+  assert.equal(replay.machine.board.column(1), 0);
+  keyboard.holds.clear();
+  assert.ok(machine.board.snapshot().keys.every(value => !value));
+  assert.throws(() => keyboard.holdFor(["A"], 2_000_001));
+  assert.throws(() => createBbcSession(empty, {}, { ...saved, keyboard: { ...saved.keyboard, remainingClocks: 0 } }));
+});
+
+test("Elite launches from Lave and replays the split field and remaining laser audio after a reload", {
+  skip: !media || !existsSync(join(media, "elite.ssd")),
+}, async () => {
+  const { roms } = await loadFiles(), storage = memoryStorage();
+  const saves = () => bbcCheckpoints(() => storage);
+  const samples: number[] = [], sound: [number, number][] = [];
+  const audio = { sample: (value: number) => samples.push(value),
+    write: (tick: number, byte: number) => sound.push([tick, byte]) };
+  let lab = createBbcSession(roms);
+  const debug = createBbcDebugger(() => lab, catalogue);
+  function run(target: BbcTarget) {
+    debug.start(target);
+    while (!debug.beforeStep()) debug.step();
+    assert.equal(debug.stop?.kind, "event", debug.stop?.detail);
+  }
+  const until = (tick: number) => run({ label: String(tick), tick });
+  const access = (pc: number, address: number, value: number, kind: "write" | "read" = "write") =>
+    run({ label: "Access", pc, address, value, kind, bank: null, earliest: 0, note: "" });
+  const dot = () => lab.bbc.bitmap.frame()!.pixels[191 * 512 + 64];
+  const image = readFileSync(join(media!, "elite.ssd"));
+  lab.insertDisc("elite.ssd", image);
+  lab.keyboard.send([["SHIFT"]]);
+  until(26_000_000);
+  assert.equal(debug.cpu.pc, 0x470f);
+  lab.keyboard.holdFor(["N"], 26_400_000 - lab.bbc.ticks);
+  until(30_400_000);
+  assert.equal(lab.machine.ram.read(0x8e), 255);
+  lab.keyboard.holdFor(["F0"], 30_800_000 - lab.bbc.ticks);
+  run({ label: "Launch", kind: "execute", pc: 0x11e3, address: 0x11e3, value: 0x4c,
+    bank: null, earliest: 30_800_000, note: "" });
+  assert.equal(lab.bbc.ticks, 39_173_186);
+  assert.deepEqual(lab.machine.snapshot().ram.slice(0x11e3, 0x11e3 + 17_437), Array.from(image.subarray(0xc600, 0xc600 + 17_437)));
+  until(46_800_000);
+  assert.equal(debug.cpu.pc, 0x1782);
+  assert.equal(lab.machine.ram.read(0x8e), 0);
+  const flight = lab.snapshot("Flight");
+  until(47_058_000);
+  assert.equal(dot(), 0);
+
+  lab = createBbcSession(roms, audio, flight);
+  debug.reset();
+  lab.keyboard.holdFor(["A"], 47_400_000 - lab.bbc.ticks);
+  access(0x112f, 0xfe20, 8);
+  access(0x1159, 0xfe20, 4);
+  assert.equal(lab.bbc.ticks, 46_847_533);
+  access(0x4447, 0xfe4f, 0xc1, "read");
+  access(0x17f1, 0x7727, 0x80);
+  assert.equal(lab.bbc.ticks, 47_017_595);
+  assert.equal(dot(), 0);
+  until(47_058_000);
+  assert.equal(dot(), 7);
+  assert.deepEqual(sound, [[47_048_915, 0xbe]]);
+  assert.equal(createHash("sha256").update(lab.bbc.bitmap.frame()!.pixels).digest("hex"),
+    "cc9485412e6e8617bb8e737d2e9bf1f15bc6010d9fa69cca775a8e3a07e55799");
+  await saves().save("Laser", lab.snapshot("Laser on screen"));
+  function finish() {
+    samples.length = sound.length = 0;
+    access(0x17f1, 0x7727, 0);
+    assert.equal(lab.bbc.ticks, 47_239_979);
+    assert.equal(dot(), 7);
+    until(47_400_000);
+    assert.equal(dot(), 0);
+    assert.equal(debug.cpu.pc, 0x285c);
+    assert.ok(lab.keyboard.settled);
+    assert.equal(sound.length, 18);
+    assert.equal(samples.length, 8208);
+    assert.ok(samples.some(value => value > 0) && samples.some(value => value < 0));
+    return { state: lab.snapshot(), samples: samples.slice(), sound: sound.slice() };
+  }
+  const expected = finish();
+  lab = createBbcSession(roms, audio, await saves().restore("Laser"));
+  debug.reset();
+  assert.deepEqual(finish(), expected);
 });

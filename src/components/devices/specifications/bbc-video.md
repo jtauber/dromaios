@@ -1,4 +1,4 @@
-# BBC Micro video timing
+# BBC Micro video timing and bitmap output
 
 The [Model B](../../../machines/6502/bbc-micro.md) has two different uses
 for the 6845. Its addresses tell the display which bytes to fetch. Its
@@ -209,13 +209,38 @@ source teletext "Physical character byte in the Model B" (address: 16): 16 {
   return or(base, and(address, u16($03FF)))
 }
 
-source fetchAddress "RAM address on the video half-cycle" : 16 {
+```
+
+## Bitmap addressing and hardware scrolling
+
+In a bitmap the 6845 supplies one address for each group of eight bytes
+stacked vertically. MA0–MA11 select the group and RA0–RA2 the byte.
+The next byte along a scanline is **eight** addresses away. With 32
+columns starting at MA $0C00, the first row starts at $6000, the
+second scanline at $6001 and the next character row at $6100.
+
+On crossing $8000 the screen must wrap to the start of **screen**
+memory. MA12 signals that carry. The system VIA sets IC32 outputs 4
+and 5 to select the amount to subtract. In order 00, 01, 10, 11 these
+are 16, 8, 20 and 10 KiB. Only the high four RAM address bits change.
+
+```device
+source bitmapAddress "Wire the CRTC and screen size latch to RAM" (ma: 16, raster: 8, size: 8): 16 {
+  small = select(bit(size, 0), u16($2000), u16($4000))
+  large = select(bit(size, 0), u16($2800), u16($5000))
+  span = select(bit(size, 1), large, small)
+  group = shiftBits(ma, left, 3)
+  wrapped = select(bit(ma, 12), subtract(group, span), group)
+  return or(and(wrapped, u16($7FF8)), extend(and(raster, u8(7)), 16))
+}
+
+source fetchAddress "RAM address on the video half-cycle" (size: 8): 16 {
   column = register H
   row = register V
   raster = register RASTER
   address = source character(column, row)
   text = source teletext(address)
-  bitmap = or(shiftBits(and(address, u16($0FFF)), left, 3), extend(and(raster, u8(7)), 16))
+  bitmap = source bitmapAddress(address, raster, size)
   return select(bit(address, 13), text, bitmap)
 }
 
@@ -227,6 +252,86 @@ source cursor "Enable the cursor for this field" : flag {
   return or(zero(and(start, u8($60))), flashing)
 }
 
+```
+
+## Shifting a byte through the Video ULA
+
+The 2 MHz board clock spans eight positions at the 16 MHz dot rate.
+A 2 MHz character lasts eight dots. A 1 MHz character lasts sixteen,
+with a new fetch on odd CPU clocks only. The CRTC still advances in
+blanking. The visible rectangle ends at R1 columns and R6 rows.
+
+```device
+source bitmapFetch "Width of a visible bitmap fetch, or zero" (odd: flag): 8 {
+  control = register ULA
+  column = register H
+  row = register V
+  extra = register EXTRA
+  columns = array CRTC[u8(1)]
+  rows = array CRTC[u8(6)]
+  fast: flag = bit(control, 4)
+  visible: flag = and(lessThan(column, columns, unsigned), lessThan(row, rows, unsigned))
+  fetch: flag = and(or(odd, fast), and(not(bit(control, 1)), zero(extra)))
+  return select(and(fetch, visible), select(fast, u8(8), u8(16)), u8(0))
+}
+
+source bitmapColumn "Horizontal character counter" : 8 {
+  column = register H
+  return column
+}
+
+source bitmapLine "Raster from the top of the active picture" : 16 {
+  last = array CRTC[u8(9)]
+  row = register V
+  line = register RASTER
+  return add(multiply(row, add(last, u8(1))), extend(line, 16))
+}
+
+source bitmapBlank "The two gap lines in MODE 3 and MODE 6" : flag {
+  line = register RASTER
+  mode = array CRTC[u8(8)]
+  return or(bit(line, 3), equal(and(mode, u8($30)), u8($30)))
+}
+```
+
+Bits 3–2 of the control register select how many times to repeat a
+pixel. The four taps at bits 7, 5, 3 and 1 select a logical colour.
+Each shift feeds a one into the low end. In the 256-pixel space view
+the ULA shifts eight times per byte, repeating each pixel twice. In the
+dashboard it shifts four times and repeats each pixel four times. The
+palette determines which taps actually matter.
+
+The palette register takes the logical index in the high nibble.
+The three physical colour wires are active low. An entry with bit 3 set
+alternates between complementary colours as software toggles control bit 0.
+
+```device
+source dotPeriod "16 MHz dots per logical pixel" : 8 {
+  control = register ULA
+  slow = select(bit(control, 2), u8(4), u8(8))
+  fast = select(bit(control, 2), u8(1), u8(2))
+  return select(bit(control, 3), fast, slow)
+}
+
+source writeEdge "Dots already emitted in the clock of a ULA write" : 8 {
+  period = source dotPeriod()
+  return select(lessThan(period, u8(4), unsigned), subtract(u8(4), period), u8(0))
+}
+
+source bitmapColour "Map four shift register taps to three RGB bits" (data: 8): 8 {
+  high = or(and(shiftBits(data, right, 4), u8(8)), and(shiftBits(data, right, 3), u8(4)))
+  low = or(and(shiftBits(data, right, 2), u8(2)), and(shiftBits(data, right, 1), u8(1)))
+  entry = array PALETTE[and(or(high, low), u8(15))]
+  control = register ULA
+  flash: flag = and(bit(entry, 3), bit(control, 0))
+  rgb = and(entry, u8(7))
+  return select(flash, rgb, xor(rgb, u8(7)))
+}
+
+source shiftPixel "Shift left, feeding a one into bit zero" (data: 8): 8 {
+  return or(shiftBits(data, left, 1), u8(1))
+}
+
 interface BbcVideo {
   size 4
   initialize reset
@@ -236,13 +341,32 @@ interface BbcVideo {
   view verticalSync
   view character
   view teletext
+  view bitmapAddress
   view fetchAddress
+  view bitmapFetch
+  view bitmapColumn
+  view bitmapLine
+  view bitmapBlank
+  view dotPeriod
+  view writeEdge
+  view bitmapColour
+  view shiftPixel
   view cursor
   read * readPort
   write * writePort
 }
 ```
 
-This model follows the startup and programmed MODE 7 timings. It does
-not reproduce bitmap-mode scrolling, arbitrary mid-line register changes, light-pen input or
-the analogue output waveform.
+The [board renderer](../../../machines/6502/bbc-micro/bitmap.ts) samples RAM
+at each fetch. A control or palette write changes the remaining dots of
+that byte. The edge follows the [jsbeeb timing convention][video] of
+four dots minus the old pixel period, bounded below by zero. This
+convention is based on Master measurements. It is an approximation
+for the Model B.
+
+The bitmap path covers the standard character rates, palette changes
+and the split display in *Elite*. It assumes stable geometry within a
+field. Bitmap cursor shapes, interlaced bitmap video, clock-rate changes
+within a character, the light pen and analogue output are outside this model.
+
+[video]: https://github.com/mattgodbolt/jsbeeb/blob/3e4fb79f160f8edbf4b89030672b7ef10143d4a7/src/video.js

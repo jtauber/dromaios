@@ -43,4 +43,5 @@
 .bbc-disc-line select { font: inherit; padding: 2px 6px; }
 .bbc-laboratory [data-disc-guide]:not([hidden]) { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; }
 .bbc-laboratory [data-disc-guide] input { width: auto; margin: 0; }
-.bbc-monitor [data-bitmap] { pointer-events: none; background: transparent; }
+.bbc-monitor canvas[data-bitmap] { image-rendering: pixelated; }
+.bbc-laboratory [data-guide-next]:enabled { background: #294560; border-color: #52779d; }

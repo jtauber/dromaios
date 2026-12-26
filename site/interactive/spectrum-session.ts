@@ -89,32 +89,13 @@ export function createSpectrumSession(firmware: RomImage | null, saved?: Spectru
     machine.ula.speaker(), saved?.speakerHigh);
   const frame = machine.ula.frameClocks();
   let timing = saved?.timing ?? (saved?.ramContention ? "ram" : "nominal");
-  // Host key codes and pointer IDs are independent, even when two chords share a switch.
-  const sources = new Map<string | number, readonly SpectrumKey[]>();
-  let live: SpectrumKey[] = [];
   const keyboard = createKeyboardTransport<SpectrumKey>(3 * frame, {
     // Let the ROM forget the first quote before the second one in LOAD "".
     repeatGapClocks: 4 * frame,
     current: machine.ula.snapshot().keys, rows: spectrumKeyRows,
-    apply: keys => setSpectrumKeys(machine, ...keys, ...live),
+    apply: keys => setSpectrumKeys(machine, ...keys),
   }, saved?.keyboard);
-  function updateHolds() {
-    live = [...new Set([...sources.values()].flat())];
-    setSpectrumKeys(machine, ...keyboard.held, ...live);
-  }
-  const holds = {
-    get keys(): readonly SpectrumKey[] { return live; },
-    down(source: string | number, keys: readonly SpectrumKey[]) {
-      sources.set(source, keys);
-      updateHolds();
-    },
-    up(source: string | number) {
-      if (sources.delete(source)) updateHolds();
-    },
-    clear() {
-      if (sources.size) { sources.clear(); updateHolds(); }
-    },
-  };
+  const holds = keyboard.holds;
   return {
     machine, keyboard, holds, cassette, border, picture,
     get ready() { return machine.firmware.loaded; },
@@ -139,7 +120,7 @@ export function createSpectrumSession(firmware: RomImage | null, saved?: Spectru
     snapshot(): SpectrumCheckpoint {
       // Only queued taps can finish on another host. Its keyboard has no matching key-up for a live hold.
       const state = machine.snapshot();
-      const ula = live.length ? { ...state.ula, keys: spectrumKeyRows(keyboard.held) } : state.ula;
+      const ula = holds.keys.length ? { ...state.ula, keys: spectrumKeyRows(keyboard.held) } : state.ula;
       const joystick = { ...state.joystick, contacts: 0 };
       return { machine: { ...state, ula, joystick }, keyboard: keyboard.snapshot(), speakerHigh: speaker.highTime,
         border: border.snapshot(), picture: picture.snapshot(), cassette: cassette.snapshot(), timing };

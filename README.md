@@ -14,8 +14,9 @@ trace `PRINT 6*7` from the keyboard to the MODE 7 screen. Restore a tone
 mid-note or [follow a BASIC program onto tape and back](src/machines/6502/bbc-micro.md#following-answer-through-the-cassette-interface).
 Both Dromaios and jsbeeb [load the exported tape](docs/machines/bbc-micro.md#sound-and-tape-check)
 and print `42`. On [Drive 0](src/machines/6502/bbc-micro.md#booting-a-disc-in-drive-0),
-follow `*CAT` through Acorn DFS or use Shift-Break to catch the first
-instruction of *Elite*’s docked program. See
+follow `*CAT` through Acorn DFS or use Shift-Break to boot *Elite*.
+[Launch from Lave](src/machines/6502/bbc-micro.md#flying-from-lave) and trace
+a laser shot from the keyboard to a white pixel above the colour dashboard. See
 [CPU and machine scope](docs/cpus/scope.md#intended-eventual-scope) for the
 full target list and selected software targets.
 

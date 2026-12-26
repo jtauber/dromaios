@@ -20,6 +20,11 @@ export interface BbcCheckpoint {
 
 /** Pre-disc laboratory saves had a parameter counter in the board's I/O latch. */
 function upgradeCheckpoint(saved: BbcCheckpoint): BbcCheckpoint {
+  // Earlier versions displayed only teletext and kept no raster buffers.
+  if (!Object.hasOwn(saved.board, "bitmap")) {
+    const bitmap = { displayed: null, scanning: null, pending: 0, data: 0 };
+    saved = { ...saved, board: { ...saved.board, bitmap } };
+  }
   if (Object.hasOwn(saved, "discName")) return saved;
   checkMachineSnapshot(saved, ["board", "keyboard", "tapeName", "stop"]);
   const { board, ...hardware } = saved.board;
@@ -55,7 +60,7 @@ const shifted: Record<string, BbcKey> = {
   "?": "SLASH", "|": "PIPE_BACKSLASH",
 };
 const direct: Record<string, BbcKey> = {
-  Enter: "RETURN", Escape: "ESCAPE", Backspace: "DELETE", Delete: "DELETE", Tab: "TAB", Insert: "COPY",
+  F10: "F0", Enter: "RETURN", Escape: "ESCAPE", Backspace: "DELETE", Delete: "DELETE", Tab: "TAB", Insert: "COPY",
   ArrowLeft: "LEFT", ArrowRight: "RIGHT", ArrowUp: "UP", ArrowDown: "DOWN",
 };
 
@@ -90,7 +95,7 @@ export function createBbcSession(roms: BbcRoms, audio: BbcAudio = {}, saved?: Bb
   const keyboard = createKeyboardTransport<BbcKey>(140_000, {
     // Shift by itself is the power-on boot switch. A shifted character uses normal timing.
     holdClocks: keys => keys.length === 1 && keys[0] === "SHIFT" ? 2_000_000 : 140_000,
-    gapClocks: 120_000, current: machine.board.snapshot().keys, rows: bbcKeyColumns,
+    maximumTimedHold: 2_000_000, gapClocks: 120_000, current: machine.board.snapshot().keys, rows: bbcKeyColumns,
     apply(keys) {
       bbcKeyColumns(keys).forEach((value, i) => machine.board.setColumn(i, value));
       connectKeyboard(machine);
@@ -124,7 +129,11 @@ export function createBbcSession(roms: BbcRoms, audio: BbcAudio = {}, saved?: Bb
       return record;
     },
     snapshot(stop = ""): BbcCheckpoint {
-      return { board: bbc.snapshot(), keyboard: keyboard.snapshot(), tapeName: name, discName, stop };
+      const state = bbc.snapshot();
+      // A detached host cannot release a physical key. Only timed input travels with the save.
+      const board = keyboard.holds.keys.length
+        ? { ...state, board: { ...state.board, keys: bbcKeyColumns(keyboard.held) } } : state;
+      return { board, keyboard: keyboard.snapshot(), tapeName: name, discName, stop };
     },
   };
 }

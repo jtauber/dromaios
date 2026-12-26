@@ -110,7 +110,7 @@ examples add polling and consuming input reads with the same devices.
 - [BBC Micro 6522s](../src/components/devices/specifications/bbc-via.md) cover
   port directions, control inputs, timers and IRQ.
 - [BBC Micro video](../src/components/devices/specifications/bbc-video.md) follows
-  6845 timing, interlace, character addresses and the cursor.
+  6845 timing, interlace, hardware scrolling and the Video ULA’s bitmap output.
 - [SN76489](../src/components/devices/specifications/sn76489.md) explains the
   write strobe, three tones, noise feedback and attenuation.
 - [Intel 8271](../src/components/devices/specifications/intel-8271.md) follows
@@ -182,8 +182,9 @@ examples add polling and consuming input reads with the same devices.
 - [BBC Micro Model B laboratory](../src/machines/6502/bbc-micro.md#using-the-laboratory)
   traces a calculation, a cassette recording and a disc boot. Compare
   [MODE 7 output](machines/bbc-micro.md#native-board-check),
-  [sound and tape](machines/bbc-micro.md#sound-and-tape-check) and
-  [loading *Elite*](machines/bbc-micro.md#disc-read-check) with jsbeeb.
+  [sound and tape](machines/bbc-micro.md#sound-and-tape-check),
+  [loading *Elite*](machines/bbc-micro.md#disc-read-check) and
+  [flight from Lave](machines/bbc-micro.md#flight-check) with jsbeeb.
 - [Altair serial example](../src/machines/8080/altair-serial.md): an executable
   composition that polls and echoes through the historical serial port pair.
 - [Altair BASIC chapter](../src/machines/8080/altair-basic.md): executable

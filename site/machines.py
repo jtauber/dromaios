@@ -56,7 +56,7 @@ def bbc_walkthrough(source):
     digest, = re.findall(r"dot array described below, with SHA-256\s+`([a-f0-9]{64})`", source)
     stops = []
     for row in _chapter_table(source, "| Walkthrough | Stop | PC | Access | Byte | What to look for |"):
-        match = re.fullmatch(r"\| (PRINT|SAVE|LOAD|RUN|CAT|BOOT) \| ([^|]+) \| (?:(BASIC|DFS):)?([0-9A-F]{4}) "
+        match = re.fullmatch(r"\| (PRINT|SAVE|LOAD|RUN|CAT|BOOT|FLIGHT) \| ([^|]+) \| (?:(BASIC|DFS):)?([0-9A-F]{4}) "
                              r"\| ([RWX]) ([0-9A-F]{4})(?: after ([0-9]+))? "
                              r"\| ([0-9A-F]{2}) \| ([^|]+) \|", row)
         if not match:
@@ -72,11 +72,23 @@ def bbc_walkthrough(source):
                           earliest=int(earliest or 0), address=int(address, 16),
                           kind={"R": "read", "W": "write", "X": "execute"}[direction], value=int(value, 16), note=note))
     commands = [stop["command"] for stop in stops]
-    if [command for command, _ in groupby(commands)] != ["PRINT", "SAVE", "LOAD", "RUN", "CAT", "BOOT"]:
-        raise ValueError("Expected the PRINT, SAVE, LOAD, RUN, CAT and BOOT sequences.")
+    if [command for command, _ in groupby(commands)] != ["PRINT", "SAVE", "LOAD", "RUN", "CAT", "BOOT", "FLIGHT"]:
+        raise ValueError("Expected the PRINT, SAVE, LOAD, RUN, CAT, BOOT and FLIGHT sequences.")
     if not any(stop["label"] == "Recording prompt" and stop["earliest"] and
                commands[i:i + 2] == ["SAVE", "SAVE"] for i, stop in enumerate(stops)):
         raise ValueError("Expected a timed Recording prompt before the next SAVE stop.")
+    flight = {stop["label"]: stop for stop in stops if stop["command"] == "FLIGHT"}
+    for row in _chapter_table(source, "| From stop | Hold key | Release at clock |"):
+        match = re.fullmatch(r"\| ([^|]+) \| (N|F0|A) \| ([0-9]+) \|", row)
+        if not match or match[1] not in flight:
+            raise ValueError(f"Invalid BBC flight key: {row}")
+        point = flight[match[1]]
+        end = int(match[3])
+        if "press" in point or point["kind"] != "execute" or not 0 < end - point["earliest"] <= 2_000_000:
+            raise ValueError(f"Invalid BBC flight interval: {row}")
+        point["press"] = dict(key=match[2], until=end)
+    if [point["press"]["key"] for point in flight.values() if "press" in point] != ["N", "F0", "A"]:
+        raise ValueError("Expected new commander, launch and fire inputs.")
     return dict(font=digest, stops=stops)
 
 

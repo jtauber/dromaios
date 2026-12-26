@@ -91,6 +91,12 @@ level and latched NMI edge at each CPU poll. Its [drive](../src/machines/6502/bb
 presents rotating sector records to the [8271](../src/components/devices/specifications/intel-8271.md).
 The controller raises an interrupt for each byte. Acorn DFS runs in
 sideways ROM and moves those bytes into RAM.
+The [Video ULA](../src/components/devices/specifications/bbc-video.md)
+supplies fetch addresses, pixel timing and colours. The
+[bitmap renderer](../src/machines/6502/bbc-micro/bitmap.ts) runs on the
+board clock even when the screen panel is hidden. Preserving both the
+completed field and the partly scanned field makes a mid-screen mode
+change reproducible across restores.
 
 The current flat-RAM examples use [defineRamExample](../src/machines/ram-example.ts)
 to share setup code. Each definition supplies a concrete CPU constructor,
@@ -268,7 +274,9 @@ The [CoCo](../site/interactive/coco-keyboard-transport.ts),
 supplies its own switch matrix and timing for key presses and gaps. Completed machine clocks
 advance a press or release, including time spent waiting for interrupts.
 On restore the queue checks its current chord against the saved switches
-before the laboratory replaces the running session.
+before the laboratory replaces the running session. The Spectrum and BBC
+Micro also combine live key holds by physical switch. Only clocked input
+survives a checkpoint, since the restoring host may never see a key release.
 
 The [web design plan](web-design.md) proposes Learn, Explore, Reference, and
 About as the site's main navigation, with CPUs, Machines, and Software as

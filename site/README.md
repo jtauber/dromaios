@@ -73,13 +73,14 @@ checks both outputs across a reload.
 ## BBC Micro Model B laboratory
 
 `/machines/bbc-micro/laboratory/` runs the [Model B](../src/machines/6502/bbc-micro.md#using-the-laboratory)
-in MODE 7. Load `os.rom`, `BASIC.ROM`, `DFS-1.2.rom` and `saa5050.bin`.
+with MODE 7 text and bitmap graphics. Load `os.rom`, `BASIC.ROM`,
+`DFS-1.2.rom` and `saa5050.bin`.
 The browser verifies and remembers these files locally. The [debugger](interactive/bbc-debugger.ts)
 shares 6502 instruction previews and call tracking with the Apple II.
 The Model B supplies the socket selected at fetch and the actual I/O transfers.
 
 The [chapter table](../src/machines/6502/bbc-micro.md#laboratory-stops)
-drives the PRINT, ANSWER, `*CAT` and Shift-Break stops. The [session](interactive/bbc-session.ts)
+drives the PRINT, ANSWER, `*CAT`, Shift-Break and flight stops. The [session](interactive/bbc-session.ts)
 keeps pending keystrokes, cassette position and the selected stop in each
 compressed checkpoint. Sound plays at Normal speed. Cassette controls use
 uncompressed UEF images. [Drive 0](interactive/bbc-drive-view.ts) accepts
@@ -88,6 +89,13 @@ for inspection while DFS on the 6502 handles all disc operations.
 Checkpoints include the mounted SSD and the in-flight transfer. See the
 [tape](../docs/machines/bbc-micro.md#browser-laboratory-check) and
 [disc](../docs/machines/bbc-micro.md#disc-read-check) replays.
+
+The [flight walkthrough](../src/machines/6502/bbc-micro.md#flying-from-lave)
+takes its key releases from the same chapter. In bitmap mode, running
+with the display focused also lets you hold several keys together.
+F10 sends BBC f0. A pause or blur releases live keys. A mid-shot
+checkpoint keeps the guided key’s remaining clocks and the
+[bitmap](../src/machines/6502/bbc-micro/bitmap.ts) as scanned so far.
 
 ## ZX Spectrum 48K laboratory
 
