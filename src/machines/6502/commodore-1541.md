@@ -139,10 +139,18 @@ device "board-1541"
 state {
   register HOST: 8
   latch BYTE_READY
+  register HEAD: 8
+  register SHIFT: 16
+  register BITS: 8
+  register DATA: 8
 }
 
 action reset "Release the computer's three drivers" {
   HOST <- u8(0)
+  HEAD <- u8(36)
+  SHIFT <- u16(0)
+  BITS <- u8(0)
+  DATA <- u8($11)
   BYTE_READY <- 1
 }
 
@@ -155,9 +163,14 @@ source outputs "Host drives in CIA2 bit positions" : 8 {
   return host
 }
 
-source valid "Only ATN, CLK and DATA have drivers" : flag {
+source valid "Check IEC drivers, head limits and shift register widths" : flag {
   host = register HOST
-  return zero(and(host, u8($C7)))
+  head = register HEAD
+  count = register BITS
+  value = register SHIFT
+  validHead: flag = and(lessThan(u8(1), head, unsigned), lessThan(head, u8(85), unsigned))
+  framing: flag = and(lessThan(count, u8(8), unsigned), lessThan(value, u16(1024), unsigned))
+  return and(zero(and(host, u8($C7))), and(validHead, framing))
 }
 
 source attention "Inverted ATN at CA1" : flag {
@@ -192,11 +205,182 @@ action consume "Deliver one edge to SO" {
   BYTE_READY <- 0
 }
 
+```
+
+## Moving between tracks
+
+On the second VIA, PB0 and PB1 select one of four stepper coils. The
+first track corresponds to phase zero. While PB2 powers the motor,
+selecting the adjacent phase moves the head half a track. A D64 has
+no recording between tracks. We begin over track 18 and preserve the
+angle of the spindle when the head moves. PB3 drives the activity lamp.
+
+```device
+source head "Twice the track number" : 8 {
+  position = register HEAD
+  return position
+}
+
+action seek "Follow the next or previous coil while the motor runs" (pins: 8) {
+  position = register HEAD
+  previous = subtract(position, u8(2))
+  delta = and(subtract(pins, previous), u8(3))
+  when bit(pins, 2) {
+    when and(equal(delta, u8(1)), lessThan(position, u8(84), unsigned)) {
+      HEAD <- add(position, u8(1))
+    }
+    when and(equal(delta, u8(3)), lessThan(u8(2), position, unsigned)) {
+      HEAD <- subtract(position, u8(1))
+    }
+  }
+}
+
+source lamp "PB3 lights the activity LED" (pins: 8): flag {
+  return bit(pins, 3)
+}
+
+source density "PB6 and PB5 select the read clock" (pins: 8): 8 {
+  return and(shiftBits(pins, right, 5), u8(3))
+}
+```
+
+## From sectors to a spinning track
+
+The disk turns five times per second. Outer tracks have room for more
+bits at the same linear density. The drive changes the bit period in
+quarter-microsecond steps. A standard 35-track D64 contains the 683
+logical sectors in track order. It has no timing marks or gaps, so we
+construct one possible recording from the 256 bytes of each sector.
+
+| Tracks | Density | Clocks per byte | Sectors | Bytes per turn | Gap after data |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1–17 | 3 | 26 | 21 | 7,692 | 8 |
+| 18–24 | 2 | 28 | 19 | 7,142 | 17 |
+| 25–30 | 1 | 30 | 18 | 6,666 | 12 |
+| 31–35 | 0 | 32 | 17 | 6,250 | 9 |
+
+```device
+source zone "Recording density from outer to inner tracks" (track: 8): 8 {
+  outer: flag = lessThan(track, u8(18), unsigned)
+  middle: flag = lessThan(track, u8(25), unsigned)
+  inner: flag = lessThan(track, u8(31), unsigned)
+  return select(outer, u8(3), select(middle, u8(2), select(inner, u8(1), u8(0))))
+}
+
+source sectors "Logical sectors on one D64 track" (zone: 8): 8 {
+  return select(equal(zone, u8(3)), u8(21), add(u8(17), zone))
+}
+
+source gap "Filler bytes between sectors" (zone: 8): 8 {
+  slow = select(zero(zone), u8(9), u8(12))
+  fast = select(equal(zone, u8(2)), u8(17), u8(8))
+  return select(bit(zone, 1), fast, slow)
+}
+
+source byteClocks "Eight bit cells at 16 minus density quarter clocks each" (zone: 8): 8 {
+  return shiftBits(subtract(u8(16), zone), left, 1)
+}
+
+source revolution "Drive clocks per turn at 300 rpm" : 32 {
+  return u32(200000)
+}
+```
+
+## Recovering a byte
+
+Group-coded recording (GCR) trades space for reliable timing. The
+[D64 encoder](commodore-1541/disk.ts) replaces each nibble with
+a five-bit group, high nibble first. Four bytes become five. No legal
+sequence produces ten consecutive ones, so the drive can find a block
+even if it starts reading in the middle of a byte. For example, the
+header marker `$08` becomes `01010 01001`. The first eight bits form
+`$52` on port A. The last two belong to the next encoded byte.
+
+| Nibble | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Code | 01010 | 01011 | 10010 | 10011 | 01110 | 01111 | 10110 | 10111 |
+| **Nibble** | **8** | **9** | **A** | **B** | **C** | **D** | **E** | **F** |
+| Code | 01001 | 11001 | 11010 | 11011 | 01101 | 11101 | 11110 | 10101 |
+
+Each sector starts with five `$FF` sync bytes. The eight header bytes
+before encoding are `08`, XOR checksum, sector, track, the disk ID in
+reverse order and two `0F` bytes. After nine `$55` bytes and another
+sync come `07`, the sector contents, their XOR and two zeroes.
+The remaining space is filled with `$55`. The ID comes from offsets
+`$A2` and `$A3` of track 18 sector 0.
+
+PB7 goes low on sync. The first zero after sync starts a new byte.
+Every eight bits the shift register presents a byte on port A. CA2
+enables byte-ready edges on the 6502's SO input. CB2 selects read
+or write, and PB4 reads low for a protected disk. With no disk the
+sensor is unobstructed and PA reads `$11` in the reference profile.
+
+```device
+source sync "Ten consecutive ones hold the byte counter at zero" : flag {
+  value = register SHIFT
+  return equal(value, u16($3FF))
+}
+
+source data "Last complete parallel byte" : 8 {
+  value = register DATA
+  return value
+}
+
+source sensors "Active-low sync and write protection on PB7 and PB4" (disk: flag): 8 {
+  mark = source sync()
+  return select(disk, select(mark, u8($6F), u8($EF)), u8($FF))
+}
+
+source reading "CB2 is not forced low" (control: 8): flag {
+  return not(equal(and(control, u8($E0)), u8($C0)))
+}
+
+source enabled "CA2 is driven high for byte-ready pulses" (control: 8): flag {
+  return equal(and(control, u8(14)), u8(14))
+}
+
+action loseSync "Lose framing when the head has no readable signal" {
+  SHIFT <- u16(0)
+  BITS <- u8(0)
+  DATA <- u8($11)
+}
+
+action receive "Shift one recorded bit into the read channel" (level: flag, gate: flag) {
+  previous = register SHIFT
+  count = register BITS
+  shifted = and(shiftBits(previous, left, 1), u16($3FF))
+  value = or(shifted, select(level, u16(1), u16(0)))
+  SHIFT <- value
+  BYTE_READY <- 0
+  mark: flag = equal(value, u16($3FF))
+  BITS <- select(mark, u8(0), and(add(count, u8(1)), u8(7)))
+  when and(not(mark), equal(count, u8(7))) {
+    DATA <- lowByte(value)
+    BYTE_READY <- gate
+  }
+}
+
 interface Board1541 {
   size 1
   initialize reset
   reset reset
   validate valid
+  input seek
+  input receive
+  input loseSync
+  view head
+  view lamp
+  view zone
+  view density
+  view sectors
+  view gap
+  view byteClocks
+  view revolution
+  view sync
+  view sensors
+  view data
+  view reading
+  view enabled
   input computer
   input consume
   view motor
@@ -208,18 +392,15 @@ interface Board1541 {
 }
 ```
 
-## The mechanism with no disk
+Each bit is sampled at its angular position on the reconstructed track.
+At the wrong density or between recorded tracks the reader loses sync.
+This model omits motor acceleration, analog noise, protection schemes
+and physical writes. A checkpoint keeps the spindle angle, head position,
+partly shifted byte and mounted image. Encoded tracks are derived again
+on restore.
 
-On the second VIA, PB0 and PB1 select the stepper phase, PB2 the motor
-and PB3 the activity light. PB5 and PB6 select the recording density.
-The write-protect sensor on PB4 is unobstructed. PB7 sees no sync mark.
-Port A sees the empty-drive value `$11` used by VICE. The drive connects
-byte-ready to the processor's SO pin, so the drive can test for a byte
-with BVC. In the VICE startup profile one edge is already pending.
+In the VICE startup profile one byte-ready edge is already pending.
 Switching off the motor delivers it and sets V, even with no disk.
-This is a choice of initial state. No further bytes arrive here.
-Track rotation, GCR data, head travel and disk images belong to the
-media model.
 
 Timer 1 keeps the drive operating system alive between requests. DOS
 writes `$3A00` and enables continuous interrupts on the controller
@@ -259,5 +440,14 @@ The [reference run](../../../docs/machines/commodore-64.md#boot-the-drive-and-re
 receives `73,CBM DOS V2.6 1541,00,00` and a carriage return. The 73
 identifies the power-on greeting. The message comes from the drive ROM.
 Neither the serial wiring nor the host interprets DOS commands.
+
+## From a directory to a program
+
+Try [Drive 8 in the C64 laboratory](../6510/commodore-64.md#read-a-disk-in-drive-8).
+For the directory, DOS reads track 18. For `ANSWER`, it follows the
+directory entry to track 17, sector 0. Watch the density change from
+2 to 3. One encoded byte now passes the head in 26 drive clocks.
+The controller presents those bytes at `$1C01`. The 6502 checks and
+decodes them before sending the program over the serial cable.
 
 [manual]: https://www.zimmers.net/anonftp/pub/cbm/schematics/drives/new/1541/service/index.html

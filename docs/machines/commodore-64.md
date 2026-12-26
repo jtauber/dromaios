@@ -12,7 +12,9 @@ key scan across a page reload. [SID tone](#run-the-sid-through-a-video-delay)
 follows a BASIC note through the third voice, including a mid-note
 reload. The [1541 startup check](#boot-the-drive-and-read-channel-15)
 runs the two computers together and reads the drive's greeting over IEC.
-Disk media and browser drive controls are still to come.
+[Drive 8](#read-a-d64-in-drive-8) lists a read-only D64, loads `ANSWER`
+and resumes the transfer after a browser reload. Saving and exporting
+writable copies remain ahead.
 
 The software targets are Commodore
 BASIC V2, the `ANSWER` disk round trip and Firebird's PAL disk edition of
@@ -509,6 +511,84 @@ For the drive model see `iec/memiec.c`, `iec/via1d1541.c`,
 The [shared VIA](../../src/components/devices/specifications/mos-6522.md)
 uses the initial timer values from `src/core/viacore.c`.
 
+## Read a D64 in Drive 8
+
+Use the [disk saved by VICE](#4-save-answer-and-load-it-on-a-fresh-machine).
+Keep it as `media/commodore-64/answer.d64`, with the four ROMs in
+`C64/` and `DRIVES/` under that same directory. To add both disk boots
+to the [reference run](#repeat-the-reference-run), pass the same image
+to both commands. The capture records its SHA-256 for the replay.
+
+```sh
+disk=media/commodore-64/answer.d64
+capture="$(mktemp -d)/drive"
+node dist/scripts/capture-commodore-64.js "$VICE" "$capture" "$disk"
+node dist/scripts/replay-commodore-64.js "$VICE/data" "$capture" "$disk"
+```
+
+With `-attach8ro`, true drive emulation and no KERNAL traps, start at
+reset for each row. Hold left Shift with 4 (1,3) for the dollar sign.
+Release Return at `$FFD5`. Capture six bytes at the `$F51C` store to
+`$0806`, the complete program at the next keyboard wait and all 1,000
+screen codes after the second command. Dromaios matches each capture.
+
+| Commands | Bytes at `$0801` | End in `$2D–$2E` | Screen |
+| --- | ---: | --- | --- |
+| `LOAD"$",8` then `LIST` | 94 | `$085F` | DROMAIOS, ID 64, one-block ANSWER PRG, 663 blocks free |
+| `LOAD"ANSWER",8` then `RUN` | 12 | `$080D` | `42` at `$05E1–$05E2`, then `READY.` |
+
+The directory arrives as BASIC lines. At the sixth byte the first
+six are `01 01 00 00 12 22`. After LOAD, BASIC has replaced the first
+two with `1F 08`, the address of the second line. The drive reads the
+directory on track 18 and steps to track 17 for the PRG. The ROMs
+handle the file chain, checksums and serial transfer.
+
+| PAL clock at the keyboard wait | VICE | Dromaios |
+| --- | ---: | ---: |
+| After directory LOAD | 4,438,069 | 4,310,522 |
+| After LIST | 4,754,383 | 4,639,195 |
+| After program LOAD | 4,917,474 | 4,781,242 |
+| After RUN | 5,131,561 | 5,000,189 |
+
+Disk timings differ. A D64 supplies no index phase. The
+[mechanism](../../src/machines/6502/commodore-1541.md#from-sectors-to-a-spinning-track)
+starts at a fixed angle and runs at full speed when enabled. The replay
+compares bytes at the same ROM visits and separately checks that restoring
+the six-byte checkpoint reproduces the entire final machine on the same
+clock in Dromaios. For the reference track layout see VICE's
+`src/diskimage/fsimage-dxx.c` and `src/gcr.c`.
+
+**Browser check.** Follow [Drive 8](../../src/machines/6510/commodore-64.md#read-a-disk-in-drive-8).
+The laboratory uses 40,000 clocks per key and gap and waits for raster
+line 300 at the two visible results. Compare those 1,000 screen cells with
+the `*-visible.bin` captures in VICE. After RUN the cursor at `$0658`
+has changed from a space to an inverted space by that line.
+Directory stops at 4,873,941.
+Trace ANSWER stops at 4,975,315 with `0B 08 0A 00 99 20` in RAM.
+Save, finish and record the result. Reload the page, restore, then
+finish again. Both runs reach 5,326,020 with identical CPU, VIA, IEC,
+disk, keyboard, screen and raster state. To repeat the laboratory tests
+with local media set `C64_DISK_MEDIA=media/commodore-64` for `npm test`.
+
+### Load across a track boundary
+
+A one-block file cannot test a link to the next sector. In a scratch
+directory make a 6,000-byte pattern with a two-byte load address.
+The high byte of the index makes adjacent pages different.
+
+```sh
+node -e 'const bytes = Uint8Array.from({ length: 6000 }, (_, i) => 79 * i + 47 * (i >> 8))
+require("node:fs").writeFileSync("pattern.prg", Uint8Array.of(0, 0x60, ...bytes))'
+"$VICE/src/c1541" -format "pattern,11" d64 pattern.d64 -write pattern.prg PATTERN -list
+```
+
+Cold-boot each emulator with this disk and type `LOAD"*",8,1`. The final
+1 tells the KERNAL to use the file's own load address. DOS follows all
+21 sectors of track 17, then moves from sector 19 to track 16, sectors
+7, 17 and 5. All 6,000 bytes at `$6000–$776F` matched the source and VICE.
+The SHA-256 of that memory range is
+`c831006888174eb65bfae3e6063c884b16ebc115c04fee4ddd98d9534b274c94`.
+
 ## 4. Save ANSWER and load it on a fresh machine
 
 Start with a standard 35-track, 174,848-byte D64. In the capture directory
@@ -561,7 +641,11 @@ visits to `$EA31` and stop at the next `$E5CD`. The load snapshot resumed at
 copy of the blank image. Check `8:$02D5` for
 `26, WRITE PROTECT ON,18,01` and verify the entire disk is unchanged.
 
-**Acceptance.** Start read-only. Add writable copies and export. Reopen
+Dromaios also returns this error on the protected blank disk. BASIC
+still prints `SAVING ANSWER` and returns to `READY.`. All 174,848 bytes
+stay unchanged.
+
+**Next acceptance check.** Add writable copies and export. Reopen
 the export in VICE and load the VICE result in Dromaios. Checkpoint
 during both read and write, retaining both CPUs, clock relationship,
 VIA state, IEC levels, head position, rotation, partial encoded bytes,

@@ -20,6 +20,7 @@
 <main id="main" class="laboratory lab-6502 c64-laboratory" data-c64-laboratory>
   <script type="application/json" data-instructions>{{ instructions | tojson }}</script>
   <script type="application/json" data-guide>{{ guide | tojson }}</script>
+  <script type="application/json" data-disk-guide>{{ disk | tojson }}</script>
   <script type="application/json" data-tone-guide>{{ tone | tojson }}</script>
   <noscript><p>Enable JavaScript to run Commodore BASIC. <a href="{{ calc_url(c64_url) }}">Read the guide</a>.</p></noscript>
   <div class="workspace-scroll"><div class="workspace-dock" data-workspace-root aria-label="Commodore 64 laboratory workspace"></div></div>
@@ -89,6 +90,30 @@
       {% set write_hint = "Bus writes, including RAM and I/O" %}
       {% include "byte-points.html" %}
     </section>
+    <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="drive" data-panel-title="Drive 8" data-panel-detail="1541" data-panel-live="true">
+      <div class="basic-controls">
+        <input type="file" accept=".d64" hidden data-disk-file>
+        <button type="button" data-drive-rom disabled>Load drive ROM…</button>
+        <button type="button" data-mount disabled>Mount D64…</button>
+        <button type="button" data-eject disabled>Eject</button>
+        <span class="basic-readout" data-disk-name></span>
+      </div>
+      <p class="lab-hint" data-drive-setup></p>
+      <div data-drive-detail hidden>
+        <div class="c64-line"><span data-spindle></span><span data-head></span><span data-density></span><span data-sync></span></div>
+        <div class="c64-line"><span data-drive-cpu></span><span data-drive-byte></span>
+          <button type="button" class="lab-memory-link" data-cable title="Inspect CIA2 in Memory"></button></div>
+        <div class="basic-controls">
+          <button type="button" data-directory disabled>Directory</button>
+          <button type="button" data-answer disabled>Trace ANSWER</button>
+          <button type="button" data-finish hidden>Finish and RUN</button>
+          <button type="button" data-disk-cancel hidden>Cancel typing</button>
+          <button type="button" class="lab-memory-link" data-disk-memory hidden>Memory $0801</button>
+        </div>
+        <p class="lab-hint" data-disk-hint></p>
+      </div>
+      <p class="basic-message" data-disk-error role="alert"></p>
+    </section>
     <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="rom" data-panel-title="Firmware">
       <div class="basic-controls">
         <input type="file" accept=".rom,.bin" multiple hidden data-rom-file>
@@ -96,7 +121,7 @@
         <button type="button" data-rom-forget disabled>Forget ROMs</button>
       </div>
       <dl class="c64-files">
-        {% for slot, title in [('basic','BASIC'), ('kernal','KERNAL'), ('characters','Characters')] %}
+        {% for slot, title in [('basic','BASIC'), ('kernal','KERNAL'), ('characters','Characters'), ('drive','1541 · optional')] %}
         <dt>{{ title }}</dt><dd data-slot="{{ slot }}">Empty</dd>
         {% endfor %}
       </dl>
@@ -189,7 +214,7 @@
     </section>
     <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="states" data-panel-title="Checkpoints">
       {% include "checkpoint-controls.html" %}
-      <p class="lab-hint">Pause to save or restore the machine, raster, keyboard and walkthrough together. ROMs are stored separately.</p>
+      <p class="lab-hint">Pause to save or restore the computer, raster, keyboard, walkthrough and Drive 8, including its disk. ROMs are stored separately.</p>
     </section>
   </div>
 </main>

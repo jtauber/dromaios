@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { D64 } from "../../src/machines/6502/commodore-1541/disk.js";
 import { families } from "../../src/components/cpus/semantics/generated/6502.js";
 import { instructionCatalogue6502 } from "../../site/6502-instruction-catalogue.js";
 import { c64Breakpoints, createC64Debugger, inspectC64, type C64Stop } from "../../site/interactive/c64-debugger.js";
@@ -234,6 +235,56 @@ test("BASIC plays the SID tone and restores every remaining sample after the osc
   const restored = sockets();
   assert.ok(await restored.restore());
   session = createC64Session(await restored.roms(), await saves().restore("Mid-note"));
+  debug.reset();
+  assert.deepEqual(finish(), expected);
+});
+
+const disks = process.env.C64_DISK_MEDIA;
+test("Drive 8 lists the VICE disk and restores both computers halfway through LOAD", { skip: !disks }, async () => {
+  const storage = memoryStorage(), sockets = () => c64Firmware(() => storage), saves = () => c64Checkpoints(() => storage);
+  const files = sockets();
+  function file(path: string) {
+    return new File([Uint8Array.from(readFileSync(join(disks!, path)))], path.split("/").pop()!);
+  }
+  await files.load(["C64/chargen-901225-01.bin", "C64/kernal-901227-03.bin", "C64/basic-901226-01.bin"].map(file));
+  assert.ok(files.ready);
+  const standalone = await files.roms();
+  const original = createC64Session(standalone).snapshot();
+  assert.ok(await files.load([file("DRIVES/dos1541-325302-01+901229-05.bin")]));
+  const attached = await files.roms();
+  assert.deepEqual(createC64Session(attached, original).snapshot(), original);
+  const disk = new D64(readFileSync(join(disks!, "answer.d64")), "answer.d64");
+  let session = createC64Session(attached);
+  const { debug, reach } = walkthrough(() => session);
+  function screen() {
+    const bytes = session.bus.snapshot().hardware.ram.slice(0x400, 0x7e8);
+    return createHash("sha256").update(Uint8Array.from(bytes)).digest("hex");
+  }
+  // The x64sc *-visible.bin captures wait at $E5CD on line 300, including the blinking cursor.
+  debug.reset();
+  session.bus.drive!.mount(disk);
+  session.traceDisk("directory");
+  reach("Directory listed", 0xe5cd, "execute", 0xc6, 0, 4_873_941, 300);
+  assert.equal(screen(), "1e1f0f845e7a0185e34f9aa95e4f99453816906b855628f03e7468fd9ad99310");
+  session = createC64Session(attached);
+  debug.reset();
+  session.bus.drive!.mount(disk);
+  session.traceDisk("answer");
+  reach("Half of ANSWER", 0xf51c, "write", 0x806, 0x20, 4_975_315);
+  const half = session.snapshot();
+  assert.deepEqual(half.board.hardware.ram.slice(0x801, 0x807), [11, 8, 10, 0, 0x99, 32]);
+  assert.throws(() => createC64Session(standalone, half), /1541 DOS ROM/);
+  await saves().save("Half", half);
+  function finish() {
+    reach("ANSWER ran", 0xe5cd, "execute", 0x5e2, 0x32, 5_326_020, 300);
+    assert.equal(screen(), "1a4228f28d4943b69c6fe114dba216a71580336327664ca7be7155284bf44f16");
+    return session.snapshot();
+  }
+  const expected = finish();
+  const restored = sockets();
+  assert.ok(await restored.restore());
+  session = createC64Session(await restored.roms(), await saves().restore("Half"));
+  assert.equal(session.bus.drive!.disk!.name, disk.name);
   debug.reset();
   assert.deepEqual(finish(), expected);
 });

@@ -53,3 +53,14 @@
 .c64-observation { display: flex; gap: 8px; padding-top: 10px; align-items: baseline; font: 13px/1.6 var(--mono); }
 .c64-laboratory [data-guide-note] { margin: 6px 0; }
 .c64-laboratory a { font-size: 12px; }
+
+.c64-laboratory [data-disk-name] { max-width: 100%; overflow-wrap: anywhere; }
+.c64-laboratory [data-drive-detail] { margin-top: 8px; }
+.c64-laboratory [data-drive-detail] .basic-controls { margin-top: 10px; }
+.c64-laboratory [data-spindle]::before {
+  content: ""; display: inline-block; width: .68em; height: .68em; margin-right: .55em;
+  border-radius: 50%; background: #663b43;
+}
+.c64-laboratory [data-spindle].lit::before { background: #ff6254; box-shadow: 0 0 6px #ff6254aa; }
+.c64-laboratory [data-finish]:enabled { background: #294560; border-color: #52779d; }
+.c64-laboratory [data-drive-setup]:empty { display: none; }

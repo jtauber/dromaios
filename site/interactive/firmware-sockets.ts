@@ -4,8 +4,9 @@ import { localMediaStorage } from "./rom-storage.js";
 
 /** Identify sockets by contents. Check the entire selection before replacing any remembered files. */
 export function firmwareSockets<Slot extends string>(storage: Parameters<typeof localMediaStorage>[0],
-  machine: string, profile: string, identities: Record<Slot, RomIdentity>) {
+  machine: string, profile: string, identities: Record<Slot, RomIdentity>, optional: readonly NoInfer<Slot>[] = []) {
   const slots = Object.keys(identities) as Slot[];
+  const required = slots.filter(key => !optional.includes(key));
   const maximum = Math.max(...slots.map(key => identities[key].size));
   const selected = new Map<Slot, { name: string; bytes: Uint8Array; slot: Slot }>();
   const files = (key: string) => localMediaStorage(storage, `dromaios:${machine}:rom:1:${key}`, maximum, async file => {
@@ -18,8 +19,8 @@ export function firmwareSockets<Slot extends string>(storage: Parameters<typeof 
     return { slot, bytes, name: file.name };
   });
   return {
-    get ready() { return selected.size === slots.length; },
-    get missing() { return slots.filter(key => !selected.has(key)); },
+    get ready() { return required.every(key => selected.has(key)); },
+    get missing() { return required.filter(key => !selected.has(key)); },
     name(slot: Slot) { return selected.get(slot)?.name; },
     bytes(slot: Slot) { return selected.get(slot)?.bytes; },
     async rom(slot: Slot) {

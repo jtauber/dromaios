@@ -77,7 +77,7 @@ export function createC64Debugger(current: () => C64Session, catalogue: Instruct
     if (policy.beforeStep(location)) return true;
     if (!target) return false;
     const { bus } = current();
-    if (target.kind === "execute" && !cpu.pendingInterrupt && cpu.pc === target.pc &&
+    if (target.kind === "execute" && !current().diskStep && !cpu.pendingInterrupt && cpu.pc === target.pc &&
         inRom(bus.readSpace(cpu.pc)) && (target.line === null || bus.video.raster() === target.line)
         && bus.peek(target.address) === target.value) {
       reached(target, "before $" + hex(cpu.pc));

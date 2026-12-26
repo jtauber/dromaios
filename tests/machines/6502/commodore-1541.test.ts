@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { D64, d64Size, sectorOffset } from "../../../src/machines/6502/commodore-1541/disk.js";
 import { Drive1541 } from "../../../src/machines/6502/commodore-1541/drive.js";
 import { romImages } from "../../../src/machines/generated/6502/commodore-1541.js";
 import { C64Bus } from "../../../src/machines/6510/commodore-64/bus.js";
@@ -156,4 +157,89 @@ test("PAL and drive clocks stay together across VIC-II holds and restoration dur
     return bus.snapshot();
   }
   assert.deepEqual(run(new C64Bus(rom, JSON.parse(JSON.stringify(saved)))), run(board));
+});
+
+test("D64 sectors, sync marks and GCR checksums across all four densities", () => {
+  assert.equal(d64Size, 174_848);
+  assert.throws(() => new D64(new Uint8Array(d64Size + 683), "errors.d64"), /35-track/);
+  assert.throws(() => sectorOffset(18, 19));
+  assert.throws(() => sectorOffset(36, 0));
+  assert.equal(sectorOffset(35, 16), d64Size - 256);
+  assert.equal(sectorOffset(18, 1), 0x16600);
+  const bytes = new Uint8Array(d64Size);
+  bytes.set([0x36, 0x34], 0x165a2);
+  const tracks = [[17, 3, 21, 7692], [18, 2, 19, 7142], [25, 1, 18, 6666], [35, 0, 17, 6250]] as const;
+  const payload = Uint8Array.from({ length: 256 }, (_, i) => i);
+  payload[255] = 0;
+  for (const [track] of tracks) bytes.set(payload, sectorOffset(track, 1));
+  const disk = new D64(bytes, "pattern.d64");
+  bytes.fill(0);
+  // Decode the bit stream at the head independently, including blocks
+  // which straddle the end of one revolution and the start of the next.
+  function decode(bits: string) {
+    const alphabet = ".........801.C45..23.F67.9AB.DE.";
+    const hex = bits.match(/.{5}/g)!.map(group => alphabet[parseInt(group, 2)]).join("");
+    assert.ok(!hex.includes("."));
+    return Array.from(Buffer.from(hex, "hex"));
+  }
+  for (const [track, zone, sectors, length] of tracks) {
+    let bits = "";
+    for (let position = 0; position < 200_000; position++) {
+      const level = disk.sample(track, position, zone);
+      if (level !== undefined) bits += +level;
+    }
+    assert.equal(bits.length, length * 8);
+    const start = bits.indexOf("1".repeat(40) + "0101001001"); // GCR $08
+    assert.ok(start >= 0);
+    const blocks = (bits.slice(start) + bits.slice(0, start)).split(/1{40,}/).slice(1);
+    assert.equal(blocks.length, sectors * 2);
+    const seen = new Set<number>();
+    for (let i = 0; i < blocks.length; i += 2) {
+      const header = decode(blocks[i]!.slice(0, 80)), sector = header[2]!;
+      seen.add(sector);
+      assert.deepEqual(header, [8, track ^ sector ^ 2, sector, track, 0x34, 0x36, 15, 15]);
+      if (sector === 1) assert.deepEqual(decode(blocks[i + 1]!.slice(0, 2600)), [7, ...payload, 255, 0, 0]);
+    }
+    assert.equal(seen.size, sectors);
+  }
+});
+
+test("1541 resumes a partly shifted GCR byte with the same SO edges, head, spindle and protected media", async () => {
+  const rom = await program(0xb8, 0x4c, 0, 0xc0); // CLV, JMP $C000
+  const drive = new Drive1541(rom);
+  drive.mount(new D64(new Uint8Array(d64Size), "empty.d64"));
+  drive.write(0x1c00, 0x4e);
+  drive.write(0x1c02, 0x6f);
+  drive.write(0x1c0c, 0xee);
+  assert.ok(drive.motor && drive.lamp);
+  assert.equal(drive.peek(0x1c00) & 0x10, 0);
+  assert.equal(drive.track, 18);
+  for (let i = 0; i < 5; i++) drive.step();
+  const saved = drive.snapshot();
+  assert.ok(saved.board.bits > 0 && saved.board.bits < 8);
+  assert.throws(() => new Drive1541(rom, { ...saved, position: 200_000 }), /spindle/);
+  assert.throws(() => new Drive1541(rom, { ...saved, disk: null }), /spindle/);
+  assert.throws(() => new Drive1541(rom, { ...saved, disk: { ...saved.disk!, bytes: [0] } }), /D64/);
+  function read(d: Drive1541) {
+    const edges = [];
+    let sync = false;
+    while (d.clock < 15_000) {
+      const record = d.step();
+      assert.equal(record.after.flags.v, d.machine.cpu.snapshot().flags.v);
+      if (!record.before.flags.v && record.after.flags.v) edges.push([d.position, d.sector, d.peek(0x1c01)]);
+      if (!(d.peek(0x1c00) & 0x80)) sync = true;
+    }
+    assert.ok(sync && edges.length > 300);
+    return { edges, state: d.snapshot() };
+  }
+  assert.deepEqual(read(new Drive1541(rom, JSON.parse(JSON.stringify(saved)))), read(drive));
+  drive.write(0x1c00, 0x4d);
+  assert.equal(drive.track, 17.5);
+  assert.equal(drive.sector, undefined);
+  const angle = drive.position;
+  drive.write(0x1c00, 0x48);
+  drive.step();
+  assert.equal(drive.position, angle);
+  drive.mount(null);
+  assert.equal(drive.peek(0x1c00) & 0x90, 0x90);
 });

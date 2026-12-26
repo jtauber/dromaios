@@ -4,6 +4,7 @@ import { c64SampleRate } from "../../src/machines/6510/commodore-64/sound.js";
 import { createSampledMachineSound } from "./machine-sound-view.js";
 import { createCallStack } from "./call-stack-view.js";
 import { c64Breakpoints, createC64Debugger, inspectC64, type C64Stop, type MemoryView } from "./c64-debugger.js";
+import { createDrive8 } from "./c64-drive.js";
 import { createC64Hardware } from "./c64-hardware.js";
 import { createC64Screen } from "./c64-screen.js";
 import { c64Checkpoints, c64Firmware, createC64Session, type C64Session } from "./c64-session.js";
@@ -101,10 +102,24 @@ function mountC64(root: HTMLElement) {
   const screen = createC64Screen(root, () => session, () => refresh("screen"), cell => {
     hardware.select(cell); workspace.show("video"); refresh("video");
   });
+  function powerOn() {
+    const disk = session?.bus.drive?.disk;
+    const next = createC64Session(roms!);
+    if (disk) next.bus.drive!.mount(disk);
+    replace(next);
+    return next;
+  }
+  const drive = createDrive8(panel("drive"), JSON.parse(at("disk-guide").textContent!), {
+    current: () => session, power: powerOn, resume, browse,
+    loadRom() {
+      if (roms?.drive) { powerOn(); refresh(); }
+      else file.click();
+    },
+    select(busy) { selecting = busy; refresh(); },
+  });
   const walkthrough = createC64Walkthrough(panel("walkthrough"), guide, JSON.parse(at("tone-guide").textContent!), {
     start(stop, text) {
-      replace(createC64Session(roms!));
-      session!.trace(text);
+      powerOn().trace(text);
       if (text) workspace.show("sid");
       else hardware.select(7 * 40 + 1);
       resume(stop);
@@ -134,14 +149,16 @@ function mountC64(root: HTMLElement) {
     run.disabled = step.disabled = over.disabled = !runnable;
     out.disabled = !runnable || !debug.canStepOut;
     power.disabled = reset.disabled = unavailable || running;
-    load.disabled = busy || running || files.ready;
-    forget.disabled = busy || running || files.missing.length === 3;
+    const hasDrive = !!files.name("drive");
+    load.disabled = busy || running || files.ready && hasDrive;
+    forget.disabled = busy || running || files.missing.length === 3 && !hasDrive;
+    drive(busy, running, hasDrive, visible("drive"));
     start.disabled = busy;
     at("start").hidden = running || (bus !== undefined && bus.clock !== 6) || !!error;
     start.textContent = files.ready ? "Start BASIC" : "Load ROMs…";
     at("start-hint").textContent = files.ready ? "PAL · BASIC V2 · 64 KiB" : "Choose the missing ROMs\n" +
-      files.missing.map(slot => ({ basic: "basic-901226-01.bin", kernal: "kernal-901227-03.bin", characters: "chargen-901225-01.bin" })[slot]).join("\n");
-    for (const slot of ["basic", "kernal", "characters"] as const) at(`slot="${slot}"`).textContent = files.name(slot) ?? "Empty";
+      files.missing.map(slot => ({ basic: "basic-901226-01.bin", kernal: "kernal-901227-03.bin", characters: "chargen-901225-01.bin", drive: "dos1541-325302-01+901229-05.bin" })[slot]).join("\n");
+    for (const slot of ["basic", "kernal", "characters", "drive"] as const) at(`slot="${slot}"`).textContent = files.name(slot) ?? "Empty";
     at("machine-status").textContent = bus ? `${running ? "Running" : "Paused"} · ${bus.clock.toLocaleString()} clocks` : "Waiting for ROMs";
     const detail = bus ? debuggerStatus(debug.stop, debug.request, running) : "";
     at("debug-status").textContent = at("debug-detail").textContent = detail;
@@ -213,19 +230,19 @@ function mountC64(root: HTMLElement) {
   reset.onclick = () => {
     session!.cancel(); session!.stop = ""; session!.bus.cpu.reset(); replace(session); refresh();
   };
-  power.onclick = () => { replace(createC64Session(roms!)); refresh(); };
+  power.onclick = () => { powerOn(); refresh(); };
   start.onclick = () => files.ready ? resume(walkthrough.prompt) : load.click();
   load.onclick = () => file.click();
   async function firmware(work: () => Promise<boolean>) {
     selecting = true; refresh();
-    at("start-error").textContent = "";
+    at("disk-error").textContent = at("start-error").textContent = "";
     try {
       const stored = await work();
       roms = files.ready ? await files.roms() : undefined;
       replace(roms ? createC64Session(roms) : undefined);
       at("rom-status").textContent = !stored ? "Browser storage is unavailable or a saved ROM failed verification."
         : files.missing.length === 3 ? "" : "Files verified and remembered locally.";
-    } catch (cause) { at("rom-status").textContent = at("start-error").textContent = (cause as Error).message; }
+    } catch (cause) { at("disk-error").textContent = at("rom-status").textContent = at("start-error").textContent = (cause as Error).message; }
     finally { selecting = false; file.value = ""; refresh(); }
   }
   file.onchange = () => {

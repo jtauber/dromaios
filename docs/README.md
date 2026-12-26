@@ -197,7 +197,8 @@ examples add polling and consuming input reads with the same devices.
   with VICE.
 - [Commodore 1541](../src/machines/6502/commodore-1541.md) runs its own
   processor and [answers on channel 15](machines/commodore-64.md#boot-the-drive-and-read-channel-15).
-  The disk experiments cover the planned checks for `ANSWER` and *Elite*.
+  [List a D64 and load ANSWER](machines/commodore-64.md#read-a-d64-in-drive-8)
+  in Drive 8 and restore the transfer halfway through.
 - [Altair serial example](../src/machines/8080/altair-serial.md): an executable
   composition that polls and echoes through the historical serial port pair.
 - [Altair BASIC chapter](../src/machines/8080/altair-basic.md): executable

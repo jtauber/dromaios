@@ -123,8 +123,10 @@ export function createC64Screen(root: HTMLElement, current: () => C64Session | u
       paintC64(context, image, bus.pixels);
       canvas.textContent = screenText(bus);
       const session = current()!;
-      get("screen-status").textContent = session.typingTone ? "Tracing SID tone" : session.guiding ? "Tracing PRINT 6*7" : session.keyboard.pending
-        ? `${session.keyboard.pending} queued` : !running ? "Paused" : joystick ? "Port 2 · arrows + Space" : "Type or paste";
+      get("screen-status").textContent = session.diskStep ? "Tracing Drive 8"
+        : session.typingTone ? "Tracing SID tone" : session.guiding ? "Tracing PRINT 6*7"
+        : session.keyboard.pending ? `${session.keyboard.pending} queued`
+        : !running ? "Paused" : joystick ? "Port 2 · arrows + Space" : "Type or paste";
     },
     keyboard(session: C64Session | undefined) {
       const held = session?.keyboard.held ?? [], pending = session?.keyboard.pending;

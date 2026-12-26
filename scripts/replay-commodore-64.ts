@@ -3,13 +3,15 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { C64Bus, screenWidth, screenHeight } from "../src/machines/6510/commodore-64/bus.ts";
+import { D64 } from "../src/machines/6502/commodore-1541/disk.ts";
+import type { C64Key } from "../src/machines/6510/commodore-64/keyboard.ts";
+import { C64Bus, type C64Firmware, screenWidth, screenHeight } from "../src/machines/6510/commodore-64/bus.ts";
 import type { Cpu6502Snapshot } from "../src/components/cpus/generated/6502-cpu.ts";
 import { romImages as driveImages } from "../src/machines/generated/6502/commodore-1541.ts";
 import { romImages } from "../src/machines/generated/6510/commodore-64.ts";
 import { RomImage } from "../src/machines/rom-image.ts";
 
-const [data, capture] = process.argv.slice(2);
+const [data, capture, diskPath] = process.argv.slice(2);
 if (!data) throw new Error("Supply the directory containing C64/ and optionally a monitor capture directory.");
 const directory = join(data, "C64");
 function rom(socket: keyof typeof romImages, name: string) {
@@ -360,4 +362,77 @@ if (existsSync(join(capture, "drive.monlog"))) {
   const end = finishStatus(board);
   assert.deepEqual(finishStatus(new C64Bus(attached, JSON.parse(transfer))), end);
   console.log("IEC", file("greeting.bin").toString("ascii").trim(), "at", board.clock, "replayed from mid-message");
+
+  if (diskPath || existsSync(join(capture, "disk.sha256"))) {
+    const bytes = readFileSync(diskPath ?? join(data, "answer.d64"));
+    assert.equal(createHash("sha256").update(bytes).digest("hex"), file("disk.sha256").toString());
+    for (const name of ["directory", "program"] as const) {
+      const computer = C64Bus.powerOn(attached, file("cold-ram.bin"));
+      computer.drive!.mount(new D64(bytes, "answer.d64"));
+      load(computer, attached, name);
+    }
+  }
+}
+
+// Wait for the same ROM visits as the independent monitor script. The
+// synthesized tracks have no known initial angle, so compare bytes, not clocks.
+function until(board: C64Bus, pc: number) {
+  while (board.clock < 10_000_000) {
+    const { after } = board.step();
+    if (after.pc === pc && !after.pendingInterrupt) return;
+  }
+  throw new Error("Keyboard did not reach $" + pc.toString(16));
+}
+
+function typeLine(board: C64Bus, text: string) {
+  for (const key of text) {
+    const shifted = key === '"' || key === "$";
+    if (shifted) board.setKey("LeftShift", true);
+    board.setKey(key === '"' ? "2" : key === "$" ? "4" : key as C64Key, true);
+    until(board, 0xea31);
+    until(board, 0xea31);
+    board.releaseKeys();
+    until(board, 0xea31);
+    until(board, 0xea31);
+  }
+  board.setKey("Return", true);
+}
+
+function load(board: C64Bus, boardFirmware: C64Firmware, name: "directory" | "program") {
+  const directory = name === "directory";
+  const program = file(name + "-prg.bin"), screen = file(name + "-screen.bin");
+  assert.equal(program.length, directory ? 94 : 12);
+  assert.equal(screen.length, 1000);
+  until(board, 0xe5cd);
+  typeLine(board, directory ? 'LOAD"$",8' : 'LOAD"ANSWER",8');
+  until(board, 0xffd5);
+  board.releaseKeys();
+  while (board.clock < 8_000_000) {
+    const record = board.step();
+    if (record.before.pc === 0xf51c && record.accesses.some(a => a.kind === "write" && a.address === 0x806)) break;
+  }
+  assert.equal(board.cpu.snapshot().pc, 0xf51e);
+  const half = board.snapshot();
+  // The drive sends $0101 for the directory's first link. BASIC rewrites
+  // the line pointers only after LOAD has received the complete listing.
+  assert.deepEqual(Buffer.from(half.hardware.ram.slice(0x801, 0x807)), file(name + "-six.bin"));
+  assert.equal(board.drive!.track, directory ? 18 : 17);
+  function finish(bus: C64Bus) {
+    until(bus, 0xe5cd);
+    const loaded = bus.clock, end = bus.peek(0x2d) + 256 * bus.peek(0x2e);
+    assert.equal(end, 0x801 + program.length);
+    assert.deepEqual(Buffer.from(bus.snapshot().hardware.ram.slice(0x801, end)), program);
+    typeLine(bus, directory ? "LIST" : "RUN");
+    until(bus, 0xea31);
+    until(bus, 0xea31);
+    bus.releaseKeys();
+    until(bus, 0xe5cd);
+    const final = bus.snapshot();
+    assert.deepEqual(Buffer.from(final.hardware.ram.slice(0x400, 0x7e8)), screen);
+    return { loaded, final };
+  }
+  const result = finish(board);
+  assert.deepEqual(finish(new C64Bus(boardFirmware, JSON.parse(JSON.stringify(half)))), result);
+  console.log(name, { bytes: program.length, screen: screen.length, sixth: half.hardware.clock.ticks,
+    loaded: result.loaded, ready: board.clock });
 }

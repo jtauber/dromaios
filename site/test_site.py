@@ -580,6 +580,12 @@ class PublishingTests(unittest.TestCase):
 
     def test_c64_walkthrough_distinguishes_rom_accesses_from_raster_waits(self):
         source = C64.read_text()
+        disk = c64_walkthrough(source, "disk")
+        self.assertEqual([(s["label"], s["pc"], s["kind"], s["address"], s["value"], s["line"]) for s in disk], [
+            ("Directory listed", 0xE5CD, "execute", 0x00C6, 0, 300),
+            ("Half of ANSWER", 0xF51C, "write", 0x0806, 0x20, None),
+            ("ANSWER ran", 0xE5CD, "execute", 0x05E2, 0x32, 300),
+        ])
         guide = c64_walkthrough(source)
         self.assertEqual([s["label"] for s in guide],
                          ["BASIC prompt", "Scan P", "Queue P", "Print 4", "Wait for input", "See 42"])

@@ -2,6 +2,7 @@ import { Mos6581 } from "../../src/components/devices/generated/mos-6581.js";
 import { C64Sound } from "../../src/machines/6510/commodore-64/sound.js";
 import { C64Bus, type C64Firmware, type C64Snapshot } from "../../src/machines/6510/commodore-64/bus.js";
 import { c64Keys, c64Switches, type C64Key } from "../../src/machines/6510/commodore-64/keyboard.js";
+import { romImages as driveImages } from "../../src/machines/generated/6502/commodore-1541.js";
 import { romImages } from "../../src/machines/generated/6510/commodore-64.js";
 import { checkMachineSnapshot } from "../../src/machines/snapshot.js";
 import { compressCheckpoint, expandCheckpoint, namedCheckpoints } from "./checkpoint-storage.js";
@@ -10,12 +11,13 @@ import { createKeyboardTransport, type KeyboardTransportState } from "./keyboard
 import type { StateStorage } from "./named-state-storage.js";
 
 export function c64Firmware(storage: Parameters<typeof firmwareSockets>[0]) {
-  const files = firmwareSockets(storage, "c64", "PAL Commodore 64", romImages);
+  const files = firmwareSockets(storage, "c64", "PAL Commodore 64", { ...romImages, drive: driveImages.dos }, ["drive"]);
   return Object.assign(files, {
     async roms(): Promise<C64Firmware> {
       const basic = await files.rom("basic"), kernal = await files.rom("kernal"), characters = await files.rom("characters");
       if (!basic || !kernal || !characters) throw new Error("Load all three ROMs first.");
-      return { basic, kernal, characters };
+      const drive = await files.rom("drive");
+      return { basic, kernal, characters, ...(drive && { drive }) };
     },
   });
 }
@@ -41,18 +43,26 @@ export function c64Chord(key: string): C64Key[] {
 
 export const c64Text = (text: string) => Array.from(text.replace(/\r\n?/g, "\n"), c64Chord);
 
+const diskSteps = ["directory", "answer", "list", "run", "finish"] as const;
+type DiskStep = typeof diskSteps[number];
+function diskStep(scan: unknown): scan is DiskStep {
+  return diskSteps.some(value => value === scan);
+}
+
 export interface C64Checkpoint {
   readonly board: C64Snapshot;
   readonly keyboard: KeyboardTransportState<C64Key>;
-  readonly scan: number | "boot" | "typing" | null;
+  readonly scan: number | "boot" | "typing" | DiskStep | null;
   readonly stop: string;
 }
 
 export function c64Checkpoints(storage: () => StateStorage) {
   return namedCheckpoints<C64Checkpoint>(storage, "dromaios:c64:checkpoint:1",
     state => compressCheckpoint(JSON.stringify(state)), async text => {
-      const json = await expandCheckpoint(text, 1_000_000);
-      if (json.length > 1_000_000) throw new RangeError("Commodore 64 checkpoint is too large.");
+      // In addition to RAM and the raster a mounted D64 can add 700 KiB of decimal bytes.
+      const limit = 1_800_000;
+      const json = await expandCheckpoint(text, limit);
+      if (json.length > limit) throw new RangeError("Commodore 64 checkpoint is too large.");
       const state: C64Checkpoint = JSON.parse(json);
       const board = state?.board;
       // Original laboratory saves had neither a SID nor a filter. Restore a
@@ -75,12 +85,15 @@ export function createC64Session(roms: C64Firmware, saved?: C64Checkpoint) {
   if (saved !== undefined) {
     checkMachineSnapshot(saved, ["board", "keyboard", "scan", "stop"]);
     if (!saved.board || !saved.keyboard || typeof saved.stop !== "string" ||
-        saved.scan !== null && saved.scan !== "boot" && saved.scan !== "typing" &&
+        saved.scan !== null && saved.scan !== "boot" && saved.scan !== "typing" && !diskStep(saved.scan) &&
         (!Number.isInteger(saved.scan) || saved.scan < -1 || saved.scan > returnScan)) {
       throw new Error("Invalid Commodore 64 checkpoint.");
     }
   }
-  const bus = saved ? new C64Bus(roms, saved.board) : C64Bus.powerOn(roms);
+  if (saved?.board.drive && !roms.drive) throw new Error("Load the 1541 DOS ROM to restore this checkpoint.");
+  // A standalone checkpoint still describes an empty cable, even if DOS was loaded later.
+  const bus = saved ? new C64Bus(saved.board.drive ? roms : { ...roms, drive: undefined }, saved.board) : C64Bus.powerOn(roms);
+  if (diskStep(saved?.scan) && !bus.drive?.disk) throw new Error("Missing disk in the saved Drive 8 walkthrough.");
   const contacts = saved?.board.hardware.board;
   const keyboard = createKeyboardTransport<C64Key>(40_000, {
     current: contacts ? [...contacts.keys, +contacts.restore] : c64Switches([]),
@@ -97,6 +110,19 @@ export function createC64Session(roms: C64Firmware, saved?: C64Checkpoint) {
   let scan = saved?.scan ?? null;
   let stop = saved?.stop ?? "";
   function guide(pc: number) {
+    if (diskStep(scan)) {
+      if (!keyboard.settled || pc !== 0xe5cd || bus.readSpace(pc) !== "KERNAL") return;
+      // LOAD monopolises the keyboard. Wait for the editor to return before the next line.
+      if (scan === "finish") scan = null;
+      else if (scan === "directory" || scan === "answer") {
+        keyboard.send(c64Text(scan === "directory" ? 'LOAD"$",8\n' : 'LOAD"ANSWER",8\n'));
+        scan = scan === "directory" ? "list" : "run";
+      } else {
+        keyboard.send(c64Text(scan === "list" ? "LIST\n" : "RUN\n"));
+        scan = "finish";
+      }
+      return;
+    }
     if (scan === "typing") {
       if (keyboard.settled) scan = null;
       return;
@@ -127,7 +153,12 @@ export function createC64Session(roms: C64Firmware, saved?: C64Checkpoint) {
     get stop() { return stop; },
     set stop(value: string) { stop = value; },
     get guiding() { return scan !== null; },
-    get typingTone() { return typeof scan === "string"; },
+    get typingTone() { return scan === "boot" || scan === "typing"; },
+    get diskStep() { return diskStep(scan) ? scan : undefined; },
+    traceDisk(action: "directory" | "answer") {
+      if (!bus.drive?.disk || bus.clock !== 6) throw new Error("Start the trace with a mounted disk at power-on.");
+      scan = action;
+    },
     trace(text?: string) {
       if (bus.clock !== 6 || !keyboard.settled) throw new Error("Start the trace at power-on.");
       if (text) {

@@ -195,12 +195,12 @@ def build(base):
     c64_lab = machine_guide(C64, "MOS 6510", "Commodore 64",
                             "Trace PRINT 6*7 to the VIC-II display and play a SID tone in BASIC.")
     machine_guide(C1541, "MOS 6502", "Commodore 1541",
-                  "Follow the drive’s processor from reset to its first reply over the serial bus.", laboratory="")
+                  "Follow a disk byte through the drive’s 6502 and the serial bus into BASIC.", laboratory=c64_lab)
     c64_source = C64.read_text()
     site.render_template("c64-laboratory.html", f"{c64_lab}index.html",
                          {"c64_url": MACHINES[C64], "title": "Commodore 64 laboratory",
                           "instructions": catalogue["instructions"], "guide": c64_walkthrough(c64_source),
-                          "tone": c64_tone(c64_source)})
+                          "tone": c64_tone(c64_source), "disk": c64_walkthrough(c64_source, "disk")})
     spectrum_lab = machine_guide(SPECTRUM, "Zilog Z80", "Spectrum",
                                  "Explore the Spectrum keyboard and display, then run Sinclair BASIC in the laboratory.")
     spectrum_source = SPECTRUM.read_text()

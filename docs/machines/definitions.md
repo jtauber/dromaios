@@ -59,7 +59,9 @@ and `bus.step()` for execution with the two CIAs and VIC-II connected.
 Use `C64Bus.powerOn({ ...roms, drive: dos })` with a verified DOS ROM
 to attach the [1541](../../src/machines/6502/commodore-1541.md). Its
 generated factory owns a separate CPU, map, clock and pair of VIAs.
-The C64 checkpoint includes this second machine when connected.
+Mount a read-only [D64](../../src/machines/6502/commodore-1541/disk.ts)
+with `bus.drive.mount(new D64(bytes, name))`. Use `bus.drive.mount(null)`
+to eject it. The checkpoint includes the second machine and its disk.
 The [CoCo chapter](../../src/machines/6809/coco.md) composes the generated 6809,
 PIAs, SAM, and VDG with physical RAM and an externally verified Color BASIC ROM.
 Its concrete board helpers sample interrupt levels and render physical RAM;

@@ -1,9 +1,10 @@
 /** Record independent PAL boots, SID probes and a 1541 exchange. No Dromaios components are used by VICE. */
 import { execFileSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
-const [root, output] = process.argv.slice(2);
+const [root, output, disk] = process.argv.slice(2);
 if (!root || !output) throw new Error("Supply the VICE source directory and a new capture directory.");
 const vice = resolve(root), cwd = resolve(output);
 mkdirSync(cwd);
@@ -21,14 +22,15 @@ function capture(name: string, commands: string[], screen: string, raster: strin
   monitor(name, script, ["+sound"]);
 }
 
-function monitor(name: string, script: string[], sound: string[], drive = false) {
+function monitor(name: string, script: string[], sound: string[], drive: boolean | string = false) {
   writeFileSync(join(cwd, name + ".mon"), script.join("\n") + "\n");
   execFileSync(join(vice, "src/x64sc"), [
     "-default", "-directory", join(vice, "data"), "-model", "c64", "-seed", "1",
     "-drive8type", drive ? "1541" : "0",
     ...(drive ? ["-drive8truedrive", "-drive8idle", "0", "-drive8wobbleamplitude", "0"] : []),
+    ...(typeof drive === "string" ? ["-attach8ro", "-8", resolve(drive)] : []),
     "+trapdevice8", "-warp", ...sound, "-console", "-silent",
-    "-limitcycles", "4000000", "-initbreak", "reset", "-moncommands", name + ".mon",
+    "-limitcycles", drive ? "12000000" : "4000000", "-initbreak", "reset", "-moncommands", name + ".mon",
     "-monlog", "-monlogname", name + ".monlog",
   ], { cwd, stdio: ["ignore", "ignore", "inherit"] });
 }
@@ -74,3 +76,33 @@ monitor("drive", [
   'bsave "status.bin" 0 c000 c021', "break exec $c01f", "g $c000",
   'bsave "greeting.bin" 0 c100 c11a', "quit",
 ], ["+sound"], true);
+
+// Two independent cold boots. Press the physical switches, including left
+// Shift for quotes and dollar. LOAD goes through the KERNAL and both CPUs.
+if (disk) {
+  const digest = createHash("sha256").update(readFileSync(disk)).digest("hex");
+  writeFileSync(join(cwd, "disk.sha256"), digest);
+  const matrix: Record<string, string> = {
+    L: "5 2", O: "4 6", A: "1 2", D: "2 2", '"': "7 3", "$": "1 3", ",": "5 7", "8": "3 3",
+    N: "4 7", S: "1 5", W: "1 1", E: "1 6", R: "2 1", I: "4 1", T: "2 6", U: "3 6",
+  };
+  function type(text: string) {
+    return Array.from(text).flatMap(key => [
+      ...(key === '"' || key === "$" ? ["km 1 7 on"] : []),
+      "km " + matrix[key] + " on", scan, scan, "km clear", scan, scan,
+    ]);
+  }
+  for (const [name, program, command, last] of [
+    ["directory", "$", "LIST", "085e"], ["program", "ANSWER", "RUN", "080c"],
+  ] as const) {
+    monitor(name, [
+      "sidefx off", prompt, ...type('LOAD"' + program + '",8'), "km 0 1 on", "until $ffd5", "km clear",
+      "trace store 8:$1c00", "watch store $0806", "x", "chis 5", "delete",
+      'bsave "' + name + '-six.bin" 0 0801 0806', prompt,
+      'bsave "' + name + '-prg.bin" 0 0801 ' + last, "m 002b 002e",
+      ...type(command), "km 0 1 on", scan, scan, "km clear", prompt,
+      'bsave "' + name + '-screen.bin" 0 0400 07e7',
+      "break exec $e5cd if RL == $12c", "x", 'bsave "' + name + '-visible.bin" 0 0400 07e7', "quit",
+    ], ["+sound"], disk);
+  }
+}

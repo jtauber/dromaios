@@ -53,7 +53,7 @@ export function createC64Walkthrough(panel: HTMLElement, guide: C64Stop[], tone:
       const reached = session?.stop ?? "";
       const trace = session?.typingTone || tone.stops.some(s => s.label === reached) ? tone.stops : print;
       const index = trace.findIndex(stop => stop.label === reached);
-      following = index < 0 && !session?.guiding ? undefined : trace[index + 1];
+      following = session?.diskStep || index < 0 && !session?.guiding ? undefined : trace[index + 1];
       if (last !== reached) { last = reached; select(reached); }
       command.disabled = play.disabled = run.disabled = !runnable;
       next.disabled = !runnable || !following;

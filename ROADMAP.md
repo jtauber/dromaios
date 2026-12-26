@@ -255,7 +255,9 @@ after a page reload. Its [three-voice SID](docs/machines/commodore-64.md#run-the
 [resumes a BASIC tone](docs/machines/commodore-64.md#restore-a-note-in-the-browser) mid-note.
 The [1541](src/machines/6502/commodore-1541.md) boots alongside the C64
 and [returns its DOS greeting over IEC](docs/machines/commodore-64.md#boot-the-drive-and-read-channel-15).
-Next model track rotation and GCR, read a directory and
+[Drive 8](docs/machines/commodore-64.md#read-a-d64-in-drive-8) reads
+GCR tracks reconstructed from a D64, lists the directory and resumes
+a program load after a page reload. Next add writable copies and export to
 [save and reload a program](docs/machines/commodore-64.md#4-save-answer-and-load-it-on-a-fresh-machine)
 before tackling [the Firebird PAL disk of *Elite*](docs/machines/commodore-64.md#5-fly-from-lave-and-save-a-commander).
 

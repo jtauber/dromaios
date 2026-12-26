@@ -60,12 +60,12 @@ def c64_tone(source):
     text, = re.findall(r"## Play a tone in BASIC\n.*?```text\n([^`]+)\n```", source, re.S)
     if any(not 1 <= len(line) <= 80 for line in text.splitlines()):
         raise ValueError("Invalid BASIC line in the SID walkthrough")
-    return dict(text=text, stops=c64_walkthrough(source, sound=True))
+    return dict(text=text, stops=c64_walkthrough(source, "sound"))
 
 
-def c64_walkthrough(source, *, sound=False):
+def c64_walkthrough(source, group="print"):
     stops = []
-    title = "Sound stop | ROM PC" if sound else "Stop | KERNAL PC"
+    title = {"print": "Stop | KERNAL PC", "sound": "Sound stop | ROM PC", "disk": "Disk stop | KERNAL PC"}[group]
     for row in _chapter_table(source, f"| {title} | Test | Byte | Line | What to look for |"):
         match = re.fullmatch(r"\| ([^|]+) \| ([ABEF][0-9A-F]{3}) \| ([RWX]) ([0-9A-F]{4}) \| ([0-9A-F]{2}) \| (—|[0-9]+) \| ([^|]+) \|", row)
         if not match:
@@ -75,7 +75,9 @@ def c64_walkthrough(source, *, sound=False):
             raise ValueError(f"Duplicate C64 stop or invalid raster line: {row}")
         stops.append(dict(label=label, pc=int(pc, 16), kind=dict(R="read", W="write", X="execute")[test],
                           address=int(address, 16), value=int(byte, 16), line=None if line == "—" else int(line), note=note))
-    if len(stops) < 2 or not sound and (stops[0]["kind"] != "execute" or any(s["pc"] < 0xE000 for s in stops)):
+    if group == "disk" and [s["kind"] for s in stops] != ["execute", "write", "execute"]:
+        raise ValueError("Expected directory, mid-load and RUN stops in Drive 8")
+    if len(stops) < 2 or group != "sound" and (stops[0]["kind"] != "execute" or any(s["pc"] < 0xE000 for s in stops)):
         raise ValueError("Invalid C64 walkthrough or missing KERNAL boot target")
     return stops
 

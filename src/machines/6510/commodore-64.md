@@ -6,7 +6,7 @@ What happens when the [6510](../../components/cpus/specifications/6510.md)
 tries to read its reset vector? Why does BASIC announce only 38,911 bytes
 free? And who notices a key when BASIC is busy?
 
-The laboratory follows a standalone PAL machine with no cartridge, tape or disk drive.
+The laboratory follows a PAL machine with an optional 1541 drive.
 [Run the standalone machine](../../../docs/machines/commodore-64.md#run-the-standalone-machine)
 with the three external ROMs. The [reference experiments](../../../docs/machines/commodore-64.md#replay-the-processor)
 compare the result with VICE. The [Commodore 1541](../6502/commodore-1541.md)
@@ -38,6 +38,41 @@ Reads omit instruction bytes and include discarded data reads. A device
 peek leaves pending interrupts alone. The Instruction panel previews
 ordinary 6502 effects. The bus history shows the actual transfers,
 including the 6510's extra reads and any clocks spent waiting.
+
+## Read a disk in Drive 8
+
+Open **Drive 8** below the screen. Choose **Load drive ROM** and select
+`dos1541-325302-01+901229-05.bin`. This powers on both machines.
+You can also select all four ROMs together in Firmware. **Mount D64**
+accepts a standard 35-track disk. The original file stays read-only.
+Fresh power-on keeps it mounted. To keep it across a page reload, save
+a named checkpoint. It includes the disk, the two processors, their
+clocks and the partial byte under the head.
+
+Try **Directory**. The C64 types `LOAD"$",8` and waits for BASIC to
+return before typing `LIST`. The directory is itself a BASIC program.
+Loading it replaces the previous program in memory. Look for the disk
+name on line zero and the free block count on the last line. Choose
+**Memory $0801**. On the sample disk the first two bytes, `1F 08`,
+point to the next line at `$081F`. The two zero bytes that follow
+are the line number of the disk title.
+
+Use **Trace ANSWER** with the [reference disk](../../../docs/machines/commodore-64.md#read-a-d64-in-drive-8).
+Both examples start from fresh power-on. Watch the red lamp and the
+[drive head](../6502/commodore-1541.md#moving-between-tracks). The sector
+is the one under the head, which may have moved on by the time the C64
+receives a byte over the cable.
+
+| Disk stop | KERNAL PC | Test | Byte | Line | What to look for |
+| --- | --- | --- | --- | --- | --- |
+| Directory listed | E5CD | X 00C6 | 00 | 300 | LIST has finished. The keyboard queue is empty. |
+| Half of ANSWER | F51C | W 0806 | 20 | — | The sixth byte is the space after PRINT. Save a checkpoint here. |
+| ANSWER ran | E5CD | X 05E2 | 32 | 300 | RUN has printed 42 and the beam has drawn the last digit. |
+
+At **Half of ANSWER**, inspect `$0801` in Memory and save a checkpoint.
+Reload the page and restore it. Choose **Finish and RUN**. The KERNAL
+receives the last six bytes before the keyboard sends `RUN`. For other
+programs use **Start BASIC** and type the commands directly on the screen.
 
 ## Follow PRINT 6*7
 
@@ -415,5 +450,6 @@ next scan of that row displays **42**.
 The [runtime](commodore-64/bus.ts) saves the switch contacts, interrupt
 edges, both CIAs, processor, memory, SID, filter, raster, fetched row
 and partially drawn image together at instruction boundaries. No keyboard buffer,
-interrupt schedule or prompt is supplied by the host. This standalone
-profile omits disk and tape drives and cartridge logic.
+interrupt schedule or prompt is supplied by the host. With Drive 8 attached,
+its processor, VIAs, disk and read channel share that checkpoint. Tape drives
+and cartridge logic remain outside this profile.
