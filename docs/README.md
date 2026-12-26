@@ -111,6 +111,10 @@ examples add polling and consuming input reads with the same devices.
   port directions, control inputs, timers and IRQ.
 - [BBC Micro video](../src/components/devices/specifications/bbc-video.md) follows
   6845 timing, interlace, character addresses and the cursor.
+- [SN76489](../src/components/devices/specifications/sn76489.md) explains the
+  write strobe, three tones, noise feedback and attenuation.
+- [BBC Micro serial interface](../src/components/devices/specifications/bbc-serial.md)
+  connects the serial ULA and MC6850 to the cassette recorder.
 - [Byte input](devices/byte-input.md): a pending-byte latch, readiness, consuming
   reads, host offers, and detached inspection.
 - [Byte output](devices/byte-output.md): a write-only register, host notifications,
@@ -174,7 +178,8 @@ examples add polling and consuming input reads with the same devices.
 - [Apple II Plus target](machines/apple2.md): selected configuration, pinned
   dromaios-apple2 audit, literate implementation gaps, and acceptance checkpoints.
 - [BBC Micro Model B](../src/machines/6502/bbc-micro.md) boots BBC BASIC.
-  [Compare the answer with jsbeeb](machines/bbc-micro.md#native-board-check)
+  Compare [MODE 7 output](machines/bbc-micro.md#native-board-check) and
+  [sound and tape](machines/bbc-micro.md#sound-and-tape-check) with jsbeeb
   and follow the acceptance plan through *Elite*.
 - [Altair serial example](../src/machines/8080/altair-serial.md): an executable
   composition that polls and echoes through the historical serial port pair.

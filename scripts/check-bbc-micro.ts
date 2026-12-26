@@ -1,27 +1,10 @@
 /** Run two independent Model Bs. The reference supplies no device values, waits or interrupts. */
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
-import { pathToFileURL } from "node:url";
 import { BbcMicro } from "../src/machines/6502/bbc-micro/runtime.ts";
 import type { BbcTransfer } from "../src/machines/6502/bbc-micro/runtime.ts";
 import type { BbcKey } from "../src/machines/6502/bbc-micro/keyboard.ts";
 import { renderMode7 } from "../src/machines/6502/bbc-micro/display.ts";
-import { romImages } from "../src/machines/generated/6502/bbc-micro.ts";
-import { RomImage } from "../src/machines/rom-image.ts";
-
-const root = process.argv[2];
-if (!root) throw new Error("Supply the path to the pinned jsbeeb checkout.");
-const external = (name: string) => import(pathToFileURL(resolve(root, "src", name)).href);
-const { newBenchmarkMachine } = await external("benchmark-machine.js");
-const { BBC } = await external("keymap.js");
-const { makeChars } = await external("teletext_data.js");
-const font: Uint8Array = makeChars();
-const digest = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
-const rom = (name: keyof typeof romImages, path: string) =>
-  RomImage.verify(readFileSync(resolve(root, "public/roms", path)), romImages[name], async bytes => digest(bytes));
-const roms = { os: await rom("os", "os.rom"), basic: await rom("basic", "BASIC.ROM"), dfs: await rom("dfs", "b/DFS-1.2.rom") };
+import { BBC, digest, font, newBenchmarkMachine, roms } from "./bbc-reference.ts";
 
 const reference = await newBenchmarkMachine("B-stock", {}, { drainKind: "js" });
 const cpu = reference.processor;

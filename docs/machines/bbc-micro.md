@@ -8,8 +8,10 @@ erases it a moment later. Looking only at RAM after the shot misses the dot.
 **Status.** The [native Model B](../../src/machines/6502/bbc-micro.md)
 boots BBC BASIC, scans the keyboard and displays `42` in MODE 7. The
 [board check](#native-board-check) matches [jsbeeb][ref] from reset through
-the answer. Sound, tape, disc transfers, bitmap graphics and the laboratory
-remain acceptance targets. The *Elite* numbers below are reference
+the answer. The [sound and tape check](#sound-and-tape-check) follows a
+tone and a BBC BASIC program saved to cassette through a cold boot.
+Disc transfers, bitmap graphics and the laboratory remain acceptance
+targets. The *Elite* numbers below are reference
 measurements, with a separate [CPU replay](#what-the-cpu-replay-establishes).
 
 ## One machine and one disc
@@ -239,14 +241,32 @@ for the expression. Run another 1,400,000 clocks.
   to `$7D49`. These are columns 8 and 9 of row 8, counting from zero.
   The next prompt appears at `$7D68`. The same screen hash is now
   `c9dc2fd2fa7deddc5eb7cea5d09b1c2f2ed00da743be0e7dfc9546234c927b5a`.
-- **Listen.** Exercise the shared slow data bus and addressable latch
-  with a BASIC `SOUND` command. Check pitch, silence after the duration
-  and identical remaining samples after restoring a mid-tone checkpoint.
-  Repeat with the laser below. The reference audit measured chip writes only.
+- **Listen.** Follow the shared slow data bus and IC32 to the
+  [SN76489](../../src/components/devices/specifications/sn76489.md).
+  Check pitch, silence and exact sample replay. Repeat with the laser
+  when the game boots on the native board.
 
-For the sound check, enter `SOUND 1,-10,101,10` in place of the calculation
-on a fresh boot. The observed sound writes were `D5 CA 0E DF DF DF`.
-The first `$DF` silenced the channel 979,896 clocks after `$D5`.
+### Sound and tape check
+
+After building, use the same local jsbeeb checkout as for the board check.
+The optional final argument saves the verified tape to a new file.
+
+```sh
+node dist/scripts/check-bbc-media.js /path/to/jsbeeb ANSWER.uef
+```
+
+The [script](../../scripts/check-bbc-media.ts) runs each machine on its
+own clock. Compare CPU registers, flags and clocks at input boundaries,
+then RAM, timestamped sound writes and every serial access at each stop.
+For audio, compare the chip writes with jsbeeb and the native samples
+with a second native machine restored from JSON.
+
+Enter `SOUND 1,-10,101,10` in place of the calculation on a fresh boot.
+The observed writes were `D5 CA 0E DF DF DF`. The first `$DF` silenced
+the channel 979,896 clocks after `$D5`. Counting rising edges gave
+534.21 Hz, within 0.1 Hz of the programmed frequency. From a budget of
+9,200,000 clocks through 12,740,000, the restored board reproduced all
+84,960 remaining samples at 48 kHz, including silence after the mute.
 
 ## 3. Round-trip a BBC BASIC program on tape
 
@@ -262,18 +282,39 @@ synchronisation byte through the data CRC, excluding carrier and padding.
 0D 00 0A 0A 20 F1 20 36  2A 37 0D FF 01 DE
 ```
 
-For the independent playback check the probe wrapped those bytes in a
-UEF 0.10 image. Use carrier chunk `$0110` with count 7,500, implicit
-data chunk `$0100` with the block and carrier chunk `$0110` with count
-1,200. A new [jsbeeb tape reader][tape] and fresh ROM boot accepted
-`*TAPE`, `LOAD "ANSWER"` and `RUN`. The 12 bytes at `$1900–$190B` matched
-the program above and BASIC printed **42**. This checks the logical
-block. The probe supplied the carrier lengths.
+Arm the [native recorder](../../src/machines/6502/bbc-micro.md#saving-answer-and-loading-it-on-a-fresh-machine)
+at a budget of 14,080,000 clocks. At 24,290,147 clocks the ROM writes
+the sync byte. At 26,961,933 it writes the final `$DE`. Further repeats of
+that byte belong to the trailer. The motor turns off at 37,690,801.
+Restore at a budget of 25,400,000, during transmission, and require
+identical machine state and identical exports at the 38,720,000 stop.
 
-For native acceptance record through the emulated cassette interface,
-export, then load the export after power-on. Check the motor, data-ready
-interrupts and the ROM's handling of an invalid data CRC. Restore during
-both transfers and compare the remaining bytes and final tape position.
+The 75-byte UEF 0.10 export contains a carrier chunk (`$0110`, 6,126
+cells), an implicit data chunk (`$0100`, all 41 bytes above) and another
+carrier chunk (6,397 cells). The counts come from the time outside the
+block. The earlier reference probe used fixed counts of 7,500 and 1,200.
+The native export's SHA-256 is
+`2ce9065c3192a452401200044c98257204cfb3c9fcd8dbb23df9be18b67fbacb`.
+
+On fresh boots of both machines enter `*TAPE`, mount that same export in
+the native and [jsbeeb][tape] readers, then enter `LOAD "ANSWER"`.
+The ROM reads the sync byte at 19,210,703 clocks and the final CRC byte
+at 19,877,105. Restore at 19,700,000 budgeted clocks, during a program
+character. Both native runs finish with identical state and tape
+position. At 27,200,000 budgeted clocks the twelve bytes at
+`$1900–$190B` match the program above. Enter `RUN` and check for **42**.
+
+| Stop | Elapsed clocks | Serial accesses | Different RAM bytes vs jsbeeb |
+| --- | ---: | ---: | ---: |
+| Tone finished | 12,740,003 | 2,107 | 0 |
+| SAVE finished | 38,720,001 | 7,248 | 0 |
+| LOAD finished | 27,200,001 | 4,755 | 0 |
+| RUN printed 42 | 30,040,001 | 5,253 | 0 |
+| Corrupt data CRC | 27,200,000 | 4,759 | 0 |
+
+For the last run, flip bit 0 of image byte 66. Both ROMs print `Data?`,
+`Rewind tape` and `Searching`, with the motor running. The tape reader
+leaves the damaged CRC intact for the guest to diagnose.
 
 ## 4. Boot the disc and follow the two versions of the game
 
@@ -393,12 +434,12 @@ copy separately and verify that failed writes leave the image intact.
 
 ## Remaining hardware and laboratory checks
 
-- Extend the [slow data bus](../../src/machines/6502/bbc-micro.md#the-slow-data-bus)
-  to the sound chip. Check cassette transfers, then DFS reads and writes.
-  Add beam-timed bitmap output for the split screen in *Elite*.
+- Bring MODE 7, keyboard, sound, UEF recording and playback to the browser.
   Use the shared debugger for instruction, memory and I/O stops. Give
   ROM stops a socket identity. Make inspection side-effect free, especially
   for interrupt acknowledgement and data registers.
+- Verify DFS reads and writes through the 8271. Add beam-timed bitmap
+  output for the split screen in *Elite*.
 - Provide walkthrough stops for **Scan P**, **Write 42**, **Read catalogue**,
   **Launch**, **Read A**, **Light the laser** and **Save BEEB**. Link the
   selected byte to Memory and the relevant switch, dot or disc sector.

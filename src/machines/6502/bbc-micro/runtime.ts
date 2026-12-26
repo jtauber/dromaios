@@ -3,9 +3,11 @@ import type { Cpu6502Sampler } from "../../../components/cpus/generated/6502-cpu
 import { create6502BbcMicro } from "../../generated/6502/bbc-micro.ts";
 import { connectKeyboard, scanKeyboard, setKey } from "./keyboard.ts";
 import type { BbcKey } from "./keyboard.ts";
+import { clockSound, type BbcAudio } from "./sound.ts";
+import { BbcCassette, type BbcTapeSnapshot } from "./cassette.ts";
 
 export type BbcHardware = ReturnType<typeof create6502BbcMicro>;
-export type BbcSnapshot = ReturnType<BbcHardware["snapshot"]>;
+export type BbcSnapshot = ReturnType<BbcHardware["snapshot"]> & { readonly tape: BbcTapeSnapshot };
 export type BbcRoms = Parameters<typeof create6502BbcMicro>[0];
 
 export interface BbcTransfer {
@@ -18,10 +20,17 @@ export interface BbcTransfer {
 
 const peripheral = (address: number) => address >= 0xfc00 && address < 0xff00;
 
+function hardwareState({ tape, ...hardware }: BbcSnapshot) {
+  if (tape === undefined) throw new TypeError("Missing cassette state.");
+  return hardware;
+}
+
 /** Advance the board to each peripheral transfer and remember the IRQ level at earlier CPU polls. */
 class BbcBus {
   readonly size = 0x10000;
   readonly machine: BbcHardware;
+  readonly #audio: BbcAudio;
+  readonly tape: BbcCassette;
   transfers: BbcTransfer[] = [];
   waits = 0;
   #nominal = 0;
@@ -31,7 +40,11 @@ class BbcBus {
   #basePage = 0;
   #indexCycle = 0;
 
-  constructor(machine: BbcHardware) { this.machine = machine; }
+  constructor(machine: BbcHardware, audio: BbcAudio, tape: BbcCassette) {
+    this.machine = machine;
+    this.#audio = audio;
+    this.tape = tape;
+  }
 
   begin(): void {
     this.transfers = [];
@@ -45,7 +58,7 @@ class BbcBus {
   };
 
   advance(target: number, wait = 0): void {
-    const { board, system, user, video, clock } = this.machine;
+    const { board, system, user, video, sound, serial, clock } = this.machine;
     let tick = clock.ticks + this.#nominal + this.waits;
     while (this.#nominal < target) {
       this.#nominal++;
@@ -53,6 +66,9 @@ class BbcBus {
       this.waits += stretch;
       for (let elapsed = 0; elapsed <= stretch; elapsed++) {
         tick++;
+        clockSound(sound, tick, this.#audio);
+        this.tape.tick();
+        serial.tick();
         system.tick();
         user.tick();
         board.tick();
@@ -61,17 +77,21 @@ class BbcBus {
         system.verticalSync(video.verticalSync());
         if (!(tick & 1)) scanKeyboard(this.machine, tick);
       }
-      if (system.irq() || user.irq()) this.#interrupts |= 1 << this.#nominal;
+      if (system.irq() || user.irq() || serial.irq()) this.#interrupts |= 1 << this.#nominal;
     }
   }
 
   #transfer(address: number, cycle: number, byte?: number): number {
-    const { board, clock, memory } = this.machine;
+    const { board, clock, memory, serial } = this.machine;
     const odd = !!((clock.ticks + cycle + this.waits) & 1);
     const waits = board.waitClocks(address, odd);
     this.advance(cycle, waits);
     const value = byte ?? memory.read(address);
-    if (byte !== undefined) memory.write(address, byte);
+    if (byte !== undefined && address >= 0xfe08 && address < 0xfe18) {
+      const motor = serial.motor();
+      memory.write(address, byte);
+      this.tape.write(address - 0xfe08, byte, motor);
+    } else if (byte !== undefined) memory.write(address, byte);
     this.transfers.push({ kind: byte === undefined ? "read" : "write", address, value, waits,
       tick: clock.ticks + cycle + this.waits });
     return value;
@@ -125,7 +145,10 @@ class BbcBus {
         board.latchOutput(system.portB());
         if (previous !== board.autoscan()) system.disconnect();
       }
-      if (register <= 3 || register === 15) connectKeyboard(this.machine);
+      if (register <= 3 || register === 15) {
+        connectKeyboard(this.machine);
+        this.machine.sound.drive(system.inspect(15), board.soundEnabled());
+      }
     }
     if ((address & 0xffe3) === 0xfec0) system.conversion(board.busy());
   }
@@ -134,11 +157,13 @@ class BbcBus {
 /** A reset starts the comparison clock at the first opcode, after the vector reads. */
 export class BbcMicro {
   readonly machine: BbcHardware;
+  readonly tape: BbcCassette;
   readonly #bus: BbcBus;
 
-  constructor(roms: BbcRoms, state?: BbcSnapshot) {
-    const machine = this.machine = create6502BbcMicro(roms, state);
-    this.#bus = new BbcBus(machine);
+  constructor(roms: BbcRoms, state?: BbcSnapshot, audio: BbcAudio = {}) {
+    const machine = this.machine = create6502BbcMicro(roms, state && hardwareState(state));
+    this.tape = new BbcCassette(machine.serial, state?.tape);
+    this.#bus = new BbcBus(machine, audio, this.tape);
     machine.cpu = new Cpu6502(this.#bus, machine.cpu.snapshot());
     if (!state) {
       for (let i = 0x100; i < machine.ram.size; i++) machine.ram.write(i, 0xff);
@@ -148,7 +173,7 @@ export class BbcMicro {
   }
 
   get ticks(): number { return this.machine.clock.ticks; }
-  snapshot(): BbcSnapshot { return this.machine.snapshot(); }
+  snapshot(): BbcSnapshot { return { ...this.machine.snapshot(), tape: this.tape.snapshot() }; }
   setKey(key: BbcKey, pressed: boolean): void { setKey(this.machine, key, pressed); }
 
   step() {

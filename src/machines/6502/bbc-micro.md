@@ -30,6 +30,8 @@ components {
     system = bbc-via
     user = bbc-via
     video = bbc-video
+    sound = sn76489
+    serial = bbc-serial
 }
 
 image os external sha256 2d9fea69017864f6962704481829f95fee08446c8c3a13826d5d4e44000ac9de
@@ -52,9 +54,13 @@ map 10000 {
         read = video mirror 2
         write = video mirror 2
     }
-    FE08 = window 18 {
-        read = board offset 8
-        write = board offset 8
+    FE08 = window 10 {
+        read = serial
+        write = serial
+    }
+    FE18 = window 8 {
+        read = board offset 18
+        write = board offset 18
     }
     FE20 = window 10 {
         read = video offset 2 mirror 2
@@ -110,7 +116,7 @@ The [board runtime](bbc-micro/runtime.ts) counts the 6502's transfers
 from the opcode fetch. On indexed stores the processor reads the
 provisional address while it corrects the high byte. That read and the
 final write can **both** stretch. Each extra clock advances both VIAs,
-the video counters, the keyboard scanner and the ADC.
+the video counters, keyboard scanner, ADC, sound chip and serial interface.
 
 The processor samples IRQ before the end of most instructions. If the
 last access has already cleared a flag when the CPU asks for its sample,
@@ -124,7 +130,6 @@ device "bbc-io"
 state {
   register ROMSEL: 8
   register IC32: 8
-  register SERIAL: 8
   register ADC: 8
   register CONVERSION: 16
   register RESULT: 8
@@ -137,7 +142,6 @@ state {
 action reset "Release all switches and leave the converters idle" {
   ROMSEL <- u8(0)
   IC32 <- u8(0)
-  SERIAL <- u8(0)
   ADC <- u8($40)
   CONVERSION <- u16(0)
   RESULT <- u8(0)
@@ -208,6 +212,11 @@ source autoscan "IC32 output 3" : flag {
   return bit(outputs, 3)
 }
 
+source soundEnabled "IC32 output 0 is active low" : flag {
+  outputs = register IC32
+  return not(bit(outputs, 0))
+}
+
 action setColumn "Physical contacts in one keyboard column" (index: 8, rows: 8) {
   KEYS[and(index, u8(15))] <- rows
 }
@@ -223,10 +232,10 @@ source column "Sense the selected column" (index: 8): 8 {
 The OS enables analogue conversions even with no joystick. A conversion
 pulls CB1 high until completion, then returns a centred input (`$8000`).
 The [6522](../../components/devices/specifications/bbc-via.md) latches
-the falling edge. The ACIA reports no incoming data. DFS initialises
+the falling edge. DFS initialises
 the 8271 with Specify and Write Special Register. This profile accepts
-their command and parameter bytes only. No sector data, motor, drive
-timing, cassette or sound is supplied.
+their command and parameter bytes only. Sector data, the disc motor
+and drive timing are outside this profile.
 
 ```device
 source busy "CB1 level from the converter" : flag {
@@ -256,11 +265,7 @@ source readPort "SHEILA and the undriven socket latch" (address: 8): 8 {
   data = select(equal(adc, u8($C1)), high, select(equal(adc, u8($C2)), u8(0), u8($40)))
   analogue = select(equal(adc, u8($C0)), status, data)
   fdc = select(zero(waiting), u8(0), select(command, u8($90), u8($80)))
-  serial = register SERIAL
-  acia = select(bit(address, 0), u8(0), select(bit(serial, 6), u8(8), u8(2)))
-  group = and(address, u8($F8))
-  serialBus = select(equal(group, u8(8)), acia, select(equal(group, u8($10)), u8(0), u8($FF)))
-  idle = select(lessThan(address, u8($20), unsigned), serialBus, u8($FE))
+  idle = select(lessThan(address, u8($20), unsigned), u8($FF), u8($FE))
   controller = select(zero(and(address, u8(7))), fdc, u8(0))
   other = select(equal(and(address, u8($E0)), u8($80)), controller, idle)
   result = select(equal(and(address, u8($E0)), u8($C0)), analogue, other)
@@ -268,9 +273,6 @@ source readPort "SHEILA and the undriven socket latch" (address: 8): 8 {
 }
 
 source writePort "ROM paging, command handshakes and analogue selection" (address: 8, byte: 8): flag {
-  when equal(and(address, u8($F8)), u8($10)) {
-    SERIAL <- byte
-  }
   when equal(and(address, u8($F0)), u8($30)) {
     ROMSEL <- and(byte, u8(15))
   }
@@ -306,6 +308,7 @@ interface BbcIo {
   view basicSelected
   view dfsSelected
   view autoscan
+  view soundEnabled
   view column
   view waitClocks
   view busy
@@ -337,6 +340,71 @@ and rounds diagonal edges. The result is a detached 480 × 500 picture
 with three-bit colour indices. It reconstructs a steady screen from
 current memory. Changes partway through a field are outside this model.
 
+## Hearing a BBC BASIC tone
+
+Type `SOUND 1,-10,101,10`. The BASIC interpreter asks the OS to play a
+note. The OS uses **the same eight wires** as the keyboard. It puts a
+byte on system VIA port A and drives output 0 of IC32 low. The
+[SN76489](../../components/devices/specifications/sn76489.md) samples
+those pins after the write-enable delay. It has no address of its own
+in SHEILA.
+
+| Board clock | Byte | What the sound chip hears |
+| ---: | --- | --- |
+| 8,732,913 | `$D5` | Select the third tone generator, BASIC channel 1, and set attenuation to 5. |
+| 8,733,535 | `$CA` | Set the low four period bits to `$A`. |
+| 8,733,635 | `$0E` | Supply the upper six bits. The period is now `$0EA`, or 234. |
+| 9,712,809 | `$DF` | Silence the channel. The divider continues to run. |
+
+Two trips through the counter make one full wave. The frequency is
+4,000,000 ÷ (16 × 234 × 2), about **534.19 Hz**. The first mute comes
+979,896 processor clocks after the first volume write. The OS schedules
+the end of the note on its own timer, so the interval depends on where
+the command landed within a timer period.
+
+The [audio adapter](bbc-micro/sound.ts) accepts optional `write(tick, byte)`
+and `sample(value)` callbacks as the third constructor argument to
+`BbcMicro`. Signed mono samples come from the four channel levels at
+48 kHz. A disconnected listener can rejoin at the current clock phase.
+
+## Saving ANSWER and loading it on a fresh machine
+
+On a cold boot enter the following lines.
+
+```text
+*TAPE
+10 PRINT 6*7
+SAVE "ANSWER"
+```
+
+At `RECORD then RETURN`, arm the recorder with `bbc.tape.record()`
+and press Return. The OS drives the motor through bit 7 at `$FE10`.
+The [serial ULA and ACIA](../../components/devices/specifications/bbc-serial.md)
+control when the next character can go out. A write at `$F5A5` puts
+`$2A` at `$FE09` to begin the block. The OS provides the filename,
+addresses, block number, length, flags, both CRCs and the program itself.
+The [recorder](bbc-micro/cassette.ts) sees completed serial frames
+and motor time. It cannot inspect the BASIC program in RAM.
+
+Once the motor stops, `bbc.tape.exportUef()` returns an uncompressed
+UEF 0.10 image. This [logical tape format](bbc-micro/uef.ts) preserves
+the bytes from sync through the final CRC. The block length distinguishes
+the data from the transmitter's repeated padding. Time outside the blocks
+becomes carrier chunks (`$0110`). Implicit data chunks (`$0100`) use
+the reference reader's standard 1,200-cell-per-second playback even
+when the transmitter selected 300 baud. This models program interchange.
+The exact analogue recording, nonstandard loaders, other data formats and
+compressed images are outside this profile.
+
+Power on a **new** board, enter `*TAPE`, then use
+`bbc.tape.mount(image)` before typing `LOAD "ANSWER"`. The motor starts
+and the carrier detector interrupts the CPU. The ROM reads characters
+from `$FE09` at `$F5A9`, checks each CRC and places twelve program bytes at
+`$1900`. Type `RUN` to see **42**. Change one bit in the last CRC and
+the same ROM displays `Data?`, asks for a rewind and resumes searching.
+Mounting the image again starts at its beginning. Use `bbc.tape.eject()`
+to remove it before making a new recording.
+
 ## Running and restoring the board
 
 Supply verified `os`, `basic` and `dfs` images to `new BbcMicro(roms)`.
@@ -349,7 +417,11 @@ and open a switch. Pass `bbc.machine` and the glyphs to `renderMode7`.
 
 At a completed step, `new BbcMicro(roms, bbc.snapshot())` restores the
 clock, CPU (including a recognised IRQ), RAM, physical keys, VIA pins,
-timer phases, converter and video counters. Supply the same ROMs again.
+timer phases, converter, video counters, sound divider and noise state,
+ACIA handshakes and the cassette. A recording includes completed frames
+and the in-flight transmit clock. Playback includes the image and the
+position within the current cell. Supply the same ROMs and reconnect any
+audio callbacks when restoring.
 The [comparison procedure](../../../docs/machines/bbc-micro.md#native-board-check)
 tests both the first IRQ and a key held across a restore.
 
