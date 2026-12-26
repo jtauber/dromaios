@@ -1,17 +1,17 @@
 import { Cpu6502 } from "../../src/components/cpus/generated/6502-cpu.js";
 import type { Cpu6502Snapshot } from "../../src/components/cpus/generated/6502-cpu.js";
-import { disassemble6502, hex } from "./apple2-explorer.js";
-import type { InstructionCatalogue } from "./apple2-explorer.js";
+import { disassemble6502, hex, type InstructionCatalogue } from "./6502-disassembly.js";
 import { explain6502Address } from "./6502-address-explanation.js";
-import { upcomingMemoryAccesses } from "./apple2-memory-accesses.js";
+import { upcomingMemoryAccesses } from "./6502-memory-accesses.js";
 import { previewMemory } from "./preview-memory.js";
 
-export type Apple2InstructionPreview = ReturnType<typeof preview6502>;
+export type InstructionPreview6502 = ReturnType<typeof preview6502>;
 
 /** Run one copied CPU against storage observations and private writes, never the guest bus. */
-export function preview6502(state: Cpu6502Snapshot, read: (address: number) => number | undefined, instructions: InstructionCatalogue) {
+export function preview6502(state: Cpu6502Snapshot, read: (address: number) => number | undefined, instructions: InstructionCatalogue,
+  ramLimit = 0xc000) {
   // Mapped writes remain bus requests; they do not change observed ROM or devices.
-  const preview = previewMemory(read, address => address < 0xc000 ? "ram" : "ignored");
+  const preview = previewMemory(read, address => address < ramLimit ? "ram" : "ignored");
   const cpu = new Cpu6502(preview.memory, state);
   const record = preview.attempt(() => cpu.step()), blocked = preview.blocked?.address, accesses = preview.accesses;
   const opcode = read(state.pc), info = opcode === undefined ? undefined : instructions[opcode];

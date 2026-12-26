@@ -13,7 +13,7 @@ from markdown import Markdown
 from check import check_site
 from diagrams import state_diagram
 from rendering import CHAPTERS, REPOSITORY, ChapterRendering, chapter_link, github_slug
-from machines import ALTAIR, ALTAIR_PANEL, APPLE2, COCO, MAC128K, SPECTRUM, GAME_BOY, MACHINES, altair_stops, game_boy_walkthrough, mac_file_traps, mac_lab_stops, mac_toolbox_traps, media_record, rom_container_record, spectrum_lab_stops
+from machines import ALTAIR, ALTAIR_PANEL, APPLE2, BBC, COCO, MAC128K, SPECTRUM, GAME_BOY, MACHINES, altair_stops, bbc_walkthrough, game_boy_walkthrough, mac_file_traps, mac_lab_stops, mac_toolbox_traps, media_record, rom_container_record, spectrum_lab_stops
 from lessons import BASIC_LESSONS
 from lesson_rendering import basic_lesson_catalogue, lesson_markdown
 from apple2_rom import APPLE2_ROM, rom_annotations, explorer_catalogue, dos_walkthroughs
@@ -577,6 +577,24 @@ class PublishingTests(unittest.TestCase):
                 game_boy_walkthrough(source.replace(old, new))
         self.assertEqual(chapter_link("game-boy.md#using-the-laboratory", GAME_BOY, "/demo/"),
                          f"/demo/{MACHINES[GAME_BOY]}#using-the-laboratory")
+
+    def test_bbc_walkthrough_follows_a_token_through_the_serial_port(self):
+        source = BBC.read_text()
+        guide = bbc_walkthrough(source)
+        stops = {stop["label"]: stop for stop in guide["stops"]}
+        self.assertEqual(len(guide["font"]), 64)
+        self.assertEqual(stops["Recording prompt"]["earliest"], 14_080_000)
+        self.assertEqual(stops["Tokenise PRINT"]["bank"], "BASIC")
+        self.assertEqual([(stop["pc"], stop["kind"], stop["address"])
+                          for stop in guide["stops"] if stop["value"] == 0xf1],
+                         [(0xbd0a, "write", 0x1905), (0xf5a5, "write", 0xfe09),
+                          (0xf5a9, "read", 0xfe09), (0xf5fe, "write", 0x1905)])
+        for old, new in (("R FE4F", "X FE4F"), ("BASIC:BD0A", "BD0A"), ("Send PRINT |", "Scan P |"),
+                         (" after 14080000", ""), ("| LOAD | Read block", "| RUN | Read block")):
+            with self.subTest(old=old), self.assertRaises(ValueError):
+                bbc_walkthrough(source.replace(old, new))
+        self.assertEqual(chapter_link("bbc-micro.md#using-the-laboratory", BBC, "/demo/"),
+                         f"/demo/{MACHINES[BBC]}#using-the-laboratory")
 
     def test_spectrum_stops_distinguish_port_memory_and_register_values(self):
         source = SPECTRUM.read_text()

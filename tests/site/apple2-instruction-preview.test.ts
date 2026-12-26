@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { families } from "../../src/components/cpus/semantics/generated/6502.js";
 import type { Cpu6502Snapshot } from "../../src/components/cpus/generated/6502-cpu.js";
 import { instructionCatalogue6502 } from "../../site/6502-instruction-catalogue.js";
-import { preview6502 } from "../../site/interactive/apple2-instruction-preview.js";
+import { preview6502 } from "../../site/interactive/6502-instruction-preview.js";
 import { apple2StorageReader } from "../../site/interactive/apple2-inspection.js";
 import { createApple2Session } from "../../site/interactive/apple2-session.js";
 

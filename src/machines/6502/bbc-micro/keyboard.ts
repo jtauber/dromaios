@@ -13,16 +13,28 @@ const contacts = [
 ] as const;
 export type BbcKey = (typeof contacts)[number][number];
 
-export function setKey(machine: BbcHardware, key: BbcKey, pressed: boolean): void {
+function contact(key: BbcKey) {
   for (const [row, keys] of contacts.entries()) {
     const column = keys.findIndex(name => name === key);
-    if (column < 0) continue;
-    const held = machine.board.column(column);
-    machine.board.setColumn(column, pressed ? held | (1 << row) : held & ~(1 << row));
-    connectKeyboard(machine);
-    return;
+    if (column >= 0) return { column, mask: 1 << row };
   }
   throw new RangeError(`Unknown BBC key: ${key}`);
+}
+
+export function setKey(machine: BbcHardware, key: BbcKey, pressed: boolean): void {
+  const { column, mask } = contact(key);
+  const held = machine.board.column(column);
+  machine.board.setColumn(column, pressed ? held | mask : held & ~mask);
+  connectKeyboard(machine);
+}
+
+export function bbcKeyColumns(keys: readonly BbcKey[]): number[] {
+  const columns = Array<number>(16).fill(0);
+  for (const key of keys) {
+    const { column, mask } = contact(key);
+    columns[column] = columns[column]! | mask;
+  }
+  return columns;
 }
 
 export function connectKeyboard({ board, system }: BbcHardware): void {

@@ -12,6 +12,80 @@ DFS 1.2. The [service manual][service] describes the circuits. The
 [reference audit](../../../docs/machines/bbc-micro.md) identifies the ROMs,
 disc and comparison procedure.
 
+## Using the laboratory
+
+Choose **Load files** and select the three 16 KiB ROMs (`os.rom`,
+`BASIC.ROM`, `DFS-1.2.rom`) and `saa5050.bin` in any order. The laboratory
+checks the contents and remembers them in this browser. The character
+generator is the 5,760-byte dot array described below, with SHA-256
+`788c559e1b819770541762ee1a790cfe8c41d1ca10648fa600dbb8d46bc3d478`.
+No firmware travels with the page.
+
+**Start BASIC** runs the boot sequence and pauses at the first prompt
+after two seconds of machine time. For free typing, press **Run** and
+click the screen. Letters enter in capitals. Enter sends Return, Backspace
+sends Delete and you can paste several lines. Each key closes for 140,000
+clocks followed by a gap of 120,000. Pausing freezes the queue.
+
+For a guided experiment start at a fresh prompt. Choose **PRINT 6*7**.
+At **Scan P**, bit 7 is high because the P switch is closed. Choose
+**Next stop** to let BASIC finish the calculation. Click the address
+of the second digit and look one byte to its left in Memory. Try
+**Watch writes** there, then restore a checkpoint saved before the
+calculation and repeat it. Watches survive restoration.
+
+**Step** advances one instruction or interrupt entry. **Over** follows
+a subroutine to its return. **Out** needs a call observed since boot or
+restore. Select an address in Disassembly to inspect it in Memory or use
+the circle to set a breakpoint. In the paged area, `BASIC:8000` and
+`DFS:8000` distinguish physical sockets. A bare `8000` matches either.
+Memory shows VIA pins and serial latches without acknowledging interrupts.
+A dash marks an unavailable byte. An I/O watch uses the actual bus transfer.
+
+For sound, select **Normal**, enable **Sound** and try **SOUND** at a
+fresh prompt. The laboratory pauses partway through the tone. Save a
+named checkpoint, reload the page, restore it and press **Run** to hear
+the rest. Unlimited speed still clocks the chip with the speaker muted.
+
+## Following ANSWER through the cassette interface
+
+1. Choose **Fresh power-on**, then **Start BASIC**. Eject any previous
+   tape after exporting it. Choose **Save ANSWER**. The keyboard enters
+   `*TAPE`, the numbered line and the SAVE command. Follow **Next stop**
+   to the recording prompt. Choose **Record + Return** to start a new tape.
+2. Follow the block marker and the PRINT token. Save a checkpoint during
+   transmission. Continue to **Saved** and **Export UEF**. Restore the
+   checkpoint after a page reload and complete the same recording again.
+3. Power on again. A finished recording becomes a rewound tape. To test
+   the exported file, eject the tape and choose **Load UEF**. Start BASIC
+   and choose **Load ANSWER**. The OS controls the motor. Stop at
+   **Receive PRINT** and save another checkpoint. The next stop shows
+   the token in RAM. Continue to **Loaded**, then choose **Run ANSWER**.
+
+Each stop below observes a completed instruction. The letter following
+the PC tells whether the CPU read or wrote the byte. The laboratory
+uses the table itself to match the instruction, direction, address and
+value. Screen addresses assume each example starts at a fresh prompt.
+For **Recording prompt** let the final Return go and give the operator
+three quarters of a second, as in the native comparison. At or after
+14,080,000 clocks we catch the OS polling for input with the motor on.
+This keeps the wait for the operator out of the recorded leader.
+
+| Walkthrough | Stop | PC | Access | Byte | What to look for |
+| --- | --- | --- | --- | --- | --- |
+| PRINT | Scan P | F10B | R FE4F | B7 | The OS selected row 3, column 7. Bit 7 carries the closed contact. |
+| PRINT | Write 42 | CFE6 | W 7D49 | 32 | The 2 follows the 4 at $7D48. The display reads both codes from RAM. |
+| SAVE | Tokenise PRINT | BASIC:BD0A | W 1905 | F1 | BASIC replaced the five letters of PRINT with one byte in line 10. |
+| SAVE | Recording prompt | E581 | R 0268 after 14080000 | 00 | The OS is waiting for a key at RECORD then RETURN. Arm the recorder now. |
+| SAVE | Start block | F5A5 | W FE09 | 2A | The serial data register accepts the marker before the filename. |
+| SAVE | Send PRINT | F5A5 | W FE09 | F1 | The token from $1905 is in flight. Its frame is still incomplete. |
+| SAVE | Saved | CFE6 | W 7DE0 | 3E | The motor has stopped and the prompt has returned. Export the tape. |
+| LOAD | Read block | F5A9 | R FE09 | 2A | The receiver has recognised the marker. The filename comes next. |
+| LOAD | Receive PRINT | F5A9 | R FE09 | F1 | The ROM has read the PRINT token. Watch where it puts it next. |
+| LOAD | Restore PRINT | F5FE | W 1905 | F1 | The token is back at $1905. The rest of the line and CRC still follow. |
+| LOAD | Loaded | CFE6 | W 7E30 | 3E | The prompt returns after the OS checks the block. Inspect $1900 through $190B. |
+| RUN | Run ANSWER | CFE6 | W 7E61 | 32 | BASIC executed the reloaded line. The final digit of 42 is on screen. |
+
 ## The address decoder
 
 A15 low selects RAM. With A15 high, A14 distinguishes the paged socket
@@ -166,14 +240,19 @@ source waitClocks "Stretch a slow transfer to the trailing edge of the periphera
   return select(stretched, select(odd, u8(2), u8(1)), u8(0))
 }
 
-source basicSelected "Socket 0" : flag {
+source socket "Only the low two ROMSEL bits reach the sockets" : 8 {
   bank = register ROMSEL
-  return zero(and(bank, u8(3)))
+  return and(bank, u8(3))
+}
+
+source basicSelected "Socket 0" : flag {
+  bank = source socket()
+  return zero(bank)
 }
 
 source dfsSelected "Socket 1" : flag {
-  bank = register ROMSEL
-  return equal(and(bank, u8(3)), u8(1))
+  bank = source socket()
+  return equal(bank, u8(1))
 }
 
 action videoByte "Video RAM last drove the shared bus" (value: 8) {
@@ -305,6 +384,7 @@ interface BbcIo {
   input setColumn
   input videoByte
   input tick
+  view socket
   view basicSelected
   view dfsSelected
   view autoscan

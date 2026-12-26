@@ -1,16 +1,16 @@
-import { hex } from "./apple2-explorer.js";
-import type { Apple2InstructionPreview } from "./apple2-instruction-preview.js";
+import { hex } from "./6502-disassembly.js";
+import type { InstructionPreview6502 } from "./6502-instruction-preview.js";
 import { memoryAddressText } from "./memory-link.js";
 
 /** Explain the upcoming instruction independently of recorded execution history. */
-export function createApple2InstructionView(root: HTMLElement, browse: (address: number) => void) {
+export function create6502InstructionView(root: HTMLElement, browse: (address: number) => void) {
   const output = root.querySelector<HTMLElement>("[data-instruction-preview]");
   if (!output) return undefined;
   const location = root.querySelector<HTMLElement>("[data-instruction-location]")!;
   const accesses = root.querySelector<HTMLElement>("[data-instruction-accesses]")!;
   const explanation = root.querySelector<HTMLElement>("[data-instruction-explanation]")!;
   const calculations = root.querySelector<HTMLElement>("[data-instruction-calculations]")!;
-  return (preview: Apple2InstructionPreview): void => {
+  return (preview: InstructionPreview6502): void => {
     location.textContent = `Next · $${hex(preview.address)}`;
     const heading = document.createElement("strong"); heading.className = "lab-instruction-assembly"; heading.textContent = preview.assembly;
     const addresses = preview.addressing.length ? preview.addressing.join("\n") + "\n\n" : "";

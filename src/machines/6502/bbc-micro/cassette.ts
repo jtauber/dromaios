@@ -69,6 +69,16 @@ export class BbcCassette {
 
   snapshot(): BbcTapeSnapshot { return copy(this.#state); }
 
+  /** Read the transport without copying a whole tape on each display refresh. */
+  inspect() {
+    const tape = this.#state;
+    if (tape.mode === "empty") return { mode: tape.mode };
+    if (tape.mode === "record") return { mode: tape.mode, frames: tape.frames.length, elapsed: tape.elapsed };
+    const chunk = this.#chunks[tape.chunk];
+    return { mode: tape.mode, bytes: tape.bytes.length, chunk: tape.chunk, chunks: this.#chunks.length,
+      section: chunk?.kind, cell: tape.cell, cells: chunk?.cells };
+  }
+
   eject(): void {
     this.#serial.carrier(false);
     this.#chunks = [];

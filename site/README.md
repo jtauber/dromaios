@@ -6,7 +6,8 @@ the site’s other tools, Ryland and Sauvignon.
 
 Ryland builds the home page, the lesson index, the introductory lessons, one
 guide per processor, and the Altair, Apple II Plus, Color Computer, IBM PC/XT,
-Macintosh 128K, [ZX Spectrum 48K](../src/machines/z80/spectrum-48k.md),
+Macintosh 128K, [BBC Micro Model B](../src/machines/6502/bbc-micro.md),
+[ZX Spectrum 48K](../src/machines/z80/spectrum-48k.md),
 [Game Boy](../src/machines/sm83/game-boy.md) and [Game Boy Color](../src/machines/sm83/game-boy-color.md)
 machine guides from executable specifications. Sauvignon renders both
 architecture diagrams and state maps
@@ -68,6 +69,20 @@ The **Sound** tab links the four channels and each wave sample to Memory.
 Normal speed can play the [stereo mix](../src/components/devices/specifications/dmg-sound.md).
 The [mid-sound replay](../docs/machines/game-boy.md#5-restore-sound-between-samples)
 checks both outputs across a reload.
+
+## BBC Micro Model B laboratory
+
+`/machines/bbc-micro/laboratory/` runs the [Model B](../src/machines/6502/bbc-micro.md#using-the-laboratory)
+in MODE 7. Load `os.rom`, `BASIC.ROM`, `DFS-1.2.rom` and `saa5050.bin`.
+The browser verifies and remembers these files locally. The [debugger](interactive/bbc-debugger.ts)
+shares 6502 instruction previews and call tracking with the Apple II.
+The Model B supplies the socket selected at fetch and the actual I/O transfers.
+
+The [chapter table](../src/machines/6502/bbc-micro.md#following-answer-through-the-cassette-interface)
+drives the PRINT and ANSWER stops. The [session](interactive/bbc-session.ts)
+keeps pending keystrokes, cassette position and the selected stop in each
+compressed checkpoint. Sound plays at Normal speed. Cassette controls use
+uncompressed UEF images. See the [replay checks](../docs/machines/bbc-micro.md#browser-laboratory-check).
 
 ## ZX Spectrum 48K laboratory
 
@@ -449,8 +464,8 @@ entries.
 `apple2-history-view.ts` combines the recent executed-instruction list with
 selectable captured details. Selecting pins a record even as the recent list
 advances; Follow latest restores tracking. It shares a default tab group with
-Changes, while both remain independent tools. `apple2-instruction-view.ts` owns
-the upcoming-instruction panel. Its pure `apple2-instruction-preview.ts` runs a
+Changes, while both remain independent tools. `6502-instruction-view.ts` owns
+the upcoming-instruction panel. Its pure `6502-instruction-preview.ts` runs a
 copied generated CPU against safe storage reads and private writes, stopping at
 unavailable/device reads. It does not duplicate the instruction set or operate
 the guest bus. Its branch explanations use the catalogue's chapter-derived flag

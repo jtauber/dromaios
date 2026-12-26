@@ -1,11 +1,11 @@
 {% for kind, label, hint in [
   ('execute', 'Breakpoints', 'Before instruction fetch'),
-  ('read', 'Watch reads', 'Data reads, excluding instruction fetches'),
-  ('write', 'Watch writes', 'All RAM stores, including unchanged bytes')
+  ('read', 'Watch reads', read_hint | default('Data reads, excluding instruction fetches')),
+  ('write', 'Watch writes', write_hint | default('All RAM stores, including unchanged bytes'))
 ] %}
 <div data-points-{{ kind }}>
   <form class="basic-controls">
-    <label>{{ label }} <input name="address" placeholder="HHHH" aria-label="{{ label }} address" spellcheck="false" maxlength="6" size="6" required></label>
+    <label>{{ label }} <input name="address" placeholder="HHHH" aria-label="{{ label }} address" spellcheck="false" maxlength="{{ point_width | default(6) }}" size="{{ point_width | default(6) }}" required></label>
     <button type="submit">Add</button><span data-stop-count></span>
   </form>
   <p class="lab-hint">{{ hint }}</p>

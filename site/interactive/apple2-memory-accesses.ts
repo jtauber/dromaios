@@ -1,21 +1,5 @@
-import type { Cpu6502MemoryAccess } from "../../src/components/cpus/generated/6502-cpu.js";
-
-export const memoryAccessRoles = ["fetch", "read", "write"] as const;
-export type MemoryAccessRole = typeof memoryAccessRoles[number];
-export type UpcomingMemoryAccesses = ReadonlyMap<number, readonly MemoryAccessRole[]>;
-
-/** Classify the preview's observed bus requests using the chapter's access order. */
-export function upcomingMemoryAccesses(accesses: readonly Cpu6502MemoryAccess[], order: readonly MemoryAccessRole[] = [], blocked?: number): UpcomingMemoryAccesses {
-  const result = new Map<number, MemoryAccessRole[]>();
-  function add(address: number, role: MemoryAccessRole): void {
-    const roles = result.get(address) ?? [];
-    if (!roles.includes(role)) roles.push(role);
-    result.set(address, roles);
-  }
-  accesses.forEach((access, index) => add(access.address, order[index] ?? (index === 0 ? "fetch" : access.kind)));
-  if (blocked !== undefined) add(blocked, order[accesses.length] ?? (accesses.length === 0 ? "fetch" : "read"));
-  return result;
-}
+import type { UpcomingMemoryAccesses } from "./6502-memory-accesses.js";
+export { memoryAccessRoles, type UpcomingMemoryAccesses } from "./6502-memory-accesses.js";
 
 /** Keep occupied entries and expose pending pushes or wrapped pulls outside them. */
 export function apple2StackAddresses(sp: number, upcoming: UpcomingMemoryAccesses): readonly number[] {

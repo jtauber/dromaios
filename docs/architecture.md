@@ -252,10 +252,17 @@ Workspace preferences contain only geometry, panel membership, collapse state,
 and active tabs; saving a layout does not save an emulation session. The workspace is
 implemented in this repository, without a third-party docking dependency.
 
-The [CoCo](../site/interactive/coco-keyboard-transport.ts) and
-[Spectrum](../site/interactive/spectrum-session.ts) share a
+The Apple II and [BBC Micro](../site/interactive/bbc-laboratory.ts) share
+[6502 instruction previews](../site/interactive/6502-instruction-preview.ts)
+and [call tracking](../site/interactive/6502-debugger.ts). Each machine
+supplies safe memory observations and identifies the mapping in use when
+the processor fetched the instruction.
+
+The [CoCo](../site/interactive/coco-keyboard-transport.ts),
+[Spectrum](../site/interactive/spectrum-session.ts) and
+[BBC Micro](../site/interactive/bbc-session.ts) share a
 [keyboard queue](../site/interactive/keyboard-transport.ts). Each board
-supplies its own switch matrix and phase duration. Completed machine clocks
+supplies its own switch matrix and timing for key presses and gaps. Completed machine clocks
 advance a press or release, including time spent waiting for interrupts.
 On restore the queue checks its current chord against the saved switches
 before the laboratory replaces the running session.

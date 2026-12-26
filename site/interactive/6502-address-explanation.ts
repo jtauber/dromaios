@@ -1,6 +1,5 @@
 import type { Cpu6502Snapshot, Cpu6502MemoryAccess } from "../../src/components/cpus/generated/6502-cpu.js";
-import type { InstructionCatalogue } from "./apple2-explorer.js";
-import { hex } from "./apple2-explorer.js";
+import { hex, type InstructionCatalogue } from "./6502-disassembly.js";
 
 /** Explain observed addresses using chapter notation and its declared bus order, not new guest reads. */
 export function explain6502Address(state: Cpu6502Snapshot, info: InstructionCatalogue[number],

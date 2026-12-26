@@ -2,12 +2,14 @@
 
 import json
 import re
+from itertools import groupby
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 ALTAIR = ROOT / "src/machines/8080/altair-basic.md"
 ALTAIR_PANEL = ROOT / "src/machines/8080/altair-panel.md"
 APPLE2 = ROOT / "src/machines/6502/apple2.md"
+BBC = ROOT / "src/machines/6502/bbc-micro.md"
 COCO = ROOT / "src/machines/6809/coco.md"
 XT = ROOT / "src/machines/8088/pc-xt.md"
 MAC128K = ROOT / "src/machines/68000/mac-128k.md"
@@ -18,6 +20,7 @@ MACHINES = {
     ALTAIR: "machines/altair-8800/",
     ALTAIR_PANEL: "machines/altair-8800/front-panel/",
     APPLE2: "machines/apple-ii-plus/",
+    BBC: "machines/bbc-micro/",
     COCO: "machines/color-computer/",
     XT: "machines/ibm-pc-xt/",
     MAC128K: "machines/macintosh-128k/",
@@ -47,6 +50,32 @@ def altair_stops(source):
             raise ValueError(f"Duplicate Altair laboratory stop: {name}")
         stops.append(dict(name=name, pc=int(pc, 16), register=register.lower(), value=int(value, 16), note=note))
     return stops
+
+
+def bbc_walkthrough(source):
+    digest, = re.findall(r"dot array described below, with SHA-256\s+`([a-f0-9]{64})`", source)
+    stops = []
+    for row in _chapter_table(source, "| Walkthrough | Stop | PC | Access | Byte | What to look for |"):
+        match = re.fullmatch(r"\| (PRINT|SAVE|LOAD|RUN) \| ([^|]+) \| (?:(BASIC|DFS):)?([0-9A-F]{4}) "
+                             r"\| ([RW]) ([0-9A-F]{4})(?: after ([0-9]+))? "
+                             r"\| ([0-9A-F]{2}) \| ([^|]+) \|", row)
+        if not match:
+            raise ValueError(f"Invalid BBC Micro stop: {row}")
+        command, label, bank, pc, direction, address, earliest, value, note = match.groups()
+        if bool(bank) != (0x8000 <= int(pc, 16) < 0xc000):
+            raise ValueError(f"Expected a socket name only for paged BBC Micro code: {row}")
+        if any(stop["label"] == label for stop in stops):
+            raise ValueError(f"Duplicate BBC Micro stop: {label}")
+        stops.append(dict(command=command, label=label, bank=bank, pc=int(pc, 16),
+                          earliest=int(earliest or 0), address=int(address, 16),
+                          kind="read" if direction == "R" else "write", value=int(value, 16), note=note))
+    commands = [stop["command"] for stop in stops]
+    if [command for command, _ in groupby(commands)] != ["PRINT", "SAVE", "LOAD", "RUN"]:
+        raise ValueError("Expected the PRINT, SAVE, LOAD and RUN sequences.")
+    if not any(stop["label"] == "Recording prompt" and stop["earliest"] and
+               commands[i:i + 2] == ["SAVE", "SAVE"] for i, stop in enumerate(stops)):
+        raise ValueError("Expected a timed Recording prompt before the next SAVE stop.")
+    return dict(font=digest, stops=stops)
 
 
 def game_boy_walkthrough(source):

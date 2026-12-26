@@ -11,13 +11,17 @@ export interface KeyboardTransportState<Key> {
 /** Give each chord and the gap after it a full phase of machine time, even between host draws. */
 export function createKeyboardTransport<Key>(phaseClocks: number, matrix: {
   readonly current: ArrayLike<number>;
+  readonly gapClocks?: number;
   readonly repeatGapClocks?: number;
   rows(keys: readonly Key[]): ArrayLike<number>;
   apply(keys: readonly Key[]): void;
 }, state?: KeyboardTransportState<Key>) {
   if (!Number.isSafeInteger(phaseClocks) || phaseClocks < 1) throw new RangeError("Invalid keyboard phase length.");
-  const repeatGap = matrix.repeatGapClocks ?? phaseClocks;
-  if (!Number.isSafeInteger(repeatGap) || repeatGap < phaseClocks) throw new RangeError("Invalid keyboard repeat gap.");
+  const gap = matrix.gapClocks ?? phaseClocks;
+  const repeatGap = matrix.repeatGapClocks ?? gap;
+  if (!Number.isSafeInteger(gap) || gap < 1 || !Number.isSafeInteger(repeatGap) || repeatGap < gap) {
+    throw new RangeError("Invalid keyboard repeat gap.");
+  }
   function checkChord(keys: readonly Key[]): void {
     if (!Array.isArray(keys) || keys.length < 1 || keys.length > 2 || new Set(keys).size !== keys.length) {
       throw new Error("A keyboard chord requires one or two distinct keys.");
@@ -52,7 +56,7 @@ export function createKeyboardTransport<Key>(phaseClocks: number, matrix: {
         matrix.apply([]); pressed = false;
         // A second tap can also arrive from the host during this gap.
         const mayRepeat = !next || next.length === held.length && held.every(key => next.includes(key));
-        remainingClocks = mayRepeat ? repeatGap : phaseClocks;
+        remainingClocks = mayRepeat ? repeatGap : gap;
       } else if (input.length) {
         matrix.apply(input[0]!);
         pressed = true; remainingClocks = phaseClocks;

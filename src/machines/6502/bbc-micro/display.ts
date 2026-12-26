@@ -29,12 +29,17 @@ function mosaic(code: number, x: number, y: number, separated: boolean): boolean
   return !!(code & (1 << (block === 5 ? 6 : block)));
 }
 
+export function mode7Active({ crtc, ula }: ReturnType<Display["video"]["snapshot"]>): boolean {
+  return !!(ula & 2) && crtc[1] === columns && crtc[6] === rows && crtc[9] === 18;
+}
+
 /** Reconstruct a steady MODE 7 picture from RAM, the CRTC and 96 external 6 × 10 glyphs. */
 export function renderMode7({ ram, video }: Display, font: Uint8Array): Mode7Frame {
-  const { crtc, ula, flash } = video.snapshot();
-  if (!(ula & 2) || crtc[1] !== columns || crtc[6] !== rows || crtc[9] !== 18) {
+  const state = video.snapshot();
+  if (!mode7Active(state)) {
     throw new RangeError("Expected the MODE 7 teletext display, 40 columns by 25 rows.");
   }
+  const { crtc, ula, flash } = state;
   if (font.length !== 96 * 60) throw new RangeError("Expected 96 teletext glyphs, one byte per dot.");
   const pixels = new Uint8Array(width * height);
   const text: string[] = [];

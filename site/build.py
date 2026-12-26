@@ -20,7 +20,7 @@ from check import check_site
 from diagrams import state_diagram
 from lessons import BASIC_LESSONS, LESSON_GROUPS
 from lesson_rendering import basic_lesson_catalogue, lesson_markdown
-from machines import ALTAIR, ALTAIR_PANEL, APPLE2, COCO, XT, MAC128K, SPECTRUM, GAME_BOY, GAME_BOY_COLOR, MACHINES, altair_stops, game_boy_walkthrough, mac_file_traps, mac_lab_stops, mac_toolbox_traps, media_record, rom_container_record, spectrum_lab_stops
+from machines import ALTAIR, ALTAIR_PANEL, APPLE2, BBC, COCO, XT, MAC128K, SPECTRUM, GAME_BOY, GAME_BOY_COLOR, MACHINES, altair_stops, bbc_walkthrough, game_boy_walkthrough, mac_file_traps, mac_lab_stops, mac_toolbox_traps, media_record, rom_container_record, spectrum_lab_stops
 from apple2_rom import APPLE2_ROM, explorer_catalogue, dos_walkthroughs
 from apple2_software import MYSTERY_HOUSE, ULTIMA_IV, software_walkthroughs
 from coco_rom import coco_annotations
@@ -90,6 +90,7 @@ def build(base):
     site.set_global("mac_lab_script", f"{interactive}/site/interactive/mac128k-laboratory.js")
     site.set_global("game_boy_lab_script", f"{interactive}/site/interactive/game-boy-laboratory.js")
     site.set_global("spectrum_lab_script", f"{interactive}/site/interactive/spectrum-laboratory.js")
+    site.set_global("bbc_lab_script", f"{interactive}/site/interactive/bbc-laboratory.js")
     site.set_global("xt_lab_script", f"{interactive}/site/interactive/xt-laboratory.js")
     site.write_output("assets/highlight.css", HtmlFormatter(style="friendly").get_style_defs(".code-block"))
     site.add_hash("assets/style.css")
@@ -98,6 +99,7 @@ def build(base):
     site.add_hash("assets/workspace.css")
     site.add_hash("assets/coco.css")
     site.add_hash("assets/spectrum.css")
+    site.add_hash("assets/bbc.css")
     site.add_hash("assets/game-boy.css")
     site.add_hash("assets/xt.css")
     site.add_hash("assets/mac128k.css")
@@ -142,9 +144,10 @@ def build(base):
     altair_lab = f"{MACHINES[ALTAIR]}laboratory/"
     site.set_global("altair_lab_url", altair_lab)
     site.render_template("altair-basic.html", f"{MACHINES[ALTAIR]}index.html", render_guide(ALTAIR))
+    catalogue = explorer_catalogue()
     apple2 = {
         **render_guide(APPLE2), "apple2_container": rom_container_record(APPLE2.read_text()),
-        "rom_guide": render_guide(APPLE2_ROM), "rom_explorer": explorer_catalogue(),
+        "rom_guide": render_guide(APPLE2_ROM), "rom_explorer": catalogue,
         "load_walkthroughs": dos_walkthroughs(APPLE2.read_text()),
         "software_walkthroughs": software_walkthroughs(ULTIMA_IV.read_text(), MYSTERY_HOUSE.read_text()),
         "apple2_url": MACHINES[APPLE2], "apple2_lab_url": f"{MACHINES[APPLE2]}laboratory/",
@@ -181,6 +184,12 @@ def build(base):
                           "walkthrough": game_boy_walkthrough(GAME_BOY.read_text())})
     machine_guide(GAME_BOY_COLOR, "Sharp SM83", "Game Boy Color",
                   "Follow a dot from two banks of video RAM to the colour LCD.", laboratory=game_boy_lab)
+    bbc_lab = machine_guide(BBC, "MOS 6502", "BBC Micro",
+                            "Follow a keystroke into BBC BASIC and a program out to cassette on the Model B.")
+    site.render_template("bbc-laboratory.html", f"{bbc_lab}index.html",
+                         {"bbc_url": MACHINES[BBC], "title": "BBC Micro Model B laboratory",
+                          "instructions": catalogue["instructions"],
+                          "guide": bbc_walkthrough(BBC.read_text())})
     spectrum_lab = machine_guide(SPECTRUM, "Zilog Z80", "Spectrum",
                                  "Explore the Spectrum keyboard and display, then run Sinclair BASIC in the laboratory.")
     spectrum_source = SPECTRUM.read_text()
@@ -259,7 +268,7 @@ def build(base):
         "hero_diagram": diagram(state_diagram(chapters[0]["state"], width=400), "8008-state-compact"),
     })
     check_site(site.output_dir, base)
-    print(f"Built home + lesson index + {len(lessons)} introductory lessons + {len(chapters)} CPU chapters + {len(MACHINES)} machine guides + Altair, Apple II, CoCo, XT, Macintosh, Spectrum and Game Boy laboratories in {site.output_dir} (base {base}).")
+    print(f"Built home + lesson index + {len(lessons)} introductory lessons + {len(chapters)} CPU chapters + {len(MACHINES)} machine guides + Altair, Apple II, BBC Micro, CoCo, XT, Macintosh, Spectrum and Game Boy laboratories in {site.output_dir} (base {base}).")
 
 
 if __name__ == "__main__":

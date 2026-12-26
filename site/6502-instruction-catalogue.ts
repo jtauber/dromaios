@@ -1,5 +1,5 @@
 import type { FlagExpression, InstructionDefinition, Statement } from "../src/components/cpus/semantics/model.ts";
-import type { BranchCondition6502, InstructionCatalogue, InstructionControlFlow } from "./interactive/apple2-explorer.ts";
+import type { BranchCondition6502, InstructionCatalogue, InstructionControlFlow } from "./interactive/6502-disassembly.ts";
 import { instructionExplanation6502 } from "./6502-instruction-explanation.ts";
 import type { StackFlow } from "./interactive/instruction-debugger.ts";
 

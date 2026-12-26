@@ -7,9 +7,9 @@ import type { Apple2MemoryChange } from "./apple2-inspection.js";
 import { createApple2ZeroPage } from "./apple2-zero-view.js";
 import { createApple2Watches } from "./apple2-watch-view.js";
 import type { InstructionCatalogue, MemoryLabel } from "./apple2-explorer.js";
-import { createApple2InstructionView } from "./apple2-instruction-view.js";
-import { preview6502 } from "./apple2-instruction-preview.js";
-import type { Apple2InstructionPreview } from "./apple2-instruction-preview.js";
+import { create6502InstructionView } from "./6502-instruction-view.js";
+import { preview6502 } from "./6502-instruction-preview.js";
+import type { InstructionPreview6502 } from "./6502-instruction-preview.js";
 import { createApple2MemoryScrollView } from "./apple2-memory-scroll-view.js";
 import { createApple2StackView } from "./apple2-stack-view.js";
 import { createApple2MemoryPosition } from "./apple2-memory-position.js";
@@ -52,13 +52,13 @@ export function createApple2Inspection(root: HTMLElement, shouldUpdate: (id: str
   let memoryChanges: readonly Apple2MemoryChange[] = [];
   const { labels, instructions, hardware } = JSON.parse(element("rom-catalogue")!.textContent!) as {
     labels: readonly MemoryLabel[]; instructions: InstructionCatalogue; hardware: Apple2HardwareCatalogue };
-  let preview: Apple2InstructionPreview | undefined;
-  function nextInstruction(): Apple2InstructionPreview {
+  let preview: InstructionPreview6502 | undefined;
+  function nextInstruction(): InstructionPreview6502 {
     return preview ??= preview6502(machine!.cpu.snapshot(), apple2StorageReader(machine!), instructions);
   }
   const browse = navigation.memory;
   const hardwareView = createApple2SystemView(root, hardware, browse);
-  const instruction = createApple2InstructionView(root, browse);
+  const instruction = create6502InstructionView(root, browse);
   const zeroView = createApple2ZeroPage(zero, labels, browse), stackView = createApple2StackView(stack, element("stack-page"));
   const watches = createApple2Watches(root, labels, browse, navigation.history, navigation.watchesChanged);
   function watchMemory(address: number, stop?: MemoryWatchMode, bytes?: MemoryWatchBytes): void {

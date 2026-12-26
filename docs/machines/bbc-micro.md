@@ -5,12 +5,13 @@ returns `$C1` instead of `$41`. At `$17F1` the 6502 sets bit 7 of `$7727`,
 lighting **(32,191)** just above the colour dashboard. The same instruction
 erases it a moment later. Looking only at RAM after the shot misses the dot.
 
-**Status.** The [native Model B](../../src/machines/6502/bbc-micro.md)
+**Status.** The [Model B laboratory](../../src/machines/6502/bbc-micro.md#using-the-laboratory)
 boots BBC BASIC, scans the keyboard and displays `42` in MODE 7. The
 [board check](#native-board-check) matches [jsbeeb][ref] from reset through
 the answer. The [sound and tape check](#sound-and-tape-check) follows a
 tone and a BBC BASIC program saved to cassette through a cold boot.
-Disc transfers, bitmap graphics and the laboratory remain acceptance
+The [browser check](#browser-laboratory-check) repeats these experiments
+across page reloads. Disc transfers and bitmap graphics remain acceptance
 targets. The *Elite* numbers below are reference
 measurements, with a separate [CPU replay](#what-the-cpu-replay-establishes).
 
@@ -316,6 +317,32 @@ For the last run, flip bit 0 of image byte 66. Both ROMs print `Data?`,
 `Rewind tape` and `Searching`, with the motor running. The tape reader
 leaves the damaged CRC intact for the guest to diagnose.
 
+### Browser laboratory check
+
+Use the [laboratory walkthroughs](../../src/machines/6502/bbc-micro.md#using-the-laboratory)
+with the three ROMs and Teletext character generator. Start each experiment
+at a fresh BASIC prompt. In Chromium, save named checkpoints at the
+following stops and reload the page before restoring each one.
+
+- **Scan P** stops at 4,000,623 clocks with the key still down.
+  **Next stop** reaches **Write 42** at 6,401,825. Compare RAM, registers
+  and clock with uninterrupted execution. Repeat with a write watch on
+  `$7D48` to catch the first digit instead.
+- **SOUND** pauses mid-tone. At Normal speed, compare the next 84,960
+  samples sent to Web Audio with the same interval on replay.
+- **Send PRINT** stops with the serial frame incomplete. Continue to
+  **Saved** and compare both downloads with the 75-byte native export.
+- After a fresh power-on, eject the rewound tape and import the download.
+  At **Receive PRINT** the ROM has read `$F1` from the ACIA. Continue to
+  **Restore PRINT** at `$1905`, then **Loaded**. Compare all twelve program
+  bytes and run the program. Both paths print **42** with identical state.
+
+The [laboratory tests](../../tests/site/bbc-laboratory.test.ts) exercise
+ROM socket breakpoints, interrupt entry, read and write watches, Step over
+and Step out. Reading a VIA or ACIA in Memory must leave its interrupt
+pending. Set `BBC_MICRO_MEDIA` to the directory containing the four files
+when running `npm test` to include the firmware replays.
+
 ## 4. Boot the disc and follow the two versions of the game
 
 Use drive 0. A single-sided DFS disc has ten 256-byte sectors per track.
@@ -434,13 +461,9 @@ copy separately and verify that failed writes leave the image intact.
 
 ## Remaining hardware and laboratory checks
 
-- Bring MODE 7, keyboard, sound, UEF recording and playback to the browser.
-  Use the shared debugger for instruction, memory and I/O stops. Give
-  ROM stops a socket identity. Make inspection side-effect free, especially
-  for interrupt acknowledgement and data registers.
 - Verify DFS reads and writes through the 8271. Add beam-timed bitmap
   output for the split screen in *Elite*.
-- Provide walkthrough stops for **Scan P**, **Write 42**, **Read catalogue**,
+- Extend the walkthroughs with **Read catalogue**,
   **Launch**, **Read A**, **Light the laser** and **Save BEEB**. Link the
   selected byte to Memory and the relevant switch, dot or disc sector.
   Accept the machine when the browser can repeat the native sessions

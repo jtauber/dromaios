@@ -9,10 +9,11 @@ Apple II, Macintosh, IBM PC, and microcomputer tutorial projects. Each machine
 will be built primarily by configuring and connecting reusable components.
 The eventual aim is for this platform to replace the separate emulators.
 
-The [BBC Micro Model B](src/machines/6502/bbc-micro.md) boots BBC BASIC,
-plays a tone and [saves a program on cassette](src/machines/6502/bbc-micro.md#saving-answer-and-loading-it-on-a-fresh-machine).
-The [native comparison](docs/machines/bbc-micro.md#sound-and-tape-check)
-checks that Dromaios and jsbeeb both load the exported tape and print `42`. See
+In the [BBC Micro Model B laboratory](src/machines/6502/bbc-micro.md#using-the-laboratory),
+trace `PRINT 6*7` from the keyboard to the MODE 7 screen. Restore a tone
+mid-note or [follow a BASIC program onto tape and back](src/machines/6502/bbc-micro.md#following-answer-through-the-cassette-interface).
+Both Dromaios and jsbeeb [load the exported tape](docs/machines/bbc-micro.md#sound-and-tape-check)
+and print `42`. See
 [CPU and machine scope](docs/cpus/scope.md#intended-eventual-scope) for the
 full target list and selected software targets.
 

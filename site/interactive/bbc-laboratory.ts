@@ -1,0 +1,206 @@
+import type { Cpu6502Snapshot } from "../../src/components/cpus/generated/6502-cpu.js";
+import type { BbcRoms } from "../../src/machines/6502/bbc-micro/runtime.js";
+import { bbcSampleRate } from "../../src/machines/6502/bbc-micro/sound.js";
+import { decode6502, hex, type InstructionCatalogue } from "./6502-disassembly.js";
+import { preview6502 } from "./6502-instruction-preview.js";
+import { create6502InstructionView } from "./6502-instruction-view.js";
+import { createBbcCassetteView, recordingName } from "./bbc-cassette-view.js";
+import { bbcBank, bbcBreakpoints, createBbcDebugger, inspectBbc, previewBbc, type BbcTarget } from "./bbc-debugger.js";
+import { bbcFirmware } from "./bbc-media.js";
+import { createBbcScreen } from "./bbc-screen.js";
+import { bbcCheckpoints, createBbcSession } from "./bbc-session.js";
+import { createBbcWalkthrough, type WalkthroughStop } from "./bbc-walkthrough.js";
+import { bbcLayout } from "./bbc-workspace.js";
+import { createBytePoints } from "./byte-points.js";
+import { createCheckpointView } from "./checkpoint-view.js";
+import { createCodeView } from "./code-view.js";
+import { debuggerStatus } from "./debugger-status.js";
+import { createExecutionController } from "./execution-controller.js";
+import { createExecutionIntervalView } from "./execution-interval-view.js";
+import { createExecutionSpeedControls } from "./execution-speed-controls.js";
+import { mountInspectorWorkspace } from "./inspector-workspace.js";
+import { createSampledMachineSound } from "./machine-sound-view.js";
+import { createMemoryInspector } from "./memory-inspector.js";
+import { captureMemory } from "./memory-window.js";
+import { createRefreshCadence } from "./refresh-cadence.js";
+import { registerFields } from "./register-fields.js";
+
+for (const root of document.querySelectorAll<HTMLElement>("[data-bbc-laboratory]")) mountBbc(root);
+
+function mountBbc(root: HTMLElement) {
+  const at = <T extends HTMLElement = HTMLElement>(key: string) => root.querySelector<T>(`[data-${key}]`)!;
+  const button = (key: string) => at<HTMLButtonElement>(key);
+  const panels = [...root.querySelectorAll<HTMLElement>("[data-workspace-panel]")];
+  const panel = (id: string) => panels.find(item => item.dataset.workspacePanel === id)!;
+  const run = button("machine-run"), pause = button("machine-pause"), step = button("machine-step");
+  const over = button("machine-over"), out = button("machine-out"), power = button("machine-power");
+  const reset = button("machine-reset"), start = button("start-action");
+  const file = at<HTMLInputElement>("rom-file"), load = button("rom-load"), forget = button("rom-forget");
+  const catalogue: InstructionCatalogue = JSON.parse(at("instructions").textContent!);
+  const guide: { font: string; stops: WalkthroughStop[] } = JSON.parse(at("guide").textContent!);
+  const files = bbcFirmware(() => localStorage, guide.font);
+  const sound = createSampledMachineSound(root, bbcSampleRate);
+  const audio = { sample(value: number) { sound.observer?.(value); } };
+  let roms: BbcRoms = { os: null, basic: null, dfs: null };
+  let session = createBbcSession(roms, audio), selecting = true;
+  const debug = createBbcDebugger(() => session, catalogue);
+  const execution = createExecutionController({
+    canStep: () => files.ready && !selecting && !checkpoints.busy,
+    pauseBeforeStep: debug.beforeStep, step: debug.step,
+    batchSize: 10_000, batchTimeMs: 8, scheduleAhead: true,
+    schedule(callback, delay) {
+      const id = window.setTimeout(callback, delay);
+      return () => clearTimeout(id);
+    },
+    onChange() { sound.flush(); refresh(); },
+  });
+  execution.setDelay(1);
+  const clock = () => session.machine.clock;
+  const speed = createExecutionSpeedControls(root, { clock, setPacing: execution.setPacing, changed: () => refresh("execution") });
+  const intervals = createExecutionIntervalView(root, clock, "clocks", clock().hertz);
+  const screen = createBbcScreen(root, () => session, () => refresh("screen"));
+  const memory = createMemoryInspector(panel("memory"), "dromaios:bbc:memory", () => { code.moved(); points.refresh(); },
+    { initialAddress: 0x7c00, selectOnClick: true });
+  function browse(address: number) {
+    memory.browse(address);
+    workspace.show("memory");
+  }
+  for (const link of root.querySelectorAll<HTMLButtonElement>("[data-address]")) {
+    link.onclick = () => browse(parseInt(link.dataset.address!, 16));
+  }
+  const points = createBytePoints(root, debug, memory, () => { code.draw(); points.refresh(); }, "bbc", 0, bbcBreakpoints);
+  memory.controls.addEventListener("input", points.refresh);
+  const code = createCodeView(panel("code"), (address, read) => {
+    const row = decode6502(catalogue, address, read);
+    const opcode = row.bytes[0];
+    return { ...row, controlFlow: opcode === undefined ? "sequential" : catalogue[opcode]?.controlFlow ?? "sequential" };
+  }, { get address() { return memory.address; }, browse }, points.breaks);
+  const instruction = create6502InstructionView(panel("instruction"), browse)!;
+  const registers = registerFields<Cpu6502Snapshot>(panel("registers"));
+  for (const key of ["pc", "sp", "a", "x", "y"] as const) {
+    registers.field(key.toUpperCase(), cpu => cpu[key], key === "pc" ? 4 : 2);
+  }
+  for (const flag of ["n", "v", "d", "i", "z", "c"] as const) {
+    registers.field(flag.toUpperCase(), cpu => +cpu.flags[flag], 1, true);
+  }
+  const walkthrough = createBbcWalkthrough(panel("walkthrough"), guide.stops, () => session, resume, browse);
+  const cassette = createBbcCassetteView(panel("cassette"), () => session, {
+    selecting(busy) { selecting = busy; refresh(); }, changed: () => refresh("cassette"),
+  });
+  const checkpoints = createCheckpointView(panel("states"), bbcCheckpoints(() => localStorage), {
+    capture: () => session.snapshot(walkthrough.selected),
+    restore: saved => replace(createBbcSession(roms, audio, saved), saved.stop), refresh,
+  });
+  const { workspace, updates } = mountInspectorWorkspace(root, panels, {
+    machine: "bbc", storageKey: "dromaios:workspace:bbc:1", defaults: bbcLayout,
+    controls: new Map([["memory", memory.controls], ["code", code.controls]]), refresh,
+  });
+
+  const screenCadence = createRefreshCadence(40), inspectors = createRefreshCadence(100);
+  function refresh(requested?: string) {
+    const { running, error, records } = execution, { machine } = session;
+    const busy = selecting || checkpoints.busy, unavailable = busy || !files.ready;
+    const now = performance.now(), started = running && pause.disabled;
+    const visible = (id: string) => requested === id || updates.shouldUpdate(id, running) && panel(id).getClientRects().length > 0;
+    if ((screenCadence.due(now, running) || requested === "screen") && visible("screen")) screen.draw(files.font, running);
+    if (!inspectors.due(now, running) && !requested && !started) return;
+    const runnable = !unavailable && !running && !error;
+    pause.disabled = !running;
+    run.disabled = step.disabled = over.disabled = !runnable;
+    out.disabled = !runnable || !debug.canStepOut;
+    power.disabled = reset.disabled = unavailable || running;
+    load.disabled = busy || running || files.ready;
+    forget.disabled = busy || running || files.missing.length === 4;
+    start.disabled = busy;
+    at("start").hidden = running || machine.clock.ticks !== 0 || !!error;
+    start.textContent = files.ready ? "Start BASIC" : "Load files…";
+    at("start-hint").textContent = files.ready ? "Ready to boot BBC BASIC II" : "Choose " +
+      files.missing.map(slot => ({ os: "os.rom", basic: "BASIC.ROM", dfs: "DFS-1.2.rom", font: "saa5050.bin" })[slot]).join(", ");
+    for (const slot of ["os", "basic", "dfs", "font"] as const) at(`slot="${slot}"`).textContent = files.name(slot) ?? "Empty";
+    const ticks = machine.clock.ticks;
+    at("machine-status").textContent = `${running ? "Running" : "Paused"} · ${ticks.toLocaleString()} clocks`;
+    const detail = debuggerStatus(debug.stop, debug.request, running);
+    at("debug-status").textContent = at("debug-detail").textContent = detail;
+    at("machine-error").textContent = error ?? "";
+    screen.enable(!unavailable && !error && ticks > 0);
+    walkthrough.refresh(runnable, running);
+    cassette.refresh(unavailable || running);
+    checkpoints.refresh(!unavailable && !running, !busy && !running);
+    points.refresh(); speed.refresh(busy);
+    sound.refresh({ running, normal: speed.normal, unavailable });
+    intervals.refresh({ running, unavailable, stop: error ? "error" : debug.stop?.kind ?? "step" });
+
+    const cpu = debug.cpu, bank = debug.socket;
+    if (visible("registers")) {
+      registers.show(cpu, records.at(-1)?.record.before);
+      const pending = cpu.pendingInterrupt ? " · IRQ pending" : "";
+      at("interrupts").textContent = `Socket ${bank} · ${bbcBank(0x8000, bank)}${pending}`;
+      const access = debug.lastTransfer;
+      at("last-transfer").textContent = access
+        ? `$${hex(access.pc)} · ${access.kind} $${hex(access.address)} · $${hex(access.value, 2)} · +${access.waits} clocks`
+        : "No I/O transfers";
+    }
+    if (visible("instruction")) {
+      at("preview").hidden = !!cpu.pendingInterrupt;
+      at("pending").textContent = cpu.pendingInterrupt ? "IRQ entry precedes the next opcode fetch." : "";
+      if (!cpu.pendingInterrupt) instruction(preview6502(cpu, address => previewBbc(machine, address), catalogue, 0x8000));
+    }
+    const wantMemory = visible("memory"), wantCode = visible("code");
+    if (wantMemory || wantCode) {
+      const image = captureMemory(address => inspectBbc(machine, address));
+      if (wantMemory) memory.refreshImage(image, cpu.pc);
+      if (wantCode) code.refresh(cpu, image, records.flatMap(({ record, bank }) =>
+        record.instruction ? [{ ...record.instruction, bank }] : []).slice(-3), address => bbcBank(address, bank));
+    }
+  }
+
+  function replace(next: typeof session, label = "") {
+    session = next; execution.reset(); intervals.clearStep(); debug.reset(); memory.reset();
+    walkthrough.select(label); cassette.clear(); at("input-error").textContent = "";
+  }
+  function resume(target?: BbcTarget) {
+    intervals.clearStep(); debug.start(target); execution.run();
+  }
+  run.onclick = () => { resume(); screen.focus(); };
+  pause.onclick = () => execution.stop();
+  step.onclick = () => { intervals.begin("step"); debug.start(); execution.step(); };
+  over.onclick = () => { intervals.begin("over"); debug.over(); execution.run(); };
+  out.onclick = () => { intervals.begin("out"); debug.out(); execution.run(); };
+  reset.onclick = () => {
+    session.keyboard.release(); session.machine.reset(); replace(session); refresh();
+  };
+  power.onclick = () => {
+    try {
+      const next = createBbcSession(roms, audio), tape = session.tape.inspect();
+      if (tape.mode !== "empty") {
+        const image = session.tape.exportUef();
+        next.mount(tape.mode === "record" ? recordingName(image) : session.tapeName, image);
+      }
+      replace(next); refresh();
+    } catch (error) { at("tape-message").textContent = (error as Error).message + " Finish or eject the tape before power-on."; }
+  };
+  start.onclick = () => files.ready ? resume({ tick: 4_000_000, label: "BASIC prompt" }) : load.click();
+  load.onclick = () => file.click();
+  async function firmware(work: () => Promise<boolean>) {
+    selecting = true; refresh();
+    at("start-error").textContent = "";
+    try {
+      const stored = await work();
+      roms = await files.roms();
+      replace(createBbcSession(roms, audio));
+      at("rom-status").textContent = !stored ? "Browser storage is unavailable or a saved file failed verification."
+        : files.missing.length === 4 ? "" : "Files verified and remembered locally.";
+    } catch (cause) { at("rom-status").textContent = at("start-error").textContent = (cause as Error).message; }
+    finally { selecting = false; file.value = ""; refresh(); }
+  }
+  file.onchange = () => {
+    if (file.files?.length && !load.disabled) void firmware(() => files.load([...file.files!]));
+  };
+  forget.onclick = () => {
+    if (confirm("Forget local firmware and clear the running machine? Saved checkpoints will remain.")) {
+      void firmware(async () => { files.forget(); return true; });
+    }
+  };
+  window.addEventListener("blur", () => { if (execution.running) execution.stop(); });
+  void firmware(files.restore);
+}

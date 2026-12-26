@@ -1,0 +1,151 @@
+{% extends "base.html" %}
+{% from "execution-controls.html" import run_speed, clock_measurements, sound_controls %}
+{% block description %}Run BBC BASIC on the Model B. Inspect the 6502 and follow a program through the cassette interface.{% endblock %}
+{% block body_class %}laboratory-page{% endblock %}
+{% block head %}<script type="module" src="{{ calc_url(bbc_lab_script) }}"></script>{% endblock %}
+{% block styles %}
+<link rel="stylesheet" href="{{ calc_url('assets/laboratory.css') }}">
+<link rel="stylesheet" href="{{ calc_url('assets/workspace.css') }}">
+<link rel="stylesheet" href="{{ calc_url('assets/bbc.css') }}">
+{% endblock %}
+{% block header %}
+<header class="laboratory-header">
+  <a class="laboratory-brand" href="{{ calc_url('') }}">microcomputer.world</a>
+  <h1>BBC Micro Model B <span>/ Laboratory</span></h1>
+  <div id="bbc-layout-controls" class="workspace-toolbar" role="group" aria-label="Workspace layout"></div>
+</header>
+{% endblock %}
+{% block footer %}{% endblock %}
+{% block main %}
+<main id="main" class="laboratory bbc-laboratory" data-bbc-laboratory>
+  <script type="application/json" data-instructions>{{ instructions | tojson }}</script>
+  <script type="application/json" data-guide>{{ guide | tojson }}</script>
+  <noscript><p>Enable JavaScript to run BBC BASIC. <a href="{{ calc_url(bbc_url) }}">Read the guide</a>.</p></noscript>
+  <div class="workspace-scroll"><div class="workspace-dock" data-workspace-root aria-label="BBC Micro laboratory workspace"></div></div>
+  <div data-workspace-panels hidden>
+    <section class="lab-tool lab-tool-screen" data-workspace-panel="screen" data-panel-title="Screen" data-panel-heading="BBC Micro" data-panel-detail="Model B" data-panel-live="true">
+      <div class="lab-panel-body">
+        <div class="lab-display-area">
+          <div class="bbc-monitor">
+            <canvas width="480" height="500" tabindex="0" data-screen aria-label="BBC Micro display and keyboard"></canvas>
+            <div class="bbc-start" data-start>
+              <div class="bbc-wordmark"><span aria-hidden="true">B</span><span aria-hidden="true">B</span><span aria-hidden="true">C</span> Micro</div>
+              <div class="bbc-stripe"></div>
+              <p data-start-hint>Checking for local firmware…</p>
+              <button type="button" data-start-action disabled>Load files…</button>
+              <p class="basic-message" data-start-error role="alert"></p>
+            </div>
+          </div>
+        </div>
+        <div class="lab-display-footer"><span class="basic-readout" data-screen-status></span>
+          <a href="{{ calc_url(bbc_url) }}#using-the-laboratory" target="_blank" rel="noopener">Model B guide ↗</a></div>
+        <p data-input-error class="basic-message" role="alert"></p>
+      </div>
+    </section>
+    <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="walkthrough" data-panel-title="Walkthrough">
+      <div class="basic-controls bbc-examples">
+        <button type="button" data-command="PRINT">PRINT 6*7</button>
+        <button type="button" data-command="SAVE">Save ANSWER</button>
+        <button type="button" data-command="LOAD">Load ANSWER</button>
+        <button type="button" data-command="RUN">Run ANSWER</button>
+        <button type="button" data-tone title="Type SOUND 1,-10,101,10 and pause during the note">SOUND</button>
+      </div>
+      <p class="lab-hint" data-guide-hint></p>
+      <div class="basic-controls">
+        <select data-guide-choice aria-label="Walkthrough stop"></select>
+        <button type="button" data-guide-run>Run to stop</button>
+        <button type="button" data-guide-next>Next stop →</button>
+      </div>
+      <div class="bbc-observation">
+        <button type="button" class="lab-memory-link" data-guide-pc></button>
+        <span data-guide-kind></span>
+        <button type="button" class="lab-memory-link" data-guide-address></button>
+        <span data-guide-value></span>
+      </div>
+      <p data-guide-note></p>
+      <a href="{{ calc_url(bbc_url) }}#following-answer-through-the-cassette-interface" target="_blank" rel="noopener">Follow ANSWER through the cassette interface ↗</a>
+    </section>
+    <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="debugger" data-panel-title="Debugger">
+      <p class="basic-message" data-debug-detail></p>
+      <p class="lab-hint">Use BASIC:8000 or DFS:8000 to match a specific socket. A bare address matches any mapping.</p>
+      {% set point_width = 10 %}
+      {% set read_hint = "Data and I/O reads, excluding instruction fetches" %}
+      {% set write_hint = "Bus writes, including RAM and I/O" %}
+      {% include "byte-points.html" %}
+    </section>
+    <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="rom" data-panel-title="Firmware">
+      <div class="basic-controls">
+        <input type="file" accept=".rom,.bin" multiple hidden data-rom-file>
+        <button type="button" data-rom-load disabled>Load files…</button>
+        <button type="button" data-rom-forget disabled>Forget files</button>
+      </div>
+      <dl class="bbc-files">
+        {% for slot, title in [('os','OS 1.20'), ('basic','BASIC II'), ('dfs','DFS 1.2'), ('font','SAA5050')] %}
+        <dt>{{ title }}</dt><dd data-slot="{{ slot }}">Empty</dd>
+        {% endfor %}
+      </dl>
+      <p data-rom-status class="basic-message" role="status"></p>
+      <p class="lab-hint">Choose os.rom, BASIC.ROM, DFS-1.2.rom and saa5050.bin together or separately. Verified files stay in this browser.</p>
+    </section>
+    <section class="lab-tool lab-panel-body lab-scroll lab-machine-controls" data-workspace-panel="execution" data-panel-title="Execution">
+      <div class="basic-controls">
+        {% for id, title in [('run','Run'), ('pause','Pause'), ('step','Step'), ('over','Over'), ('out','Out')] %}
+        <button type="button" data-machine-{{ id }} disabled{% if id in ['over','out'] %} title="Step {{ id }}"{% endif %}>{{ title }}</button>
+        {% endfor %}
+      </div>
+      <div class="basic-controls"><button type="button" data-machine-reset disabled>Reset CPU</button>
+        <button type="button" data-machine-power disabled>Fresh power-on</button></div>
+      <p class="basic-readout" data-machine-status></p>
+      <p class="basic-message" data-debug-status role="status"></p>
+      <p class="basic-message" data-machine-error role="alert"></p>
+      <div class="bbc-clock">{{ run_speed() }}{{ sound_controls() }}{{ clock_measurements() }}</div>
+    </section>
+    <section class="lab-tool lab-panel-body lab-scroll lab-tool-registers" data-workspace-panel="registers" data-panel-title="Registers" data-panel-heading="MOS 6502" data-panel-live="true">
+      <div class="lab-registers"></div><div class="lab-flags"></div>
+      <p data-interrupts class="basic-readout"></p>
+      <p data-last-transfer class="basic-readout"></p>
+    </section>
+    <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="code" data-panel-title="Disassembly" data-panel-live="true">
+      <p class="basic-readout" data-code-status></p>
+      <table class="lab-code"><thead><tr><th aria-label="Execution position"></th><th>Address</th><th>Bytes</th><th>Instruction</th></tr></thead><tbody data-code-rows></tbody></table>
+    </section>
+    <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="instruction" data-panel-title="Instruction" data-panel-live="true">
+      <p data-pending class="basic-message"></p>
+      <div data-preview>
+        <p data-instruction-location class="lab-hint"></p><pre data-instruction-preview></pre>
+        <details><summary>How this instruction works</summary><p data-instruction-explanation class="lab-hint"></p><pre data-instruction-calculations class="lab-instruction-calculations"></pre></details>
+        <details><summary>Previewed memory accesses</summary><pre data-instruction-accesses></pre></details>
+      </div>
+    </section>
+    <section class="lab-tool lab-tool-memory" data-workspace-panel="memory" data-panel-title="Memory" data-panel-live="true">
+      <div class="lab-panel-body">
+        <div class="lab-memory-scroll" data-memory-scroll><div class="lab-memory-space" data-memory-space><pre data-memory-output aria-label="Observed memory"></pre></div></div>
+        <div class="bbc-addresses">
+          {% for address, label in [('1900','BASIC line'),('7C00','Screen'),('FE40','VIA'),('FE08','ACIA')] %}
+          <button type="button" data-address="{{ address }}">{{ label }}</button>
+          {% endfor %}
+          <button type="button" data-watch-read>Watch reads</button><button type="button" data-watch-write>Watch writes</button>
+        </div>
+      </div>
+    </section>
+    <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="cassette" data-panel-title="Cassette" data-panel-detail="UEF">
+      <div class="bbc-deck"><span data-medium></span><span data-motor>Motor off</span></div>
+      <div class="basic-controls">
+        <input type="file" accept=".uef" data-tape-file hidden>
+        <button type="button" data-tape-load disabled>Load UEF…</button>
+        <button type="button" data-tape-record disabled>Record</button>
+        <button type="button" data-tape-rewind disabled>Rewind</button>
+        <button type="button" data-tape-eject disabled>Eject</button>
+        <button type="button" data-tape-export disabled>Export UEF</button>
+      </div>
+      <p class="basic-readout" data-tape-position></p>
+      <p class="basic-message" data-tape-message role="status"></p>
+      <p class="lab-hint" data-tape-hint></p>
+    </section>
+    <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="states" data-panel-title="Checkpoints">
+      {% include "checkpoint-controls.html" %}
+      <p class="lab-hint">Pause to save or restore the machine, keyboard queue and tape, including transfers in progress.</p>
+    </section>
+  </div>
+</main>
+{% endblock %}

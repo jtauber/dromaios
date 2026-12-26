@@ -177,7 +177,8 @@ examples add polling and consuming input reads with the same devices.
   composition, external firmware identity, and browser BASIC controls.
 - [Apple II Plus target](machines/apple2.md): selected configuration, pinned
   dromaios-apple2 audit, literate implementation gaps, and acceptance checkpoints.
-- [BBC Micro Model B](../src/machines/6502/bbc-micro.md) boots BBC BASIC.
+- [BBC Micro Model B laboratory](../src/machines/6502/bbc-micro.md#using-the-laboratory)
+  traces a calculation and a cassette recording through BBC BASIC.
   Compare [MODE 7 output](machines/bbc-micro.md#native-board-check) and
   [sound and tape](machines/bbc-micro.md#sound-and-tape-check) with jsbeeb
   and follow the acceptance plan through *Elite*.
