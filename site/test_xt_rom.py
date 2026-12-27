@@ -61,7 +61,7 @@ class XtRomTests(unittest.TestCase):
         self.assertNotEqual(steps[2]["expect"]["screen"], steps[6]["expect"]["screen"])
         self.assertEqual(steps[8]["event"]["disk"]["offset"], 0x27467)
         for invalid in [source.replace('"channel": 2', '"channel": 3'), source.replace('160871', '368640'),
-                        source.replace('"index": 3', '"index": 4'), source.replace('"x": 180', '"x": 320')]:
+                        source.replace('"index": 3', '"index": 4'), source.replace('"x": 216', '"x": 320')]:
             with self.assertRaises(ValueError):
                 xt_software_walkthroughs(invalid)
 

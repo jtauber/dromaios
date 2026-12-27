@@ -35,11 +35,12 @@ function type(machine: Machine, keys: string | number) {
   for (const pair of input) runInput(machine, pair, { limit: 180_000, until: n => n === 180_000 });
 }
 
-function fly(machine: Machine, firePasses: 2 | 6) {
+function fly(machine: Machine, firePasses: 2 | 6, restoreAtPulse?: (state: ReturnType<Machine["snapshot"]>) => Machine) {
   const frames = createHash("sha256");
   const capture = () => frames.update(renderEgaGraphicsFrame(machine.ega).pixels);
   const edges: [number, boolean][] = [];
-  const detach = machine.io.observeSpeaker((tick, high) => edges.push([tick, high]));
+  const listen = () => machine.io.observeSpeaker((tick, high) => edges.push([tick, high]));
+  let detach = listen();
   const writes: number[] = [];
   let laser = false, stores = 0, restarts = 0;
   capture();
@@ -47,7 +48,10 @@ function fly(machine: Machine, firePasses: 2 | 6) {
   // to the same PC does not count as another pass.
   for (const [code, passes] of [[0x4b, 4], [0xcb, 2], [0x1e, 4], [0x9e, 2], [0x39, firePasses], [0xb9, 16 - firePasses]] as const) {
     for (let pass = 0; pass < passes; pass++) {
-      runInput(machine, pass ? [] : [code], { until: (_, { before, after, accesses, outcome, clocks }) => {
+      // On the second held shot replay, pause on pass 17 just after IN AL,DX sees retrace.
+      let pause = restoreAtPulse && code === 0x39 && pass === 4;
+      const advance = (keys: readonly number[]) => runInput(machine, keys, { until: (_, { before, after, accesses, outcome, clocks }) => {
+        if (pause && before.pc === 0x10d02 && outcome === "executed" && (after.ax & 8)) return true;
         // At 0C6F:0629 Elite clears 4,096 words. A timer interrupt can take
         // this boundary in place of a store, forcing setup again on return.
         if (before.pc === 0xcd19 && outcome === "executed") {
@@ -62,6 +66,19 @@ function fly(machine: Machine, firePasses: 2 | 6) {
         }
         return after.pc === 0x145a4 && (before.ip === 0x7efa || before.ip === 0x7f01);
       } });
+      advance(pass ? [] : [code]);
+      if (pause && restoreAtPulse) {
+        assert.equal(machine.cpu.snapshot().pc, 0x10d03);
+        const beam = machine.ega.beam();
+        assert.equal(beam.y, 225);
+        assert.ok(beam.retrace);
+        detach();
+        machine = restoreAtPulse(machine.snapshot());
+        assert.deepEqual(machine.ega.beam(), beam);
+        detach = listen();
+        pause = false;
+        advance([]);
+      }
       capture();
       if (code === 0x39 && matchesXtDosObservation(tour[5]!.expect, machine)) laser = true;
     }
@@ -120,8 +137,9 @@ test("Elite on IBM EGA flies from Lave and cold-loads a commander saved across a
   reach(flight, 3, press(0x3b));
   const launch = flight.snapshot();
   fly(flight, 2);
-  const replay = () => fly(create8088PcXtEga(firmware, launch), 6);
-  assert.deepEqual(replay(), replay());
+  const held = fly(create8088PcXtEga(firmware, launch), 6);
+  const replay = fly(create8088PcXtEga(firmware, launch), 6, state => create8088PcXtEga(firmware, state));
+  assert.deepEqual(replay, held);
 
   type(docked, 0x3d); // F3
   assert.match(screen(docked).join(" "), /Food\s+t\s+2\.8/);

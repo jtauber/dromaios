@@ -116,11 +116,6 @@ test("the mode 10h CRTC counts all 350 lines, wraps the plane address and reject
   crt(0x12, 0x5d); crt(0x13, 0x28); crt(0x17, 0xe3); crt(0x18, 0xff);
   reg(0x3c0, 0x30, 1); reg(0x3c0, 0x32, 15); reg(0x3c0, 0x2f, 0x28);
   assert.deepEqual([ega.graphicsSupported, ega.displayWidth, ega.displayLines, ega.rgbiOutput], [true, 640, 350, false]);
-  // 93 character clocks of eight dots at 16.257 MHz round to 655 XT oscillator ticks.
-  ega.advanceOscillatorTicks(349 * 655);
-  assert.equal(ega.readPort(0x3da) & 1, 0);
-  ega.advanceOscillatorTicks(655);
-  assert.equal(ega.readPort(0x3da) & 1, 1);
   ega.write(0x6d5f, 1);
   const saved = ega.snapshot();
   assert.deepEqual(ega.inspectGraphicsPixel(639, 349), {

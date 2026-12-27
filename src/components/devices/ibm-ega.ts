@@ -1,10 +1,21 @@
 import { checkUnsigned } from "../validation.ts";
+import { IbmEgaRaster } from "./generated/ibm-ega-raster.ts";
 
 const planeSize = 0x10000;
-// EGA dot clocks in Hz. The system board supplies the first, the adapter supplies the second.
-const xtClock = 14_318_180, enhancedClock = 16_257_000;
+const raster = new IbmEgaRaster();
 // Colour Plane Enable bits 5:4 select the output wires sampled by Input Status 1.
 const diagnosticPins = [[0, 2], [1, 3], [4, 5], [6, 6]] as const;
+
+/** Decode once on register writes. Every period uses the same integer units as the beam position. */
+function rasterTiming(misc: number, clocking: number, crt: Uint8Array) {
+  const tick = raster.tickAdvance(misc), dot = raster.dotPeriod(clocking);
+  const scan = dot * raster.lineDots(crt[0]!, clocking);
+  const count = scan * raster.scansPerCount(crt[0x17]!);
+  const frame = count * raster.frameCounts(crt[6]!, crt[7]!);
+  const start = raster.retraceStart(crt[0x10]!, crt[7]!);
+  const width = raster.retraceWidth(crt[0x10]!, crt[0x11]!);
+  return { tick, dot, scan, count, frame, start, width };
+}
 
 export interface EgaPaletteWrite {
   readonly port: number;
@@ -38,7 +49,9 @@ export interface IbmEgaSnapshot {
   readonly crtIndex: number;
   readonly attrIndex: number;
   readonly attrData: boolean;
+  /** Whole XT ticks into the frame and the residual phase below one tick. */
   readonly phase: number;
+  readonly subTick?: number;
   readonly field: number;
   readonly seq: readonly number[];
   readonly gc: readonly number[];
@@ -67,8 +80,7 @@ export class IbmEga {
   #attrData = false;
   #phase = 0;
   #field = 0;
-  #lineTicks = 18;
-  #frameTicks = 36;
+  #timing = rasterTiming(this.#misc, this.#seq[1]!, this.#crt);
 
   constructor(state?: IbmEgaSnapshot) {
     if (state === undefined) return;
@@ -88,9 +100,21 @@ export class IbmEga {
     this.#misc = state.misc; this.#seqIndex = state.seqIndex; this.#gcIndex = state.gcIndex;
     this.#crtIndex = state.crtIndex; this.#attrIndex = state.attrIndex; this.#attrData = state.attrData;
     this.#setTiming();
-    checkUnsigned("EGA raster phase", state.phase, this.#frameTicks - 1);
+    const { tick, scan, count, frame } = this.#timing;
+    if (state.subTick === undefined) {
+      // Older checkpoints rounded each scan and advanced the vertical counter on every scan.
+      const rounded = Math.round(scan / tick);
+      checkUnsigned("EGA raster phase", state.phase, rounded * (frame / count) - 1);
+      const line = Math.floor(state.phase / rounded);
+      this.#phase = line * count + Math.floor((state.phase % rounded) * scan / rounded);
+    } else {
+      checkUnsigned("EGA raster phase", state.phase, Math.floor((frame - 1) / tick));
+      checkUnsigned("EGA sub-tick phase", state.subTick, tick - 1);
+      this.#phase = state.phase * tick + state.subTick;
+      checkUnsigned("EGA raster phase", this.#phase, frame - 1);
+    }
     checkUnsigned("EGA field", state.field, 63);
-    this.#phase = state.phase; this.#field = state.field;
+    this.#field = state.field;
   }
 
   reset(): void {
@@ -102,32 +126,32 @@ export class IbmEga {
 
   snapshot(): IbmEgaSnapshot {
     return { misc: this.#misc, seqIndex: this.#seqIndex, gcIndex: this.#gcIndex, crtIndex: this.#crtIndex,
-      attrIndex: this.#attrIndex, attrData: this.#attrData, phase: this.#phase, field: this.#field, seq: Array.from(this.#seq),
+      attrIndex: this.#attrIndex, attrData: this.#attrData, field: this.#field, seq: Array.from(this.#seq),
+      phase: Math.floor(this.#phase / this.#timing.tick), subTick: this.#phase % this.#timing.tick,
       gc: Array.from(this.#gc), crt: Array.from(this.#crt), attr: Array.from(this.#attr),
       latch: Array.from(this.#latch), planes: Array.from(this.#planes) };
   }
 
   #setTiming(): void {
-    const dotClock = this.#misc & 4 ? enhancedClock : xtClock;
-    const dots = (this.#crt[0]! + 2) * this.cellWidth * (this.#seq[1]! & 8 ? 2 : 1);
-    this.#lineTicks = Math.round(dots * xtClock / dotClock);
-    const lines = (this.#crt[6]! | ((this.#crt[7]! & 1) << 8)) + 2;
-    this.#frameTicks = lines * this.#lineTicks;
-    this.#phase %= this.#frameTicks;
+    this.#timing = rasterTiming(this.#misc, this.#seq[1]!, this.#crt);
+    this.#phase %= this.#timing.frame;
   }
 
   advanceOscillatorTicks(ticks: number): void {
     checkUnsigned("EGA oscillator ticks", ticks, 0xffff_ffff);
-    this.#phase += ticks;
-    if (this.#phase >= this.#frameTicks) {
-      this.#field = (this.#field + Math.floor(this.#phase / this.#frameTicks)) & 63;
-      this.#phase %= this.#frameTicks;
+    const { tick, frame } = this.#timing;
+    this.#phase += ticks * tick;
+    if (this.#phase >= frame) {
+      this.#field = (this.#field + Math.floor(this.#phase / frame)) & 63;
+      this.#phase %= frame;
     }
   }
 
-  #retrace(line: number): boolean {
-    const start = this.#crt[0x10]! | ((this.#crt[7]! & 4) << 6);
-    return line >= start && line - start < ((this.#crt[0x11]! - start) & 15);
+  /** Observe the raster without resetting the attribute controller's flip-flop. */
+  beam() {
+    const { dot, scan, count, start, width } = this.#timing;
+    const x = Math.floor((this.#phase % scan) / dot), y = Math.floor(this.#phase / count);
+    return { x, y, retrace: raster.inRetrace(y, start, width), active: x < this.displayWidth && y < this.displayLines };
   }
 
   get #crtPort(): number { return this.#misc & 1 ? 0x3d4 : 0x3b4; }
@@ -135,16 +159,14 @@ export class IbmEga {
     if (port === 0x3c2) {
       // On the switch block OFF is open (one). Clock Select multiplexes SW1 through SW4.
       const sense = (0b1001 >> ((this.#misc >> 2) & 3)) & 1;
-      return (sense << 4) | (this.#retrace(Math.floor(this.#phase / this.#lineTicks)) ? 0 : 0x80);
+      return (sense << 4) | raster.statusZero(this.beam().retrace);
     }
     if (port === this.#crtPort + 6) {
       this.#attrData = false;
-      const line = Math.floor(this.#phase / this.#lineTicks);
-      const dot = Math.floor((this.#phase % this.#lineTicks) * (this.#crt[0]! + 2) * this.cellWidth / this.#lineTicks);
-      const active = line < this.displayLines && dot < this.displayWidth;
-      const colour = active ? this.pixel(dot, line) : 0;
+      const { x, y, active, retrace } = this.beam();
+      const colour = active ? this.pixel(x, y) : 0;
       const [low, high] = diagnosticPins[(this.#attr[0x12]! >> 4) & 3]!;
-      return 4 | (active ? 0 : 1) | (this.#retrace(line) ? 8 : 0)
+      return raster.statusOne(retrace, active)
         | (((colour >> low) & 1) << 4) | (((colour >> high) & 1) << 5);
     }
     if (port === this.#crtPort + 1 && [0x0c, 0x0d, 0x0e, 0x0f].includes(this.#crtIndex)) return this.#crt[this.#crtIndex]!;
@@ -292,9 +314,9 @@ export class IbmEga {
   }
   get columns(): number { return this.#crt[1]! + 1; }
   get cellHeight(): number { return (this.#crt[9]! & 31) + 1; }
-  get cellWidth(): number { return this.#seq[1]! & 1 ? 8 : 9; }
+  get cellWidth(): number { return raster.characterDots(this.#seq[1]!); }
   get displayWidth(): number { return this.columns * this.cellWidth; }
-  get displayLines(): number { return (this.#crt[0x12]! | ((this.#crt[7]! & 2) << 7)) + 1; }
+  get displayLines(): number { return raster.displayCounts(this.#crt[0x12]!, this.#crt[7]!); }
   get rows(): number { return Math.floor(this.displayLines / this.cellHeight); }
 
   #cell(row: number, column: number): number {

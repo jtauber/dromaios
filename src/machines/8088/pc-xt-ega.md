@@ -43,6 +43,13 @@ and the monitor sample the same text pixels. Reading a status port advances
 the attribute controller’s protocol but leaves the beam where it is.
 [IBM EGA Technical Reference, input status registers and POD14 listing](https://www.minuszerodegrees.net/oa/OA%20-%20IBM%20Enhanced%20Graphics%20Adapter.pdf).
 
+The [EGA raster](../../components/devices/specifications/ibm-ega-raster.md)
+advances from the same oscillator ticks as the timer and the 8088. In
+mode 04h the visible picture ends after line 199. Bit 0 at `3DAh` stays
+high through the vertical blank, but bit 3 goes high only on lines
+225–227. A program waiting for bit 3 can miss that pulse and spend
+almost another frame in its polling loop.
+
 ```machine
 part ega
 switches io = 0D
@@ -371,9 +378,8 @@ then `0002` as the driver handles this first report. The two stops at
 
 ## Model limits
 
-The model rounds each scan line to an XT oscillator tick. Graphics scanout
-covers the CGA-compatible 320×200 four-colour layout and the 320×200 and
-640×350 planar configurations programmed by the IBM ROM, with a
+Graphics scanout covers the CGA-compatible 320×200 four-colour layout
+and the 320×200 and 640×350 planar configurations programmed by the IBM ROM, with a
 single full-screen page and CRTC-controlled start and stride. Other graphics
 modes, split screens, alternate monitors, light-pen capture, feature cards
 and vertical-retrace interrupts are outside this profile. The Changes panel

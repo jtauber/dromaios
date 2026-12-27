@@ -25,9 +25,12 @@ test("an XT checkpoint between REP STOSW stores restores the next word and oscil
   const session = createXtEgaSession(), initial = session.snapshot();
   const cpu = { ...initial.hardware.cpu, cs: 0, ip: 0x100, es: 0, di: 0x600, ax: 0x1234, cx: 3 };
   session.restore({ ...initial, hardware: { ...initial.hardware, cpu } });
+  // Select the enhanced dot clock. The short reset raster wraps within the first store.
+  session.machine.ega.writePort(0x3c2, 0x07);
   session.machine.ram.write(0x100, 0xf3); session.machine.ram.write(0x101, 0xab);
   const step = () => stepTimedXtCpu(session.machine);
   assert.equal(step().oscillatorTicks, 25 * 3);
+  assert.ok(session.machine.ega.snapshot().subTick);
   const saved = await encodeStoredXtCheckpoint(session.snapshot());
   const remaining = [step(), step()], finished = session.snapshot();
   assert.deepEqual(remaining.map(s => s.oscillatorTicks), [14 * 3, 14 * 3]);

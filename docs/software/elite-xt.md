@@ -33,8 +33,9 @@ and save a laboratory checkpoint called **Docked**.
 
 * Press F1 and run to the flight loop. Try Left to roll and A to pitch.
   Choose Normal speed and enable sound. Hold Space during flight to
-  fire. Inspect pixel (180,100) when the beam
-  appears. In this mode a single byte describes four adjacent dots.
+  fire. Inspect pixel (216,137) where the beam leaves the cockpit.
+  In this mode a single byte describes four adjacent dots. At
+  `B800:3576` the high two bits select this dot's colour.
 * Restore **Docked**. Run and press F3. Food is selected. Press B, wait
   for the quantity prompt, type 1 and press Enter. Press F10 to see the
   cargo. The purchase leaves 97.2 credits and one tonne of food.
@@ -96,9 +97,9 @@ and save a laboratory checkpoint called **Docked**.
       "title": "Catch the laser",
       "execution": "0C6F:7EB4",
       "prepare": "Continue from the speaker stop. Hold Space again if needed.",
-      "observe": "One ray crosses (180,100). Inspect the yellow dot, then restore Docked to trade.",
+      "observe": "One ray starts at (216,137). Inspect the yellow dot just above the cockpit, then restore Docked to trade.",
       "expect": { "bytes": { "address": "145A4", "value": "E8 A8 A6 E8 7B BE" },
-        "egaPixel": { "mode": "04h", "x": 180, "y": 100, "index": 3, "pins": 22 } }
+        "egaPixel": { "mode": "04h", "x": 216, "y": 137, "index": 3, "pins": 22 } }
     },
     {
       "title": "Check the cargo",
@@ -186,8 +187,10 @@ successive stops, advancing the indicated number of passes after each.
 | Release Space | B9 | 10 |
 
 The left edge of the planet on line 20 moves from x=60 to x=66, while
-on line 130 it moves from x=60 to x=47. In pass 17 the laser crosses
-(180,100), changing green to yellow. Both implementations agree on
+on line 130 it moves from x=60 to x=47. In pass 17 the laser changes
+both (216,137) and (180,100) from green to yellow. The walkthrough
+checks the first dot because the ray can cross line 100 at a different
+column when the pilot varies the steering. Both implementations agree on
 every dot at launch and over the following 28 passes. Repeat from
 launch, holding Space for just two passes and advancing 14 after its
 release. This second sequence also agrees on every dot.
@@ -230,8 +233,19 @@ All 29 pictures agree, including the beam at (180,100).
 At `0C6F:0629`, follow the 4,096 words of `REP STOSW`. Dromaios charges
 [25 clocks for the first store and 14 for each continuation](../../src/components/cpus/specifications/8088.md#instruction-clocks).
 IRQ0 can still interrupt the clear. After IRET the next store costs 25
-clocks again. On pass 17 the timer interrupted the clear 16 times. The
+clocks again. On pass 17 the timer interrupted the clear 15 times. The
 same run with setup charged on every word gave 256 speaker changes.
+
+### Waiting for vertical retrace
+
+The two machines have the same CRT controller registers. In mode 04h
+each scan takes 57 character clocks × 8 dots × 2 oscillator ticks per
+dot. Divide by three for 304 CPU clocks. The [IBM EGA raster](../../src/components/devices/specifications/ibm-ega-raster.md)
+counts 262 scans per frame. Retrace starts at 225 and ends at 228,
+so bit 3 stays high for 912 of the 79,648 CPU clocks.
+[PCjs derives the pulse from its monitor timing](https://github.com/jeffpar/pcjs/blob/99621d6396a085f785d0090b7ce2e820ed1b5e66/machines/pcx86/modules/v2/video.js#L7650-L7665).
+Its frame takes 79,479 clocks. Subtract 76,300 active clocks and
+1,589 clocks of front porch to get 1,590 clocks high.
 
 To see where time still differs, start counting passes at 1 after
 launch. At `0C6F:4612` Elite reads port `3DAh` until bit 3 indicates
@@ -239,15 +253,27 @@ vertical retrace. Count completed reads, excluding interrupt entries.
 
 | Pass | Dromaios reads | PCjs reads with individual stores | Dromaios pass clocks | PCjs pass clocks |
 | --- | ---: | ---: | ---: | ---: |
-| 17 | 2,141 | 368 | 639,116 | 558,012 |
-| 19 | 2,113 | 363 | 638,404 | 556,783 |
+| 17 | 2,112 | 368 | 637,546 | 558,012 |
+| 19 | 2,136 | 363 | 639,018 | 556,783 |
 
-Each of those passes takes about one extra display frame in Dromaios.
+To check the pulse independently of the polling loop, sample bit 3 at
+every CPU clock for one frame with the 25 CRT registers captured at
+launch. Dromaios counts from the top of the picture and returns high
+at clocks 68,400 through 69,311. PCjs counts from the leading edge and
+returns high at clocks 0 through 1,589.
+
+At the first `IN` on both passes Dromaios is already on line 234,
+more than 2,700 clocks past the leading edge. Even the longer PCjs
+pulse would have ended. PCjs reaches that instruction about 66,600
+clocks after its last leading edge. The wait from the first completed
+read to the last on pass 17 is 76,641 clocks here and 12,901 in PCjs.
+The difference in phase is present before the first read.
+
 The first sweep follows the first 70 intervals of the isolated shot in
 both runs. The second follows 73 in Dromaios and 70 in PCjs. Both finish
 with all 87 intervals of the last sweep. The regression checks this
 remaining difference and compares every speaker level and timestamp
-after restoring the launch checkpoint.
+after restoring the launch checkpoint and again inside the pulse on pass 17.
 
 ### Commander on disk
 
