@@ -61,7 +61,7 @@ function mount(root: HTMLElement): void {
   const romStore = localMediaStorage(storage, "dromaios:mac128k:rom:1", romImages.firmware.size, file => readRomFile(file, romImages.firmware));
   const saves = namedCheckpoints<LabCheckpoint>(storage, "dromaios:mac128k:checkpoint:1",
     state => compressCheckpoint(JSON.stringify(state)), async text => {
-      const limit = 8_000_000; // Up to four 400 KiB disks, sector tags and 128 KiB RAM as JSON byte arrays.
+      const limit = 10_000_000; // Up to four 400 KiB disks, sector tags and 512 KiB RAM as JSON byte arrays.
       const decoded = await expandCheckpoint(text, limit);
       if (decoded.length > limit) throw new RangeError("Macintosh checkpoint is too large.");
       return JSON.parse(decoded);
@@ -146,8 +146,8 @@ function mount(root: HTMLElement): void {
       pixelLink.onclick = () => { workspace.show("screen"); pixels.inspect(Number(pixel[1]), Number(pixel[2])); };
     }
     const text = pixel ? description.slice(pixel[0].length) : description;
-    output.replaceChildren(memoryAddressText(text, browseRam, /\bRAM \$(0[01][0-9A-F]{4})\b/g));
-    if (pointer && pointer.address < 0x20000) {
+    output.replaceChildren(memoryAddressText(text, browseRam, /\bRAM \$(0[0-7][0-9A-F]{4})\b/g));
+    if (pointer && pointer.address < (session.board?.ram.size ?? 0x20000)) {
       output.append(" ", memoryLink(pointer.address, browseRam, `${pointer.register.toUpperCase()} → $${hex(pointer.address, 6)}`));
     }
     resourceLink.hidden = !resource;
@@ -281,11 +281,15 @@ function mount(root: HTMLElement): void {
     capture: () => ({ ...session.capture(), pendingReload: heapHistory.pendingReload }),
     restore(state) {
       session.restore(state); resetTools(state);
+      ramSize.value = String(session.board!.ram.size / 1024);
       for (const drive of drives) remember(drive.rememberDisk);
     },
     refresh,
   });
   const run = button("run"), pause = button("pause"), power = button("power");
+  const ramSize = at<HTMLSelectElement>("ram-size");
+  const powerOn = () => session.powerOn(ramSize.value === "512" ? 512 : 128);
+  const model = document.querySelector<HTMLElement>("[data-mac-model]")!;
   const loadRom = button("load-rom"), romName = at("rom-name");
   const drives = [driveControls("internal"), driveControls("external")];
   function refresh(): void {
@@ -306,6 +310,11 @@ function mount(root: HTMLElement): void {
     pixelLink.disabled = !paused;
     pause.disabled = !running;
     power.disabled = !paused || !session.rom;
+    ramSize.disabled = !paused;
+    if (session.board) {
+      model.textContent = `${session.board.ram.size / 1024}K`;
+      at("ram-end").textContent = `$${hex(session.board.ram.size - 1, 6)}`;
+    }
     loadRom.disabled = !paused;
     for (const drive of drives) drive.refresh(paused);
     checkpoints.refresh(paused && !!session.board, paused);
@@ -369,7 +378,7 @@ function mount(root: HTMLElement): void {
     execution.run(); canvas.focus({ preventScroll: true });
   };
   pause.onclick = () => { release(); pixelWatch = undefined; debug.pause(location()); execution.stop(); };
-  power.onclick = () => { resetTools(); session.powerOn(); message.textContent = ""; refresh(); };
+  power.onclick = () => { resetTools(); powerOn(); message.textContent = ""; refresh(); };
 
   function loader<T>(control: HTMLButtonElement, input: HTMLInputElement,
     store: { prepare(file: File): Promise<{ media: T; stored: string }>; remember(stored: string): void }, install: (media: T) => void): void {
@@ -385,7 +394,7 @@ function mount(root: HTMLElement): void {
       finally { input.value = ""; loading = false; refresh(); }
     };
   }
-  loader(loadRom, at<HTMLInputElement>("rom-file"), romStore, rom => { session.rom = rom; session.powerOn(); resetTools(); });
+  loader(loadRom, at<HTMLInputElement>("rom-file"), romStore, rom => { session.rom = rom; powerOn(); resetTools(); });
 
   function driveControls(drive: MacDrive) {
     const prefix = drive === "internal" ? "" : "external-";
@@ -512,7 +521,7 @@ function mount(root: HTMLElement): void {
   mountWorkspaceControls(document.querySelector<HTMLElement>("[data-workspace-controls]")!, workspace, layoutStatus);
   refresh();
   void Promise.allSettled([romStore.restore(), ...drives.map(drive => drive.restore())] as const).then(([rom, ...disks]) => {
-    if (rom.status === "fulfilled" && rom.value) { session.rom = rom.value; session.powerOn(); }
+    if (rom.status === "fulfilled" && rom.value) { session.rom = rom.value; powerOn(); }
     if (rom.status === "rejected" || disks.some(disk => disk.status === "rejected")) message.textContent = "Remembered media unavailable. Choose the local file again.";
     loading = false; refresh();
   });

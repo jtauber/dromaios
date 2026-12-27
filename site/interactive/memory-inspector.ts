@@ -14,7 +14,8 @@ interface MemoryInspectorOptions {
 
 /** A scrolling storage inspector. Its controls and repainting use detached observations. */
 export function createMemoryInspector(panel: HTMLElement, storageKey: string, moved: () => void = () => {}, options: MemoryInspectorOptions = {}) {
-  const size = options.size ?? 0x10000, digits = options.addressDigits ?? (size - 1).toString(16).length;
+  let size = options.size ?? 0x10000;
+  const digits = options.addressDigits ?? (size - 1).toString(16).length;
   const addressText = (value: number) => hex(value, digits);
   const parseAddress = options.parseAddress ?? (text => parseMemoryAddress(text, size - 1, digits));
   const scroller = panel.querySelector<HTMLElement>("[data-memory-scroll]")!;
@@ -139,7 +140,12 @@ export function createMemoryInspector(panel: HTMLElement, storageKey: string, mo
     },
     browse,
     applyAddress(): number | undefined { return input.value === addressText(address) ? address : browseInput(); },
-    reset(): void { initialized = false; changed.clear(); },
+    reset(capacity = size): void {
+      initialized = false; changed.clear();
+      if (capacity === size) return;
+      size = capacity;
+      if (address >= size) jump(0);
+    },
     refresh(read: (address: number) => number | undefined, pc: number | undefined, pointers: Readonly<Record<string, number>> = {}): void {
       refreshImage(captureMemory(read, size), pc, pointers);
     },

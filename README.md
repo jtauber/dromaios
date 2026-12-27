@@ -145,11 +145,12 @@ follows a line in Write to drive C and back after a cold boot. Checkpoints
 restore mounted images and transfers in progress, including a partial mouse
 packet or a sector being written.
 
-The [Macintosh 128K laboratory](src/machines/68000/mac-128k.md#using-the-laboratory)
+The [Macintosh 128K and 512K laboratory](src/machines/68000/mac-128k.md#using-the-laboratory)
 boots into Finder with one or two 400 KiB drives. Draw in MacPaint, paste the
 picture into MacWrite and reopen the saved letter after booting the exported
 disk. Follow the [picture](src/machines/68000/mac-128k.md#copying-a-picture-from-macpaint-to-macwrite)
-through the clipboard, RAM and the document on disk.
+through the clipboard, RAM and the document on disk. Switch to 512 KiB to
+[save and restore The Hobbit](src/machines/68000/mac-128k.md#the-hobbit).
 
 The [ZX Spectrum 48K laboratory](src/machines/z80/spectrum-48k.md#using-the-laboratory)
 boots the original Sinclair ROM. [Follow `PRINT 6*7`](src/machines/z80/spectrum-48k.md#following-print-from-the-keyboard-to-the-screen)

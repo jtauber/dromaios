@@ -12,6 +12,11 @@ or [drawing in MacPaint](#drawing-a-pencil-stroke-in-macpaint) and
 
 ## Using the laboratory
 
+Leave **RAM at power-on** at **128 KiB** for the original machine and
+the named debugger stops in this guide. The [512K](mac-512k.md) can run
+[The Hobbit](#the-hobbit). Finder and other applications can load at
+different addresses with more RAM. A checkpoint restores its own capacity.
+
 Load the original 64 KiB ROM (`mac128.rom`) and insert the raw 400 KiB System
 Disk (`system1.img`) in the internal drive. Leave the external drive empty
 for this first walkthrough, or follow [Two disks on the desktop](#two-disks-on-the-desktop)
@@ -383,9 +388,9 @@ at `$40002A`, and stays visible when the low copy disappears.
 [Apple's Macintosh Hardware, “System Startup”][hardware]
 
 ```machine
+part board
 components {
     firmware = rom 10000
-    ram = ram 20000
     scc = mac-scc
     raster = mac-raster
     via = mac-board-via
@@ -426,21 +431,10 @@ the upper address lines do not select additional storage. The display and
 the CPU see the very same bytes. [Apple's screen and sound address constants][hardware]
 
 ```machine
+part board
 map 1000000 {
-    000000 = window 400000 {
-        read = firmware mirror 10000 when via.overlay
-        read = ram mirror 20000
-        write = discard when via.overlay
-        write = ram mirror 20000
-    }
     400000 = window 100000 {
         read = firmware mirror 10000
-        write = discard
-    }
-    600000 = window 200000 {
-        read = ram mirror 20000 when via.overlay
-        read = unmapped
-        write = ram mirror 20000 when via.overlay
         write = discard
     }
     9FFFF8 = window 2 {
@@ -459,6 +453,27 @@ map 1000000 {
     } stride 200
     EFE1FE = via stride 200
     unmapped = 00
+}
+```
+
+The [512K configuration](mac-512k.md) shares this board. Only the RAM
+capacity and the distance between its mirrors change.
+
+```machine
+extend components { ram = ram 20000 }
+extend map {
+    000000 = window 400000 {
+        read = firmware mirror 10000 when via.overlay
+        read = ram mirror 20000
+        write = discard when via.overlay
+        write = ram mirror 20000
+    }
+    600000 = window 200000 {
+        read = ram mirror 20000 when via.overlay
+        read = unmapped
+        write = ram mirror 20000 when via.overlay
+        write = discard
+    }
 }
 ```
 
@@ -2601,7 +2616,7 @@ low 24 bits of each pointer on its address bus.
 ### Following the bit from QuickDraw to the screen
 
 The address in **Inspect pixel** opens **Memory** at the selected screen
-byte. Memory shows the 128 KiB physical RAM bank, including during the ROM
+byte. Memory shows the entire physical RAM bank, including during the ROM
 overlay. **Watch writes** stops after a CPU instruction or interrupt entry
 stores to the selected byte through any RAM mirror. Storing the same value
 also stops. **Watch reads** follows CPU data reads, including PC-relative
@@ -2854,6 +2869,45 @@ During Quit, MacWrite calls `_PutScrap` at `$006A70` for `TEXT` and at
 `$006ACE` for `MWRT`. Each entry has an eight-byte header, bringing the
 total to 80 bytes. Follow either payload into Finder’s RAM, or inspect
 `Clipboard File` on disk at the corresponding offset.
+
+## The Hobbit
+
+The [Macintosh edition](https://macintoshgarden.org/games/the-hobbit)
+shows why a program’s size on disk tells you little about how much RAM it
+will need. Its application fits on a single-sided disk. But at launch it
+asks for two more copies of the screen. Each one needs 64 bytes per row
+for 342 rows, or 21,888 bytes. On a 128K the second request fails before
+you can choose text or pictures. The [compatibility test](../../../docs/machines/mac-128k.md#the-hobbit)
+follows both requests through the Memory Manager.
+
+The supplied double-sided disk cannot go in either 400 KiB drive. With
+your own copy of version 1.1, [copy both forks](../../../scripts/make-mac-hobbit.ts)
+of the application to a new MFS disk. The script checks the source image
+before using its file offsets and requires a new output filename.
+
+```sh
+node scripts/make-mac-hobbit.ts media/mac-128k/TheHobbit_1_1.dsk media/mac-128k/adventure.img
+```
+
+1. In **Execution**, set **RAM at power-on** to **512 KiB**. Load the
+   original ROM, put System Disk in the internal drive and `adventure.img`
+   in the external drive. Choose **Make writable copy** on the external
+   drive, then **Fresh power-on** and **Run**.
+2. Double-click **Adventure**, then **Hobbit**. Press Space at the title,
+   leave **Pictures** selected and click **Start Game**. Look for the round
+   door and the chest. Press Space to dismiss the picture before typing.
+3. Enter `INVENTORY`, `OPEN CHEST` and `EAST` in turn, pressing Return
+   after each. Check for the map and the open chest, then the picture of
+   the Lonelands. Press Space again. Watch who takes the map.
+4. Choose **File → Save Current Game**, type `hills` and press Return.
+   Wait for the prompt to return. Pause and use **Inspect files** on the
+   external drive to check that `hills` has 20,175 data bytes. The dialog
+   closes before the last directory write. Choose **Export disk**.
+5. Boot afresh with System Disk and the exported external disk, keeping
+   **512 KiB** selected. Start a game as before. Dismiss the opening picture,
+   choose **File → Load Saved Game**, select **hills** and click **Open**.
+   Check the location and use `INVENTORY` to see what you carried across
+   the restart. In the reference run Gandalf now has the map.
 
 ## What this machine models
 

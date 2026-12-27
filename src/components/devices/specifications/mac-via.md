@@ -10,7 +10,8 @@ port B inputs are held low, including the real-time clock data line.
 
 This profile implements port direction and data, CA1 vertical blank,
 Timer 2 interval counting, keyboard byte transfers and interrupt masking.
-PA3 selects the page holding sound samples and disk-speed codes. PA0–PA2
+PA3 selects the page holding sound samples and disk-speed codes. The board
+places both this page and the screen in the uppermost 128 KiB of RAM. PA0–PA2
 set the speaker volume. The ROM drives PB7 low to enable the speaker and
 high to mute it. Timer 1 square-wave output and RTC transactions remain unmodeled.
 [Apple's Macintosh Hardware, “The Versatile Interface Adapter”][hardware]
@@ -81,7 +82,7 @@ source overlay "PA4 selects the startup map" : flag {
   return bit(pins, 4)
 }
 
-source screenBase "PA6 selects the main or alternate 128 KiB screen" : 32 {
+source screenBase "PA6 selects the screen offset in the top 128 KiB" : 32 {
   pins = source pinsA()
   return select(bit(pins, 6), u32($1A700), u32($12700))
 }

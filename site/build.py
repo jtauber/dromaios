@@ -220,7 +220,7 @@ def build(base):
                             "Boot the original Macintosh 128K and open System Disk in Finder.")
     mac_source = MAC128K.read_text()
     site.render_template("mac128k-laboratory.html", f"{mac_lab}index.html",
-                         {"mac_url": MACHINES[MAC128K], "title": "Macintosh 128K laboratory",
+                         {"mac_url": MACHINES[MAC128K], "title": "Macintosh 128K and 512K laboratory",
                           "mac_stops": mac_lab_stops(mac_source), "mac_toolbox": mac_toolbox_traps(mac_source),
                           "mac_files": mac_file_traps(mac_source),
                           "mac_opcodes": json.loads(subprocess.run(["node", "site/mac-instructions.ts"], cwd=ROOT,

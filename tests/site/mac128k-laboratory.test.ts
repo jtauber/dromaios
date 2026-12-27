@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { create68000Mac128k } from "../../src/machines/generated/68000/mac-128k.js";
+import { create68000Mac512k } from "../../src/machines/generated/68000/mac-512k.js";
 import { restoreMac128k } from "../../src/machines/68000/mac-128k/checkpoint.js";
 import { Mac400kDisk } from "../../src/components/devices/mac-400k-disk.js";
 import { inspectMacPixel, renderMac128kScreen, stepMac128k } from "../../src/machines/68000/mac-128k/board.js";
@@ -21,6 +22,29 @@ import { macWorkspaceKey, migrateMacWorkspace } from "../../site/interactive/mac
 import { decodeWorkspaceState, encodeWorkspaceState } from "../../site/interactive/workspace/state.js";
 import { groups } from "../../site/interactive/workspace/layout.js";
 import { memoryStorage } from "../helpers/browser-storage.js";
+
+test("the 512K Macintosh has two extra RAM address lines and keeps the selected screen across restore", () => {
+  const board = create68000Mac512k({ firmware: null });
+  const { memory, ram } = board;
+  memory.write(0x600000, 0x11);
+  memory.write(0x620000, 0x22);
+  memory.write(0x640000, 0x33);
+  memory.write(0x660000, 0x44);
+  assert.deepEqual([0, 1, 2, 3].map(i => ram.read(i * 0x20000)), [0x11, 0x22, 0x33, 0x44]);
+  assert.equal(memory.read(0x680000), 0x11);
+  memory.write(0x67a700, 0x80);
+  assert.equal(memory.read(0x61a700), 0);
+  assert.deepEqual(inspectMacPixel(board, 0, 0), { address: 0x7a700, byte: 0x80, bit: 7, colour: "black" });
+  memory.write(0xeffffe, 0);
+  memory.write(0xefe7fe, 0x50); // Turn off the overlay and select the alternate screen.
+  memory.write(0x0f2700, 0x40); // Upper mirror of $072700.
+  const snapshot = board.snapshot();
+  const restored = restoreMac128k(null, snapshot);
+  assert.equal(restored.ram.size, 0x80000);
+  assert.deepEqual([...renderMac128kScreen(restored).slice(0, 2)], [255, 0]);
+  assert.deepEqual(compareMacScreens(snapshot, create68000Mac128k({ firmware: null })).changed, [1]);
+  assert.throws(() => restoreMac128k(null, { ...snapshot, ram: snapshot.ram.slice(0, 0x40000) }), /RAM snapshot/);
+});
 
 test("a guest eject keeps both choices for the same drive without replacing the other drive's disk", () => {
   const lab = new Mac128kSession(), bytes = new Uint8Array(Mac400kDisk.size);
@@ -190,7 +214,7 @@ test("saved Macintosh access stops select the caller and any byte of a multi-byt
     { ...load, caller: { ...load.caller, space: "rom" }, address: 0x1473e }];
   stops.set(stops.decode(JSON.stringify(points)));
   assert.equal(stops.describe(store), "$600100 (ram) · WRITE $01473F");
-  for (const invalid of [{ ...store, address: 0x20000 }, { ...store, caller: { space: "ram", address: 0x1000000 } }]) {
+  for (const invalid of [{ ...store, address: 0x80000 }, { ...store, caller: { space: "ram", address: 0x1000000 } }]) {
     assert.deepEqual(stops.decode(JSON.stringify([invalid])), []);
   }
   watches.toggle("write", 0x1473e); // A broad watch hits the first byte. The saved stop identifies the second.

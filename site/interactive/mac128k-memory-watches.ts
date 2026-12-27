@@ -13,7 +13,7 @@ export type MacWatchMode = MacRamAccess["kind"];
 /** Match the physical RAM byte at transfer time and the instruction mapping at fetch time. */
 export function createMacMemoryWatches(current: () => Mac128k) {
   const stops = createMappedAccessStops(["ram", "rom", "unavailable"], ["read", "write"],
-    { maxCaller: 0xffffff, maxAddress: 0x1ffff, digits: 6 });
+    { maxCaller: 0xffffff, maxAddress: 0x7ffff, digits: 6 });
   const writes = createRamWriteCapture(() => current().ram);
   const watched: Partial<Record<MacWatchMode, number>> = {};
   const readAddresses = new Set<number>();

@@ -65,7 +65,7 @@ export function createMacMemoryView(panel: HTMLElement, watches: ReturnType<type
       showWatch();
       if (!board || (board === sampledBoard && steps === sampledStep)) return;
       if (board !== sampledBoard) {
-        memory.reset();
+        memory.reset(board.ram.size);
         for (const { row, hit } of tools) { row.hidden = true; hit.textContent = ""; }
       }
       const location = pc === undefined ? undefined : macStorage(pc, board.via.overlay());

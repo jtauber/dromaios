@@ -59,6 +59,71 @@ then points to newly allocated space. Only after the guest reads the
 resource should all 26 bytes match its fork. This distinguishes allocation
 from a completed reload.
 
+## The Hobbit
+
+**Version 1.1 fails on the 128K.** The box in `docs/Package.pdf`, page 3
+of the [Macintosh archive](https://macintoshgarden.org/games/the-hobbit),
+lists the 512Ke, Plus, SE and II and a double-sided disk. The 800 KiB HFS
+image cannot boot on the original drive. To test the RAM requirement
+independently, [prepare a 400 KiB MFS disk](../../src/machines/68000/mac-128k.md#the-hobbit).
+Use the original ROM and protected System Disk above in both configurations.
+Finder creates its own DeskTop file on the writable external volume.
+
+The [conversion](../../scripts/make-mac-hobbit.ts) accepts only
+`TheHobbit_1_1.dsk` with SHA-256
+`0e0059327e2fe3d16c65745833a8026b26025b5990eb50845f2d139103797a3a`.
+The [acceptance test](../../tests/machines/68000/mac-128k-hobbit.test.ts)
+follows the MFS chains and checks the original 236,927 data and 48,655
+resource bytes by hash. No executable, resource, System or ROM patch is
+needed.
+
+On the 128K, break at RAM `$0096B8` with D0 equal to `$5580`. The first
+`_NewPtr` returns `$00F650` in A0. The game calls `_CopyBits` and requests
+another screen. Save a checkpoint at the second visit. At `$0096BA`, A0
+is zero and D0 is `$FFFFFF94` (−108, `memFullErr`). The application heap
+has reached `ApplLimit` at `$01743C`. The largest free block is 7,752 bytes
+out of 8,122 free. Replaying the allocation reaches the same system error
+ID 04. Rows 104–341, including the dialog and excluding the pointer, match
+the independent 128K display.
+
+### Independent run and disk exchange
+
+Use [Mini vMac](https://github.com/minivmac/minivmac/tree/6860a9a7f372c461b25dc42974b191a453ebcfb2)
+with `-m 128K`, then with `-m 128K -mem 512K`. The reference run used a
+host adapter for frame stepping, disk insertion, mouse and key events and
+reading the monochrome framebuffer. Insert Adventure once Finder starts.
+The [512K board](../../src/machines/68000/mac-512k.md) keeps the 64 KiB ROM
+and single-sided drives. This tests the copied application under System 1.
+The original HFS distribution still needs different hardware and software.
+
+| Action | Comparison with Mini vMac at 512 KiB |
+| --- | --- |
+| Start with pictures | All 480 × 256 dots from (16,24) match in the hall. |
+| `INVENTORY`, then `OPEN CHEST` | Match the lines describing the carried map and opening the wooden chest. Other characters’ remarks can shift these lines. |
+| `EAST` | Match the entire second illustration and the six lines describing the move and exits. Gandalf takes the map. |
+| Save `hills` | Both games create a `DATA` file with creator `HOBB` and a 20,175-byte data fork in 20 allocation blocks. Independent runs can have different character state. |
+| Load after a cold boot | The player is in the Lonelands with empty inventory. Gandalf has the map. Each emulator also loaded the other’s exported disk. |
+
+The two independent saves differed in 61 of 20,175 bytes. Both restored the
+same location and inventory in both emulators. Require byte equality when
+replaying the *same* machine state.
+
+During the 21st sector write of the save, capture the external drive on
+track 56 with 360 bytes of the encoded field already shifted. Finish,
+export, restore and finish again. Require identical CPU registers and
+all 409,600 exported bytes. Boot a new machine with only the exported
+disk, the original ROM and System Disk. The location and inventory checks
+must pass without restoring RAM.
+
+After `npm run build`, run the two media-dependent checks with local files.
+
+```sh
+MAC128_ROM=media/mac-128k/mac128.rom \
+MAC128_DISK=media/mac-128k/system1.img \
+MAC_HOBBIT_DISK=media/mac-128k/adventure.img \
+node --test dist/tests/machines/68000/mac-128k-hobbit.test.js
+```
+
 ## The first disk operation the reference performs for the ROM
 
 ROM code at **`$4004E8`** executes **`$A002` (`_Read`)**. It asks the

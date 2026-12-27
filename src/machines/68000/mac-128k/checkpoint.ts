@@ -1,9 +1,9 @@
 import { checkUnsigned } from "../../../components/validation.ts";
 import { MacScc } from "../../../components/devices/generated/mac-scc.ts";
 import type { RomImage } from "../../rom-image.ts";
-import { create68000Mac128k, romImages } from "../../generated/68000/mac-128k.ts";
+import { romImages } from "../../generated/68000/mac-128k.ts";
 import { MacBoardVia, type EarlierVia } from "./via.ts";
-import type { Mac128k } from "./board.ts";
+import { macFactory, macMemory, type Mac128k } from "./board.ts";
 import { MacFloppy, type StartupIwm } from "./floppy.ts";
 
 type BoardSnapshot = ReturnType<Mac128k["snapshot"]>;
@@ -29,9 +29,10 @@ export function restoreMac128k(firmware: RomImage | null, state: EarlierBoard): 
     throw new TypeError("Macintosh checkpoint is missing its raster position.");
   }
   checkUnsigned("Accumulated pulse widths", state.iwm.widths, (state.raster.line % 10) * 63);
+  const create = macFactory(macMemory(state.ram.length));
   if (state.scc) {
     const via = new MacBoardVia(state.via).snapshot();
-    return create68000Mac128k({ firmware }, { ...state, scc: state.scc, via });
+    return create({ firmware }, { ...state, scc: state.scc, via });
   }
   if ("button_down" in state.via) throw new TypeError("Macintosh checkpoint is missing its SCC.");
 
@@ -47,5 +48,5 @@ export function restoreMac128k(firmware: RomImage | null, state: EarlierBoard): 
     else if (pc > 0x4005ce && pc <= 0x4005ea) sent = Math.min(32, Math.max(0, a2 - 0x40059a));
     for (let i = 0; i < sent; i++) scc.write(i < 16 ? 0 : 1, rom.read(0x59a + i));
   }
-  return create68000Mac128k({ firmware }, { ...state, via: new MacBoardVia(state.via).snapshot(), scc: scc.snapshot() });
+  return create({ firmware }, { ...state, via: new MacBoardVia(state.via).snapshot(), scc: scc.snapshot() });
 }

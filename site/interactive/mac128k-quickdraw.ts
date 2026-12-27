@@ -1,4 +1,4 @@
-import type { Mac128k } from "../../src/machines/68000/mac-128k/board.js";
+import { macScreenBase, type Mac128k } from "../../src/machines/68000/mac-128k/board.js";
 import { hex } from "./hex.js";
 import { systemFontNames } from "./mac-resources.js";
 import { decodeMacRoman, macRamOffset, macRect, ramPointer, ramSignedWord, ramText, ramWord, type MacRect } from "./mac128k-inspection.js";
@@ -84,7 +84,7 @@ export interface MacBitmap {
 export function macBitmap(board: Mac128k, address: number): MacBitmap {
   const base = ramPointer(board, address), rowBytes = ramWord(board, address + 4);
   const bounds = macRect(board, address + 6);
-  const screen = rowBytes === 64 && macRamOffset(board, base, 1) === board.via.screenBase();
+  const screen = rowBytes === 64 && macRamOffset(board, base, 1) === macScreenBase(board);
   return { address, base, rowBytes, bounds, origin: screen ? { x: bounds[1], y: bounds[0] } : undefined };
 }
 

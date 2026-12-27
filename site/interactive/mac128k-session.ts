@@ -2,7 +2,7 @@ import { macViaHz, periodsSinceMacBlank } from "../../src/machines/68000/mac-128
 import { InstructionClock } from "../../src/machines/instruction-clock.js";
 import { checkUnsigned } from "../../src/components/validation.js";
 import { Mac400kDisk } from "../../src/components/devices/mac-400k-disk.js";
-import { powerOnMac128k, stepMac128k, type Mac128k, type MacSoundObserver } from "../../src/machines/68000/mac-128k/board.js";
+import { macMemory, powerOnMac128k, stepMac128k, type Mac128k, type MacMemory, type MacSoundObserver } from "../../src/machines/68000/mac-128k/board.js";
 import { restoreMac128k } from "../../src/machines/68000/mac-128k/checkpoint.js";
 import type { MacDrive } from "../../src/machines/68000/mac-128k/floppy.js";
 import type { RomFile } from "./rom-file.js";
@@ -91,9 +91,9 @@ export class Mac128kSession {
 
   forgetSetAside(drive: MacDrive): void { delete this.#setAside[drive]; }
 
-  powerOn(): void {
+  powerOn(memory: MacMemory = this.board ? macMemory(this.board.ram.size) : 128): void {
     if (!this.rom) throw new Error("Load the Macintosh ROM first.");
-    const board = powerOnMac128k(this.rom.image).machine;
+    const board = powerOnMac128k(this.rom.image, undefined, { memory }).machine;
     if (this.ejectedDisk("external")) board.iwm.connectExternal();
     for (const drive of ["internal", "external"] as const) {
       const disk = this.diskIn(drive);

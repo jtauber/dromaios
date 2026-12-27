@@ -332,6 +332,8 @@ The ROM boots Finder through the Sony driver. With one or two drives, the
 user can copy documents, draw in MacPaint, paste into MacWrite and reopen
 saved work after a cold boot. The [laboratory](src/machines/68000/mac-128k.md#using-the-laboratory)
 connects those actions to traps, heap objects, disk transfers and pixels.
+The [512K configuration](src/machines/68000/mac-512k.md) runs [The Hobbit](docs/machines/mac-128k.md#the-hobbit)
+with the same ROM and drives.
 Return to [timing and peripheral fidelity](src/machines/68000/mac-128k.md#what-this-machine-models)
 when a specific program or hardware comparison calls for it.
 

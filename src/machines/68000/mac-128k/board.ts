@@ -1,14 +1,34 @@
 import type { RomImage } from "../../rom-image.ts";
 import { create68000Mac128k } from "../../generated/68000/mac-128k.ts";
+import { create68000Mac512k } from "../../generated/68000/mac-512k.ts";
 import { checkUnsigned } from "../../../components/validation.ts";
 import type { DataReadObserver } from "../../../components/cpus/word-memory.ts";
 import { macVisibleLines } from "./timing.ts";
 
 export type Mac128k = ReturnType<typeof create68000Mac128k>;
 
+export type MacMemory = 128 | 512;
+
+export function macMemory(size: number): MacMemory {
+  if (size === 0x20000) return 128;
+  if (size === 0x80000) return 512;
+  throw new RangeError("Macintosh RAM snapshot requires 128 or 512 KiB.");
+}
+
+export function macFactory(memory: MacMemory) {
+  return memory === 512 ? create68000Mac512k : create68000Mac128k;
+}
+
+type MacDisplay = Pick<Mac128k, "ram" | "via">;
+
+export function macScreenBase({ ram, via }: MacDisplay) {
+  return ram.size - 0x20000 + via.screenBase();
+}
+
 /** Construct fresh devices so the reset vector fetch sees the ROM overlay. */
-export function powerOnMac128k(firmware: RomImage, disk?: Uint8Array, { writable = false } = {}) {
-  const machine = create68000Mac128k({ firmware });
+export function powerOnMac128k(firmware: RomImage, disk?: Uint8Array,
+  { writable = false, memory = 128 }: { writable?: boolean; memory?: MacMemory } = {}) {
+  const machine = macFactory(memory)({ firmware });
   if (disk) machine.iwm.mount(disk, { writable });
   const reset = machine.cpu.reset();
   return { machine, reset };
@@ -37,7 +57,7 @@ export function stepMac128k(machine: Mac128k, onDataRead?: DataReadObserver, onS
   const row = raster.line();
   raster.tick();
   if (raster.line() !== row) {
-    const address = via.speedBuffer() + row * 2;
+    const address = ram.size - 0x20000 + via.speedBuffer() + row * 2;
     iwm.sampleSpeed(row, ram.read(address + 1));
     if (onSound) {
       const enabled = via.speakerEnabled();
@@ -61,14 +81,14 @@ const { width: screenWidth, height: screenHeight } = macScreenSize;
 export function inspectMacPixel(machine: Mac128k, x: number, y: number) {
   checkUnsigned("Macintosh screen column", x, screenWidth - 1);
   checkUnsigned("Macintosh screen row", y, screenHeight - 1);
-  const address = machine.via.screenBase() + y * (screenWidth / 8) + (x >> 3);
+  const address = macScreenBase(machine) + y * (screenWidth / 8) + (x >> 3);
   const byte = machine.ram.read(address), bit = 7 - (x & 7);
   return { address, byte, bit, colour: byte & (1 << bit) ? "black" : "white" };
 }
 
 /** Decode the selected physical screen RAM into one luminance byte per dot. */
-export function renderMac128kScreen(machine: Pick<Mac128k, "ram" | "via">): Uint8Array {
-  const base = machine.via.screenBase();
+export function renderMac128kScreen(machine: MacDisplay): Uint8Array {
+  const base = macScreenBase(machine);
   const pixels = new Uint8Array(screenWidth * screenHeight);
   for (let offset = 0; offset < pixels.length / 8; offset++) {
     const byte = machine.ram.read(base + offset);
