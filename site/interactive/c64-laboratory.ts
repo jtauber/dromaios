@@ -130,7 +130,10 @@ function mountC64(root: HTMLElement) {
     },
     select(busy) { selecting = busy; refresh(); },
   });
-  const walkthrough = createC64Walkthrough(panel("walkthrough"), guide, JSON.parse(at("tone-guide").textContent!), {
+  const walkthrough = createC64Walkthrough(panel("walkthrough"), {
+    guide, tone: JSON.parse(at("tone-guide").textContent!), flight: JSON.parse(at("flight-guide").textContent!),
+  }, {
+    current: () => session!,
     start(stop, text) {
       powerOn().trace(text);
       if (text) workspace.show("sid");

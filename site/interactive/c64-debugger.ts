@@ -13,6 +13,8 @@ export interface C64Stop {
   readonly address: number;
   readonly value: number;
   readonly line: number | null;
+  readonly ram?: boolean;
+  readonly input?: "Delete" | "K" | "Home" | "F1" | "Idle" | "Left + Fire" | null;
   readonly note: string;
 }
 
@@ -72,7 +74,7 @@ export function createC64Debugger(current: () => C64Session, catalogue: Instruct
   const policy = createInstructionDebugger();
   let cpu: Cpu6510Snapshot;
   let reads = new Set<number>(), writes = new Set<number>();
-  let target: C64Target | undefined, deadline = 0;
+  let target: C64Target | undefined, started = 0, deadline = 0;
   const location = (): DebugLocation => ({
     address: cpu.pc, space: current().bus.readSpace(cpu.pc), fetch: !cpu.pendingInterrupt,
   });
@@ -81,8 +83,8 @@ export function createC64Debugger(current: () => C64Session, catalogue: Instruct
     policy.event(location(), point.label + " · " + detail);
     target = undefined;
   }
-  function inRom(bank: string) {
-    return bank === "BASIC" || bank === "KERNAL";
+  function inCode(stop: C64Stop, bank: string) {
+    return stop.ram ? bank === "RAM" : bank === "BASIC" || bank === "KERNAL";
   }
   function beforeStep() {
     if (policy.beforeStep(location)) return true;
@@ -100,9 +102,10 @@ export function createC64Debugger(current: () => C64Session, catalogue: Instruct
         return true;
       }
     }
+    // A flight poll can run back to itself. Consume the current instruction first.
     if (target.kind === "execute" && !current().diskStep && !cpu.pendingInterrupt && cpu.pc === target.pc &&
-        inRom(bus.readSpace(cpu.pc)) && (target.line === null || bus.video.raster() === target.line)
-        && bus.peek(target.address) === target.value) {
+        (!target.ram || bus.clock !== started) && inCode(target, bus.readSpace(cpu.pc)) &&
+        (target.line === null || bus.video.raster() === target.line) && bus.peek(target.address) === target.value) {
       reached(target, "before $" + hex(cpu.pc));
       return true;
     }
@@ -128,7 +131,7 @@ export function createC64Debugger(current: () => C64Session, catalogue: Instruct
         policy.observe(debugStep6502(record, from, location(), catalogue));
       } else policy.observeBoundary();
     }
-    const at = instruction && target?.kind !== "record" && target?.pc === before.pc && inRom(bank) ? target : undefined;
+    const at = instruction && target?.kind !== "record" && target?.pc === before.pc && inCode(target, bank) ? target : undefined;
     if (!policy.stop && (at || reads.size || writes.size)) {
       for (let i = 0; i < record.accesses.length; i++) {
         const { address, kind, value } = record.accesses[i]!;
@@ -160,7 +163,8 @@ export function createC64Debugger(current: () => C64Session, catalogue: Instruct
     start(next?: C64Target) {
       policy.run(location());
       target = next;
-      deadline = current().bus.clock + 12 * current().bus.timing.hertz!;
+      started = current().bus.clock;
+      deadline = started + 12 * current().bus.timing.hertz!;
     },
     over() { target = undefined; policy.overBoundary(location()); },
     out() { target = undefined; policy.out(location()); },

@@ -1,3 +1,4 @@
+import { Mos6569 } from "../../src/components/devices/generated/mos-6569.js";
 import { Mos6581 } from "../../src/components/devices/generated/mos-6581.js";
 import { C64Sound } from "../../src/machines/6510/commodore-64/sound.js";
 import { C64Bus, type C64Firmware, type C64Snapshot } from "../../src/machines/6510/commodore-64/bus.js";
@@ -75,6 +76,13 @@ export function c64Checkpoints(storage: () => StateStorage) {
       if (json.length > limit) throw new RangeError("Commodore 64 checkpoint is too large.");
       const state: C64Checkpoint = JSON.parse(json);
       const board = state?.board;
+      const video = board?.hardware?.video;
+      // Earlier checkpoints only stored the matrix and raster. Their first
+      // sprite fetch will start at the next Y match.
+      if (video && !Object.hasOwn(video, "dma")) {
+        const { dma, display, repeat, slots, offset, pointers, rows, collisions } = new Mos6569().snapshot();
+        Object.assign(video, { dma, display, repeat, slots, offset, pointers, rows, collisions });
+      }
       // Original laboratory saves had neither a SID nor a filter. Restore a
       // silent chip with the free-running rate counters aligned to phi2.
       if (board?.hardware && !Object.hasOwn(board.hardware, "sound") && !Object.hasOwn(board, "filter")) {

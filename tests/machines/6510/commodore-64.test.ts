@@ -454,3 +454,98 @@ test("VIC-II bitmap pairs take four colours from three sources, clipped at the n
   bus.write(0xd016, 8);
   assert.equal(bus.video.multicolourBitmap(), false);
 });
+
+function spriteBoard(mask: number) {
+  const bus = onLine51(14, []);
+  bus.write(0xd011, 0x3b);
+  bus.write(0xd016, 8);
+  bus.write(0xd018, 0x18);
+  bus.write(0xd015, mask);
+  for (let n = 0; n < 8; n++) {
+    bus.write(0xd000 + 2 * n, 24);
+    bus.write(0xd001 + 2 * n, 51);
+    bus.write(0xd027 + n, n + 1);
+    bus.ram.write(0x7f8 + n, 0x30 + n);
+  }
+  return bus;
+}
+
+function advanceTo(bus: C64Bus, line: number, cycle: number) {
+  const remaining = (line - bus.video.raster()) * 63 + cycle - bus.video.cycle();
+  assert.ok(remaining >= 0);
+  for (let i = 0; i < remaining; i++) bus.tick({ kind: "wait", address: 0xc000 });
+}
+
+test("eight sprite requests join a bad line and span the line boundary with one continuous BA warning", () => {
+  const bus = spriteBoard(0xff);
+  for (let n = 0; n < 8; n++) bus.ram.write(0xc00 + n * 64, 0x80 >> n);
+  advanceTo(bus, 51, 53);
+  for (let c = 53; c <= 73; c++) {
+    assert.equal(bus.ready(), c === 73);
+    assert.equal(bus.video.addressEnabled(), c === 73 || (c >= 54 && c < 57));
+    assert.equal(bus.video.spriteSlot(), c >= 57 && c < 73 ? c - 57 : 0xff);
+    bus.tick({ kind: "wait", address: 0xc000 });
+  }
+  advanceTo(bus, 52, 16);
+  const x = 36 * screenWidth + 32;
+  assert.deepEqual([...bus.pixels.slice(x, x + 8)], [1, 2, 3, 4, 5, 6, 7, 8]);
+  assert.equal(bus.peek(0xd01e), 0);
+  advanceTo(bus, 72, 54);
+  assert.equal(bus.ready(), true, "the last displayed row requests no more data");
+});
+
+test("a half-fetched expanded sprite keeps its pointer and partial row through a checkpoint", () => {
+  const bus = spriteBoard(0x80);
+  bus.write(0xd010, 0x80);
+  bus.write(0xd017, 0x80);
+  bus.write(0xd01d, 0x80);
+  const base = 0xdc0;
+  bus.ram.write(base, 0x80);
+  bus.ram.write(base + 1, 0x40);
+  bus.ram.write(base + 2, 1);
+  bus.ram.write(base + 62, 1);
+  advanceTo(bus, 52, 9);
+  assert.equal(bus.video.spriteRow(7), 0x800000);
+  assert.equal(bus.video.spriteX(7), 280);
+  const restored = new C64Bus(firmware, bus.snapshot());
+  for (const board of [bus, restored]) {
+    board.ram.write(0x7ff, 0);
+    board.ram.write(base, 0);
+    advanceTo(board, 52, 10);
+    assert.equal(board.video.spriteRow(7), 0x804001);
+    board.ram.write(0x7ff, 0x37);
+    advanceTo(board, 94, 55);
+    const dot = (y: number, x: number) => board.pixels[(y - 16) * screenWidth + 288 + x];
+    assert.deepEqual([0, 1, 2, 18, 19, 20, 46, 47, 48].map(x => dot(52, x)), [8, 8, 0, 8, 8, 0, 8, 8, 0]);
+    assert.deepEqual([52, 53, 54, 92, 93, 94].map(y => dot(y, 47)), [8, 8, 0, 8, 8, 0]);
+    assert.equal(dot(53, 0), 0, "the repeated row is fetched again");
+  }
+  assert.deepEqual(restored.snapshot(), bus.snapshot());
+});
+
+test("sprite priority, multicolour pairs and collision IRQ latches are independent", () => {
+  const bus = spriteBoard(3);
+  bus.write(0xd016, 0x18);
+  bus.write(0xd01a, 6);
+  bus.write(0xd01b, 1);
+  bus.write(0xd01c, 1);
+  bus.write(0xd025, 5);
+  bus.write(0xd026, 7);
+  bus.ram.write(0x400, 0x34);
+  bus.ram.write(0x2001, 0b01_10_00_00);
+  bus.ram.write(0xc00, 0b01_10_11_00);
+  bus.ram.write(0xc40, 0xff);
+  advanceTo(bus, 52, 16);
+  const x = 36 * screenWidth + 32;
+  assert.deepEqual([...bus.pixels.slice(x, x + 8)], [5, 5, 4, 4, 7, 7, 2, 2]);
+  assert.equal(bus.peek(0xd019) & 0x86, 0x86);
+  bus.write(0xd01e, 0);
+  assert.equal(bus.peek(0xd05e), 3);
+  assert.equal(bus.read(0xd01e), 3);
+  assert.equal(bus.read(0xd01e), 0);
+  assert.equal(bus.video.irq(), true);
+  bus.write(0xd019, 6);
+  assert.equal(bus.video.irq(), false);
+  assert.equal(bus.read(0xd01f), 3);
+  assert.equal(bus.read(0xd01f), 0);
+});

@@ -176,6 +176,53 @@ crosses the screen.
    with 100.0 credits. Try the breakpoint again. The interrupt still
    runs twice per frame, but both visits now select `$6000`.
 
+## Flying from Lave
+
+Start at the **docked** status screen above, with joystick control still
+off. Remove any breakpoints and let queued keys finish. Pause and open
+**Walkthrough**. Choose **Docked controls** in the Elite group, then
+**Run to stop**. Each **Next stop** now holds the indicated switch until
+the 6510 reaches that stop. You can follow the same route by hand with
+Delete, K, Home and F1. To hear the launch and the shot, select **Normal**
+and enable **Sound** in Execution.
+
+| Flight stop | RAM PC | Test | Byte | Input | What to look for |
+| --- | --- | --- | --- | --- | --- |
+| Docked controls | 8D5F | X 1D0C | 00 | — | Start here once Jameson is docked at Lave. The joystick option is off. |
+| Pause Elite | 8FA9 | X 1D0C | 00 | Delete | Elite keeps scanning its own keys while the game is paused. |
+| Enable joystick | 8FA9 | X 1D0C | FF | K | K has toggled the port 2 option. Listen for the confirmation. |
+| Resume Elite | 8FE9 | X 8FE9 | 60 | Home | This RTS leaves the options loop. |
+| Launch noise | A97F | W D412 | 81 | F1 | The gate opens on SID voice 3 with the noise waveform selected. |
+| Enable the sight | A717 | W D015 | 01 | — | Only sprite 0 is enabled. In VIC-II follow its pointer to the 63 bytes at $6800. |
+| First flight scan | 8D6A | X D015 | 01 | — | Let one flight update pass with the stick centred. |
+| Flight controls | 8D6A | X D015 | 01 | Idle | Save a checkpoint here. Replay a single poll or choose Next stop to follow a roll and a shot. |
+| Read left and fire | 8D6A | R DC00 | 6B | Left + Fire | Compare A with $7F at rest. CIA1 bits 2 and 4 have gone low. |
+| Steer left | 8DC0 | W 8D1D | FF | — | Elite records Left in its table of pressed keys. |
+| Press fire | 8DCC | W 8D42 | FF | — | The trigger appears in the same table as a keyboard press. |
+| Begin roll | 1EF5 | W 0068 | 01 | — | The roll starts at one. Watch the stars move relative to the sight. |
+| Draw laser | ACAA | W 4E4C | 20 | — | STA ($07),Y sets bit 5 of the bitmap at canvas dot (170,127). |
+| Laser pulse | A97F | W D412 | 41 | — | The same voice that made the launch noise now starts a pulse. Save here to replay the sound. |
+| Move a star | 2972 | W 4529 | 30 | — | Compare this pair of white dots with the idle flight. The star moves one dot to the right while the sight stays still. |
+| See the shot | 8D6A | X D015 | 01 | — | Compare the white beam with the yellow sight. Only the beam lives in the bitmap. |
+| Release the gate | A9E4 | W D412 | 40 | — | Voice 3 enters release. The waveform keeps running as the envelope falls. |
+
+### One read, four flights
+
+Save at **Flight controls** and restore that checkpoint before each trial. **Run one poll** holds
+the selected contacts on joystick port 2 from this read to the next.
+Try Idle, Left, Fire and Left + Fire. The star field turns with Left.
+With Fire the beam appears below the sight. The [reference flight](../../../docs/machines/commodore-64.md#flight-check)
+gives the comparison points for this disk edition and input sequence.
+For free flight, switch the screen from **Keyboard** to **Joystick**,
+press **Run** and use the arrow keys and Space.
+
+Why can the stars move underneath the sight? The VIC-II reads its
+[shape separately](../../components/devices/specifications/mos-6569.md#the-sprite-pointers)
+from the background. The pointer at the end of either screen page
+is `$A0`. The video bank begins at `$4000`, so the first byte is at
+`$4000` + 64 × `$A0` = `$6800`. Both expansion bits are set. The 24 × 21
+pattern covers 48 × 42 dots and its zeroes leave the bitmap visible.
+
 ## Follow PRINT 6*7
 
 In Walkthrough, **PRINT 6*7** starts from fresh power-on. Save any work

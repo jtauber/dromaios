@@ -200,6 +200,7 @@ def build(base):
     site.render_template("c64-laboratory.html", f"{c64_lab}index.html",
                          {"c64_url": MACHINES[C64], "title": "Commodore 64 laboratory",
                           "instructions": catalogue["instructions"], "guide": c64_walkthrough(c64_source),
+                          "flight": c64_walkthrough(c64_source, "flight"),
                           "tone": c64_tone(c64_source), "disk": c64_disk(c64_source)})
     spectrum_lab = machine_guide(SPECTRUM, "Zilog Z80", "Spectrum",
                                  "Explore the Spectrum keyboard and display, then run Sinclair BASIC in the laboratory.")

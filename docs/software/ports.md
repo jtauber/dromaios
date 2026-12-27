@@ -53,4 +53,4 @@ and load the exported media after a cold boot.
 | --- | --- |
 | BBC Micro Model B | [Disc flight](../machines/bbc-micro.md#flight-check) and [commander save and reload](../machines/bbc-micro.md#commander-check) with jsbeeb. |
 | ZX Spectrum 48K | [Tape through flight](../machines/zx-spectrum-48k.md#7-launch-from-lave-in-elite), including a laser shot compared with SkoolKit. |
-| Commodore 64 | [Firebird GMA86 PAL rebuild](../machines/commodore-64.md#5-fly-from-lave-and-save-a-commander) through both loader choices to the docked display with VICE. Flight and commander saves remain to check. |
+| Commodore 64 | [Firebird GMA86 PAL rebuild](../machines/commodore-64.md#5-fly-from-lave-and-save-a-commander) through both loaders to Lave, then [flight and laser fire](../machines/commodore-64.md#flight-check) with VICE. Commander saves remain to check. |

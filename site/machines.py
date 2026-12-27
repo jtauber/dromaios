@@ -78,19 +78,33 @@ def c64_disk(source):
 
 def c64_walkthrough(source, group="print"):
     stops = []
-    title = {"print": "Stop | KERNAL PC", "sound": "Sound stop | ROM PC", "disk": "Disk stop | KERNAL PC"}[group]
-    for row in _chapter_table(source, f"| {title} | Test | Byte | Line | What to look for |"):
-        match = re.fullmatch(r"\| ([^|]+) \| ([ABEF][0-9A-F]{3}) \| ([RWX]) ([0-9A-F]{4}) \| ([0-9A-F]{2}) \| (—|[0-9]+) \| ([^|]+) \|", row)
+    flight = group == "flight"
+    title = {"print": "Stop | KERNAL PC", "sound": "Sound stop | ROM PC",
+             "disk": "Disk stop | KERNAL PC", "flight": "Flight stop | RAM PC"}[group]
+    condition = "Input" if flight else "Line"
+    for row in _chapter_table(source, f"| {title} | Test | Byte | {condition} | What to look for |"):
+        match = re.fullmatch(r"\| ([^|]+) \| ([0-9A-F]{4}) \| ([RWX]) ([0-9A-F]{4}) \| ([0-9A-F]{2}) \| ([^|]+) \| ([^|]+) \|", row)
         if not match:
             raise ValueError(f"Invalid C64 stop: {row}")
-        label, pc, test, address, byte, line, note = match.groups()
-        if any(s["label"] == label for s in stops) or (line != "—" and int(line) >= 312):
-            raise ValueError(f"Duplicate C64 stop or invalid raster line: {row}")
-        stops.append(dict(label=label, pc=int(pc, 16), kind=dict(R="read", W="write", X="execute")[test],
-                          address=int(address, 16), value=int(byte, 16), line=None if line == "—" else int(line), note=note))
+        label, pc, test, address, byte, option, note = match.groups()
+        stop = dict(label=label, pc=int(pc, 16), kind=dict(R="read", W="write", X="execute")[test],
+                    address=int(address, 16), value=int(byte, 16), line=None, note=note)
+        if any(s["label"] == label for s in stops):
+            raise ValueError(f"Duplicate C64 stop: {row}")
+        if flight:
+            if option not in ("—", "Delete", "K", "Home", "F1", "Idle", "Left + Fire") or stop["pc"] < 2:
+                raise ValueError(f"Invalid flight input or RAM PC: {row}")
+            stop.update(ram=True, input=None if option == "—" else option)
+        else:
+            if pc[0] not in "ABEF" or option != "—" and (not option.isdecimal() or int(option) >= 312):
+                raise ValueError(f"Invalid C64 ROM PC or raster line: {row}")
+            stop["line"] = None if option == "—" else int(option)
+        stops.append(stop)
+    if flight and [s["kind"] for s in stops if s["input"] == "Idle"] != ["execute"]:
+        raise ValueError("Expected one joystick poll in the flight walkthrough")
     if group == "disk" and [s["kind"] for s in stops] != ["execute", "write", "execute", "execute"]:
         raise ValueError("Expected directory, mid-load, RUN and SAVE stops in Drive 8")
-    if len(stops) < 2 or group != "sound" and (stops[0]["kind"] != "execute" or any(s["pc"] < 0xE000 for s in stops)):
+    if len(stops) < 2 or group in ("print", "disk") and (stops[0]["kind"] != "execute" or any(s["pc"] < 0xE000 for s in stops)):
         raise ValueError("Invalid C64 walkthrough or missing KERNAL boot target")
     return stops
 

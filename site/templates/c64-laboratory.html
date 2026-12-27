@@ -21,6 +21,7 @@
   <script type="application/json" data-instructions>{{ instructions | tojson }}</script>
   <script type="application/json" data-guide>{{ guide | tojson }}</script>
   <script type="application/json" data-disk-guide>{{ disk | tojson }}</script>
+  <script type="application/json" data-flight-guide>{{ flight | tojson }}</script>
   <script type="application/json" data-tone-guide>{{ tone | tojson }}</script>
   <noscript><p>Enable JavaScript to run Commodore BASIC. <a href="{{ calc_url(c64_url) }}">Read the guide</a>.</p></noscript>
   <div class="workspace-scroll"><div class="workspace-dock" data-workspace-root aria-label="Commodore 64 laboratory workspace"></div></div>
@@ -65,8 +66,20 @@
         <span data-guide-value></span>
       </div>
       <p data-guide-note></p>
+      <div data-flight hidden>
+        <div class="basic-controls">
+          <label>Port 2
+            <select data-flight-stick>
+              <option value="0">Idle</option><option value="4">Left</option>
+              <option value="16">Fire</option><option value="20">Left + Fire</option>
+            </select>
+          </label>
+          <button type="button" data-flight-poll>Run one poll</button>
+        </div>
+      </div>
       <a href="{{ calc_url(c64_url) }}#follow-print-67" target="_blank" rel="noopener">Follow the keys to the screen ↗</a> ·
-      <a href="{{ calc_url(c64_url) }}#play-a-tone-in-basic" target="_blank" rel="noopener">Play a tone in BASIC ↗</a>
+      <a href="{{ calc_url(c64_url) }}#play-a-tone-in-basic" target="_blank" rel="noopener">Play a tone in BASIC ↗</a> ·
+      <a href="{{ calc_url(c64_url) }}#flying-from-lave" target="_blank" rel="noopener">Fly from Lave ↗</a>
     </section>
     <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="keyboard" data-panel-title="Keyboard" data-panel-live="true">
       <div class="c64-grid" data-keys></div>
@@ -195,6 +208,15 @@
       <div class="c64-line"><button class="lab-memory-link" data-address="D016">$D016</button><span data-mode></span></div>
       <div class="c64-line"><button class="lab-memory-link" data-address="D018">$D018</button><span data-bases></span></div>
       <div class="c64-line"><button class="lab-memory-link" data-address="D013">$D013</button><span data-pen></span></div>
+      <div class="c64-line">
+        <label>Sprite <select data-sprite>{% for n in range(8) %}<option>{{ n }}</option>{% endfor %}</select></label>
+        <span data-sprite-info></span>
+      </div>
+      <div class="c64-line">
+        <button class="lab-memory-link" data-sprite-pointer></button> →
+        <button class="lab-memory-link" data-sprite-shape></button>
+        <span data-sprite-mode></span>
+      </div>
       <div class="c64-line" data-cell>
         <canvas width="8" height="8" data-glyph aria-label="Selected 8 × 8 cell"></canvas>
         <div>

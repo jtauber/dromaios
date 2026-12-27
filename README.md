@@ -35,6 +35,8 @@ processor from reset to [the drive’s first reply](docs/machines/commodore-64.m
 in Drive 8, list its directory and resume halfway through loading `ANSWER`.
 Or [save the program](src/machines/6510/commodore-64.md#save-a-program-in-drive-8)
 on a private copy and load the exported disk in VICE.
+In [*Elite*](src/machines/6510/commodore-64.md#flying-from-lave), launch
+from Lave and follow one joystick read to the laser beam and SID pulse.
 
 The purpose is primarily pedagogical. Users should be able to follow an
 instruction, inspect registers and memory, understand a device, and explore how

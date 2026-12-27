@@ -32,6 +32,7 @@ export class C64Bus implements ClockedByteConnection {
   readonly #machine: Hardware;
   readonly #videoData: () => number;
   readonly #irq: boolean[] = [];
+  readonly #owners = new Uint8Array(8);
   #nmi = false;
   #edge: number | null = null;
   #origin = false;
@@ -66,6 +67,9 @@ export class C64Bus implements ClockedByteConnection {
       const { pixels, nmi, edge, hardware } = initial;
       if (this.clock % (312 * 63) !== this.video.raster() * 63 + this.video.cycle()) {
         throw new RangeError("C64 clock and VIC-II raster disagree.");
+      }
+      if (hardware.video.offset.some(value => value > 63 || value % 3 !== 0)) {
+        throw new RangeError("Invalid VIC-II sprite row offset.");
       }
       if (hardware.board.pins !== machine.board.portLevels()) throw new RangeError("C64 port and PLA disagree.");
       if (!Array.isArray(pixels) || pixels.length !== this.pixels.length ||
@@ -216,8 +220,22 @@ export class C64Bus implements ClockedByteConnection {
     return byte;
   }
 
+  #fetchSprite(slot: number) {
+    const video = this.video, sprite = slot >> 1;
+    if ((slot & 1) === 0) {
+      const pointer = this.videoRead(video.spritePointer(sprite));
+      const address = video.spriteAddress(sprite, pointer);
+      video.beginSprite(sprite, pointer, this.videoRead(address));
+    } else {
+      const address = video.spriteTail(sprite);
+      video.finishSprite(sprite, this.videoRead(address), this.videoRead(address + 1));
+    }
+  }
+
   #scan() {
     const video = this.video, line = video.raster(), cycle = video.cycle();
+    const slot = video.spriteSlot();
+    if (slot !== 0xff) this.#fetchSprite(slot);
     if (line < 16 || line >= 288 || cycle < 11 || cycle >= 59) return;
     const start = (line - 16) * screenWidth + (cycle - 11) * 8;
     const display = video.display();
@@ -232,12 +250,45 @@ export class C64Bus implements ClockedByteConnection {
     const column = cycle - 15, code = video.matrix(column);
     const dots = this.videoRead(video.rowByte(column));
     this.drawRow(this.pixels, start, dots, code, video.colour(column));
+    const sprites = video.displayedSprites();
+    if (sprites) this.#overlay(start, 24 + column * 8, dots, sprites);
     const mask = video.visibleDots(column);
     if (mask !== 0xff) {
       for (let bit = 0; bit < 8; bit++) {
         if (!(mask & (0x80 >> bit))) this.pixels[start + bit] = video.border();
       }
     }
+  }
+
+  // Lower sprite numbers win even if the foreground hides the winner.
+  // Keep the other participants for collision detection, independent of colour.
+  #overlay(start: number, x: number, dots: number, sprites: number) {
+    const video = this.video, owners = this.#owners;
+    const multiBitmap = video.multicolourBitmap();
+    owners.fill(0);
+    let collisions = 0, covered = 0;
+    for (let sprite = 0; sprite < 8; sprite++) {
+      const mask = 1 << sprite;
+      if (!(sprites & mask)) continue;
+      const left = video.spriteX(sprite) - x;
+      if (left >= 8 || left <= -48) continue;
+      const scale = video.inspect(0x1d) & mask ? 2 : 1;
+      const multi = video.inspect(0x1c) & mask, behind = video.inspect(0x1b) & mask;
+      const row = video.spriteRow(sprite);
+      const end = Math.min(8, left + 24 * scale);
+      for (let dot = Math.max(left, 0); dot < end; dot++) {
+        const bit = 23 - Math.floor((dot - left) / scale);
+        const pair = multi ? (row >>> (bit & ~1)) & 3 : ((row >>> bit) & 1) << 1;
+        if (!pair) continue;
+        const foreground = dots & (0x80 >> (multiBitmap ? dot & ~1 : dot));
+        if (foreground) covered |= mask;
+        const earlier = owners[dot]!;
+        if (earlier) collisions |= earlier | mask;
+        else if (!foreground || !behind) this.pixels[start + dot] = video.spriteColour(sprite, pair);
+        owners[dot] = earlier | mask;
+      }
+    }
+    if (collisions || covered) video.collide(collisions, covered);
   }
 
   /** Decode one fetched row for the beam or the inspector, before border clipping. */
@@ -259,6 +310,7 @@ export class C64Bus implements ClockedByteConnection {
   peek(address: number) {
     if (address === 0) return this.#direction;
     if (address === 1) return this.#machine.board.portLevels();
+    if (address >= 0xd000 && address < 0xd400 && this.#machine.board.ioVisible()) return this.video.inspect(address & 63);
     if (address >= 0xd400 && address < 0xd800 && this.#machine.board.ioVisible()) return this.sid.inspect(address & 31);
     if (address >= 0xdc00 && address < 0xde00 && this.#machine.board.ioVisible()) {
       return (address < 0xdd00 ? this.cia1 : this.cia2).inspect(address & 15);

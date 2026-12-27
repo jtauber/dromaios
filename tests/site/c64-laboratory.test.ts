@@ -103,6 +103,28 @@ test("An RTS discarded read is observable even when it hits the last JSR operand
   assert.match(debug.stop!.detail!, /RAM:C004 read \$C0 at \$C002/);
 });
 
+test("a RAM walkthrough polls the joystick once before stopping again and ignores a mapped ROM", () => {
+  const { bus, debug, session } = program(0xad, 0x00, 0xdc, 0x4c, 0x00, 0xc0);
+  const poll: C64Stop = { label: "Poll", ram: true, pc: 0xc000, kind: "execute",
+    address: 0xc000, value: 0xad, line: null, note: "" };
+  bus.setJoysticks(0, 20);
+  debug.start(poll);
+  assert.equal(debug.beforeStep(), false);
+  assert.equal(debug.step().record.after.a & 31, 11);
+  debug.step();
+  assert.ok(debug.beforeStep());
+  assert.equal(session.stop, poll.label);
+  debug.start({ ...poll, label: "Contacts", kind: "read", address: 0xdc00, value: bus.peek(0xdc00) });
+  debug.step();
+  assert.equal(session.stop, "Contacts");
+
+  const rom = program(0x4c, 0x00, 0xa0);
+  rom.debug.start({ ...poll, pc: 0xa000, address: 0xa000, value: rom.bus.peek(0xa000) });
+  rom.debug.step();
+  assert.equal(rom.bus.readSpace(rom.debug.cpu.pc), "BASIC");
+  assert.equal(rom.debug.beforeStep(), false);
+});
+
 test("A KERNAL breakpoint ignores code at the same address after banking in RAM", () => {
   const { debug, bus } = program(0xa9, 0x07, 0x85, 0, 0xa9, 0, 0x85, 1, 0x4c, 0xcd, 0xe5);
   const point = c64Breakpoints.parseAddress("kernal:e5cd");
@@ -202,12 +224,13 @@ test("C64 laboratory replays the VICE scan, keyboard queue, screen writes and ra
   assert.deepEqual(saves().names(), ["P held"]);
 });
 
-test("a pre-SID laboratory checkpoint resumes with a silent chip at the same board clock", async () => {
+test("a pre-SID laboratory checkpoint resumes with a silent chip and idle sprite fetches", async () => {
   const storage = memoryStorage(), saves = c64Checkpoints(() => storage);
   const saved = createC64Session(firmware).snapshot();
   await saves.save("Legacy", saved);
   const [key] = [...storage.values.keys()].filter(name => name.endsWith(":Legacy"));
-  storage.setItem(key!, JSON.stringify(saved, (key, value) => key === "filter" || key === "sound" ? undefined : value));
+  const missing = new Set(["filter", "sound", "dma", "display", "repeat", "slots", "offset", "pointers", "rows", "collisions"]);
+  storage.setItem(key!, JSON.stringify(saved, (key, value) => missing.has(key) ? undefined : value));
   const restored = createC64Session(firmware, await saves.restore("Legacy"));
   assert.deepEqual(restored.snapshot(), saved);
 });

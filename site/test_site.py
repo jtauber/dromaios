@@ -603,6 +603,21 @@ class PublishingTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 c64_walkthrough(source.replace(old, new))
 
+    def test_c64_flight_walkthrough(self):
+        source = C64.read_text()
+        flight = c64_walkthrough(source, "flight")
+        self.assertTrue(all(stop["ram"] for stop in flight))
+        self.assertEqual([stop["input"] for stop in flight if stop["input"]],
+                         ["Delete", "K", "Home", "F1", "Idle", "Left + Fire"])
+        stops = {stop["label"]: stop for stop in flight}
+        self.assertEqual(stops["Flight controls"]["pc"], 0x8D6A)
+        self.assertEqual(stops["Draw laser"]["address"], 0x4E4C)
+        self.assertEqual(stops["Laser pulse"]["value"], 0x41)
+        self.assertEqual(stops["Move a star"]["pc"], 0x2972)
+        for option in ("Left", "—"):
+            with self.assertRaises(ValueError):
+                c64_walkthrough(source.replace("| Idle |", f"| {option} |"), "flight")
+
     def test_c64_sound_walkthrough(self):
         tone = c64_tone(C64.read_text())
         self.assertEqual(tone["text"].splitlines(), ["POKE 54296,15:POKE 54287,32:POKE 54292,248:POKE 54290,33","PRINT PEEK(54299),PEEK(54300)","POKE 54290,32"])

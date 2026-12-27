@@ -267,8 +267,9 @@ the exported disk](docs/machines/commodore-64.md#4-save-answer-and-load-it-on-a-
 in both emulators. [The Hobbit](docs/machines/commodore-64.md#the-hobbit)
 switches from bitmap to text each frame and restores an exported adventure.
 Both loaders on the [Firebird PAL rebuild of *Elite*](docs/machines/commodore-64.md#5-fly-from-lave-and-save-a-commander)
-reach Lave. The title combines a high-resolution view and a multicolour dashboard.
-Next launch, steer, fire and save a commander.
+reach Lave. [Launch and fire](src/machines/6510/commodore-64.md#flying-from-lave)
+to follow a joystick read to the bitmap and SID while the VIC-II draws the sight.
+Next save a commander and reload the exported disk after a cold boot.
 
 The [BBC Micro Model B laboratory](src/machines/6502/bbc-micro.md#using-the-laboratory)
 traces BBC BASIC from keyboard to MODE 7 and [replays sound and tape](docs/machines/bbc-micro.md#browser-laboratory-check)

@@ -19,7 +19,8 @@ let DOS save the program and load the exported disk in either emulator.
 [The Hobbit](#the-hobbit) switches between a bitmap and text, then
 saves an adventure on a third disk. Both loaders on the [Firebird PAL
 rebuild of *Elite*](#5-fly-from-lave-and-save-a-commander) reach Lave.
-The title switches between two bitmap modes on each frame.
+The [flight check](#flight-check) compares steering, the sprite sight,
+laser fire and SID writes with VICE.
 
 ## One PAL machine
 
@@ -229,10 +230,18 @@ increment, `STA $C100` needs only three reads. Its write completes at
 check BA, RDY and AEC for a full PAL frame. Writes can complete during
 the three warning periods, including both writes of an increment or
 all three pushes of an IRQ. The board clock and attached timer advance
-during the hold. A pending interrupt survives restoration. Sprite DMA
-and changes to the scroll condition within a line remain outside this
-first timing model. Inventory any undocumented opcodes encountered beyond
-BASIC against the actual running program.
+during the hold. A pending interrupt survives restoration. The scroll condition
+is assumed stable within a line.
+
+**Sprite DMA.** In x64sc run a loop of `JMP $C001` at `$C001` with
+interrupts masked and all eight sprites enabled at Y = 51. The opcode
+fetch at line 51 cycle 11 has to wait for the bad line and all sixteen
+[sprite transfers](../../src/components/devices/specifications/mos-6569.md#eight-sprites-sharing-sixteen-bus-periods).
+The read completes on line 52 cycle 10 and the next JMP starts at cycle
+13. With X = 24, ink 1 through 8 and a single set bit shifted one place
+right for each sprite, both machines show colours 1 through 8 at canvas
+(32–39,36). The two-sprite priority case in the same tests gives
+`5 5 4 4 7 7 2 2` with `$03` in each collision register in x64sc too.
 
 ## 2. Boot with three views of memory
 
@@ -878,7 +887,7 @@ leave 304 dots visible across the bitmap.
 
 After `$1D22`, use `until $8d5f` six times for the title. In VICE press
 N to decline loading a commander, then Space (`km 7 4 on`) at the
-second prompt. In the laboratory the test waits to visit 100 before N,
+second prompt. The rotating ship test waits for visit 100 before N,
 then six more visits before Space. In both emulators the status page
 shows Jameson docked at Lave, 7.0 light years of fuel, 100.0 credits,
 Clean and Harmless, with a front pulse laser. Both halves now use
@@ -909,24 +918,82 @@ the four ROMs and the D64 in the local media directory.
 C64_ELITE_MEDIA=media/commodore-64 node --test dist/tests/site/c64-elite.test.js
 ```
 
-### Remaining checks
+### Flight check
 
-1. **Launch and fire.** Capture the launch key, enable joystick input
-   and follow [RDKEY][keys] reading port 2 at `$DC00`. Compare idle,
-   steering and firing from one in-flight checkpoint. Find the first
-   changed ship or star position, a laser pixel and its writer, the sight
-   sprite and the first SID gate change. Replay the same input edges
-   after a page reload and compare CPU state, screen and remaining sound.
-   Use the C64 measurements for the comparison. The
-   [BBC](bbc-micro.md#flight-check) and
-   [Spectrum](zx-spectrum-48k.md#7-launch-from-lave-in-elite) versions provide the shared flight task.
-2. **Keep a commander.** From docked play buy one available unit of
-   cargo and record the price, credits and hold. Use the disk menu to
-   save a newly named commander to a separate writable disk. Trace
-   `SVE` through `KERNALSETUP`, inspect the directory and payload,
-   and export. Cold-boot the original game and use `LOD` to load that
-   commander. Verify the name, location, credits, cargo and equipment
-   after the disk swap in both emulators.
+The [laboratory walkthrough](../../src/machines/6510/commodore-64.md#flying-from-lave)
+holds each key until the indicated machine event. The comparison uses
+the fast loader. Branch from visit six at the title, before the longer
+ship test above. Hold N for one visit to `$8D5F`, release for five,
+hold Space for one and release for sixteen. The status page is steady.
+
+| Switch in x64sc | Hold until | Release and continue to |
+| --- | --- | --- |
+| Delete, `km 0 0 on` | `$8FA6` | `$8FA9`, paused |
+| K, `km 4 5 on` | `$8FAC` | `$8FA9`, joystick flag `$1D0C = FF` |
+| Home, `km 6 3 on` | `$8FE9` | `$8D5F`, resumed |
+| F1, `km 0 4 on` | `$8FA2` | `$A717`, sight about to turn on |
+
+Use `km clear` to release. Compare the [pause routine][pause] and
+[option switch][options] with the code on this disk. At `$A717`
+the store to `$D015` enables sprite 0, expanded in both directions
+at VIC coordinates (161,101). The two matrices both point to `$6800`.
+At canvas (191,90) the sight is yellow, colour 7.
+
+Use `until $8d6a` twice, then save the running machine. The second
+[port 2 read][keys] starts on line 239, cycle 22 in both emulators.
+The frame hash begins `2e843bbfa178`. The two clocks differ by three
+PAL frames, so measure elapsed C64 clocks from this point. Restore
+before each row, set `joy 2` to the mask, step the read and stop at
+the next four visits to the same instruction. Leave the contacts
+closed through the fourth visit.
+
+| Port 2 | Mask | A after LDA | Elapsed clocks at four polls | First frame SHA-256 prefix |
+| --- | --- | --- | --- | --- |
+| Idle | `$00` | `$7F` | 97,815 · 201,613 · 299,509 · 397,487 | `4794ab5b96e8` |
+| Left | `$04` | `$7B` | 100,441 · 207,079 · 307,878 · 408,568 | `73c0a2d1317b` |
+| Fire | `$10` | `$6F` | 114,246 · 219,206 · 333,639 · 432,030 | `b9a3e11381e2` |
+| Left + Fire | `$14` | `$6B` | 117,310 · 224,387 · 341,249 · 442,523 | `1d7084eadb79` |
+
+All 16 captures agree on the elapsed clock, all 104,448 dots and all
+10,240 bytes at `$4000–$67FF`. At the first poll Left changes eight
+dots compared with idle. The first difference in scan order is the
+star at (73,68). The store at `$2972` puts `$30` at `$4529` where
+idle gives `$60`. The star now covers (75,68). Fire changes 344 dots.
+At `$ACAA`, `STA ($07),Y` writes `$20` at `$4E4C`. Bit 5 lights
+(170,127) white. These coordinates include the border.
+
+For sound, use `trace store d40e d414` and compare the completed
+instruction's elapsed clock, PC, address and value. The [test](../../tests/site/c64-elite.test.ts)
+hashes those four decimal fields separated by commas with LF after
+each write. All 17 writes from the return at `$8FE9` through launch
+agree, including `$81` at `$D412` for noise. Idle and Left give no
+new writes. Both firing trials match all 78 writes each. At `$A97F`
+voice 3 starts a pulse with `$41` after 17,066 clocks for Fire or
+17,065 for Left + Fire. The pitch starts at `$1140`. At `$A9E4`
+the gate falls to `$40` after 410,204 clocks in both trials.
+
+In Chromium, save **Flight controls** and **Laser pulse** separately.
+Reload the page before restoring each. All four **Run one poll** trials
+match the same 16 VICE images when repeated four times apiece.
+For a live input test, restore **Flight controls**, select **Joystick**
+on the screen and run to **Steer left**. Holding Left and Space catches
+`$8DC0`. Continuing to **Press fire** catches `$8DCC` even after releasing
+both keys, since the game already sampled them together.
+Following **Next stop** from either checkpoint to **Release the gate**
+gives identical machine and drive snapshots and all 19,154 remaining
+48 kHz samples from the pulse gate to release. This is a Dromaios
+replay check. The independent SID comparison covers register timing
+and values, without assuming identical analogue output.
+
+### Next check
+
+**Keep a commander.** From docked play buy one available unit of
+cargo and record the price, credits and hold. Use the disk menu to
+save a newly named commander to a separate writable disk. Trace
+`SVE` through `KERNALSETUP`, inspect the directory and payload,
+and export. Cold-boot the original game and use `LOD` to load that
+commander. Verify the name, location, credits, cargo and equipment
+after the disk swap in both emulators.
 
 Record each input relative to a named execution stop and compare at the
 same subsequent event. Keep drive clocks separate from C64 clocks.
@@ -947,3 +1014,5 @@ work without a checkpoint.
 [fast]: https://elite.bbcelite.com/c64/disk_loader_2/subroutine/offerfastloader.html
 [display]: https://elite.bbcelite.com/c64/game_loader/subroutine/elite_loader_part_4_of_7.html
 [keys]: https://elite.bbcelite.com/c64/main/subroutine/rdkey.html
+[pause]: https://elite.bbcelite.com/c64/main/subroutine/dk4.html
+[options]: https://elite.bbcelite.com/c64/main/subroutine/dks3.html

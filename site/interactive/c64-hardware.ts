@@ -92,7 +92,23 @@ export function createC64Hardware(panel: (id: string) => HTMLElement, browse: (a
       " · ≈" + Math.round(cutoffHz(sid.cutoff())) + " Hz · resonance " + (sid.routing() >>> 4);
   }
 
+  const sprite = vic.querySelector<HTMLSelectElement>("[data-sprite]")!;
+  function spriteInfo(bus: C64Bus) {
+    const chip = bus.video, index = sprite.selectedIndex, mask = 1 << index;
+    const pointer = bus.videoBank + chip.spritePointer(index), block = bus.videoRead(pointer);
+    const shape = bus.videoBank + block * 64;
+    const size = (chip.inspect(0x1d) & mask ? 48 : 24) + " × " + (chip.inspect(0x17) & mask ? 42 : 21);
+    const mode = chip.inspect(0x1c) & mask ? "Multicolour" : "Single colour";
+    const enabled = chip.inspect(0x15) & mask ? "Enabled" : "Off";
+    vic.querySelector("[data-sprite-info]")!.textContent =
+      `${enabled} · X ${chip.spriteX(index)} Y ${chip.inspect(2 * index + 1)} · ${size}`;
+    vic.querySelector("[data-sprite-mode]")!.textContent = mode + " · ink " + chip.spriteColour(index, 2);
+    link(vic.querySelector("[data-sprite-pointer]")!, pointer, word(pointer) + " = " + byte(block), "vic");
+    link(vic.querySelector("[data-sprite-shape]")!, shape, word(shape), "vic");
+  }
   function video(bus: C64Bus) {
+    sprite.onchange = () => spriteInfo(bus);
+    spriteInfo(bus);
     const chip = bus.video, bank = bus.videoBank;
     const screen = bank + chip.screenBase(), bitmap = chip.bitmap();
     const base = bank + (bitmap ? chip.bitmapBase() : chip.characterBase());
