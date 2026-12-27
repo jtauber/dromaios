@@ -1,6 +1,6 @@
 import type { SpectrumWait } from "../../src/machines/z80/spectrum/contention.js";
 import { spectrumBus, type SpectrumBusSample } from "../../src/machines/z80/spectrum/floating-bus.js";
-import { spectrumHalfRows } from "../../src/machines/z80/spectrum/keyboard.js";
+import { spectrumHalfRows, type SpectrumKey } from "../../src/machines/z80/spectrum/keyboard.js";
 import type { Spectrum } from "../../src/machines/z80/spectrum/runtime.js";
 import { hex } from "./hex.js";
 import { spectrumColour, type SpectrumDebugger, type SpectrumStop, type SpectrumTarget } from "./spectrum-debugger.js";
@@ -83,13 +83,18 @@ export function createSpectrumUlaView(panel: HTMLElement, debug: SpectrumDebugge
   };
 }
 
+type GuideStop = SpectrumStop & { key?: SpectrumKey; hold?: boolean; tape?: "record" | "play" };
+type Example = keyof typeof spectrumExamples;
+type Guide = Example | "Elite save" | "Elite reload";
+
 export function createSpectrumWalkthrough(root: HTMLElement, debug: SpectrumDebugger, run: Run,
   browse: (address: number) => void, current: () => ReturnType<typeof createSpectrumSession>, changed: () => void) {
-  const guides: Record<keyof typeof spectrumExamples, SpectrumStop[]> = JSON.parse(root.querySelector("[data-spectrum-stops]")!.textContent!);
+  const guides: Record<Guide, GuideStop[]> = JSON.parse(root.querySelector("[data-spectrum-stops]")!.textContent!);
   const guide = root.querySelector<HTMLAnchorElement>("[data-guide-link]")!;
   const sections = {
     PRINT: guide.hash, POKE: "two-colours-in-one-cell", BEEP: "hearing-the-speaker",
     SAVE: "saving-a-program", LOAD: "loading-the-recording", RUN: "loading-the-recording",
+    "Elite save": "saving-a-commander-in-elite", "Elite reload": "reloading-a-commander-in-elite",
   };
   const choice = root.querySelector<HTMLSelectElement>("[data-guide-choice]")!;
   const button = (name: string) => root.querySelector<HTMLButtonElement>(`[data-${name}]`)!;
@@ -97,57 +102,102 @@ export function createSpectrumWalkthrough(root: HTMLElement, debug: SpectrumDebu
   const condition = root.querySelector<HTMLElement>("[data-guide-condition]")!;
   const status = root.querySelector<HTMLElement>("[data-guide-status]")!;
   const note = root.querySelector<HTMLElement>("[data-guide-note]")!;
-  const stops: { stop: SpectrumStop; section: string }[] = [];
-  const queues = (Object.keys(spectrumExamples) as (keyof typeof spectrumExamples)[]).map(command => {
+  const stops: { stop: GuideStop; command: Guide }[] = [];
+  function group(command: Guide, label: string) {
     const first = stops.length;
-    stops.push(...guides[command].map(stop => ({ stop, section: sections[command] })));
+    const group = document.createElement("optgroup");
+    group.label = label;
+    guides[command].forEach((stop, i) => {
+      stops.push({ stop, command });
+      group.append(new Option(`${i + 1}. ${stop.label}`));
+    });
+    choice.append(group);
+    return first;
+  }
+  const queues = (Object.keys(spectrumExamples) as Example[]).map(command => {
+    const first = group(command, command);
     const queue = button("queue-" + command.toLowerCase());
     queue.onclick = () => {
       current().keyboard.send(spectrumExamples[command]);
       show(command === "PRINT" ? 1 : first);
       changed();
     };
-    const group = document.createElement("optgroup"); group.label = command;
-    guides[command].forEach(({ label }, i) => group.append(new Option(`${i + 1}. ${label}`)));
-    choice.append(group);
     return { command, queue };
   });
+  group("Elite save", "Elite · Save a commander");
+  group("Elite reload", "Elite · Reload a commander");
   const selected = () => stops[choice.selectedIndex]!.stop;
   function show(index: number) {
     choice.selectedIndex = index;
-    const { stop, section } = stops[index]!;
-    guide.hash = section;
-    condition.replaceChildren("ROM ", memoryLink(stop.pc, browse));
-    if (!("address" in stop)) {
+    const { stop, command } = stops[index]!;
+    guide.hash = sections[command];
+    guide.textContent = command in spectrumExamples ? "Follow the ROM ↗" : "Commander guide ↗";
+    condition.replaceChildren(stop.pc < 0x4000 ? "ROM " : "RAM ", memoryLink(stop.pc, browse));
+    if (stop.kind === "return") condition.append(" · return to ", memoryLink(stop.value, browse));
+    else if (!("address" in stop)) {
       const value = stop.kind === "de" ? address(stop.value) : byte(stop.value);
       condition.append(` · ${stop.kind.toUpperCase()} = ${value} on entry`);
-    } else if (stop.kind === "ram") condition.append(" · RAM ", memoryLink(stop.address, browse), ` = ${byte(stop.value)} on entry`);
-    else if (stop.kind === "in") condition.append(` · IN ${address(stop.address)} = ${byte(stop.value)}`);
+    } else if (stop.kind === "ram" || stop.kind === "frame") {
+      condition.append(" · RAM ", memoryLink(stop.address, browse), " = " + byte(stop.value),
+        stop.kind === "frame" ? " after one frame" : " on entry");
+    } else if (stop.kind === "in") condition.append(` · IN ${address(stop.address)} = ${byte(stop.value)}`);
     else condition.append(` · ${stop.kind} `, memoryLink(stop.address, browse), ` = ${byte(stop.value)}`);
     note.textContent = stop.note;
   }
+
+  let release: (() => void) | undefined;
+  let restored: GuideStop | undefined;
+  function resume(index: number) {
+    restored = undefined;
+    show(index);
+    const { key, hold } = selected();
+    const { keyboard, holds } = current();
+    if (key && hold) {
+      holds.down("walkthrough", [key]);
+      release = () => holds.up("walkthrough");
+    } else if (key) keyboard.send([[key]]);
+    run(selected());
+  }
   choice.onchange = () => { show(choice.selectedIndex); changed(); };
-  go.onclick = () => run(selected());
-  next.onclick = () => { show(choice.selectedIndex + 1); run(selected()); };
-  show(0);
+  go.onclick = () => resume(choice.selectedIndex);
+  next.onclick = () => resume(choice.selectedIndex + 1);
+  function reset(label?: string) {
+    const index = stops.findIndex(row => row.stop.label === label);
+    restored = stops[index]?.stop;
+    show(Math.max(index, 0));
+  }
+  reset();
+  function reached() {
+    return restored === selected() || debug.target === selected() && (debug.stop?.kind === "target" || debug.stop?.kind === "event");
+  }
   function refresh(runnable: boolean, running: boolean, message: string) {
+    if (!running && release) { release(); release = undefined; }
+    if (running || debug.stop || debug.target) restored = undefined;
     const { keyboard, machine, cassette } = current();
-    const reached = debug.target === selected() && (debug.stop?.kind === "target" || debug.stop?.kind === "event");
     const tape = cassette.inspect();
     for (const { command, queue } of queues) {
       queue.disabled = !runnable || !machine.clock.ticks || !!keyboard.pending
         || command === "SAVE" && tape.mode !== "record"
         || command === "LOAD" && tape.current === tape.blocks;
     }
+    const here = reached(), stop = selected();
+    const following = choice.selectedOptions[0]?.nextElementSibling ? stops[choice.selectedIndex + 1]?.stop : undefined;
+    const action = here ? following : stop;
+    const waiting = action?.tape === "record" && tape.mode !== "record" ? "Choose Record on a blank tape."
+      : action?.tape === "play" && (tape.mode !== "play" || tape.format !== "TAP") ? "Play the exported commander TAP."
+      : stop === guides.LOAD[0] && here && tape.mode !== "play" ? "Choose Play in Cassette." : "";
+    const key = action?.key && (action.hold ? "hold " : "") + action.key;
     choice.disabled = running;
-    go.disabled = !runnable || reached;
-    const waitingForPlay = selected() === guides.LOAD[0] && tape.mode !== "play";
-    next.disabled = !runnable || !reached || waitingForPlay || !choice.selectedOptions[0]?.nextElementSibling || choice.selectedIndex === 0;
-    if (reached) status.textContent = `Reached ${selected().label}. ${debug.stop?.detail ?? ""}`;
-    else if (running) status.textContent = debug.target === selected() ? `Running to ${selected().label}…` : "";
-    else if (debug.stop && (debug.target === selected() || debug.target?.kind === "pixel")) status.textContent = message;
+    go.disabled = !runnable || here || !!waiting;
+    go.textContent = !here && key ? "Run with " + key : "Run to stop";
+    next.disabled = !runnable || !here || !!waiting || !following || choice.selectedIndex === 0;
+    next.textContent = here && key ? "Next · " + key + " →" : "Next stop →";
+    if (here) status.textContent = `Reached ${stop.label}. ${waiting || debug.stop?.detail || ""}`;
+    else if (running) status.textContent = debug.target === stop ? `Running to ${stop.label}…` : "";
+    else if (waiting) status.textContent = waiting;
+    else if (debug.stop && (debug.target === stop || debug.target?.kind === "pixel")) status.textContent = message;
     else if (keyboard.pending) status.textContent = "Input queued. Run to the selected stop.";
     else status.textContent = machine.clock.ticks ? "For SAVE, record on a blank tape. For LOAD, mount or rewind a TAP or TZX." : "Load the ROM and run to the copyright screen.";
   }
-  return { refresh, reset: () => show(0) };
+  return { refresh, reset, bookmark: () => reached() ? selected().label : undefined };
 }

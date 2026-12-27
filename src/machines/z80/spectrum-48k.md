@@ -1102,6 +1102,91 @@ shot, (79,176) was still white. The ULA had read `$01` at `$50C9` on
 the previous sweep. The Z80 had cleared that byte, but the next sweep
 had yet to reach the instrument panel.
 
+## Saving a commander in Elite
+
+At the station you can buy cargo and hear the bits that carry it to
+tape. Keep the original game on its own tape. The recording holds just
+the commander, so you need both tapes to return to Lave.
+
+Follow [Launching from Lave](#launching-from-lave-in-elite) up to
+Jameson's status screen. **Pause** before launching. In **Walkthrough**
+choose **Elite · Save a commander** → **Docked at Lave**, then **Run to
+stop**. Use **Next stop** for each row. The laboratory presses the
+indicated key through the keyboard matrix. Leave the keys to it.
+
+Why wait for the next question before typing? The game waits through
+20 interrupts between letters. A second tap can end before the game
+listens again. At `$E1FA` the return address on top of the stack tells
+us which question called the keyboard routine. **Return to** checks that
+address while the question is still on the screen. **After frame** gives
+the beam a full sweep after the screen number matches.
+
+| Elite save stop | PC | Test | Value | Input | What to look for |
+| --- | --- | --- | --- | --- | --- |
+| Docked at Lave | `$71F3` | After frame `$70E3` | `$0B` | — | Start with Jameson, 100.0 credits and a front pulse laser. |
+| Price of food | `$E1FA` | Return to | `$E780` | 2 | Food costs 3.6 credits per tonne. Look at the first quantity prompt. |
+| Pay for food | `$D41B` | Write `$D068` | `$C4` | 1 | The first digit already pays for the cargo. E8 03 becomes C4 03, or 964 tenths of a credit. |
+| Make room | `$E807` | Write `$D07C` | `$13` | — | Free space falls from 20 tonnes to 19. |
+| Load one tonne | `$E80F` | Write `$D06B` | `$01` | — | The food byte changes from zero to one. |
+| Finish buying | `$E1FA` | Return to | `$E7A5` | — | The game is waiting for another digit. X ends buying and shows the hold. |
+| Check inventory | `$71F3` | After frame `$70E3` | `$0C` | X | Check Food 1t, 96.4 credits and fuel for 7.0 light years. |
+| Access menu | `$E1FA` | Return to | `$D92E` | Symbol Shift | While docked, Symbol Shift opens the menu. Option 2 saves a commander. |
+| Name the commander | `$E1FA` | Return to | `$E3F0` | 2 | The game will replace JAMESON in the block starting at $D054. |
+| Type V | `$E1FA` | RAM `$E394` | `$01` | V | One letter accepted. The first byte at $D054 is now $56. |
+| Type I | `$E1FA` | RAM `$E394` | `$02` | I | The name length is two. |
+| Type C | `$E1FA` | RAM `$E394` | `$03` | C | Check VIC before sending Enter. A zero will mark the end of the name. |
+| Start the recorder | `$E1FA` | Return to | `$D999` | Enter | In Cassette, eject the game, choose New blank and Record. Leave Record on until Commander saved. |
+| Send the commander | `$04C6` | DE | `$0066` | Record + Space | The ROM takes 102 bytes from IX = $D054. The flag in A is $FF. |
+| Send the name | `$0502` | Read `$D054` | `$56` | — | The pilot, sync pulses and flag have gone out. The first data byte is V. |
+| Send the balance | `$0502` | Read `$D068` | `$C4` | — | The first byte of the balance follows 20 payload bytes. |
+| Send the food | `$0502` | Read `$D06B` | `$01` | — | Follow the same byte that changed at Load one tonne. |
+| Halfway through VIC | `$0511` | DE | `$0033` | — | Save a checkpoint here. The recorder has 52 whole bytes and the first pulse of the next bit. |
+| Return from the ROM | `$D99F` | DE | `$FFFF` | — | Carry is set. The checksum has gone out. Wait for the recorder to recognize the gap. |
+| Commander saved | `$E1FA` | Return to | `$D92E` | — | Look for Commander Saved, then Stop in Cassette. Check 1 block and 106 bytes before Export TAP. |
+
+At **Halfway through VIC** save a checkpoint with the recorder running.
+Finish and export the tape. Reload the page, restore the checkpoint and
+use **Next stop** twice. Stop and export again. The two files should
+match byte for byte, even though the checkpoint split a pair of pulses.
+
+The first two bytes of the TAP are `68 00`. They count 104 bytes, one
+flag, 102 bytes from `$D054–$D0B9` and one checksum. There is no BASIC
+header. The name belongs to the data. The game stops reading the name
+at the zero after VIC, so some old letters from JAMESON remain on tape.
+
+## Reloading a commander in Elite
+
+Eject the recording and choose **Fresh power-on**. Load the original
+game again. Pause at **Load New Commander** on the rotating ship
+before choosing Y or N. In **Walkthrough** select **Elite · Reload a
+commander** → **Load at the title**. Choose **Run to stop**, then
+**Next stop**. Keep the game tape mounted until **Listen for VIC**.
+
+| Elite reload stop | PC | Test | Value | Input | What to look for |
+| --- | --- | --- | --- | --- | --- |
+| Load at the title | `$7384` | RAM `$FC0D` | `$FF` | — | The game is asking whether to load a commander. No key is down. |
+| Choose to load | `$7384` | Read `$FC0D` | `$59` | Hold Y | The game reads Y from the byte filled by its interrupt handler. |
+| Load menu | `$E1FA` | Return to | `$D92E` | — | At the access menu, option 1 asks for a name. |
+| Request a name | `$E1FA` | Return to | `$E3F0` | 1 | The requested name starts at $DED0, separate from the incoming block. |
+| Request V | `$E1FA` | RAM `$E394` | `$01` | V | Check the first letter at $DED0. |
+| Request I | `$E1FA` | RAM `$E394` | `$02` | I | The second letter is at $DED1. |
+| Request C | `$E1FA` | RAM `$E394` | `$03` | C | Check the name before Enter. |
+| Listen for VIC | `$0562` | DE | `$0066` | Enter | IX points to $D054. Eject the game, mount the exported 106-byte TAP and choose Play in Cassette. |
+| Receive the name | `$05AE` | Write `$D054` | `$56` | Play | The ROM has accepted the flag. V arrives at the start of the commander block. |
+| Receive the balance | `$05AE` | Write `$D068` | `$C4` | — | The balance comes back low byte first. |
+| Receive the food | `$05AE` | Write `$D06B` | `$01` | — | The tonne of food is back in RAM. The ROM still has to check the rest of the block. |
+| Return from LOAD | `$D957` | DE | `$0000` | — | Carry is set. IX has advanced to $D0BA, just beyond the 102 bytes. |
+| Accept the block | `$D95D` | Write `$D907` | `$01` | — | The tape read succeeded. The game still has to compare the names. |
+| Keep the cargo | `$DA11` | Write `$D249` | `$01` | — | The names match. LDIR copies the food byte from $D06B into the backup starting at $D232. |
+| Found commander VIC | `$E1FA` | Return to | `$D92E` | — | The menu confirms the name. Option 3 exits. |
+| Return to the ship | `$73ED` | RAM `$FC0D` | `$FF` | 3 | The game asks for Space to start. |
+| Start with VIC | `$73ED` | Read `$FC0D` | `$20` | Hold Space | The ship loop has seen Space. |
+| VIC at Lave | `$71F3` | After frame `$70E3` | `$0B` | — | Check Commander VIC at Lave with 96.4 credits, 7.0 light years, Clean, Harmless and Front Pulse Laser. |
+| Verify the cargo | `$71F3` | After frame `$70E3` | `$0C` | Enter | The inventory should match Check inventory before the save. |
+
+The [commander check](../../../docs/machines/zx-spectrum-48k.md#commander-check)
+maps each field to the TAP and compares the signal with SkoolKit.
+
 ## Running the 100 metres in Daley Thompson’s Decathlon
 
 How can the same race work with two opposite electrical conventions?

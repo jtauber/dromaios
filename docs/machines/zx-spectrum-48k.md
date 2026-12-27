@@ -14,8 +14,9 @@ also reproduces the independent recording byte for byte. In the laboratory,
 [The Hobbit](#5-save-and-restore-the-hobbit) loads from tape and restores
 a saved adventure after a cold boot. [Jet Set Willy](#6-replay-a-jump-in-jet-set-willy)
 exercises simultaneous keys, room changes and music. [Elite](#7-launch-from-lave-in-elite)
-loads a mixture of standard and turbo blocks and resumes in the middle
-of a laser shot. All three games exercise [partial frames and checkpoint
+loads a mixture of standard and turbo blocks, resumes in the middle
+of a laser shot and [saves a commander to tape](#commander-check).
+All three games exercise [partial frames and checkpoint
 recovery](#checking-the-picture-and-the-cost-of-inspection).
 [Daley Thompson’s Decathlon](#8-run-the-100-metres) exercises the same
 race through the keyboard matrix and an optional joystick. The earlier
@@ -665,7 +666,7 @@ The [session test](../../tests/site/spectrum-elite.test.ts) uses fixed
 intervals of 1,600,000 T-states for the controls, so the gauge readings
 are repeatable even on a slow host. Set `SPECTRUM_ROM` and
 `SPECTRUM_ELITE` to the ROM and TZX paths before running `npm test`.
-The tape check ends at the calibration picture. For the flight check,
+The tape check ends at the calibration picture. For trade and flight,
 also set `SPECTRUM_ELITE_LENS` to the two characters shown after pressing
 Enter at the first instruction boundary at or beyond 1,180,000,000
 T-states. The challenge depends on when Enter is pressed. For the RAM
@@ -697,6 +698,57 @@ reference digest covers four bytes per boundary in order, F, F′, the
 low byte of WZ and the high byte of WZ. The browser checkpoint predates
 X and Y, so F′ at the BIT is `$11` there and `$19` in the fresh flight.
 Compare each run with SkoolKit starting from its own saved state.
+
+#### Commander check
+
+Follow [Saving a commander](../../src/machines/z80/spectrum-48k.md#saving-a-commander-in-elite)
+at nominal timing. Buy one tonne of food for 3.6 credits at Lave. The
+first digit commits the purchase. Watch `$D41B` debit the balance,
+`$E807` reduce the free space and `$E80F` add the food. Check the
+inventory, then name the commander `VIC`.
+
+The game calls the ROM at `$04C6` with A = `$FF`, IX = `$D054` and
+DE = `$0066`. The table counts from the beginning of the exported TAP,
+including the two-byte length and the flag.
+
+| Field | RAM | TAP offset | Recorded bytes |
+| --- | --- | --- | --- |
+| Name and terminator | `$D054` | `$03` | `56 49 43 00` |
+| Balance in tenths of a credit | `$D068` | `$17` | `C4 03 00` |
+| Tonnes of food | `$D06B` | `$1A` | `01` |
+| Tonnes free | `$D07C` | `$2B` | `13` |
+
+In Chromium, save **Halfway through VIC** at `$0511`, DE = `$0033`.
+The recorder has the flag and 51 payload bytes. It is 19 T-states into
+the second pulse of the next bit. At `$D99F` all 104 bytes are pending.
+Wait for the gap, then stop and export. Reload the page, restore and
+complete the last two stops. Compare the entire checkpoint at **Commander
+saved** and both 106-byte exports. The two recordings matched, including
+the final XOR checksum `$50`. Their SHA-256 was
+`3f25d1eb615f25b7aaecb81bbdff8e821d50464c6322f3a15c849e0613f1c161`.
+
+For [the reload](../../src/machines/z80/spectrum-48k.md#reloading-a-commander-in-elite),
+start at reset and read all 34 game blocks again. Choose Y at the
+rotating ship. Mount the exported TAP at `$0562`. At `$D957` check
+carry, IX = `$D0BA`, DE = 0 and all 102 payload bytes against RAM.
+After the name matches, `LDIR` at `$DA11` copies the food byte to
+`$D249`. Check VIC at Lave with 96.4 credits, then compare all 49,152
+inventory pixels with the picture before saving. Both the browser
+and the [media test](../../tests/site/spectrum-elite.test.ts) made this
+round trip from a cold boot.
+
+For an independent comparison, start [SkoolKit 10.0][skoolkit]'s
+`Simulator` from the Dromaios snapshots at Jameson's status screen
+and the fresh rotating ship. Replay the matrix contacts at the same
+T-states. Record changes to MIC on even-port writes. Between pilot
+edges we measured 3,223 intervals of 2,168 T-states, followed by 667
+and 735 for sync. Classify the 1,664 data pulses as short or long at
+1,200 T-states. Every pair agreed. Pack the bits high first and prefix
+the length. The resulting file matched both exports byte for byte.
+In the other direction, feed the exported block back through EAR with
+standard ROM pulse lengths. All 48 KiB of RAM matched at 15 comparisons
+across the two runs, including the split pulse, both ROM returns and
+the final inventory.
 
 ### 8. Run the 100 metres
 

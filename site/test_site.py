@@ -708,6 +708,27 @@ class PublishingTests(unittest.TestCase):
                               for stop in stops if stop.get("address") == 0x5CD4], [(pc, kind, 6)])
         self.assertEqual(spectrum_lab_stops(source, "RUN")[0]["address"], 0x4101)
 
+    def test_spectrum_commander_tape_stops(self):
+        source = SPECTRUM.read_text()
+        save = spectrum_lab_stops(source, "Elite save")
+        load = spectrum_lab_stops(source, "Elite reload")
+        self.assertEqual([s["key"] for s in save if "key" in s],
+                         ["2", "1", "X", "Symbol Shift", "2", "V", "I", "C", "Enter", "Space"])
+        self.assertEqual([s["key"] for s in load if "key" in s],
+                         ["Y", "1", "V", "I", "C", "Enter", "3", "Space", "Enter"])
+        self.assertEqual([s["key"] for s in load if s.get("hold")], ["Y", "Space"])
+        self.assertEqual([(s["pc"], s["tape"]) for s in save + load if "tape" in s],
+                         [(0x04C6, "record"), (0x05AE, "play")])
+        self.assertEqual([(s["kind"], s["pc"], s["value"]) for s in save + load if s.get("address") == 0xD06B],
+                         [("write", 0xE80F, 1), ("read", 0x0502, 1), ("write", 0x05AE, 1)])
+        self.assertEqual((save[1]["kind"], save[1]["value"]), ("return", 0xE780))
+        self.assertEqual((save[-3]["pc"], save[-3]["value"]), (0x0511, 0x33))
+        self.assertEqual(load[-1]["kind"], "frame")
+        for old, new in [("Record + Space", "Record + Unknown"), ("Return to | `$E780`", "Return to | `$E7`"),
+                         ("After frame `$70E3`", "After frame `$2000`"), ("| Price of food |", "| Pay for food |")]:
+            with self.subTest(old=old), self.assertRaises(ValueError):
+                spectrum_lab_stops(source.replace(old, new), "Elite save")
+
     def test_spectrum_guide_preserves_board_and_ula_definitions(self):
         source = SPECTRUM.read_text()
         markdown = Markdown(extensions=["fenced_code", ChapterRendering(SPECTRUM, "/demo/", lambda *_: "")])

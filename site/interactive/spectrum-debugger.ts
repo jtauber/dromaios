@@ -14,8 +14,8 @@ type Pixel = ReturnType<typeof inspectSpectrumPixel>;
 type Transfer = { pc: number; port: number; value: number };
 type Interrupt = { pc: number; destination: number; ticks: number; clocks: number };
 export type SpectrumStop = { label: string; pc: number; note: string; value: number } & (
-  | { kind: "a" | "de" }
-  | { kind: "ram" | "in" | "read" | "write"; address: number }
+  | { kind: "a" | "de" | "return" }
+  | { kind: "ram" | "frame" | "in" | "read" | "write"; address: number }
 );
 export type SpectrumTarget = SpectrumStop | { kind: "irq" | "contention" | "io-wait" }
   | { kind: "floating"; skipIdle: boolean } | { kind: "pixel"; x: number; y: number };
@@ -64,11 +64,26 @@ export function createSpectrumDebugger(current: () => { machine: Spectrum; pictu
     pixel = request?.kind === "pixel" ? inspectSpectrumPixel(current(), request.x, request.y) : undefined;
     armStores();
     if (!request) policy.run(nextLocation());
-    else if (request.kind === "ram" || request.kind === "a" || request.kind === "de") {
-      const { kind, value } = request;
-      policy.runTo(nextLocation(), request.pc, "ROM", {
-        when: kind === "ram" ? () => current().machine.ram.read(request.address - 0x4000) === value : () => state()[kind] === value,
-      });
+    else if (request.kind === "ram" || request.kind === "frame" || request.kind === "return"
+        || request.kind === "a" || request.kind === "de") {
+      const { machine } = current();
+      const { value, pc } = request;
+      let firstMatch: number | undefined;
+      policy.runTo(nextLocation(), pc, location(pc).space, { when() {
+        if (request.kind === "return") {
+          const { sp } = state();
+          return machine.memory.read(sp) === (value & 255) && machine.memory.read((sp + 1) & 0xffff) === value >>> 8;
+        }
+        if (!("address" in request)) return state()[request.kind] === value;
+        if (machine.ram.read(request.address - 0x4000) !== value) {
+          firstMatch = undefined;
+          return false;
+        }
+        if (request.kind === "ram") return true;
+        // A screen number can change before the beam has fetched the finished drawing.
+        firstMatch ??= machine.clock.ticks;
+        return machine.clock.ticks - firstMatch >= machine.ula.frameClocks();
+      } });
     } else policy.stepUntil(nextLocation(), () => undefined); // Bound searches for events that may never occur.
   }
   function capture(step: () => Boundary): Boundary {

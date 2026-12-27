@@ -30,7 +30,8 @@ export interface SpectrumCheckpoint {
 const maximumCheckpointBytes = 350_000 + 4 * (spectrumTapeLimit + 0xffff);
 
 export function spectrumCheckpoints(storage: () => StateStorage) {
-  return namedCheckpoints<SpectrumCheckpoint>(storage, "dromaios:spectrum:checkpoint:1",
+  // The selected lesson belongs to the laboratory, outside the machine state.
+  return namedCheckpoints<SpectrumCheckpoint & { walkthrough?: string }>(storage, "dromaios:spectrum:checkpoint:1",
     state => compressCheckpoint(JSON.stringify(state)), async text => {
       const json = await expandCheckpoint(text, maximumCheckpointBytes);
       if (json.length > maximumCheckpointBytes) throw new Error("Spectrum checkpoint is too large.");

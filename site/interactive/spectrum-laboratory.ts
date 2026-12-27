@@ -104,8 +104,8 @@ function mountSpectrum(root: HTMLElement): void {
   });
   const registers = createZ80Registers(panel("registers"));
   const checkpoints = createCheckpointView(panel("states"), spectrumCheckpoints(() => localStorage), {
-    capture: () => session.snapshot(),
-    restore: saved => replace(createSpectrumSession(rom?.image ?? null, saved)),
+    capture: () => ({ ...session.snapshot(), walkthrough: walkthrough.bookmark() }),
+    restore: ({ walkthrough: label, ...saved }) => replace(createSpectrumSession(rom?.image ?? null, saved), label),
     refresh: () => refresh(),
   });
   const controls = new Map([["memory", memory.controls], ["code", code.controls], ["registers", registers.controls]]);
@@ -174,10 +174,10 @@ function mountSpectrum(root: HTMLElement): void {
     }
   }
 
-  function replace(next: typeof session) {
+  function replace(next: typeof session, label?: string) {
     execution.reset(); recent.length = 0; memory.reset(); keyboard.clear(); cassette.clear();
     intervals.clearStep(); session = next; debug.reset();
-    if (!session.machine.clock.ticks) walkthrough.reset();
+    walkthrough.reset(label);
   }
   function boot(next: RomFile | undefined) {
     const fresh = createSpectrumSession(next?.image ?? null);

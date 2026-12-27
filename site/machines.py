@@ -298,23 +298,42 @@ def game_boy_trade(source):
 
 
 def spectrum_lab_stops(source, command):
-    """Each BASIC walkthrough names instruction boundaries and observed byte transfers."""
+    """The ROM and software running in RAM share the same Z80 stop conditions."""
+    game = command in ("Elite save", "Elite reload")
+    columns = "PC | Test | Value | Input" if game else "ROM PC | Test | Value"
     stops, labels = [], set()
-    for row in _chapter_table(source, f"| {command} stop | ROM PC | Test | Value | What to look for |"):
-        match = re.fullmatch(r"\| ([^|]+) \| `\$([0-3][0-9A-F]{3})` \| (RAM|A|DE|IN|Read|Write)"
-                             r"(?: `\$([0-9A-F]{4})`)? \| `\$([0-9A-F]+)` \| ([^|]+) \|", row)
+    for row in _chapter_table(source, f"| {command} stop | {columns} | What to look for |"):
+        match = re.fullmatch(r"\| ([^|]+) \| `\$([0-9A-F]{4})` \| (RAM|A|DE|IN|Read|Write|Return to|After frame)"
+                             r"(?: `\$([0-9A-F]{4})`)? \| `\$([0-9A-F]+)` \| (?:([^|]+) \| )?([^|]+) \|", row)
         if not match:
             raise ValueError(f"Invalid Spectrum stop: {row}")
-        label, pc, test, address, value, note = match.groups()
-        if (label in labels or (test not in ("A", "DE")) != bool(address)
-                or len(value) != (4 if test == "DE" else 2)
+        label, pc, test, address, value, action, note = match.groups()
+        word = test in ("DE", "Return to")
+        needs_address = test in ("RAM", "Read", "Write", "IN", "After frame")
+        if (label in labels or bool(action) != game
+                or not game and (int(pc, 16) >= 0x4000 or test in ("Return to", "After frame"))
+                or needs_address != bool(address)
+                or len(value) != (4 if word else 2)
                 or test == "IN" and int(address, 16) % 2
-                or test in ("Write", "RAM") and int(address, 16) < 0x4000):
+                or test in ("Write", "RAM", "After frame") and int(address, 16) < 0x4000):
             raise ValueError(f"Invalid Spectrum stop: {row}")
         labels.add(label)
-        stop = dict(label=label, pc=int(pc, 16), kind=test.lower(), value=int(value, 16), note=note)
+        kind = {"Return to": "return", "After frame": "frame"}.get(test, test.lower())
+        stop = dict(label=label, pc=int(pc, 16), kind=kind, value=int(value, 16), note=note)
         if address:
             stop["address"] = int(address, 16)
+        if action and action != "—":
+            if action == "Play":
+                stop["tape"] = "play"
+            else:
+                key = re.fullmatch(r"(Hold |Record \+ )?([A-Z0-9]|Space|Enter|Symbol Shift)", action)
+                if not key:
+                    raise ValueError(f"Invalid Spectrum input: {row}")
+                stop["key"] = key[2]
+                if key[1] == "Hold ":
+                    stop["hold"] = True
+                if key[1] == "Record + ":
+                    stop["tape"] = "record"
         stops.append(stop)
     return stops
 

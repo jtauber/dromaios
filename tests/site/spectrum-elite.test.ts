@@ -16,6 +16,125 @@ function flagByte(flags: CpuZ80Flags) {
   return bits.reduce((byte, set) => byte * 2 + Number(set), 0);
 }
 
+type Lab = Awaited<ReturnType<typeof playSpectrumTape>>;
+
+function enterGame(lab: Lab) {
+  lab.session.keyboard.send([["Enter"]]);
+  lab.advance(3_000_000);
+  assert.match(SPECTRUM_ELITE_LENS!, /^[a-z0-9]{2}$/i);
+  lab.session.keyboard.send([...SPECTRUM_ELITE_LENS!].map(key => spectrumScreenKey({
+    key, shiftKey: false, altKey: false, ctrlKey: false, metaKey: false, isComposing: false,
+  })!));
+  lab.advance(4_000_000);
+}
+
+function commanderControls(lab: Lab) {
+  const tap = (key: SpectrumKey) => lab.session.keyboard.send([[key]]);
+  const read = (address: number) => lab.session.machine.memory.read(address);
+  const cpu = () => lab.session.machine.cpu.snapshot();
+  function until(pc: number, ready = () => true) {
+    const end = lab.ticks() + 12_000_000;
+    do { lab.runTo(pc, end - lab.ticks()); } while (!ready());
+  }
+  function prompt(caller: number) {
+    until(0xe1fa, () => read(cpu().sp) + read(cpu().sp + 1) * 256 === caller);
+  }
+  function name(option: "1" | "2") {
+    prompt(0xd92e);
+    tap(option);
+    prompt(0xe3f0);
+    for (const [i, key] of (["V", "I", "C"] as const).entries()) {
+      tap(key);
+      until(0xe1fa, () => read(0xe394) === i + 1);
+    }
+    tap("Enter");
+  }
+  function screen(number: number) {
+    until(0x71f3, () => read(0x70e3) === number);
+    lab.advance(lab.session.machine.ula.frameClocks());
+    until(0x71f3);
+    return sha256(lab.pixels());
+  }
+  return { tap, read, cpu, until, prompt, name, screen };
+}
+
+async function recordCommander(lab: Lab) {
+  const { tap, read, cpu, until, prompt, name, screen } = commanderControls(lab);
+  screen(11);
+  tap("2");
+  prompt(0xe780);
+  tap("1");
+  prompt(0xe7a5);
+  assert.equal(read(0xd068) + 256 * read(0xd069), 964);
+  assert.equal(read(0xd06b), 1);
+  assert.equal(read(0xd07c), 19);
+  tap("X");
+  const inventory = screen(12);
+  tap("Symbol Shift");
+  name("2");
+  prompt(0xd999);
+  lab.session.cassette.blank();
+  lab.session.cassette.record();
+  tap("Space");
+  until(0x04c6);
+  assert.deepEqual([cpu().a, cpu().ix, cpu().de], [0xff, 0xd054, 102]);
+  const payload = Uint8Array.from({ length: 102 }, (_, i) => read(0xd054 + i));
+  until(0x0511, () => cpu().de === 51);
+  const part = lab.session.cassette.snapshot().recording!;
+  assert.deepEqual([part.block.length, part.bits, part.first, part.elapsed], [52, 0, false, 19]);
+  await lab.save("Halfway through VIC");
+
+  function finish() {
+    until(0xd99f);
+    assert.ok(cpu().flags.c);
+    assert.equal(lab.session.cassette.inspect().pending, 104);
+    prompt(0xd92e); // The silence after the checksum completes the block.
+    lab.session.cassette.stop();
+    return lab.session.cassette.exportImage();
+  }
+  const tapFile = finish();
+  const saved = lab.session.snapshot();
+  await lab.restore("Halfway through VIC");
+  assert.deepEqual(finish(), tapFile);
+  assert.deepEqual(lab.session.snapshot(), saved);
+  assert.deepEqual(tapFile.slice(0, 7), Uint8Array.of(104, 0, 0xff, 86, 73, 67, 0));
+  assert.deepEqual(tapFile.slice(3, -1), payload);
+  // Decoded independently from SkoolKit's MIC edges, including flag and checksum.
+  assert.equal(sha256(tapFile), "3f25d1eb615f25b7aaecb81bbdff8e821d50464c6322f3a15c849e0613f1c161");
+  return { tapFile, inventory };
+}
+
+async function reloadCommander(tape: Uint8Array, tapFile: Uint8Array, inventory: string) {
+  const lab = await playSpectrumTape(SPECTRUM_ROM!, "Elite-48K.tzx", tape);
+  lab.advance(1_180_000_000 - lab.ticks());
+  enterGame(lab);
+  const { tap, read, cpu, until, prompt, name, screen } = commanderControls(lab);
+  function choose(pc: number, key: "Y" | "Space", code: number) {
+    until(pc, () => read(0xfc0d) === 0xff);
+    lab.session.holds.down(key, [key]);
+    until(pc, () => read(0xfc0d) === code);
+    lab.session.step();
+    lab.session.holds.up(key);
+  }
+  choose(0x7384, "Y", 89);
+  name("1");
+  until(0x0562);
+  lab.session.cassette.insert("VIC.tap", tapFile);
+  lab.session.cassette.play();
+  until(0xd957);
+  assert.ok(cpu().flags.c);
+  assert.deepEqual([cpu().ix, cpu().de], [0xd0ba, 0]);
+  assert.deepEqual(Uint8Array.from({ length: 102 }, (_, i) => read(0xd054 + i)), tapFile.slice(3, -1));
+  prompt(0xd92e);
+  assert.equal(read(0xd907), 1);
+  assert.equal(read(0xd249), 1);
+  tap("3");
+  choose(0x73ed, "Space", 32);
+  assert.equal(screen(11), "9b5a23d82c3ef149af88ccc79373276a034990f549226a205a0142784a07b0d7");
+  tap("Enter");
+  assert.equal(screen(12), inventory);
+}
+
 test("Elite loads the original 48K tape through the ROM and its own turbo reader", { skip: needsTape }, async t => {
   const tape = readFileSync(SPECTRUM_ELITE!);
   assert.equal(sha256(tape), "aae9e7081e09a15ad2d9818e9655d135a9eabe6a27ee07c8015fbf4129632fb4");
@@ -47,21 +166,22 @@ test("Elite loads the original 48K tape through the ROM and its own turbo reader
   assert.deepEqual(lab.session.cassette.exportImage(), new Uint8Array(tape));
   assert.equal(sha256(pixels()), "5873db73b9f7e02752de60399fbb2f40e197610c16ecc0ee97cc853fb6575503");
 
-  await t.test("launch at Lave, fly and replay the pulse laser",
-    { skip: !SPECTRUM_ELITE_LENS && "Supply the two characters seen through the lens at this stop" }, async () => {
-      lab.session.keyboard.send([["Enter"]]);
-      advance(3_000_000);
-      assert.match(SPECTRUM_ELITE_LENS!, /^[a-z0-9]{2}$/i);
-      lab.session.keyboard.send([...SPECTRUM_ELITE_LENS!].map(key => spectrumScreenKey({
-        key, shiftKey: false, altKey: false, ctrlKey: false, metaKey: false, isComposing: false,
-      })!));
-      advance(4_000_000);
+  await t.test("dock at Lave, trade, fly and replay the pulse laser",
+    { skip: !SPECTRUM_ELITE_LENS && "Supply the two characters seen through the lens at this stop" }, async t => {
+      enterGame(lab);
       for (const key of ["N", "Space"] as const) {
         hold(key, 1_000_000);
         advance(2_000_000);
       }
       // Commander Jameson, docked at Lave with a front pulse laser.
       assert.equal(sha256(pixels()), "13edaafc52503224925d346179033650b0194dbee0a81288a88713dfac4fef12");
+      await lab.save("Lave");
+      await t.test("buy food, replay a split tape pulse and load VIC after a cold boot", async () => {
+        const { tapFile, inventory } = await recordCommander(lab);
+        await reloadCommander(tape, tapFile, inventory);
+      });
+      await lab.restore("Lave");
+
       const launch: number[] = [];
       lab.session.holds.down("1", ["1"]);
       advance(1_000_000, sample => launch.push(sample));

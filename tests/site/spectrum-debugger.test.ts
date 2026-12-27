@@ -76,6 +76,37 @@ test("EI and HALT allow INT to preempt the next PC and a masked pulse cannot sat
   assert.equal(masked.debug.interrupt, undefined);
 });
 
+test("a walkthrough can distinguish two calls to the same keyboard routine in RAM", () => {
+  const { machine, debug, step } = program([
+    0xcd, 0x07, 0x80, // CALL $8007 from the first prompt
+    0xcd, 0x07, 0x80, // CALL $8007 from the second prompt
+    0x76,             // HALT
+    0xc9,             // RET
+  ]);
+  debug.run({ kind: "return", pc: 0x8007, value: 0x8006, label: "", note: "" });
+  step();
+  assert.equal(debug.beforeStep(), false);
+  step();
+  step();
+  assert.equal(debug.beforeStep(), true);
+  assert.equal(debug.stop?.kind, "target");
+  assert.equal(machine.cpu.snapshot().sp, 0xfefe);
+});
+
+test("a screen stop waits one full sweep from the first matching RAM value", () => {
+  const { machine, picture } = program([0x18, 0xfe]); // JR $8000
+  const debug = createSpectrumDebugger(() => ({ machine, picture }), catalogue);
+  const step = () => debug.capture(() => stepSpectrum(machine, "nominal", undefined, picture));
+  debug.run({ kind: "frame", pc: 0x8000, address: 0x7000, value: 12, label: "", note: "" });
+  assert.equal(debug.beforeStep(), false);
+  step();
+  machine.memory.write(0x7000, 12);
+  const start = machine.clock.ticks;
+  while (!debug.beforeStep()) step();
+  assert.equal(debug.stop?.kind, "target");
+  assert.equal(machine.clock.ticks - start, frame); // 5,824 jumps of 12 T-states each
+});
+
 test("the keyboard and output latch retain their even-port transfers across an idle floating read", () => {
   const { machine, debug, step } = program([
     0x3e, 0x1d, 0xd3, 0x00, // OUT ($00),A

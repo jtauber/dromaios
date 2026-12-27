@@ -326,8 +326,9 @@ It can [save a BASIC program to tape](src/machines/z80/spectrum-48k.md#saving-a-
 and [restore an adventure in The Hobbit](docs/machines/zx-spectrum-48k.md#5-save-and-restore-the-hobbit)
 from an exported recording after a cold boot. Held keys let you
 [walk between rooms and replay a jump in Jet Set Willy](src/machines/z80/spectrum-48k.md#playing-jet-set-willy).
-The cassette deck also plays the turbo recording of *Elite* so you can
-[launch from Lave and replay a laser shot](src/machines/z80/spectrum-48k.md#launching-from-lave-in-elite).
+In *Elite* you can [launch from Lave and replay a laser shot](src/machines/z80/spectrum-48k.md#launching-from-lave-in-elite)
+or [buy cargo and save a commander](src/machines/z80/spectrum-48k.md#saving-a-commander-in-elite)
+to a tape you can reload after a cold boot.
 An optional Kempston interface lets you compare keyboard and joystick
 input in [Daley Thompson’s Decathlon](docs/machines/zx-spectrum-48k.md#8-run-the-100-metres).
 

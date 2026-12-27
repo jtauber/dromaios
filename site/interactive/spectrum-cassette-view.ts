@@ -55,7 +55,7 @@ export function createSpectrumCassetteView(root: HTMLElement, current: () => Spe
     at("lens").hidden = tape.program !== "E L I T E";
     at("status").textContent = position(tape);
     at("hint").textContent = !name ? "Pause to load a TAP or TZX, or create a blank tape."
-      : mode === "record" ? "Choose Stop when BASIC reports 0 OK or the program asks you to rewind. Pause to export."
+      : mode === "record" ? "Wait for the program to finish saving and the block count to update. Choose Stop, then pause to export."
       : !length ? "Choose Record before saving. For the BASIC example, use Queue SAVE in Walkthrough."
       : !stopped ? "Pause the computer to checkpoint the exact tape position. Stop disconnects EAR."
       : end ? "Rewind to play again. Fresh power-on also rewinds. Export before ejecting a recording."
