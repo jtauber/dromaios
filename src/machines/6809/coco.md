@@ -1290,6 +1290,65 @@ P1 banking, protected ROM writes, I/O and vectors, video access to upper RAM,
 and capacity validation. DRAM row/column aliases remain
 outside the declared model.
 
+### The Hobbit
+
+Pere Serrat's [6809 conversion][hobbit-disks] (v16f9) comes on two disks.
+**Program** loads the adventure. **Images** supplies the pictures and has
+just enough free space for one saved adventure. Here is how to use both
+disks with a single drive.
+
+1. Select **64** in ROMs. Load Color BASIC 1.3, Extended Color BASIC 1.1 and
+   Disk BASIC 1.1. Leave the ROM Pak slot empty. Choose **Direct** for sharp
+   black and white dots. Leave Joysticks on **Sliders** so the game gets
+   the Space key. Mount Program in **Drive 0** and choose **Run**.
+2. At `OK`, enter `LOADM"H1X":EXEC` for normal speed. Press Space at the
+   first key prompt. Wait for the colour choice, then press Enter for white.
+3. **Pause at the dragon** before pressing another key. When Drive 0 is
+   idle, load Images and choose **Make writable copy**. Run, press Space
+   and wait for the illustrated hall. Press Enter to see the command prompt.
+   Alternating Space and Enter helps the game recognise a new key.
+4. Enter `INVENTORY` to see the curious map, then `OPEN CHEST` to open the
+   wooden chest. Enter `EAST`. After the landscape appears, press Space.
+   In this run Gandalf takes the map near the hills.
+5. Enter `SAVE`. At `SAVGAM00.BIN:0`, type **1** and press Enter. Wait for
+   the command prompt and an idle drive. Pause and **Export disk**.
+6. Mount Program again and choose **Fresh power-on**. Repeat the startup,
+   this time swapping in the **exported disk** at the dragon. Leave it
+   read-only. At the hall prompt enter `LOAD`, then **1** and Enter.
+   Press Space after the picture. The hills are back, Gandalf has the map
+   and `INVENTORY` reports nothing.
+
+#### Following the saved adventure
+
+Disk BASIC puts `SAVGAM01.BIN` in granules 66 and 67, track 34, sectors
+1–13. The last sector holds 215 file bytes. Between a five-byte load header
+and a five-byte trailer are 3,277 bytes from `$F217–$FEE3` in upper RAM.
+The port's memory map ends the save area at `$FEE2`. The file includes
+one more byte. On reload, watch `$FEE3` for the final `STA ,X` at `$D004`.
+At `$D006` all 3,277 bytes match the file, before play resumes.
+
+The [optional replay](../../../tests/site/coco-hobbit.test.ts) uses
+`COCO_ROM`, `COCO_EXTENDED_ROM`, `COCO_DISK_ROM` and `COCO_HOBBIT_DIR`.
+Put the two original disks in that directory as `hobbit-program.dsk` and
+`hobbit-images.dsk`. The replay saves a checkpoint 128 bytes into sector 7
+on both write and read. It ejects the disk and switches to 32 KiB before
+restoring each checkpoint. Replaying the remaining instructions reproduces
+the entire session, including the disk and its write permission.
+
+The independent run used [XRoar 1.13.1](https://www.6809.org.uk/xroar/)
+with `cocous`, 64 KiB, the same ROMs and the same commands. A host harness
+held keys for 68 ms with 85 ms between presses and captured the original
+6847's active output before composite decoding, one colour index per dot.
+All 256 × 192 dots match at the dragon, hall and eastern landscape. The map
+and chest replies match by text row. Other characters can speak at different
+times, shifting those rows.
+
+The independently played saves differed in eight payload bytes. Repeating
+XRoar with the laboratory's 50 ms press and 50 ms gap gave nine differences
+and the same illustrations. Each emulator cold-loaded the other's disk and
+showed the same restored landscape, location and empty inventory.
+
+[hobbit-disks]: https://colorcomputerarchive.com/repo/Disks/Games/Hobbit,%20The%20%28Pere%20Serrat%29.zip
 [program-paks]: https://colorcomputerarchive.com/repo/Cartridges/
 [edtasm-manual]: https://colorcomputerarchive.com/repo/Documents/Manuals/Programming/EDTASM%2B%20With%20ZBUG%20%28Tandy%29.pdf
 [wildcatting-manual]: https://colorcomputerarchive.com/repo/Documents/Manuals/Games/Wildcatting%20%28Tandy%29.pdf

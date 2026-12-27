@@ -35,7 +35,7 @@ in graphics, command vocabulary and the timing of other characters.
 | Apple II Plus | [Verified from disk](../machines/apple2.md#the-hobbit-in-drive-1), including a checkpoint replay, the picture disk and loading a saved adventure after a cold boot. |
 | IBM PC/XT | [Verified the CGA boot disk](../machines/pc-xt.md#12-the-hobbit) against PCjs, including both illustrations, mid-save recovery and reloading the exported disk in both emulators. |
 | Macintosh 128K and 512K | [Version 1.1 runs out of RAM on the 128K](../machines/mac-128k.md#the-hobbit). Verified on the 512K with Mini vMac, including both illustrations, mid-write recovery and a cold boot from the exported adventure. |
-| TRS-80 Color Computer | Investigate the later [CoCo 2 conversion](https://worldofdragon.org/index.php?title=The_Hobbit) with 64 KiB. This is a separate 6809 port. |
+| TRS-80 Color Computer | [Verified the later 6809 conversion on 64 KiB](../../src/machines/6809/coco.md#the-hobbit) against XRoar, including both illustrations, mid-save and mid-load checkpoints and exchanging saved disks in both directions. |
 
 The [Play It Again catalogue](https://ourdigitalheritage.org/hostedArchives/playitagain/games/the-hobbit-2/index.html)
 and [release list](https://www.mobygames.com/game/3893/the-hobbit/releases/)
