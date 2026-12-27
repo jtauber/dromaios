@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { gzipSync, gunzipSync } from "node:zlib";
+import { stepTimedXtCpu } from "../../src/machines/8088/pc-xt/interrupts.js";
 import { memoryStorage } from "../helpers/browser-storage.js";
 import { test } from "node:test";
 import { createXtEgaSession, createXtSession } from "../../site/interactive/xt-session.js";
@@ -18,6 +19,22 @@ test("stored XT checkpoints compress RAM and disk without dropping state, and st
   assert.deepEqual(await decodeStoredXtCheckpoint(plain), state);
   const next = createXtSession(); next.restore(await decodeStoredXtCheckpoint(compressed));
   assert.deepEqual(next.snapshot(), state); assert.equal(next.machine.io.disketteWritable, true);
+});
+
+test("an XT checkpoint between REP STOSW stores restores the next word and oscillator phase", async () => {
+  const session = createXtEgaSession(), initial = session.snapshot();
+  const cpu = { ...initial.hardware.cpu, cs: 0, ip: 0x100, es: 0, di: 0x600, ax: 0x1234, cx: 3 };
+  session.restore({ ...initial, hardware: { ...initial.hardware, cpu } });
+  session.machine.ram.write(0x100, 0xf3); session.machine.ram.write(0x101, 0xab);
+  const step = () => stepTimedXtCpu(session.machine);
+  assert.equal(step().oscillatorTicks, 25 * 3);
+  const saved = await encodeStoredXtCheckpoint(session.snapshot());
+  const remaining = [step(), step()], finished = session.snapshot();
+  assert.deepEqual(remaining.map(s => s.oscillatorTicks), [14 * 3, 14 * 3]);
+  session.powerOn();
+  session.restore(await decodeStoredXtCheckpoint(saved, "ega"));
+  assert.deepEqual([step(), step()], remaining);
+  assert.deepEqual(session.snapshot(), finished);
 });
 
 test("compressed browser data must pass size, stream and machine validation before restore", async () => {

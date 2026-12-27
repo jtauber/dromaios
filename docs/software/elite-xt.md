@@ -215,13 +215,39 @@ the nearest timer period. The shot starts with 20 gaps of two periods
 each, then 20 of three, 18 of four, 16 of five and 13 of six. One
 period lasts about a millisecond.
 
-Holding Space retriggers the sound before it finishes. The six-pass
-run produced 218 writes in stock PCjs, 230 with write checks and 256
-in Dromaios. The pictures agree, but a flight pass takes different
-amounts of emulated time. Dromaios currently charges
-[REP setup on each element](../../src/components/cpus/specifications/8088.md).
-The test checks the isolated shot against PCjs and requires identical
-speaker levels and timestamps on replay of the held trigger in Dromaios.
+### Holding the trigger
+
+Hold Space for six passes. Elite fires three times. The next shot
+interrupts each of the first two sweeps. The third plays to completion.
+All 29 pictures agree, including the beam at (180,100).
+
+| Run | Speaker changes | First to last change in timer periods, rounded |
+| --- | ---: | ---: |
+| PCjs with batched stores | 218 | 782 |
+| PCjs with individual stores | 230 | 798 |
+| Dromaios | 233 | 815 |
+
+At `0C6F:0629`, follow the 4,096 words of `REP STOSW`. Dromaios charges
+[25 clocks for the first store and 14 for each continuation](../../src/components/cpus/specifications/8088.md#instruction-clocks).
+IRQ0 can still interrupt the clear. After IRET the next store costs 25
+clocks again. On pass 17 the timer interrupted the clear 16 times. The
+same run with setup charged on every word gave 256 speaker changes.
+
+To see where time still differs, start counting passes at 1 after
+launch. At `0C6F:4612` Elite reads port `3DAh` until bit 3 indicates
+vertical retrace. Count completed reads, excluding interrupt entries.
+
+| Pass | Dromaios reads | PCjs reads with individual stores | Dromaios pass clocks | PCjs pass clocks |
+| --- | ---: | ---: | ---: | ---: |
+| 17 | 2,141 | 368 | 639,116 | 558,012 |
+| 19 | 2,113 | 363 | 638,404 | 556,783 |
+
+Each of those passes takes about one extra display frame in Dromaios.
+The first sweep follows the first 70 intervals of the isolated shot in
+both runs. The second follows 73 in Dromaios and 70 in PCjs. Both finish
+with all 87 intervals of the last sweep. The regression checks this
+remaining difference and compares every speaker level and timestamp
+after restoring the launch checkpoint.
 
 ### Commander on disk
 

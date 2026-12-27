@@ -10,7 +10,7 @@ import { opcodeTable } from "../opcodes.ts";
 import type { OpcodeEntry } from "../opcodes.ts";
 
 const typeName = (type: ValueType): string => type === "flag" ? "boolean" : "number";
-type Capability = "fetchByte" | "readByte" | "writeByte" | "readPort" | "writePort" | "deferInterrupt" | "notifyReti" | "reportInterrupt" | "reportClocks" | "sampleEdge" | "readTest" | "sendEscape"
+type Capability = "fetchByte" | "readByte" | "writeByte" | "readPort" | "writePort" | "deferInterrupt" | "notifyReti" | "repeatInstruction" | "reportInterrupt" | "reportClocks" | "sampleEdge" | "readTest" | "sendEscape"
   | "fetchWord" | "resolveAddress" | "commitAddressUpdates" | "readProgramByte" | "nextAddress" | "jump" | "resetDevices" | "readPendingRegister" | "stageRegister";
 
 interface Outcomes {
@@ -62,6 +62,7 @@ export function generateInstructions(cpu: string, definitions: Readonly<Record<s
     { name: "RetiNotificationContext", file: "instruction-context", capabilities: ["notifyReti"] },
     { name: "InstructionTimingContext", file: "instruction-context", capabilities: ["reportClocks"] },
     { name: "VectorSamplingContext", file: "instruction-context", capabilities: ["sampleEdge"] },
+    { name: "RepeatContext", file: "instruction-context", capabilities: ["repeatInstruction"] },
     { name: "InterruptReportContext", file: "instruction-context", capabilities: ["reportInterrupt"] },
     { name: "CoprocessorContext", file: "coprocessor-access", capabilities: ["readTest", "sendEscape"] },
     { name: "WordInstructionContext", file: "instruction-context", capabilities: ["fetchWord"] },
@@ -280,6 +281,7 @@ export function generateInstructions(cpu: string, definitions: Readonly<Record<s
             emit(`${access("reportClocks")}?.(${step.available ? `(${flag(step.available, scope)}) ? ${number(step.clocks, scope).code} : undefined` : number(step.clocks, scope).code});`); continue;
           case "add-clocks":
             emit(`${access("reportClocks")}?.(${number(step.clocks, scope).code}, true);`); continue;
+          case "repeat-instruction": emit(`${access("repeatInstruction")}();`); continue;
           case "report-interrupt": emit(`${access("reportInterrupt")}(${number(step.vector, scope).code});`); continue;
           case "send-escape": {
             const memory = step.memory;

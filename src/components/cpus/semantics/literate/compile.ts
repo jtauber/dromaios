@@ -308,12 +308,14 @@ function compile(markdown: string, target: Target, file: string, variant?: strin
     if (execution.mode === "segmented") {
       const inputs = Object.entries(definition.inputs ?? {});
       const signatures = [[], [["overridden", 8], ["segmentOverride", 16]],
-        [["overridden", 8], ["segmentOverride", 16], ["repeatMode", 8], ["startIP", 16]]];
+        [["overridden", 8], ["segmentOverride", 16], ["repeatMode", 8], ["continuing", "flag"]]];
       if (!signatures.some(signature => JSON.stringify(signature) === JSON.stringify(inputs))) tokens.fail("Segmented families need plain, override, or repeat inputs in declared order.");
       if (opcode > 255 || execution.prefixes.some(prefix => prefix.opcode === opcode)) tokens.fail("Segmented instruction bytes cannot collide with prefixes or use opcode pages.");
       const fault = execution.fault.source;
       tokens.checked(() => {
-        checkSegmentedEffects(definition.steps, fault, false, execution.timing !== undefined);
+        checkSegmentedEffects(definition.steps, fault, {
+          timing: execution.timing !== undefined, repeated: Object.hasOwn(definition.inputs ?? {}, "repeatMode"),
+        });
         const clocks = definition.steps.findIndex(step => step.kind === "report-clocks");
         if (clocks >= 0) {
           if (definition.steps.filter(step => step.kind === "report-clocks").length !== 1) throw new Error("A family reports clocks exactly once.");

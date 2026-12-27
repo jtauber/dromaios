@@ -826,10 +826,10 @@ export function check8088AddressingAndStringTypes(state: Cpu8088State, intel: Cp
   generated8088[0xfa](state);
   generated8088[0xfb](state, { deferInterrupt: () => {} });
   generated8088[0xcf](state, { readByte: () => 0, deferInterrupt: () => {} });
-  strings8088[0xa4](state, 0, 0, 0, 0, { readByte: () => 0, writeByte: () => {} });
-  strings8088[0xab](state, 1, 0xffff, 0, 0, { writeByte: () => {} });
-  strings8088[0xa7](state, 0, 0, 2, 0xffff, { readByte: () => 0 });
-  strings8088[0xac](state, 1, 0xffff, 1, 0xffff, { readByte: () => 0 });
+  strings8088[0xa4](state, 0, 0, 0, false, { repeatInstruction: () => {}, readByte: () => 0, writeByte: () => {} });
+  strings8088[0xab](state, 1, 0xffff, 0, false, { repeatInstruction: () => {}, writeByte: () => {} });
+  strings8088[0xa7](state, 0, 0, 2, true, { repeatInstruction: () => {}, readByte: () => 0 });
+  strings8088[0xac](state, 1, 0xffff, 1, true, { repeatInstruction: () => {}, readByte: () => 0 });
   // @ts-expect-error Segment loads cannot omit their retirement request.
   operand8088[0x8e](state, 0, 0, { fetchByte: () => 0, readByte: () => 0 });
   // @ts-expect-error Segment stores cannot read their memory destination.
@@ -844,16 +844,16 @@ export function check8088AddressingAndStringTypes(state: Cpu8088State, intel: Cp
   generated8088[0xfa](state, { deferInterrupt: () => {} });
   // @ts-expect-error IRET needs a deferral capability as well as stack reads.
   generated8088[0xcf](state, { readByte: () => 0 });
-  // @ts-expect-error REPNE has no documented MOVS form.
-  strings8088[0xa4](state, 0, 0, 1, { readByte: () => 0, writeByte: () => {} });
+  // @ts-expect-error The boundary must supply the continuation flag.
+  strings8088[0xa4](state, 0, 0, 1, { repeatInstruction: () => {}, readByte: () => 0, writeByte: () => {} });
   // @ts-expect-error Comparisons never write memory.
-  strings8088[0xa7](state, 0, 0, 2, 0, { readByte: () => 0, writeByte: () => {} });
-  // @ts-expect-error Repeated bodies take a captured prefix-start IP, not a fetch callback.
-  strings8088[0xac](state, 0, 0, 1, 0, { fetchByte: () => 0, readByte: () => 0 });
-  // @ts-expect-error A completed string body cannot deliver interrupts or fetch the next iteration.
-  strings8088[0xaa](state, 0, 0, 0, 0, { writeByte: () => {}, fetchByte: () => 0 });
+  strings8088[0xa7](state, 0, 0, 2, false, { repeatInstruction: () => {}, readByte: () => 0, writeByte: () => {} });
+  // @ts-expect-error Only the boundary can refetch prefixes.
+  strings8088[0xac](state, 0, 0, 1, false, { repeatInstruction: () => {}, fetchByte: () => 0, readByte: () => 0 });
+  // @ts-expect-error String bodies must be able to request another iteration.
+  strings8088[0xaa](state, 0, 0, 0, false, { writeByte: () => {} });
   // @ts-expect-error Bodies retain their concrete CPU state.
-  strings8088[0xa4](intel, 0, 0, 0, 0, { readByte: () => 0, writeByte: () => {} });
+  strings8088[0xa4](intel, 0, 0, 0, false, { repeatInstruction: () => {}, readByte: () => 0, writeByte: () => {} });
 }
 
 export function check8088ArithmeticTypes(state: Cpu8088State, intel: Cpu8080State): void {

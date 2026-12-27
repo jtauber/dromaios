@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Cpu8088 } from "../../../../src/components/cpus/generated/8088-cpu.js";
-import type { Cpu8088State, Cpu8088Flags, Cpu8088MemoryAccess } from "../../../../src/components/cpus/generated/8088-cpu.js";
+import type { Cpu8088State, Cpu8088Flags, Cpu8088MemoryAccess, Cpu8088Snapshot } from "../../../../src/components/cpus/generated/8088-cpu.js";
 import { ObservedRam } from "../../../helpers/observed-ram.js";
 import { address, aluResult, flags, initialState, snapshot } from "./helpers.js";
 
@@ -16,7 +16,8 @@ const wrap = (n: number) => (n + 65536) % 65536;
 const positions = { cf: 0, pf: 2, af: 4, zf: 6, sf: 7, tf: 8, if: 9, df: 10, of: 11 } as const;
 
 function expected(before: Cpu8088State, initial: Map<number, number>, program: readonly number[], operation: Operation, width: 8 | 16, override: boolean, repeat: number) {
-  const state = structuredClone(before), bytes = new Map(initial), accesses: Cpu8088MemoryAccess[] = [];
+  const state: Cpu8088State & { repeat?: Cpu8088Snapshot["repeat"] } = structuredClone(before);
+  const bytes = new Map(initial), accesses: Cpu8088MemoryAccess[] = [];
   const partial: { state: Cpu8088State; bytes: Map<number, number> }[] = [];
   const effect = (access: Cpu8088MemoryAccess) => { partial.push({ state: structuredClone(state), bytes: new Map(bytes) }); accesses.push(access); };
   const read = (a: number) => { assert.ok(bytes.has(a)); const value = bytes.get(a)!; effect({ kind: "read", address: a, value }); return value; };
@@ -57,7 +58,10 @@ function expected(before: Cpu8088State, initial: Map<number, number>, program: r
     if (operation !== "load") state.di = wrap(state.di + delta);
     if (repeat) {
       state.cx = wrap(state.cx - 1);
-      if (state.cx !== 0 && (!["compare", "scan"].includes(operation) || state.flags.zf === (repeat === 0xf3))) state.ip = before.ip;
+      if (state.cx !== 0 && (!["compare", "scan"].includes(operation) || state.flags.zf === (repeat === 0xf3))) {
+        state.ip = before.ip;
+        state.repeat = { segment: before.cs, offset: before.ip, bytes: program };
+      }
     }
   }
   state.interruptDeferred = deferINTR; state.recognitionDeferred = deferAll; state.trapPending = before.trapPending || before.flags.tf;

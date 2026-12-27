@@ -47,7 +47,9 @@ function expectedRecords(): Cpu8088StepRecord[] {
   const write = (address: number, value: number): Cpu8088MemoryAccess => ({ kind: "write", address, value });
   const step = (bytes: readonly number[], changes: Partial<Cpu8088State> = {}, data: readonly Cpu8088MemoryAccess[] = []): void => {
     const before = state;
-    state = views({ ...state, ip: state.ip + bytes.length, ...changes });
+    const { repeat, ...registers } = before;
+    state = views({ ...registers, ip: before.ip + bytes.length, ...changes });
+    if (bytes[0] === 0xf3 && state.cx !== 0) state = { ...state, repeat: { segment: before.cs, offset: before.ip, bytes } };
     records.push({ before, after: state, instruction: { address: before.pc, bytes }, outcome: state.halted ? "halted" : "executed",
       accesses: [...bytes.map((value, i) => read(before.pc + i, value)), ...data] });
   };

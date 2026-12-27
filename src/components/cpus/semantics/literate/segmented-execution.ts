@@ -42,7 +42,8 @@ type Symbols = {
 };
 
 /** The segmented boundary admits only effects it can supply and fault outcomes it can deliver. */
-export function checkSegmentedEffects(steps: readonly Statement[], fault: string, continuation = false, timing = false): void {
+export function checkSegmentedEffects(steps: readonly Statement[], fault: string,
+  { continuation = false, timing = false, repeated = false }: { continuation?: boolean; timing?: boolean; repeated?: boolean } = {}): void {
   function check(steps: readonly Statement[], scope: "family" | "branch" | "reusable", clockDeclared = false): void {
     for (const step of steps) switch (step.kind) {
       case "choose": check(step.yes.steps, "branch", clockDeclared); check(step.no.steps, "branch", clockDeclared); break;
@@ -61,6 +62,9 @@ export function checkSegmentedEffects(steps: readonly Statement[], fault: string
         break;
       case "add-clocks":
         if (!clockDeclared || continuation) throw new Error("Additional clocks require a preceding family clock declaration; sources and actions cannot adjust timing.");
+        break;
+      case "repeat-instruction":
+        if (!repeated) throw new Error("Only a segmented string family can repeat an instruction.");
         break;
       case "defer-interrupt":
         if (step.scope === "irq") throw new Error("Segmented retirement accepts intr or all deferral.");
@@ -118,7 +122,7 @@ export function chapterSegmentedExecution(header: ChapterTokens, lines: readonly
   const action = (tokens: ChapterTokens, widths: readonly number[], effects: "state" | "memory" | "continuation") => {
     const name = tokens.word(), definition = symbols.actions.get(name) ?? tokens.fail(`Unknown state action ${name}.`);
     if (JSON.stringify(Object.values(definition.inputs ?? {})) !== JSON.stringify(widths)) tokens.fail(`Execution action requires input widths [${widths.join(", ")}].`);
-    if (effects === "continuation") tokens.checked(() => checkSegmentedEffects(definition.steps, "", true));
+    if (effects === "continuation") tokens.checked(() => checkSegmentedEffects(definition.steps, "", { continuation: true }));
     else tokens.checked(() => checkStateEffects(definition.steps, effects === "memory" ? "data-memory" : effects, false));
     return name;
   };
@@ -207,7 +211,7 @@ export function generateSegmentedExecution(cpu: string, module: string, policy: 
   return `// Generated from the chapter's execution contract. Do not edit.
 import { segmentedExecution } from "../segmented-execution.ts";
 import { vectorOffers } from "../vector-offers.ts";
-import type { SegmentedExecutionPolicy } from "../segmented-execution.ts";
+import type { SegmentedExecutionPolicy, SegmentedRepeat } from "../segmented-execution.ts";
 import { programCounter } from "../execute-byte-instruction.ts";
 import { checkByteMemory } from "../byte-execution.ts";
 import { opcodeTable } from "../opcodes.ts";
@@ -225,7 +229,7 @@ export const recordDevices = (connections: CoprocessorConnections | undefined, r
   recordCoprocessor(${q(cpu)}, connections, record);
 
 export function createExecution<Snapshot>(state: Parameters<typeof opcodeEntries>[0], ram: ByteMemoryConnection, snapshot: () => Snapshot,
-  ports: () => BytePorts | undefined, devices: (record: (access: CoprocessorAccess) => void) => CoprocessorContext) {
+  ports: () => BytePorts | undefined, devices: (record: (access: CoprocessorAccess) => void) => CoprocessorContext, repeat?: SegmentedRepeat) {
   const views = sourceReaders(state).views;
   type Policy = SegmentedExecutionPolicy<CoprocessorContext, ${q(fault.source)}, { readonly source: ${q(pending.source)}; readonly vector: ${pending.vector} }>;
   type Handler = NonNullable<Policy["handlers"][number]>;
@@ -243,7 +247,7 @@ ${prefix}
       ...Object.entries(operands).map(([opcode, execute]): readonly [number, Handler] => [Number(opcode), { ${timing ? "timed: timedOpcodes.has(Number(opcode)), " : ""}repeated: false,
         execute: (inputs, context) => execute(state, inputs.overridden, inputs.segmentOverride, context) }]),
       ...Object.entries(strings).map(([opcode, execute]): readonly [number, Handler] => [Number(opcode), { ${timing ? "timed: timedOpcodes.has(Number(opcode)), " : ""}repeated: true,
-        execute: (inputs, context) => execute(state, inputs.overridden, inputs.segmentOverride, inputs.repeatMode, inputs.startIP, context) }]),
+        execute: (inputs, context) => execute(state, inputs.overridden, inputs.segmentOverride, inputs.repeatMode, inputs.continuing, context) }]),
     ]),
     stopped: () => ${field(policy.stopped)}, waiting: () => ${field(policy.waiting)},
     resume: context => ${call(policy.resume, `, ${policy.resumeArgument}, context`)}, reset: () => ${call(policy.reset)},
@@ -256,11 +260,11 @@ ${prefix}
     },
     faults: { [${q(fault.source)}]: { vector: ${fault.vector}, enter: memory => ${call(fault.enter, `, ${fault.vector}, memory`)} } },
   };
-  const boundary = segmentedExecution(${q(cpu)}, ram, ports, snapshot, devices, policy);
+  const boundary = segmentedExecution(${q(cpu)}, ram, ports, snapshot, devices, policy, repeat);
   const offer = vectorOffers(${q(cpu)}, ram, snapshot, {
 ${generateVectorOffers(policy.entries)}
   });
-  return { reset: boundary.reset, step: boundary.step,
+  return { reset: boundary.reset, step: boundary.step, get repeat() { return boundary.repeat; },
     ${timing ? `stepTimed: boundary.stepTimed,
     interruptTimed: (source: ${policy.entries.map(entry => q(entry.source)).join(" | ")}, acknowledge?: () => number) => boundary.atBoundary(() => {
       const record = offer(source, acknowledge);

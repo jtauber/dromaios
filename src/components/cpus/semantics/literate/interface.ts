@@ -115,7 +115,7 @@ export function generateChapterInterface(module: string, state: StateFields, api
       `  ${method}(${interruptParameter}): ${record} { return this.#execution.${method}(${args}); }`,
     ].join("\n");
   }
-  const initialState = sampled ? `${name}Snapshot` : vectors ? `ReadonlyState<${name}State>` : `${name}State`;
+  const initialState = segmented ? `${name}State & SegmentedResume` : sampled ? `${name}Snapshot` : vectors ? `ReadonlyState<${name}State>` : `${name}State`;
   const snapshot = snapshotInterface(api, state);
   return `// Generated from the chapter's public interface. Do not edit.
 import { sourceReaders${api.inputs ? ", instructions" : ""} } from "./${module}-state.ts";
@@ -127,7 +127,7 @@ import type { FetchedInstruction${bus ? "" : ", StateTransition"}${segmented || 
 ${vectors ? "" : `import type { ${segmented ? "" : "InterruptInstruction, "}InterruptAcknowledge } from "../interrupt-instruction.ts";`}
 import type { MemoryAccess } from "../memory-access.ts";
 ${vectors ? "" : 'import type { BytePorts, PortAccess } from "../port-access.ts";'}
-${segmented ? 'import type { CoprocessorConnections, CoprocessorAccess, CoprocessorEscape } from "../coprocessor-access.ts";' : ""}
+${segmented ? 'import type { CoprocessorConnections, CoprocessorAccess, CoprocessorEscape } from "../coprocessor-access.ts";\nimport type { SegmentedResume } from "../segmented-execution.ts";' : ""}
 import { readState } from "../state.ts";
 import type { ReadonlyState } from "../state.ts";
 
@@ -135,7 +135,7 @@ export { ${schema} } from "../semantics/generated/state/${module}.ts";
 export type { ${[`${name}State`, `${name}StoredState`, ...aliases].join(", ")} } from "../semantics/generated/state/${module}.ts";
 
 ${snapshot.types}
-export type ${name}Snapshot = ReadonlyState<${name}State> & {
+export type ${name}Snapshot = ReadonlyState<${name}State> & ${segmented ? "SegmentedResume & " : ""}{
 ${snapshot.fields}${sampled ? `  readonly pendingInterrupt?: ${name}InterruptSource;` : ""}
 };
 export type ${name}MemoryAccess = MemoryAccess;
@@ -161,13 +161,14 @@ export class ${name} {
   constructor(ram: ${connection}, initialState: ${initialState}${segmented ? `, connections?: ${name}Connections` : vectors ? "" : ", ports?: BytePorts"}${notification ? ", onReti?: () => void" : ""}) {
     checkMemory(ram);
     this.#state = readState(${schema}, initialState);
-    this.#execution = createExecution(this.#state, ram, () => this.snapshot()${sampled ? ", initialState.pendingInterrupt" : segmented ? ", () => connections?.ports, record => recordDevices(connections, record)" : vectors ? "" : ", ports"}${notification ? ", onReti" : ""});
+    this.#execution = createExecution(this.#state, ram, () => this.snapshot()${sampled ? ", initialState.pendingInterrupt" : segmented ? ", () => connections?.ports, record => recordDevices(connections, record), initialState.repeat" : vectors ? "" : ", ports"}${notification ? ", onReti" : ""});
   }
 
   snapshot(): ${name}Snapshot {
     const state = this.#state${api.snapshots.length ? ", views = sourceReaders(state).views" : ""};
 ${sampled ? `    const snapshot = ${snapshot.value}, pendingInterrupt = this.#execution.pendingInterrupt;
-    return pendingInterrupt === undefined ? snapshot : { ...snapshot, pendingInterrupt };` : `    return ${snapshot.value};`}
+    return pendingInterrupt === undefined ? snapshot : { ...snapshot, pendingInterrupt };` : segmented ? `    const snapshot = ${snapshot.value}, repeat = this.#execution.repeat;
+    return repeat === undefined ? snapshot : { ...snapshot, repeat };` : `    return ${snapshot.value};`}
   }
 
 ${api.inputs ? `  signal(input: ${api.inputs.map(value => quoted(value)).join(" | ")}): void {

@@ -75,7 +75,7 @@ ${entry.gates.map(({ value, enabled, reason }) => {
   }).join("\n")}
         return undefined;
       },
-      accept: () => actions[${q(entry.accept)}](state), vector: ${q(entry.vector)},
+      accept: () => { boundary.endRepeat(); actions[${q(entry.accept)}](state); }, vector: ${q(entry.vector)},
       enter: (vector, memory) => actions[${q(entry.enter)}](state, vector${entry.memory ? ", memory" : ""}),
     },`).join("\n");
 }

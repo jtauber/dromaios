@@ -87,7 +87,7 @@ test("conditional effects expose memory needs and recheck both branches at execu
   const definition = compile(source).families.copy![0]![1];
   assert.equal(usesMemory(definition.steps), true);
   assert.doesNotThrow(() => checkByteExecution(definition.steps));
-  assert.throws(() => checkSegmentedEffects(definition.steps, "", true), /read-memory/);
+  assert.throws(() => checkSegmentedEffects(definition.steps, "", { continuation: true }), /read-memory/);
   const native = compile(source.replace('cpu "probe"', 'cpu "68000" boundary word').replace("original = memory(u16(0))", "address = resolve(16, u3(2), u3(0))\n      original = u8(0)")).families.copy![0]![1];
   assert.throws(() => checkByteExecution(native.steps), /resolve-address/);
   assert.throws(() => checkSegmentedEffects(native.steps, ""), /resolve-address/);

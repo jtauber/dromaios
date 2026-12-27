@@ -32,7 +32,9 @@ are decimal.
 
 LES runs before LDS so both pointers come from the original DS. The three
 MOVSW iterations wrap SI from `FFFE` to `0000` within the new DS. Each word
-is a separate step, including its refetched REP prefix.
+is a separate step, including its refetched REP prefix. The first step
+costs 36 clocks. The two remaining steps cost 25 clocks each, even if
+the machine resumes from the checkpoint after step 6.
 
 ## Execution
 

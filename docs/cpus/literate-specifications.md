@@ -400,7 +400,9 @@ Other family signatures require a matching execution binding. Page operand names
 cannot duplicate these inputs.
 The 8088 segmented contract binds three explicit family signatures: no inputs,
 `(overridden: 8, segmentOverride: 16)`, or those inputs followed by
-`repeatMode: 8, startIP: 16`. No temporary prefix fields enter stored CPU state.
+`repeatMode: 8, continuing: flag`. The mode selects the repeat condition.
+The flag distinguishes a further element of the same instruction from a new
+entry, including a restart after an interrupt.
 
 `projectAddress(base, offset, shift, bits)` is an address expression, not a
 register value. Base and offset must be 16-bit numbers; shift is a constant
@@ -1542,8 +1544,19 @@ Lifecycle actions are checked transitively against their narrower role even
 when their declarations permit broader effects. Byte matches cannot hide a
 rejection inside reset, fetch advancement, retirement, or entry hooks. Regular
 families retain their documented operand rejection, memory, port, device, and
-software-reporting effects. Prefix captures remain local to each attempt;
-repeated bodies receive the original counter and execute at most one element.
+software-reporting effects.
+
+A segmented string family executes at most one element. Its `repeat instruction`
+statement requests another step from the first prefix. An action containing this
+statement requires `using boundary`. The chapter decides when the count and
+flags warrant repetition. The boundary rewinds the counter and saves the logical
+address and instruction bytes in the optional snapshot field `repeat`.
+
+The next step fetches the prefixes and opcode again. Only an exact match at
+the same logical address supplies `continuing = true`. A checkpoint preserves
+this information even across timed and ordinary steps. An accepted interrupt,
+a pending trap on entry, reset or normal completion clears it. An ignored
+interrupt or rejected attempt preserves it.
 
 [Language and runtime checks](../../tests/components/cpus/semantics/literate-segmented-execution.test.ts)
 exercise policy edits, live fetch callbacks, delayed samples, retained failures,
@@ -1578,7 +1591,7 @@ the counter, then test a flag and add the taken-branch cost in the original
 execution order. Prefix costs are added once; additions never reapply them.
 Ordinary execution ignores both kinds of clock report.
 
-The runtime adds prefix costs, reports the declared pending-entry cost, and
+The runtime adds prefix costs only on entry, reports the pending-entry cost, and
 reports zero for an already stopped CPU or ignored interrupt offer. Missing
 family timing, a false availability condition, rejected encodings, and WAIT
 continuations raise `InstructionTimingUnavailable`, restoring the starting

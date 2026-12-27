@@ -52,6 +52,14 @@ test("segmented chapter edits control segment projection, prefix captures, repea
   assert.deepEqual(bounded.instruction?.bytes, [0xf3, 0x26]); assert.equal(state.ip, 0);
 });
 
+test("segmented timing uses the chapter's setup and prefix costs only on entry", async () => {
+  const model = await generate(text.replace("timing prefix 2", "timing prefix 5")
+    .replace("select(continuing, u16(0), u16(9))", "select(continuing, u16(0), u16(7))"));
+  const { state, boundary } = fixture(model, [0xf3, 0xab]);
+  state.cx = 3; state.di = 0x200;
+  assert.deepEqual(Array.from({ length: 3 }, () => boundary.stepTimed().clocks), [26, 14, 14]);
+});
+
 test("segmented chapter edits control trap and fault vectors, sampled retirement inputs, and WAIT continuation", async () => {
   const model = await generate(text.replace('"trap" vector 1', '"trap" vector 3').replace('"divide-error" vector 0', '"divide-error" vector 4')
     .replace('sampling flag TF, latch TRAPPENDING', 'sampling flag CF, latch TRAPPENDING').replace('waiting WAITING with pollWait(1)', 'waiting WAITING with pollWait(0)'));
@@ -130,7 +138,8 @@ const invalid: readonly [string, string, RegExp][] = [
   ['action resetState "reset control state, preserving general registers and RAM" {', 'action resetState "reset control state, preserving general registers and RAM" using boundary {\n  perform pollWait(u8(1))', /boundary/],
   ['action advanceIP "advance the live offset after one successful fetch" {', 'action advanceIP "advance the live offset after one successful fetch" using memory {\n  perform enterInterrupt(u8(1))', /without using memory/],
   ['action beginTrap "consume an owed trap before attempting entry" {', 'action beginTrap "consume an owed trap before attempting entry" using boundary {\n  perform pollWait(u8(1))', /boundary/],
-  ['family stringMove (overridden: 8, segmentOverride: 16, repeatMode: 8, startIP: 16)', 'family stringMove (overridden: 8, segmentOverride: 16, repeatMode: 8, startIP: 16, extra: 8)', /families need plain/],
+  ['clocks u16(3)\n  selected = register AX', 'clocks u16(3)\n  repeat instruction\n  selected = register AX', /Only a segmented string/],
+  ['family stringMove (overridden: 8, segmentOverride: 16, repeatMode: 8, continuing: flag)', 'family stringMove (overridden: 8, segmentOverride: 16, repeatMode: 8, continuing: flag, extra: 8)', /families need plain/],
 ];
 test("segmented contracts reject unsupported shapes and transitive lifecycle effects at Markdown locations", () => {
   for (const [before, after, message] of invalid) {

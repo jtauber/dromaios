@@ -44,7 +44,8 @@ test("8088 completion REP executes one element per step and restores solely from
   const cpu = new Cpu8088(ram, before);
   const first = runCpu(cpu, { maxSteps: 1 }), retained = structuredClone(first);
   assert.equal(first.stopReason, "step-limit");
-  assert.deepEqual(first.records[0]?.after, snapshot({ ...before, cx: 2, si: 0, di: 1 }));
+  assert.deepEqual(first.records[0]?.after, { ...snapshot({ ...before, cx: 2, si: 0, di: 1 }),
+    repeat: { segment: before.cs, offset: before.ip, bytes } });
   const resumed = new Cpu8088(ram, cpu.snapshot());
   put(ram, before.ds, 0, [0x33, 0x44]); // Each element reads current RAM.
   const rest = runCpu(resumed, { maxSteps: 2, endAddress: address(before.cs, before.ip + 3) });
@@ -74,6 +75,7 @@ test("8088 completion repeated strings handle empty counts, termination flags, a
       assert.equal(record.outcome, "executed");
       assert.equal(actual.cx, cx === 0 ? 0 : cx - 1);
       const again = cx > 1 && (!compares || equal === (rep === 0xf3));
+      assert.equal(actual.repeat !== undefined, again);
       assert.equal(actual.ip, again ? before.ip : before.ip + bytes.length);
       if (cx === 0) {
         assert.deepEqual(actual, snapshot({ ...before, ip: before.ip + bytes.length }));

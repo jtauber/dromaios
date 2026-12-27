@@ -1,5 +1,5 @@
 import { divide, iterate, reject, alignmentFault, capture, commitAddressUpdates, deferInterrupt, notifyReti, exchangeFlags, fetchByte, fetchWord, fillArray, flagValue, highByte, lowByte, replaceFlags, not, perform, readElement,
-  readFlag, readLatch, readMemory, readProgramMemory, readPort, readRegister, readPendingRegister, stageRegister, readSource, sampleEdge, readTest, reportClocks, addClocks, reportInterrupt, sendEscape, resolveAddress, readNextAddress, selectTarget, resetDevices, updateFlags,
+  readFlag, readLatch, readMemory, readProgramMemory, readPort, readRegister, readPendingRegister, stageRegister, readSource, sampleEdge, readTest, reportClocks, addClocks, repeatInstruction, reportInterrupt, sendEscape, resolveAddress, readNextAddress, selectTarget, resetDevices, updateFlags,
   testChoice, value, when, writeChoice, writeElement, writeLatch, writeMemory, writePort, writeRegister } from "../model.ts";
 import type { Choice, CpuDeclaration, Flag, FlagGroup, FlagExpression, FlagPolicy, InstructionDefinition, Latch, Register, RegisterArray, Statement, ValueSource, ValueType } from "../model.ts";
 import { statementValidator } from "../validate.ts";
@@ -77,7 +77,7 @@ export function checkStateEffects(steps: readonly Statement[], effects: Effects,
       case "read-pending-register": case "stage-register":
         if (permits("staging")) break;
         throw new Error("Pending register reads and writes need using staging; views only read stored state.");
-      case "read-test": case "send-escape": case "report-interrupt": case "defer-interrupt": case "notify-reti":
+      case "read-test": case "send-escape": case "repeat-instruction": case "report-interrupt": case "defer-interrupt": case "notify-reti":
         if (permits("boundary")) break;
         throw new Error("Actions need using boundary for CPU boundaries; views cannot access CPU boundaries.");
       default: throw new Error("Views and actions cannot fetch instructions or access ports or CPU boundaries.");
@@ -185,6 +185,8 @@ export function chapterStatements(lines: readonly ChapterTokens[], symbols: Symb
         result.push(deferInterrupt(scope));
       } else if (tokens.next === "notify" && tokens.peek(1) !== "=") {
         tokens.expect("notify"); tokens.expect("reti"); result.push(notifyReti());
+      } else if (tokens.next === "repeat" && tokens.peek(1) === "instruction") {
+        tokens.expect("repeat"); tokens.expect("instruction"); result.push(repeatInstruction());
       } else if (tokens.next === "report" && tokens.peek(1) !== "=") {
         tokens.expect("report"); tokens.expect("interrupt"); tokens.expect("("); result.push(reportInterrupt(expression(tokens))); tokens.expect(")");
       } else if (tokens.next === "send" && tokens.peek(1) !== "=") {

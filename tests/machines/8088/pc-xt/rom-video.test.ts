@@ -227,7 +227,8 @@ test("a native BIOS scroll can resume mid-REP with identical memory, registers a
   let resumed: Machine | undefined;
   for (let step = 0; step < 10000; step++) {
     const { record } = stepTimedXtCpu(machine); assert.equal(record.outcome, "executed");
-    if (record.instruction?.bytes.at(-1) === 0xa5 && record.after.ip === record.before.ip && record.after.cx > 0) {
+    if (record.after.repeat?.bytes.at(-1) === 0xa5) {
+      assert.equal(record.after.ip, record.before.ip); assert.ok(record.after.cx > 0);
       resumed = create8088PcXt(bindings, machine.snapshot()); break;
     }
   }

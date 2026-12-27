@@ -9,14 +9,14 @@ import { address, aluResult, flags, initialState, words } from "../8088/helpers.
 
 const addressing = await compileResolved(addressing8088);
 
-type Context = { fetchByte(): number; readByte(address: number): number; writeByte(address: number, byte: number): void; deferInterrupt(scope: "intr" | "all"): void };
+type Context = { repeatInstruction(): void; fetchByte(): number; readByte(address: number): number; writeByte(address: number, byte: number): void; deferInterrupt(scope: "intr" | "all"): void };
 type Body = (state: Cpu8088State, context: Context) => void;
 type InputBody = (state: Cpu8088State, input: number, context: Context) => void;
 type AddressBody = (state: Cpu8088State, segment: number, offset: number, context: Context) => void;
 interface Case { key: string; execute: Body; reference: Body }
 const generatedAddressing: Readonly<Record<string, Body | InputBody | AddressBody>> = addressing;
 const stringOpcodes = { move: 0xa4, compare: 0xa6, store: 0xaa, load: 0xac, scan: 0xae } as const;
-const generatedStrings: Readonly<Partial<Record<number, (state: Cpu8088State, overridden: number, segment: number, repeatMode: number, startIP: number, context: Context) => void>>> = strings;
+const generatedStrings: Readonly<Partial<Record<number, (state: Cpu8088State, overridden: number, segment: number, repeatMode: number, continuing: boolean, context: Context) => void>>> = strings;
 const wrap = (n: number) => (n + 65536) % 65536;
 const segment = 0xffff, offset = 0xffff, startIP = 0xfffc;
 const flagBits = { cf: 0, pf: 2, af: 4, zf: 6, sf: 7, tf: 8, if: 9, df: 10, of: 11 } as const;
@@ -75,7 +75,7 @@ for (const operation of ["move", "compare", "store", "load", "scan"] as const) f
     const key = `${operation}_${width}${repeat === "once" ? "" : "_" + repeat}${override ? "_override" : ""}`;
     stringCases.push({ key, execute(state, context) {
       generatedStrings[stringOpcodes[operation] + Number(width === 16)]!(state, Number(override), override ? segment : 0,
-        repeat === "once" ? 0 : repeat === "repe" ? 1 : 2, startIP, context);
+        repeat === "once" ? 0 : repeat === "repe" ? 1 : 2, false, context);
     }, reference(state, context) {
       if (repeat !== "once" && state.cx === 0) return;
       const sourceSegment = override ? segment : state.ds, sourceOffset = state.si, destSegment = state.es, destOffset = state.di;
@@ -130,6 +130,7 @@ function recorded(before: Cpu8088State, initial: Map<number, number>, failAt = -
     set(target, field, value) { effect(["write " + String(field), value]); return Reflect.set(target, field, value); },
   });
   const context: Context = {
+    repeatInstruction() { viewed.ip = startIP; },
     fetchByte() { assert.fail("Resolved bodies cannot fetch instruction bytes"); },
     readByte(a) { const event: Event = ["read memory " + a]; effect(event); assert.ok(bytes.has(a)); const n = bytes.get(a)!; mutate?.(state, event); return n; },
     writeByte(a, byte) { const event: Event = ["write memory " + a, byte]; effect(event); bytes.set(a, byte); mutate?.(state, event); },

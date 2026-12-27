@@ -167,28 +167,86 @@ test("8088 strings use standalone or bounded REP-entry clocks, including empty c
     for (const prefix of [undefined, 0xf2, 0xf3]) for (const word of [false, true]) for (const cx of [0, 1, 2]) for (const df of [false, true]) {
       const code = [...(prefix === undefined ? [] : [prefix]), opcode + Number(word)];
       const state = { cx, si: 0x400, di: 0x600, ax: 0, flags: { ...flags(0), df } };
-      const { cpu } = fixture(code, state), ordinary = fixture(code, state).cpu.step();
+      const { cpu } = fixture(code, state), ordinary = fixture(code, state).cpu;
       const { clocks, ...record } = cpu.stepTimed();
       const extra = word ? wordExtra : 0;
       assert.equal(clocks, prefix === undefined ? plain + extra : 2 + 9 + (cx ? repeated + extra : 0));
-      assert.deepEqual(record, ordinary);
+      assert.deepEqual(record, ordinary.step());
+      const compare = opcode === 0xa6 || opcode === 0xae;
+      if (cx === 2 && prefix !== undefined && (!compare || prefix === 0xf3)) {
+        const { clocks: last, ...next } = cpu.stepTimed();
+        assert.equal(last, repeated + extra);
+        assert.deepEqual(next, ordinary.step());
+        assert.equal(next.after.repeat, undefined);
+      }
       if (prefix !== undefined && cx === 0) assert.deepEqual(record.accesses,
         code.map((value, index) => ({ kind: "read", address: 0x100 + index, value })));
     }
   }
 });
 
-test("8088 timed REP resumption has no hidden timing state and refetches prefixes on every step", () => {
+test("8088 timed REP restores its setup cost and refetches prefixes on every step", () => {
   const { cpu, ram } = fixture([0x26, 0xf3, 0xab], { cx: 3, di: 0x600, ax: 0x1234 });
   assert.equal(cpu.stepTimed().clocks, 27); // Two prefixes + 9 setup + 10 store + 4 word transfer.
-  const restored = new Cpu8088(ram, cpu.snapshot());
-  const second = restored.stepTimed(); assert.equal(second.clocks, 27);
+  const saved = cpu.snapshot(), restored = new Cpu8088(ram, saved);
+  assert.deepEqual(saved.repeat, { segment: 0, offset: 0x100, bytes: [0x26, 0xf3, 0xab] });
+  Reflect.set(saved.repeat!.bytes, 0, 0xf4);
+  const second = restored.stepTimed(); assert.equal(second.clocks, 14);
+  assert.deepEqual(second, cpu.stepTimed());
+  assert.deepEqual(second.instruction?.bytes, [0x26, 0xf3, 0xab]);
   assert.equal(second.after.cx, 1); assert.equal(second.after.ip, 0x100);
-  const third = restored.stepTimed(); assert.equal(third.clocks, 27);
+  const third = restored.stepTimed(); assert.equal(third.clocks, 14);
   assert.equal(third.after.cx, 0); assert.equal(third.after.ip, 0x103);
   assert.deepEqual(Array.from({ length: 6 }, (_, i) => ram.read(0x600 + i)), [0x34, 0x12, 0x34, 0x12, 0x34, 0x12]);
   ram.write(0x100, 0xf4); // The still-pending original CPU sees modified code, not a cached repetition.
-  assert.equal(cpu.stepTimed().clocks, 2); assert.equal(cpu.snapshot().cx, 2);
+  assert.equal(cpu.stepTimed().clocks, 2); assert.equal(cpu.snapshot().cx, 1);
+  assert.equal(cpu.snapshot().repeat, undefined);
+});
+
+test("8088 REP re-enters on an edited prefix or opcode, but survives an ignored offer and a rejected attempt", () => {
+  const { cpu, ram } = fixture([0xf3, 0xaa], { cx: 5, di: 0x600 });
+  const first = cpu.step(); // Ordinary and timed steps share the continuation.
+  assert.equal(cpu.interruptTimed("intr", () => assert.fail("Masked INTR acknowledged")).outcome, "ignored");
+  ram.write(0x101, 0x90);
+  assert.throws(() => cpu.stepTimed(), InstructionTimingUnavailable);
+  assert.deepEqual(cpu.snapshot(), first.after);
+  ram.write(0x101, 0xaa);
+  assert.equal(cpu.stepTimed().clocks, 10);
+  ram.write(0x100, 0xf2);
+  assert.equal(cpu.stepTimed().clocks, 21);
+  ram.write(0x101, 0xab);
+  assert.equal(cpu.stepTimed().clocks, 25);
+  assert.equal(cpu.reset().after.repeat, undefined);
+});
+
+test("8088 falling through a full segment of code is not a request for another element", () => {
+  const { ram, cpu } = fixture([], { cx: 2, es: 0x2000 });
+  for (let i = 0; i < 65536; i++) ram.write(i, 0xf3);
+  ram.write(0xff, 0xaa); // 65,535 prefixes followed by STOSB, starting at IP=0100.
+  assert.equal(cpu.stepTimed().clocks, 65535 * 2 + 9 + 10);
+  assert.equal(cpu.stepTimed().clocks, 10);
+  assert.equal(cpu.snapshot().ip, 0x100); assert.equal(cpu.snapshot().repeat, undefined);
+  assert.equal(cpu.stepTimed().clocks, 65535 * 2 + 9);
+});
+
+test("8088 single-step trap entry discards the pending repetition", () => {
+  const { cpu } = fixture([0xf3, 0xaa], { cx: 2, di: 0x600, flags: { ...flags(0), tf: true } });
+  assert.equal(cpu.stepTimed().clocks, 21);
+  const trap = cpu.stepTimed();
+  assert.ok(trap.before.repeat); assert.equal(trap.after.repeat, undefined);
+  assert.equal(trap.interrupt?.source, "trap"); assert.equal(trap.clocks, 70);
+});
+
+test("8088 rejects malformed repeat snapshots and charges setup for older snapshots", () => {
+  const { cpu, ram } = fixture([0xf3, 0xaa], { cx: 2, di: 0x600 });
+  const { repeat, ...legacy } = cpu.step().after;
+  assert.ok(repeat);
+  for (const change of [{ segment: -1 }, { offset: 65536 }, { bytes: [0xf3] }, { bytes: [0x26, 0xaa] },
+    { bytes: [0xf3, 0x90] }, { bytes: [0xf3, 0, 0xaa] }, { bytes: [0xf3, 256, 0xaa] }]) {
+    assert.throws(() => new Cpu8088(ram, { ...legacy, repeat: { ...repeat, ...change } }), RangeError);
+  }
+  assert.equal(new Cpu8088(ram, legacy).stepTimed().clocks, 21);
+  assert.equal(cpu.stepTimed().clocks, 10);
 });
 
 test("conditional timing follows the captured decision, including LOOP wraparound", () => {

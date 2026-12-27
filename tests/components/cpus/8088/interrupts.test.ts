@@ -190,13 +190,20 @@ test("8088 interrupt and IRET resume REP at the first prefix without repeating a
   put(ram, before.cs, before.ip, [0x26, 0xf3, 0xa4]);
   put(ram, before.es, before.si, [0x11, 0x22, 0x33]);
   put(ram, 0, 8, interruptTarget); put(ram, 0x4321, 0x5678, [0xcf]);
-  const cpu = new Cpu8088(ram, before); cpu.step();
-  const interrupted = cpu.snapshot(); assert.equal(interrupted.ip, before.ip); assert.equal(interrupted.cx, 2);
-  cpu.interrupt("nmi"); cpu.step();
-  assert.deepEqual(cpu.snapshot(), { ...interrupted, interruptDeferred: true });
-  cpu.step(); cpu.step();
-  assert.equal(cpu.snapshot().cx, 0); assert.equal(cpu.snapshot().ip, before.ip + 3);
-  assert.deepEqual([0, 1, 2].map(i => ram.read(before.es * 16 + before.di + i)), [0x11, 0x22, 0x33]);
+  for (const source of ["intr", "nmi"] as const) {
+    const cpu = new Cpu8088(ram, before);
+    assert.equal(cpu.stepTimed().clocks, 30);
+    const interrupted = cpu.snapshot(), { repeat, ...registers } = interrupted;
+    assert.ok(repeat); assert.equal(interrupted.ip, before.ip); assert.equal(interrupted.cx, 2);
+    const entry = source === "intr" ? cpu.interruptTimed("intr", () => 2) : cpu.interrupt("nmi");
+    assert.deepEqual(entry.before, interrupted); assert.equal(entry.after.repeat, undefined);
+    cpu.step(); // IRET restores the first prefix, but setup must run again.
+    assert.deepEqual(cpu.snapshot(), { ...registers, interruptDeferred: true });
+    assert.equal(cpu.stepTimed().clocks, 30);
+    assert.equal(cpu.stepTimed().clocks, 17);
+    assert.equal(cpu.snapshot().cx, 0); assert.equal(cpu.snapshot().ip, before.ip + 3);
+    assert.deepEqual([0, 1, 2].map(i => ram.read(before.es * 16 + before.di + i)), [0x11, 0x22, 0x33]);
+  }
 });
 
 test("8088 snapshots validate and retain every interrupt latch; reset clears them without memory access", () => {

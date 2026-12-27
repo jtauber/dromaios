@@ -429,6 +429,9 @@ function validation(cpu: CpuDeclaration, prefix: string) {
           expect(step.clocks, 16); if (step.available) flagExpression(step.available, scope, where); return;
         case "add-clocks":
           expect(step.clocks, 16); return;
+        case "repeat-instruction":
+          if (cpu.segmentedBoundary !== true) fail(where, "instruction repetition requires a segmented boundary");
+          return;
         case "report-interrupt":
           if (cpu.segmentedBoundary !== true) fail(where, "software delivery reporting requires a segmented boundary");
           expect(step.vector, 8); return;

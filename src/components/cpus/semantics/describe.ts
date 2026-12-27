@@ -155,6 +155,7 @@ export function describeInstruction(definition: InstructionDefinition): string {
         case "reset-devices": emit("assert connected device reset now; record only after callback success; preserve CPU state"); break;
         case "report-clocks": emit(`instruction timing: ${number(step.clocks)} CPU clocks${step.available ? ` when ${flag(step.available, {})}; otherwise timing unavailable` : ""}`); break;
         case "add-clocks": emit(`additional instruction timing: ${number(step.clocks)} CPU clocks`); break;
+        case "repeat-instruction": emit("repeat instruction from its first prefix"); break;
         case "report-interrupt": emit(`report completed software interrupt delivery, vector ${number(step.vector)}`); break;
         case "sample-edge": emit(`${step.name}:flag := sample pending edge at vector selection, false without sampling`); break;
         case "read-test": emit(`${step.name}:flag := sample and record physical TEST level; high waits, low releases`); break;

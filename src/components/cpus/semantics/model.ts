@@ -142,6 +142,7 @@ export type Statement =
   | { readonly kind: "reset-devices" }
   | { readonly kind: "report-clocks"; readonly clocks: NumberExpression; readonly available?: FlagExpression }
   | { readonly kind: "add-clocks"; readonly clocks: NumberExpression }
+  | { readonly kind: "repeat-instruction" }
   | { readonly kind: "report-interrupt"; readonly vector: NumberExpression }
   | { readonly kind: "sample-edge"; readonly name: string }
   | { readonly kind: "read-test"; readonly name: string }
@@ -340,6 +341,7 @@ export const notifyReti = (): Statement => ({ kind: "notify-reti" });
 export const reportClocks = (clocks: NumberExpression, available?: FlagExpression): Statement =>
   ({ kind: "report-clocks", clocks, ...(available === undefined ? {} : { available }) });
 export const addClocks = (clocks: NumberExpression): Statement => ({ kind: "add-clocks", clocks });
+export const repeatInstruction = (): Statement => ({ kind: "repeat-instruction" });
 export const reportInterrupt = (vector: NumberExpression): Statement => ({ kind: "report-interrupt", vector });
 export const sampleEdge = (name: string): Statement => ({ kind: "sample-edge", name });
 export const readTest = (name: string): Statement => ({ kind: "read-test", name });

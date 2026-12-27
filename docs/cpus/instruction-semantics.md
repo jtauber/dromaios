@@ -141,6 +141,9 @@ from the current iteration before any of them is replaced; declaration order
 must not introduce accidental dependencies. This mechanism expresses a bounded
 instruction algorithm, not an unbounded execution loop. Repeated string/block
 instructions still follow their chapter's retirement and resumption contract.
+For [segmented string instructions](literate-specifications.md#segmented-execution),
+`repeat-instruction` requests another step from the first prefix. The boundary
+supplies `continuing` on resumption so the chapter can charge setup once.
 
 Division rejects a zero divisor through its named error outcome. Quotient
 overflow either follows the same outcome or becomes an explicit Boolean capture

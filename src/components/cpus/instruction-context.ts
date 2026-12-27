@@ -25,6 +25,11 @@ export interface InterruptReportContext {
   readonly reportInterrupt: (vector: number) => void;
 }
 
+/** Request another element at the original segmented instruction address. */
+export interface RepeatContext {
+  readonly repeatInstruction: () => void;
+}
+
 /** Declare a base cost or add a path's cost; ordinary execution needs no timing consumer. */
 export interface InstructionTimingContext {
   readonly reportClocks?: (clocks: number | undefined, additional?: boolean) => void;

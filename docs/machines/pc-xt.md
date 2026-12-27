@@ -239,8 +239,9 @@ The [refresh chapter](../../src/machines/8088/xt-refresh.md) adds instruction-bo
 DMA grants and passes the BIOS's register and refresh checks. Timing coverage
 is partial; prefetch overlap and instruction-interior bus arbitration remain omitted.
 The [full board startup test](../../tests/machines/8088/pc-xt/startup.test.ts)
-also covers the CPU's declared one-element REP re-entry timing. Each element
-pays setup again; uninterrupted hardware REP throughput remains unmodeled.
+restores a checkpoint with four elements left in the BIOS RAM clear.
+The [8088 timing rules](../../src/components/cpus/specifications/8088.md#instruction-clocks)
+keep each element interruptible and charge setup once per uninterrupted run.
 Manual device ticks remain useful in component tests. An arbitrary tick per instruction or host-frame
 timer is not evidence that POST or software timing is correct. Full electrical
 simulation need not precede a documented, tested timing model.
@@ -454,8 +455,10 @@ The test creates its own blank disk in memory.
 
 Follow [the flight and commander walkthrough](../software/elite-xt.md).
 Check the four-colour raster against PCjs at launch and through steering
-and laser fire. Restore the docked checkpoint, trade, then restore during
-a DMA2 write and verify the exported commander on a fresh XT.
+and laser fire. Compare the speaker transitions for one shot and for
+[six passes with Space held](../software/elite-xt.md#holding-the-trigger).
+Restore the docked checkpoint, trade, then restore during a DMA2 write
+and verify the exported commander on a fresh XT.
 
 [ibm]: https://minuszerodegrees.net/manuals/IBM_5160_Technical_Reference_APR83.pdf
 [xebec]: https://minuszerodegrees.net/ibm_xebec/ibm_xebec.htm
