@@ -422,3 +422,35 @@ test("VIC-II bitmap colours come from the matrix and a raster split keeps the la
   }
   assert.deepEqual(restored.snapshot(), bus.snapshot());
 });
+
+test("VIC-II bitmap pairs take four colours from three sources, clipped at the narrow borders", () => {
+  const bus = onLine51(14, []);
+  bus.write(0xd011, 0x3b);
+  bus.write(0xd016, 0x10);
+  bus.write(0xd018, 0x18);
+  bus.write(0xd020, 2);
+  bus.write(0xd021, 6);
+  for (const column of [0, 1, 38, 39]) {
+    bus.ram.write(0x400 + column, 0x45);
+    bus.write(0xd800 + column, 11);
+    bus.ram.write(0x2000 + 8 * column, 0x1b);
+    bus.ram.write(0x2001 + 8 * column, 0x1b);
+  }
+  function finishLine() {
+    const line = bus.video.raster(), start = (line - 16) * screenWidth + 32;
+    while (bus.video.raster() === line) bus.tick({ kind: "wait", address: 0xc000 });
+    return [...bus.pixels.slice(start, start + 320)];
+  }
+  const first = finishLine();
+  assert.deepEqual(first.slice(0, 16), [2, 2, 2, 2, 2, 2, 2, 11, 6, 6, 4, 4, 5, 5, 11, 11]);
+  assert.deepEqual(first.slice(-16), [6, 6, 4, 4, 5, 5, 11, 2, 2, 2, 2, 2, 2, 2, 2, 2]);
+
+  // Both matrix and colour RAM were latched even behind the border.
+  bus.write(0xd016, 0x18);
+  bus.write(0xd021, 3);
+  bus.ram.write(0x427, 0);
+  bus.write(0xd827, 0);
+  assert.deepEqual(finishLine().slice(-8), [3, 3, 4, 4, 5, 5, 11, 11]);
+  bus.write(0xd016, 8);
+  assert.equal(bus.video.multicolourBitmap(), false);
+});

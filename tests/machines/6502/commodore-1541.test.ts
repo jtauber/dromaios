@@ -345,3 +345,24 @@ test("swapping two writable disks pulses PB4 even with the motor off, including 
   assert.ok(!current.changing);
   assert.equal(current.disk!.name, "second.d64");
 });
+
+test("CIA2 publishes ATN after the drive catches up to the C64 write cycle", async () => {
+  // At clock 9 the drive is about to sample the cable. The 6510 store
+  // ends on clock 10. Only the second LDA should see ATN asserted.
+  const drive = await program(0xa5, 0, 0xad, 0, 0x18, 0xad, 0, 0x18);
+  const rom = { ...firmware, drive };
+  const initial = C64Bus.powerOn(rom).snapshot();
+  const cpu = { ...initial.hardware.cpu, pc: 0xc000, a: 0x0f };
+  const bus = new C64Bus(rom, { ...initial, hardware: { ...initial.hardware, cpu } });
+  bus.write(0xdd00, 7);
+  bus.write(0xdd02, 0x3f);
+  [0x8d, 0, 0xdd, 0xea, 0xea].forEach((value, i) => bus.write(0xc000 + i, value));
+  const unit = bus.drive!;
+  bus.step();
+  assert.equal(bus.clock, 10);
+  assert.equal(unit.machine.cpu.snapshot().a & 0x80, 0);
+  assert.equal(unit.peek(0x1800) & 0x80, 0x80);
+  bus.step();
+  bus.step();
+  assert.equal(unit.machine.cpu.snapshot().a & 0x80, 0x80);
+});

@@ -162,9 +162,14 @@ export class C64Bus implements ClockedByteConnection {
   }
 
   // Convert absolute time, so rounding and finishing an instruction never accumulate drift.
-  #driveTarget(drive: Drive1541) {
-    const ticks = this.clock, hz = this.timing.hertz!, rate = drive.machine.clock.hertz!;
+  #driveTarget(drive: Drive1541, ticks = this.clock) {
+    const hz = this.timing.hertz!, rate = drive.machine.clock.hertz!;
     return Math.floor(ticks / hz) * rate + Math.floor((ticks % hz) * rate / hz);
+  }
+
+  #runDrive(drive: Drive1541, ticks: number) {
+    const target = this.#driveTarget(drive, ticks);
+    while (drive.clock < target) drive.step();
   }
 
   ready() { return this.video.available(); }
@@ -186,10 +191,7 @@ export class C64Bus implements ClockedByteConnection {
     const clock = this.#machine.clock;
     clock.advance(1);
     const hz = clock.hertz!;
-    if (this.drive) {
-      const target = this.#driveTarget(this.drive);
-      while (this.drive.clock < target) this.drive.step();
-    }
+    if (this.drive) this.#runDrive(this.drive, clock.ticks);
     this.audio.tick(this.sid, clock.ticks, hz);
     if ((clock.ticks % hz) * 50 % hz < 50) {
       this.cia1.mains();
@@ -229,8 +231,28 @@ export class C64Bus implements ClockedByteConnection {
     }
     const column = cycle - 15, code = video.matrix(column);
     const dots = this.videoRead(video.rowByte(column));
-    const ink = video.ink(code, video.colour(column)), paper = video.paper(code);
-    for (let bit = 0; bit < 8; bit++) this.pixels[start + bit] = dots & (0x80 >> bit) ? ink : paper;
+    this.drawRow(this.pixels, start, dots, code, video.colour(column));
+    const mask = video.visibleDots(column);
+    if (mask !== 0xff) {
+      for (let bit = 0; bit < 8; bit++) {
+        if (!(mask & (0x80 >> bit))) this.pixels[start + bit] = video.border();
+      }
+    }
+  }
+
+  /** Decode one fetched row for the beam or the inspector, before border clipping. */
+  drawRow(pixels: Uint8Array, start: number, dots: number, code: number, colour: number) {
+    const video = this.video;
+    if (video.multicolourBitmap()) {
+      for (let bit = 0; bit < 8; bit += 2) {
+        const pair = (dots >> (6 - bit)) & 3;
+        const index = video.pairColour(pair, code, colour);
+        pixels[start + bit] = pixels[start + bit + 1] = index;
+      }
+      return;
+    }
+    const ink = video.ink(code, colour), paper = video.paper(code);
+    for (let bit = 0; bit < 8; bit++) pixels[start + bit] = dots & (0x80 >> bit) ? ink : paper;
   }
 
   /** Inspection includes the internal CPU port and never acknowledges a device. */
@@ -263,8 +285,12 @@ export class C64Bus implements ClockedByteConnection {
       if (register < 4 || register >= 14) this.#connectKeyboard();
     } else if (register === 0 || register === 2) {
       const port = this.cia2.portA(), direction = this.cia2.inspect(2);
-      if (this.drive) this.drive.computer(port, direction);
-      else this.cia2.inputs(board.serialInputs(port, direction), 0xff);
+      if (this.drive) {
+        // A CPU write reaches the cable at the end of this period. Let the
+        // drive finish sampling the previous levels before publishing it.
+        if (this.#sampling) this.#runDrive(this.drive, this.clock + 1);
+        this.drive.computer(port, direction);
+      } else this.cia2.inputs(board.serialInputs(port, direction), 0xff);
     }
   }
 }

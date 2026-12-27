@@ -116,6 +116,8 @@
           <button type="button" class="lab-memory-link" data-disk-memory hidden>Memory $0801</button>
         </div>
         <p class="lab-hint" data-disk-hint></p>
+        <a href="{{ calc_url(c64_url) }}#the-hobbit-in-drive-8" target="_blank" rel="noopener">The Hobbit ↗</a> ·
+        <a href="{{ calc_url(c64_url) }}#elite-in-drive-8" target="_blank" rel="noopener">Elite ↗</a>
       </div>
       <p class="basic-message" data-disk-error role="status"></p>
     </section>
@@ -155,14 +157,14 @@
     <section class="lab-tool lab-tool-memory" data-workspace-panel="memory" data-panel-title="Memory" data-panel-live="true">
       <div class="lab-panel-body">
         <div class="c64-addresses">
-          {% for view, label in [('cpu','CPU'), ('ram','RAM'), ('vic','VIC-II')] %}
+          {% for view, label in [('cpu','CPU'), ('ram','RAM'), ('vic','VIC-II'), ('colour','Colour')] %}
           <button type="button" data-view="{{ view }}">{{ label }}</button>
           {% endfor %}
           <span data-memory-source></span>
         </div>
         <div class="lab-memory-scroll" data-memory-scroll><div class="lab-memory-space" data-memory-space><pre data-memory-output aria-label="Observed memory"></pre></div></div>
         <div class="c64-addresses">
-          {% for address, label in [('0001','Port'),('0277','Keys'),('0400','Screen'),('D800','Colour')] %}
+          {% for address, label in [('0001','Port'),('0277','Keys'),('0400','Screen')] %}
           <button type="button" data-address="{{ address }}">{{ label }}</button>
           {% endfor %}
           <button type="button" data-watch-read>Watch reads</button><button type="button" data-watch-write>Watch writes</button>
@@ -190,6 +192,7 @@
     <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="video" data-panel-title="VIC-II" data-panel-live="true">
       <p class="lab-hint" data-power-hint>The VIC-II reads its own 16 KiB window. Load the ROMs to follow a screen code to its character bitmap.</p>
       <div class="c64-line"><button class="lab-memory-link" data-address="D011">$D011</button><span data-raster></span></div>
+      <div class="c64-line"><button class="lab-memory-link" data-address="D016">$D016</button><span data-mode></span></div>
       <div class="c64-line"><button class="lab-memory-link" data-address="D018">$D018</button><span data-bases></span></div>
       <div class="c64-line"><button class="lab-memory-link" data-address="D013">$D013</button><span data-pen></span></div>
       <div class="c64-line" data-cell>

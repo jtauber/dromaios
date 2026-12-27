@@ -17,9 +17,9 @@ and resumes the transfer after a browser reload. [Writable copies](#4-save-answe
 let DOS save the program and load the exported disk in either emulator.
 
 [The Hobbit](#the-hobbit) switches between a bitmap and text, then
-saves an adventure on a third disk. The [Firebird PAL disk checks for
-*Elite*](#5-fly-from-lave-and-save-a-commander) are based on the
-published disassembly and await a local disk and a VICE run.
+saves an adventure on a third disk. Both loaders on the [Firebird PAL
+rebuild of *Elite*](#5-fly-from-lave-and-save-a-commander) reach Lave.
+The title switches between two bitmap modes on each frame.
 
 ## One PAL machine
 
@@ -493,8 +493,8 @@ status channel using the KERNAL, receives one byte at a time into
 `$C100–$C11A`, checks for end of information and releases the bus.
 The compare script runs the same caller in Dromaios. Both receive
 `73,CBM DOS V2.6 1541,00,00` and a carriage return, with X = 27 and
-`$90 = $40`. Transfer completion at `$C01F` differs by 853 board clocks
-(2,205,159 here, 2,206,012 in VICE). This is a byte comparison. The
+`$90 = $40`. Transfer completion at `$C01F` differs by 719 board clocks
+(2,205,293 here, 2,206,012 in VICE). This is a byte comparison. The
 individual bit transitions have not been matched cycle by cycle.
 Restoring during the fourteenth byte reproduces the entire final
 checkpoint, including the two clocks.
@@ -545,10 +545,10 @@ handle the file chain, checksums and serial transfer.
 
 | PAL clock at the keyboard wait | VICE | Dromaios |
 | --- | ---: | ---: |
-| After directory LOAD | 4,438,069 | 4,310,522 |
+| After directory LOAD | 4,438,069 | 4,310,616 |
 | After LIST | 4,754,383 | 4,639,195 |
-| After program LOAD | 4,917,474 | 4,781,242 |
-| After RUN | 5,131,561 | 5,000,189 |
+| After program LOAD | 4,917,474 | 4,781,223 |
+| After RUN | 5,131,561 | 5,000,182 |
 
 Disk timings differ. A D64 supplies no index phase. The
 [mechanism](../../src/machines/6502/commodore-1541.md#from-sectors-to-a-spinning-track)
@@ -564,7 +564,7 @@ line 300 at the two visible results. Compare those 1,000 screen cells with
 the `*-visible.bin` captures in VICE. After RUN the cursor at `$0658`
 has changed from a space to an inverted space by that line.
 Directory stops at 4,873,941.
-Trace ANSWER stops at 4,975,315 with `0B 08 0A 00 99 20` in RAM.
+Trace ANSWER stops at 4,975,218 with `0B 08 0A 00 99 20` in RAM.
 Save, finish and record the result. Reload the page, restore, then
 finish again. Both runs reach 5,326,020 with identical CPU, VIA, IEC,
 disk, keyboard, screen and raster state. To repeat the laboratory tests
@@ -676,14 +676,14 @@ the directory entry.
 ### Resume SAVE in the browser
 
 Follow [Save a program in Drive 8](../../src/machines/6510/commodore-64.md#save-a-program-in-drive-8)
-with `blank.d64`. At **Writing ANSWER** the C64 is at `$EEB2` after
-6,350,985 PAL clocks. The drive is at `$F5C1`. Its checkpoint holds
-1,320 recorded bits and the byte counter is at seven. The directory
+with `blank.d64`. At **Writing ANSWER** the C64 is at `$ED5A` after
+6,351,027 PAL clocks. The drive is at `$F5C1`. Its checkpoint holds
+1,320 recorded bits and the bit counter is at zero. The directory
 already contains the open entry. The program sector still has its old
 contents until the [write gate closes](../../src/machines/6502/commodore-1541.md#recording-a-sector).
 
 Finish, export, reload the page, restore and finish again. Both paths
-returned at 7,645,429 clocks with `00, OK,00,00` and identical complete
+returned at 7,645,437 clocks with `00, OK,00,00` and identical complete
 checkpoints. The two 174,848-byte exports matched VICE's saved disk
 byte for byte. To repeat the reverse comparison, pass the browser export
 as the `answer.d64` argument to the capture command above. Both the
@@ -787,35 +787,131 @@ file exported from the laboratory before trying it on a fresh machine.
 
 ## 5. Fly from Lave and save a commander
 
-Use the [Firebird GMA86 PAL disk][variants]. The
-[published verification table][files] identifies `firebird.bin` as 103
-bytes (CRC32 `41e6ba2f`), `gma1.bin` as 1,042 (`bd5ece7b`) and
-`gma3.bin` as 294 (`f5a01242`). The NTSC GMA85 bootstrap has the same
-CRC, but its GMA1 is 1,096 bytes. Identify the loader as well as the
-title. Record the SHA-256 of the entire local image and its directory
-before using addresses from the [annotated source][map]. Keep different
-rebuilds, trainers and disk layouts separate.
+### Two ways to load the same game
 
-These are proposed experiments. Capture each one first in VICE, with
-the same drive settings as `ANSWER`. Keep the game disk read-only.
+Use the [Drive 8 walkthrough](../../src/machines/6510/commodore-64.md#elite-in-drive-8).
+The test image is Mark Moxon's [published rebuild][disk] of the
+[Firebird GMA86 PAL release][variants]. Keep it read-only as
+`media/commodore-64/elite-gma86-pal.d64`. Its 174,848 bytes have SHA-256
+`fddb0819ddfb2c678885a2ddddd54b92d5668aa0a5796305643842b06bbb3d1c`.
 
-1. **Enter the loader.** From a fresh `READY.` type `LOAD"*",8,1`.
-   Follow the [first file][first] to `$02A7`. Watch it replace BASIC's
-   vectors at `$0300`, then follow the next KERNAL `LOAD` at `$FFD5`
-   and the jump to GMA1 at `$0334`. Record the file chain and the first
-   RAM opcode executed for each stage. The secondary address 1 matters.
-2. **Choose the disk path.** At the [fast loader prompt][fast] capture
-   the screen base change to `$0800`. Choose N first and trace GMA3,
-   GMA4, GMA5 and GMA6 through to the title. Choose Y on a second run.
-   Compare IEC activity, the drive PC and the first transfer where the
-   paths differ. Report the two results separately. Preserve the actual
-   disk code, including any drive-side execution.
-3. **Reach the station.** Start a new Jameson and confirm the status
-   screen at Lave. Check the [video setup][display] against CIA2 and
-   `$D018`. The expected VIC bank begins at `$4000`, bitmap at `$4000`
-   and screen matrix at `$6000`. Check a complete frame of palette
-   indices, sprite pointers and the effect of any mid-frame changes.
-4. **Launch and fire.** Capture the launch key, enable joystick input
+Identify the loader as well as the game. The GMA1 file has CRC32
+`b6adf486`, the [published check][files] for `gma1.unprot.bin`. It loads
+GMA3 but skips its execution. This run establishes compatibility with
+that rebuild. The protected retail disk remains untested.
+
+These six PRGs supply the boot. The directory also lists BYEBYEJULIE
+and a README. The lengths below exclude the two-byte load addresses.
+The [replay](../../tests/site/c64-elite.test.ts) checks all six payloads
+in RAM against captures from both VICE runs.
+
+| PRG | First track, sector | Load address | Bytes | Stop before execution |
+| --- | --- | --- | ---: | --- |
+| FIREBIRD | 17, 0 | `$02A7` | 101 | `$02C4` at `LDA #$00` |
+| GMA1 | 17, 2 | `$0334` | 1,040 | `$0334` at `JMP $0345` |
+| GMA3 | 17, 5 | `$C800` | 292 | `$03B5`, A = 4 asking for GMA4 |
+| GMA4 | 17, 6 | `$4000` | 18,016 | `$7596` at `CLD` in the game loader |
+| GMA5 | 19, 0 | `$1D00` | 8,661 | `$03B5`, A = 6 asking for GMA6 |
+| GMA6 | 20, 8 | `$6A00` | 25,312 | `$1D22` at `CLD` in the low part of the game |
+
+Start x64sc 3.11 twice with the [PAL 1541 settings](#read-a-d64-in-drive-8),
+`-attach8ro`, `-limitcycles 200000000` and matching power-on RAM. For
+the latter use the following options.
+
+```text
+-raminitstartvalue 0 -raminitvalueinvert 0 -raminitpatterninvert 0
+-raminitstartrandom 0 -raminitrandomchance 0
+```
+
+Why specify RAM? The code at `$7B9D` reads nine bytes under the KERNAL
+at `$F925–$F92D`. With VICE's default pattern the stores at `$7BB3` and
+`$7BC1` put `C3 9B` in `$04EA–$04EB`. With zeroed RAM both emulators put
+`CC 92` there. This accounts for twelve different dots in the compass.
+
+At `READY.` enter `LOAD"*",8,1` with the [keyboard matrix](#follow-the-first-digit-of-42).
+The secondary address lets the [first file][first] replace all six BASIC
+vectors at `$0300–$030B` with `$02C4`. Its call to `$FFD5` brings in GMA1.
+At `$FFE4`, let two keyboard scans pass. The [loader question][fast]
+uses a screen at `$0800`. Hold N (`km 4 7 on`) or Y (`km 3 1 on`) until
+`$03B5` with A = 3. Use `km clear` and inspect `$0330–$0331`.
+
+- **N** retains `A5 F4`. The next `$FFD5` reaches the KERNAL at
+  `$F4A5`. The drive runs DOS and sends file bytes over ordinary IEC.
+- **Y** installs `10 05`. The same call reaches `$0510` in RAM. On
+  device 8, `break exec 8:$03b2` catches the uploaded program entering
+  `JSR $D042`. The drive tests ATN at `$0382` and writes four pairs
+  of bits to VIA port `$1800` at `$0396`, `$039C`, `$03A2` and `$03A8`.
+  The C64 samples CIA2 `$DD00` at `$04F7`, `$04FD`, `$0503` and `$0509`,
+  eight clocks apart. At `$050F`, A gives `00 C8 A9 00 85 FB` on six
+  successive visits. The replay restores halfway through the sixth
+  byte and compares both complete machines after the last pair.
+
+The old cable ordering gave `$F7` for that sixth byte. The drive saw a
+CIA2 change before it finished the previous interval. Compare
+[publication of a store](../../src/machines/6510/commodore-64.md#what-changes-with-a-drive-attached)
+with VICE's `src/c64/c64cia2.c` and `src/iecbus/iecbus.c`.
+
+| C64 clock since reset | VICE N | Dromaios N | VICE Y | Dromaios Y |
+| --- | ---: | ---: | ---: | ---: |
+| `$7596` | 54,034,461 | 54,109,559 | 17,985,355 | 18,044,323 |
+| `$1D22` | 140,876,601 | 140,962,537 | 37,468,124 | 37,527,095 |
+
+Compare at these [execution points][map]. Key timing and the initial
+angle of the simulated disk differ between runs.
+
+### One bitmap and two screen matrices
+
+The [video setup][display] puts the VIC-II in bank `$4000`. At the title
+the interrupt writes `$D018` at `$A913` and `$D016` at `$A919`. Break at
+`$A91C` to see the pair. The dashboard switch can finish just into line
+195, before the first matrix fetch on that line.
+
+| Raster line | `$D018` | `$D016` | Matrix | Bitmap at `$4000` |
+| --- | --- | --- | --- | --- |
+| 52 | `$81` | `$C0` | `$6000` | Single dots for the ship |
+| 194 | `$91` | `$D0` | `$6400` | Two-dot colours for the dashboard |
+
+Both matrices have sprite pointers `A0 A4 A5 A6 A5 A6 A5 A6` at
+`$63F8` and `$67F8`. The title writes zero to `$D015` at `$8D5F`.
+No sprite rendering is needed for these screens. The [narrow borders](../../src/components/devices/specifications/mos-6569.md#four-colours-in-a-bitmap-cell)
+leave 304 dots visible across the bitmap.
+
+After `$1D22`, use `until $8d5f` six times for the title. In VICE press
+N to decline loading a commander, then Space (`km 7 4 on`) at the
+second prompt. In the laboratory the test waits to visit 100 before N,
+then six more visits before Space. In both emulators the status page
+shows Jameson docked at Lave, 7.0 light years of fuel, 100.0 credits,
+Clean and Harmless, with a front pulse laser. Both halves now use
+`$81` and `$C0`.
+
+All 104,448 [palette indices](#the-picture-and-the-prompt) matched on
+both paths at each of these stops. The browser canvas also matched
+the VICE colours at the question, title and docked screen.
+
+| Frame | SHA-256 prefix |
+| --- | --- |
+| Fast loader question | `332735168761` |
+| Loading, at `$03B5` with A = 5 | `0078942da4ac` |
+| Title, sixth visit | `8736a97c2868` |
+| Docked at Lave | `5a4d08b5fc0a` |
+
+For the moving ship compare the 10,240 bytes at `$4000–$67FF` on visit
+100. All four runs give SHA-256 beginning `90be107e2eaa`. That agreement
+doesn't guarantee the same scanout. With Y both beams reached the stop at line 108,
+cycle 37. The frames at line 300 matched (`b75d2d186dff`). With N the stop
+fell on line 121 in VICE and 241 here. At line 300, 41 dots differed
+as the ship was being redrawn.
+
+After building, run both cold boots from the repository root with
+the four ROMs and the D64 in the local media directory.
+
+```sh
+C64_ELITE_MEDIA=media/commodore-64 node --test dist/tests/site/c64-elite.test.js
+```
+
+### Remaining checks
+
+1. **Launch and fire.** Capture the launch key, enable joystick input
    and follow [RDKEY][keys] reading port 2 at `$DC00`. Compare idle,
    steering and firing from one in-flight checkpoint. Find the first
    changed ship or star position, a laser pixel and its writer, the sight
@@ -824,7 +920,7 @@ the same drive settings as `ANSWER`. Keep the game disk read-only.
    Use the C64 measurements for the comparison. The
    [BBC](bbc-micro.md#flight-check) and
    [Spectrum](zx-spectrum-48k.md#7-launch-from-lave-in-elite) versions provide the shared flight task.
-5. **Keep a commander.** From docked play buy one available unit of
+2. **Keep a commander.** From docked play buy one available unit of
    cargo and record the price, credits and hold. Use the disk menu to
    save a newly named commander to a separate writable disk. Trace
    `SVE` through `KERNALSETUP`, inspect the directory and payload,
@@ -843,6 +939,7 @@ work without a checkpoint.
 [vice]: https://vice-emu.sourceforge.io/
 [guide]: https://www.commodore.ca/commodore-manuals/commodore-64-programmers-reference-guide/
 [drive]: https://www.zimmers.net/anonftp/pub/cbm/schematics/drives/new/1541/service/index.html
+[disk]: https://github.com/markmoxon/elite-source-code-commodore-64/blob/99b5ec798741dfbb18df84e4a5877471ca25a0ec/5-compiled-game-disks/elite-commodore-64-gma86-pal.d64
 [variants]: https://elite.bbcelite.com/c64/releases.html
 [files]: https://github.com/markmoxon/elite-source-code-commodore-64#building-the-firebird-gma86-pal-variant
 [map]: https://elite.bbcelite.com/c64/articles/map_of_the_source_code.html

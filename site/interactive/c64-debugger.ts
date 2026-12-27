@@ -26,9 +26,10 @@ export interface C64WriteStop {
 }
 export type C64Target = C64Stop | C64WriteStop;
 
-export type MemoryView = "cpu" | "ram" | "vic";
+export type MemoryView = "cpu" | "ram" | "vic" | "colour";
 export function inspectC64(bus: C64Bus, address: number, view: MemoryView) {
   if (view === "ram") return bus.ram.read(address);
+  if (view === "colour") return address >= 0xd800 && address < 0xdc00 ? bus.colour.read(address - 0xd800) : undefined;
   if (view === "vic") return (address & 0xc000) === bus.videoBank ? bus.videoRead(address) : undefined;
   return bus.peek(address);
 }

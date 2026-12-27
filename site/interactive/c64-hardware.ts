@@ -98,21 +98,22 @@ export function createC64Hardware(panel: (id: string) => HTMLElement, browse: (a
     const base = bank + (bitmap ? chip.bitmapBase() : chip.characterBase());
     const code = bus.videoRead(screen + cell), colour = bus.colour.read(cell);
     const address = bank + chip.pattern(cell, code);
-    const ink = chip.ink(code, colour), paper = chip.paper(code);
+    const multicolour = chip.multicolourBitmap();
+    const mode = multicolour ? "Multicolour bitmap" : bitmap ? "Bitmap" : "Text";
     vic.querySelector("[data-raster]")!.textContent =
       `Line ${chip.raster()} · cycle ${chip.cycle()} · BA ${+chip.available()} · AEC ${+chip.addressEnabled()} · IRQ ${+chip.irq()}` +
       (chip.badLine() ? " · bad line" : "");
     vic.querySelector("[data-bases]")!.textContent = `Bank ${word(bank)} · screen ${word(screen)} · ${bitmap ? "bitmap" : "font"} ${word(base)}`;
+    vic.querySelector("[data-mode]")!.textContent = `${mode} · ${chip.fortyColumns() ? 40 : 38} columns`;
     vic.querySelector("[data-pen]")!.textContent = `Light pen ${byte(chip.read(0x13))} ${byte(chip.read(0x14))} · events ${byte(chip.read(0x19))} · mask ${byte(chip.read(0x1a))}`;
     vic.querySelector("[data-cell-label]")!.textContent = `Row ${Math.floor(cell / 40)}, col ${cell % 40}`;
     link(vic.querySelector("[data-cell-code]")!, screen + cell, word(screen + cell) + " = " + byte(code), "vic");
     const colourRam = vic.querySelector<HTMLButtonElement>("[data-cell-ink]")!;
-    colourRam.hidden = bitmap;
-    if (!bitmap) link(colourRam, 0xd800 + cell, word(0xd800 + cell) + " = " + byte(ink));
+    colourRam.hidden = bitmap && !multicolour;
+    if (!colourRam.hidden) link(colourRam, 0xd800 + cell, word(0xd800 + cell) + " = " + byte(colour), "colour");
     link(vic.querySelector("[data-cell-glyph]")!, address, word(address) + " = " + byte(bus.videoRead(address)), "vic");
     for (let y = 0; y < 8; y++) {
-      const row = bus.videoRead(address + y);
-      for (let x = 0; x < 8; x++) dots[8*y+x] = row & (128 >> x) ? ink : paper;
+      bus.drawRow(dots, 8 * y, bus.videoRead(address + y), code, colour);
     }
     paintC64(glyph, image, dots);
   }

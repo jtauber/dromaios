@@ -32,8 +32,10 @@ since reset or restoration. Click the circle in Disassembly to stop before
 a fetch in the displayed bank. In Debugger a bare `E5CD` matches any
 mapping. `KERNAL:E5CD` ignores a program in RAM at the same address.
 
-Memory can show the CPU view, physical RAM, or the VIC-II's 16 KiB
-window at its physical addresses. Watches always refer to the CPU bus.
+Memory can show the CPU view, physical RAM, the VIC-II's 16 KiB
+window or the separate **Colour** RAM at `$D800–$DBFF`. The latter
+shows one nibble per cell even when the CPU has switched out I/O.
+Watches always refer to the CPU bus.
 Reads omit instruction bytes and include discarded data reads. A device
 peek leaves pending interrupts alone. The Instruction panel previews
 ordinary 6502 effects. The bus history shows the actual transfers,
@@ -141,6 +143,38 @@ The program [switches the VIC-II between bitmap and text](../../components/devic
 while it draws each frame. In the VIC-II panel look for the screen
 address to alternate between `$FC00` and `$F800`. Pause and inspect
 a cell. Its interpretation depends on the registers at that instant.
+
+## Elite in Drive 8
+
+How can the dashboard use four colours per cell while the ship above it
+has finer lines? Watch what happens to two VIC-II registers as the beam
+crosses the screen.
+
+1. Mount the [Firebird GMA86 PAL rebuild](../../../docs/machines/commodore-64.md#5-fly-from-lave-and-save-a-commander)
+   read-only. Choose **Unlimited** and **Boot disk**. At the fast loader
+   question, pause and save a checkpoint so you can try both answers.
+2. **Run** and press `N` for the regular KERNAL loader or `Y` for the
+   fast loader. Neither needs Return. The fast loader sends a program
+   to the 1541. To see it working, set a breakpoint at `RAM:0503` before
+   answering `Y`. The C64 is halfway through receiving a byte. Step
+   through the two remaining reads of CIA2 at `$DD00` and check A at
+   `$050F`. The first two bytes are `00 C8`, the load address `$C800`
+   in low-byte-first order. Remove the breakpoint before continuing.
+3. When the title asks about loading a commander, pause before
+   answering. Set a breakpoint at `RAM:A91C`, just after the store to
+   `$D016`, and run to it twice. In **VIC-II**, the bitmap stays at
+   `$4000` while the screen address alternates between `$6000` and
+   `$6400`. Both use the 38-column window.
+4. At the multicolour stop, click a gauge on the dashboard. Follow
+   the cell's links to the screen byte, bitmap and colour RAM. Each
+   of the [four bit pairs](../../components/devices/specifications/mos-6569.md#four-colours-in-a-bitmap-cell)
+   selects a colour for two neighbouring dots. Run to the next stop.
+   The same eight bits now describe eight single dots.
+5. Disable the breakpoint. Run and press `N` for a new commander.
+   When invited to start, press Space in **Keyboard** mode. If the
+   ship keeps turning, press Space again. Jameson is docked at Lave
+   with 100.0 credits. Try the breakpoint again. The interrupt still
+   runs twice per frame, but both visits now select `$6000`.
 
 ## Follow PRINT 6*7
 
@@ -479,6 +513,14 @@ device attached, the pull-ups and the computer's own drivers determine
 those two bits. Attach a [1541](../6502/commodore-1541.md#three-wires-and-two-different-views)
 and either computer can pull a line low. Even before BASIC starts, the
 KERNAL can see DATA low during drive reset.
+
+The two processors have different clocks. At the end of a 6510 store
+to CIA2 port A or its direction register, first run the drive up to
+that point with the previous cable levels. Then publish the new levels.
+The drive finishes its current instruction, so it can be a few clocks
+ahead. Reversing the order lets it see an edge too early. In the
+[fast loader](#elite-in-drive-8), the fourth pair of a byte arrives
+only 24 C64 clocks after the first.
 
 ## From a switch to an expression
 

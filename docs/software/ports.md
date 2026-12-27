@@ -41,3 +41,16 @@ The [Play It Again catalogue](https://ourdigitalheritage.org/hostedArchives/play
 and [release list](https://www.mobygames.com/game/3893/the-hobbit/releases/)
 identify the commercial platforms. Keep later conversions and different
 games based on the same book distinct.
+
+## Elite
+
+Start a new commander at Lave. Launch, steer and fire a laser. Compare
+the view, instruments and sound with a reference for that edition, then
+replay the controls from a checkpoint. Where possible, save a commander
+and load the exported media after a cold boot.
+
+| Machine | Edition or next check |
+| --- | --- |
+| BBC Micro Model B | [Disc flight](../machines/bbc-micro.md#flight-check) and [commander save and reload](../machines/bbc-micro.md#commander-check) with jsbeeb. |
+| ZX Spectrum 48K | [Tape through flight](../machines/zx-spectrum-48k.md#7-launch-from-lave-in-elite), including a laser shot compared with SkoolKit. |
+| Commodore 64 | [Firebird GMA86 PAL rebuild](../machines/commodore-64.md#5-fly-from-lave-and-save-a-commander) through both loader choices to the docked display with VICE. Flight and commander saves remain to check. |

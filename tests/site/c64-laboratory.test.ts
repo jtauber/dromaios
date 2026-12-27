@@ -61,6 +61,17 @@ test("C64 inspections distinguish the CPU, RAM and VIC-II, without acknowledging
   assert.equal(bus.cia1.irq(), false);
 });
 
+test("Colour RAM is inspectable even when the CPU sees the RAM behind it", () => {
+  const { bus } = program(0xa9, 7, 0x85, 0, 0xa9, 0x34, 0x85, 1);
+  bus.write(0xd800, 0xab);
+  bus.ram.write(0xd800, 0x42);
+  for (let i = 0; i < 4; i++) bus.step();
+  assert.equal(inspectC64(bus, 0xd800, "cpu"), 0x42);
+  assert.equal(inspectC64(bus, 0xd800, "colour"), 11);
+  assert.equal(inspectC64(bus, 0xd7ff, "colour"), undefined);
+  assert.equal(inspectC64(bus, 0xdc00, "colour"), undefined);
+});
+
 test("C64 data watches omit JSR operands, include stack stores and distinguish calls from returns", () => {
   for (const over of [true, false]) {
     const { debug } = program(0x20, 0x04, 0xc0, 0xea, 0x60);
@@ -273,7 +284,7 @@ test("Drive 8 lists the VICE disk and restores both computers halfway through LO
   debug.reset();
   session.bus.drive!.mount(disk);
   session.traceDisk("answer");
-  reach("Half of ANSWER", 0xf51c, "write", 0x806, 0x20, 4_975_315);
+  reach("Half of ANSWER", 0xf51c, "write", 0x806, 0x20, 4_975_218);
   const half = session.snapshot();
   assert.deepEqual(half.board.hardware.ram.slice(0x801, 0x807), [11, 8, 10, 0, 0x99, 32]);
   assert.throws(() => createC64Session(standalone, half), /1541 DOS ROM/);
@@ -309,17 +320,17 @@ test("Drive 8 restores a SAVE mid-sector, exports the VICE image and cold-boots 
   debug.start({ kind: "record", label: "Writing ANSWER", track: 17, sector: 0, bits: 1320, note: "" });
   while (!debug.beforeStep() && session.bus.clock < 6_400_000) debug.step();
   assert.equal(session.stop, "Writing ANSWER");
-  assert.equal(session.bus.clock, 6_350_985);
+  assert.equal(session.bus.clock, 6_351_027);
   const half = session.snapshot(), drive = half.board.drive!;
   assert.equal(drive.cpu.pc, 0xf5c1);
   assert.equal(drive.recording?.length, 1320);
-  assert.equal(drive.board.bits, 7);
+  assert.equal(drive.board.bits, 0);
   assert.equal(drive.disk!.bytes[0x16602], 0x02); // Open PRG
   assert.equal(drive.disk!.bytes[0x15001], 0); // Last sector has no length yet.
   await saves().save("Writing", half);
 
   function finish() {
-    reach("SAVE returned", 0xe5cd, "execute", 0xc6, 0, 7_645_429, 300);
+    reach("SAVE returned", 0xe5cd, "execute", 0xc6, 0, 7_645_437, 300);
     const unit = session.bus.drive!;
     assert.equal(unit.writtenBits, 0);
     assert.ok(unit.disk!.writable);
@@ -341,7 +352,7 @@ test("Drive 8 restores a SAVE mid-sector, exports the VICE image and cold-boots 
   session.bus.drive!.mount(new D64(bytes, "blank-saved.d64"));
   debug.reset();
   session.traceDisk("answer");
-  reach("Half of ANSWER", 0xf51c, "write", 0x806, 0x20, 4_975_315);
+  reach("Half of ANSWER", 0xf51c, "write", 0x806, 0x20, 4_975_218);
   reach("ANSWER ran", 0xe5cd, "execute", 0x5e2, 0x32, 5_326_020, 300);
   assert.deepEqual(session.snapshot().board.hardware.ram.slice(0x5e1, 0x5e3), [0x34, 0x32]);
 });

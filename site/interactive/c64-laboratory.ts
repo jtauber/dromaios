@@ -66,8 +66,18 @@ function mountC64(root: HTMLElement) {
   function showSource() {
     if (!session) return;
     const { bus } = session, address = memory.address;
-    const device = view === "cpu" ? bus.readSpace(address) : view === "ram" ? "RAM"
-      : (address & 0xc000) !== bus.videoBank ? "Outside bank" : (address & 0x7000) === 0x1000 ? "CHAR" : "RAM";
+    let device: string;
+    switch (view) {
+      case "cpu": device = bus.readSpace(address); break;
+      case "ram": device = "RAM"; break;
+      case "colour":
+        device = inspectC64(bus, address, view) === undefined ? "Outside colour RAM" : "Colour RAM";
+        break;
+      case "vic":
+        if ((address & 0xc000) !== bus.videoBank) device = "Outside bank";
+        else device = (address & 0x7000) === 0x1000 ? "CHAR" : "RAM";
+        break;
+    }
     at("memory-source").textContent = "$" + hex(address) + " · " + device;
   }
   function changeView(next: MemoryView) {
@@ -79,6 +89,9 @@ function mountC64(root: HTMLElement) {
     changeView(button.dataset.view as MemoryView);
     if (view === "vic" && session && (memory.address & 0xc000) !== session.bus.videoBank) {
       memory.browse(session.bus.videoBank + session.bus.video.screenBase());
+    }
+    if (view === "colour" && session && inspectC64(session.bus, memory.address, view) === undefined) {
+      memory.browse(0xd800);
     }
     refresh("memory");
   };
