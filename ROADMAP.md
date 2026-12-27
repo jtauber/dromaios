@@ -269,7 +269,8 @@ switches from bitmap to text each frame and restores an exported adventure.
 Both loaders on the [Firebird PAL rebuild of *Elite*](docs/machines/commodore-64.md#5-fly-from-lave-and-save-a-commander)
 reach Lave. [Launch and fire](src/machines/6510/commodore-64.md#flying-from-lave)
 to follow a joystick read to the bitmap and SID while the VIC-II draws the sight.
-Next save a commander and reload the exported disk after a cold boot.
+[Buy cargo and save a commander](src/machines/6510/commodore-64.md#saving-a-commander),
+restore a checkpoint during the 1541 write and reload the exported disk after a cold boot.
 
 The [BBC Micro Model B laboratory](src/machines/6502/bbc-micro.md#using-the-laboratory)
 traces BBC BASIC from keyboard to MODE 7 and [replays sound and tape](docs/machines/bbc-micro.md#browser-laboratory-check)

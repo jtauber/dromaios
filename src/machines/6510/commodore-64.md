@@ -223,6 +223,92 @@ is `$A0`. The video bank begins at `$4000`, so the first byte is at
 `$4000` + 64 × `$A0` = `$6800`. Both expansion bits are set. The 24 × 21
 pattern covers 48 × 42 dots and its zeroes leave the bitmap visible.
 
+## Saving a commander
+
+Follow [Elite in Drive 8](#elite-in-drive-8) until Jameson is docked at
+Lave for the first time. Have a separate [formatted blank D64](#save-a-program-in-drive-8)
+ready for the save.
+Pause, clear breakpoints and choose **Trade at Lave** in Walkthrough.
+Use **Run to stop** once, then **Next stop**. The laboratory types the
+keys shown below. **Poll** waits for the keyboard queue to finish before
+stopping at a scan. Other stops can catch the instruction while Return
+is still down. Unlimited speed is useful while the 1541 works.
+
+One tonne of food costs 3.6 credits. The game accounts in tenths, so
+the subtraction is 1,000 − 36 = 964. Look at the four bytes starting
+at `$04A2`. The most significant byte comes first, even though the
+6510 reads addresses low byte first.
+
+| Save stop | PC or drive | Test | Byte or bits | Input | What to look for |
+| --- | --- | --- | --- | --- | --- |
+| Trade at Lave | RAM:8D5F | Poll 005C | 09 | — | Start on the status screen with 100.0 credits and an empty hold. |
+| Price of food | RAM:8FF6 | Poll 04CE | 10 | 1 | Lave has 16 tonnes for sale. The first quantity prompt is for food. |
+| Pay for food | RAM:7462 | W 04A5 | C4 | 1 Return | Cash changes from $000003E8 to $000003C4, or 96.4 credits. |
+| Load one tonne | RAM:6D92 | W 04B0 | 01 | — | The first byte of the cargo manifest now holds one tonne of food. |
+| Reduce stock | RAM:6D9B | W 04CE | 0F | — | The market now has 15 tonnes left. |
+| Next commodity | RAM:8FF6 | Poll 04CE | 0F | — | The next question is about textiles. X ends buying. |
+| Check the hold | RAM:8D5F | Poll 04B0 | 01 | X | Inventory shows Food 1t, 96.4 credits and 7.0 light years of fuel. |
+| Enter SVE | RAM:8AE7 | X 1D0E | 00 | @ | The menu starts on tape even though the game arrived on disk. |
+| Tape menu | RAM:8FF6 | Poll 1D0E | 00 | — | Option 3 changes the medium. |
+| Insert a blank disk | RAM:8FF6 | Poll 1D0E | FF | 3 | In Drive 8 mount the formatted blank D64 and choose Writable copy. Return here for the next stop. |
+| Blank disk ready | RAM:8FF6 | Poll 1D0E | FF | Writable blank | The disk has passed the write-protect sensor. The next key selects Save Commander. |
+| Name the commander | RAM:8FF6 | Poll 8BBE | 07 | 2 | The previous name had seven letters. We will save under VIC. |
+| Prepare the save | RAM:8BC0 | X 25B3 | 00 | VIC Return | KERNALSETUP starts with a 77-byte block at $25B3. The name precedes it in RAM. |
+| Select Drive 8 | KERNAL:FFBA | X FFBA | 4C | — | SETLFS has A = 1, X = 8, Y = 0. X is the device number. |
+| Pass the filename | KERNAL:FFBD | X 000E | 56 | — | SETNAM gets length 3 in A. X and Y point to VIC at $000E. |
+| Call SAVE | KERNAL:FFD8 | X 00FD | B3 | — | A points at $FD–$FE, holding B3 25. X and Y give the exclusive end $2600. |
+| Open the file | 1541 | 18/1 | 1320 | — | DOS is writing a directory entry with type $02. The PRG is still open. |
+| Write VIC | 1541 | 17/0 | 1320 | — | Save a checkpoint here. Drive 8 has an open directory entry and a partly recorded data sector. |
+| Close the file | 1541 | 18/1 | 1320 | — | The data sector now holds the load address and 77 bytes. DOS is changing the type to $82. |
+| Allocate the sector | 1541 | 18/0 | 1320 | — | The file is closed. DOS is marking track 17 sector 0 in use in the allocation map. |
+| Return from SAVE | RAM:8B86 | X 25FF | 05 | — | Check carry is clear and Drive 8 reports 00, OK,00,00. The last byte belongs to the saved block. |
+| VIC saved | RAM:8FF6 | Poll 0491 | 56 | — | VIC has replaced Jameson. In Drive 8 check the file against RAM, then export the D64. |
+
+At **Write VIC** the 1541 is shifting bits out while the C64 waits for
+a reply. Each drive stop catches the first 6510 instruction boundary
+at or beyond 1,320 bits since the [write gate](../6502/commodore-1541.md#recording-a-sector)
+opened. The count includes sync and encoded data. Choose **Drive 8**
+at the stop to see the actual count. The D64 only changes once the
+drive finishes a valid sector.
+
+Follow the first directory entry in **Drive 8** from empty to open to
+closed. For a closed one-sector PRG the link compares the payload with
+RAM at the address in the file. At **VIC saved**, all 77 bytes should
+match. Choose **Export D64**, reload the page, restore **Write VIC**
+and finish again. The exports should be identical. Keep the saved disk
+separate from the game disk.
+
+## Loading a commander after power-on
+
+Mount the original game in Drive 8 and use **Boot disk** to start both
+computers afresh. Answer the fast-loader question with Y. Pause at
+**Load New Commander?** before answering. Select **Load at the title**
+and **Run to stop**, then use **Next stop**. Swap disks only at the
+indicated stop. The exported D64 can stay read-only.
+
+| Reload stop | PC or drive | Test | Byte or bits | Input | What to look for |
+| --- | --- | --- | --- | --- | --- |
+| Load at the title | RAM:8D5F | Poll 005C | 0A | — | The rotating ship is asking whether to load a commander. |
+| Choose to load | RAM:8FF6 | Poll 1D0E | 00 | Y | The same access menu appears on a fresh machine. |
+| Insert the VIC disk | RAM:8FF6 | Poll 1D0E | FF | 3 | In Drive 8 mount the exported D64 containing VIC. Leave it read-only. |
+| VIC disk ready | RAM:8FF6 | Poll 1D0E | FF | Read VIC | The swap is complete. Option 1 loads a commander. |
+| Request a name | RAM:8FF6 | Poll 8BBE | 07 | 1 | The filename is VIC. The game has not loaded any cargo yet. |
+| Enter LOD | RAM:8C0D | X 000E | 56 | VIC Return | LOD calls KERNALSETUP with the three filename bytes at $000E. |
+| Call LOAD | KERNAL:FFD5 | X 00BA | 08 | — | X = 0 and Y = $CF override the PRG address. The transfer goes to a temporary buffer. |
+| Read the cargo | KERNAL:F51C | W CF17 | 01 | — | The food byte arrives at offset $17. The live hold at $04B0 is still empty. |
+| Return from LOAD | RAM:8C19 | X CF00 | 00 | — | Inspect $CF00–$CF4C. The end pointer in X and Y is $CF4D. |
+| Copy the block | RAM:8C4D | W 25B3 | 00 | — | LOD copies backwards. The first byte copied was at $CF4C and this is the last. |
+| Restore the hold | RAM:88F5 | W 04B0 | 01 | — | DFAULT copies the saved cargo into the live commander. |
+| Restore the name | RAM:88F5 | W 0491 | 56 | — | VIC comes from the filename. The name was never part of the 77 bytes on disk. |
+| Start with VIC | RAM:8D5F | Poll 0491 | 56 | — | The commander is back. Space takes us to the station. |
+| VIC at Lave | RAM:8D5F | Poll 005C | 09 | Space | Check the name, Lave, 96.4 credits, 7.0 light years, Clean, Harmless and Front Pulse Laser. |
+| Verify the cargo | RAM:8D5F | Poll 005C | 08 | 9 | The tonne of food is still aboard. Compare Inventory with Check the hold before the save. |
+
+The file's first two bytes are `B3 25`. SAVE supplied them, and LOAD
+consumes them even though Elite supplies its own destination. Follow the
+[sector and memory comparison](../../../docs/machines/commodore-64.md#commander-check)
+to see how the same byte reaches three addresses.
+
 ## Follow PRINT 6*7
 
 In Walkthrough, **PRINT 6*7** starts from fresh power-on. Save any work

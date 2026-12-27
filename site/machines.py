@@ -63,20 +63,76 @@ def c64_tone(source):
     return dict(text=text, stops=c64_walkthrough(source, "sound"))
 
 
+def _c64_record(label, track, sector, bits, note):
+    track, sector, bits = int(track), int(sector), int(bits)
+    count = 21 if track <= 17 else 19 if track <= 24 else 18 if track <= 30 else 17
+    if not (1 <= track <= 35 and 0 <= sector < count and 0 < bits <= 2600):
+        raise ValueError(f"Invalid drive position for {label}")
+    return dict(label=label, kind="record", track=track, sector=sector, bits=bits, note=note)
+
+
 def c64_disk(source):
     row, = _chapter_table(source, "| Drive stop | Track | Sector | Bits written | What to look for |")
     match = re.fullmatch(r"\| ([^|]+) \| (\d+) \| (\d+) \| (\d+) \| ([^|]+) \|", row)
     if not match:
         raise ValueError(f"Invalid drive stop: {row}")
-    label, track, sector, bits, note = match.groups()
-    track, sector, bits = int(track), int(sector), int(bits)
-    if not (1 <= track <= 35 and 0 <= sector < 21 and 0 < bits <= 2600):
-        raise ValueError(f"Invalid drive position: {row}")
-    return dict(stops=c64_walkthrough(source, "disk"), write=dict(
-        label=label, kind="record", track=track, sector=sector, bits=bits, note=note))
+    return dict(stops=c64_walkthrough(source, "disk"), write=_c64_record(*match.groups()))
+
+
+def _c64_cpu(label, pc, test, address, byte, note):
+    return dict(label=label, pc=int(pc, 16), kind=dict(R="read", W="write", X="execute")[test],
+                address=int(address, 16), value=int(byte, 16), line=None, note=note)
+
+
+def _c64_commander(source, title):
+    stops = []
+    recording = []
+    header = f"| {title} stop | PC or drive | Test | Byte or bits | Input | What to look for |"
+    for row in _chapter_table(source, header):
+        drive = re.fullmatch(r"\| ([^|]+) \| 1541 \| (\d+)/(\d+) \| (\d+) \| — \| ([^|]+) \|", row)
+        if drive:
+            stop = _c64_record(*drive.groups())
+            recording.append(stop)
+        else:
+            match = re.fullmatch(r"\| ([^|]+) \| (RAM|KERNAL):([0-9A-F]{4}) \| (Poll|[RWX]) ([0-9A-F]{4}) "
+                                 r"\| ([0-9A-F]{2}) \| ([^|]+) \| ([^|]+) \|", row)
+            if not match:
+                raise ValueError(f"Invalid commander stop: {row}")
+            label, bank, pc, test, address, byte, action, note = match.groups()
+            stop = _c64_cpu(label, pc, "X" if test == "Poll" else test, address, byte, note)
+            if test == "Poll":
+                stop["poll"] = True
+            stop["ram"] = bank == "RAM"
+            if stop["pc"] < (2 if stop["ram"] else 0xE000):
+                raise ValueError(f"Invalid commander memory bank: {row}")
+            if action == "Writable blank":
+                stop["blank"] = True
+            elif re.fullmatch(r"Read [A-Z0-9]{1,16}", action):
+                stop["file"] = action[5:]
+            elif action == "Space":
+                stop["keys"] = " "
+            elif re.fullmatch(r"[A-Z0-9@]{1,16}( Return)?", action):
+                stop["keys"] = action.replace(" Return", "\n")
+            elif action != "—":
+                raise ValueError(f"Unknown commander input: {row}")
+            # If SAVE returns without reaching a sector, stop at the caller.
+            if recording:
+                if not stop["ram"] or test != "X":
+                    raise ValueError("Drive writes must end at the return to RAM")
+                for write in recording:
+                    write["returnPc"] = stop["pc"]
+                recording.clear()
+        if any(s["label"] == stop["label"] for s in stops):
+            raise ValueError(f"Duplicate commander stop: {row}")
+        stops.append(stop)
+    if recording or stops[0]["kind"] != "execute":
+        raise ValueError(f"Incomplete {title} walkthrough")
+    return stops
 
 
 def c64_walkthrough(source, group="print"):
+    if group in ("save", "reload"):
+        return _c64_commander(source, group.title())
     stops = []
     flight = group == "flight"
     title = {"print": "Stop | KERNAL PC", "sound": "Sound stop | ROM PC",
@@ -87,8 +143,7 @@ def c64_walkthrough(source, group="print"):
         if not match:
             raise ValueError(f"Invalid C64 stop: {row}")
         label, pc, test, address, byte, option, note = match.groups()
-        stop = dict(label=label, pc=int(pc, 16), kind=dict(R="read", W="write", X="execute")[test],
-                    address=int(address, 16), value=int(byte, 16), line=None, note=note)
+        stop = _c64_cpu(label, pc, test, address, byte, note)
         if any(s["label"] == label for s in stops):
             raise ValueError(f"Duplicate C64 stop: {row}")
         if flight:

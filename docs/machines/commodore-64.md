@@ -20,7 +20,8 @@ let DOS save the program and load the exported disk in either emulator.
 saves an adventure on a third disk. Both loaders on the [Firebird PAL
 rebuild of *Elite*](#5-fly-from-lave-and-save-a-commander) reach Lave.
 The [flight check](#flight-check) compares steering, the sprite sight,
-laser fire and SID writes with VICE.
+laser fire and SID writes with VICE. The [commander check](#commander-check)
+follows a purchase through four 1541 writes and a cold boot.
 
 ## One PAL machine
 
@@ -911,8 +912,9 @@ cycle 37. The frames at line 300 matched (`b75d2d186dff`). With N the stop
 fell on line 121 in VICE and 241 here. At line 300, 41 dots differed
 as the ship was being redrawn.
 
-After building, run both cold boots from the repository root with
-the four ROMs and the D64 in the local media directory.
+After building, run both loaders and the commander round trip from
+the repository root. Keep the four ROMs, the game and the formatted
+`blank.d64` in the local media directory.
 
 ```sh
 C64_ELITE_MEDIA=media/commodore-64 node --test dist/tests/site/c64-elite.test.js
@@ -985,15 +987,105 @@ gives identical machine and drive snapshots and all 19,154 remaining
 replay check. The independent SID comparison covers register timing
 and values, without assuming identical analogue output.
 
-### Next check
+### Commander check
 
-**Keep a commander.** From docked play buy one available unit of
-cargo and record the price, credits and hold. Use the disk menu to
-save a newly named commander to a separate writable disk. Trace
-`SVE` through `KERNALSETUP`, inspect the directory and payload,
-and export. Cold-boot the original game and use `LOD` to load that
-commander. Verify the name, location, credits, cargo and equipment
-after the disk swap in both emulators.
+Use [Save a commander](../../src/machines/6510/commodore-64.md#saving-a-commander)
+with a fresh Jameson and the same [blank disk](#4-save-answer-and-load-it-on-a-fresh-machine)
+as ANSWER. The game disk stays read-only. Compare the trade, the
+individual writes and the reload separately. A return from SAVE alone
+can miss a disk exchange that hasn't finished.
+
+In x64sc take the fast loader to the sixth title scan at `$8D5F`. Hold
+N to the next scan and release for five scans. Hold Space to the next
+scan and release for 16. Use the same key matrix as in the flight check.
+
+| From | Input in VICE | Release and continue |
+| --- | --- | --- |
+| Docked at Lave | 1 (`km 7 0 on`) | Clear at `$8FA2`, stop at `$8FF6` for the first quantity |
+| Buy food | 1 then Return (`km 0 1 on`) | For each key clear at `$8FFB` and return to `$8FF6` |
+| Buy textiles | X (`km 2 7 on`) | Clear at `$8FFB`, stop at `$8D5F` for inventory |
+| Inventory | @ (`km 5 6 on`) | Clear at `$8FA2`, follow `SVE` at `$8AE7` to `$8FF6` |
+| Tape menu | 3 (`km 1 0 on`) | Clear at `$8FFB`, return to `$8FF6` for disk access |
+
+`trace store 04a2 04e8` shows `$7462` writing `$C4` to the low end
+of the cash balance, leaving 964 tenths of a credit. Then `$6D92`
+writes 1 to `$04B0` and `$6D9B` reduces stock at `$04CE` from 16 to 15.
+The picture of the hold is a useful independent check after reloading.
+
+Make a fresh copy of the blank disk as `commander.d64`. In the VICE
+monitor, exchange the media and let the menu keep scanning while the
+drive senses the change. The step count below is hexadecimal.
+
+```text
+detach 8
+resset "AttachDevice8d0Readonly" "0"
+attach "commander.d64" 8
+step 91000
+until $8ff6
+trace store 8:1c03
+trace store 8:1c0c
+```
+
+Type 2, V, I, C, Return (matrix positions 7/3, 3/7, 4/1, 2/4, 0/1).
+Use the same `$8FFB` release and `$8FF6` wait between keys. After the
+final release, follow `KERNALSETUP` at `$8BC0`. SETLFS selects logical
+file 1, device 8, secondary address 0. SETNAM takes three bytes from
+`$000E`. At `$FFD8`, A points to `$FD`, holding the start address
+`$25B3`. X and Y give the exclusive end `$2600`.
+
+The drive CPU changes port A to output at `$F596` and back to input
+at `$F5D6`. Between them, stores of `$CE` and `$EE` to `$1C0C` at
+`$F5A0` and `$F5D1` switch the write gate. These are **drive clocks**
+from the cold VICE run. Different keyboard or swap timing can shift
+them. The laboratory stops identify a recording by track, sector and
+progress within the field.
+
+| Track/sector | Gate opens | Gate closes | Result once recorded |
+| --- | ---: | ---: | --- |
+| 18/1 | 47,936,977 | 47,946,262 | Directory type `$02` at `$16602`, name VIC, first sector 17/0 |
+| 17/0 | 48,654,365 | 48,662,984 | Final sector at `$15000` starts `00 50 B3 25`, then 77 bytes |
+| 18/1 | 49,336,983 | 49,346,265 | Type `$82` closes the PRG, length one sector |
+| 18/0 | 49,726,591 | 49,735,873 | `$16544–$16545` change from `15 FF` to `14 FE` as sector 0 is allocated |
+
+Dromaios ran the same four stores in the same order for each of the
+four recordings. With queued keys the gate stayed open for 9,282,
+8,616, 9,282 and 9,285 drive clocks. The VICE intervals above differ by
+at most three clocks in this comparison. The input and disk rotation
+phases were independent, so this check compares sectors and data
+without requiring equal absolute timestamps.
+
+At **Write VIC** in Chromium, a checkpoint held 1,321 bits from the
+second write. The directory was open and the data sector still matched
+the blank. Finish, export and reload the page. Restore the checkpoint
+and advance through the remaining four stops. Both runs ended with the
+same computer and drive state. At `$8B86` carry was clear and drive
+RAM at `$02D5` read `00, OK,00,00`. Both 174,848-byte exports matched
+the VICE disk after `detach 8`, SHA-256
+`2225c403d4e3efc20e03667d788c89d89bdbff09ab952888d3c64b3bd4b88f62`.
+
+#### Reload the export
+
+[Boot the game again](../../src/machines/6510/commodore-64.md#loading-a-commander-after-power-on)
+on fresh machines. In x64sc answer Y at the title, select disk with
+3 and attach the browser export read-only. Wait as above. Use 1 in
+place of 2 and enter VIC. `LOD` at `$8C0D` calls the KERNAL with
+X = 0, Y = `$CF`. At `$8C19` it returns with carry clear and X/Y
+pointing to `$CF4D`. The two load-address bytes in the file have
+already been consumed. All 77 payload bytes match the original save.
+
+| Field | D64 offset | KERNAL buffer | Saved block | Live commander |
+| --- | --- | --- | --- | --- |
+| Cash `00 00 03 C4` | `$1500D` | `$CF09` | `$25BC` | `$04A2` |
+| Food `01` | `$1501B` | `$CF17` | `$25CA` | `$04B0` |
+| Last byte `05` | `$15050` | `$CF4C` | `$25FF` | Outside the live copy |
+
+`$8C4D` copies the buffer backwards. `DFAULT` at `$88F5` copies the
+eight-byte name area and the first 76 payload bytes to `$0491–$04E4`.
+The name comes from the filename. The entire 84-byte live record
+matched VICE. Press Space, then 9 (`km 4 0 on`) for inventory.
+Both 384 × 272 images match VICE at every dot, including the tonne
+of food, 96.4 credits, 7.0 light years of fuel and the forward pulse
+laser. VIC is docked at Lave, Clean and Harmless.
 
 Record each input relative to a named execution stop and compare at the
 same subsequent event. Keep drive clocks separate from C64 clocks.

@@ -1,5 +1,6 @@
 import { D64, d64Size } from "../../src/machines/6502/commodore-1541/disk.js";
 import { hex } from "./6502-disassembly.js";
+import { firstProgram } from "./c64-prg.js";
 import type { C64Session } from "./c64-session.js";
 import { downloadDiskImage } from "./disk-download.js";
 import type { C64Stop, C64Target, C64WriteStop } from "./c64-debugger.js";
@@ -10,7 +11,7 @@ export function createDrive8(panel: HTMLElement, { stops, write }: { stops: C64S
   select(busy: boolean): void;
   power(): C64Session;
   resume(stop?: C64Target): void;
-  browse(address: number): void;
+  browse(address: number, view?: "ram"): void;
 }) {
   const at = <T extends HTMLElement = HTMLElement>(key: string) => panel.querySelector<T>(`[data-${key}]`)!;
   const button = (key: string) => at<HTMLButtonElement>(key);
@@ -69,6 +70,21 @@ export function createDrive8(panel: HTMLElement, { stops, write }: { stops: C64S
   finish.onclick = () => actions.resume(actions.current()!.stop === write.label ? saved : ran);
   cancel.onclick = () => { actions.current()!.cancel(); actions.select(false); };
 
+  function showProgram(session: C64Session, disk?: D64 | null) {
+    const program = disk && firstProgram(disk);
+    at("disk-file-info").hidden = !program;
+    if (!program) return;
+    at("prg").textContent = program.kind === "empty" ? "18/1 · Empty directory"
+      : `18/1 · ${program.name} · ${program.kind} PRG · ${program.track}/${program.sector}`;
+    const link = button("prg-ram");
+    link.hidden = program.kind !== "closed";
+    if (program.kind !== "closed") return;
+    const { address, payload } = program;
+    const matches = payload.every((byte, i) => byte === session.bus.ram.read(address + i));
+    link.textContent = payload.length + " bytes · " + (matches ? "match RAM $" : "differ from RAM $") + hex(address);
+    link.onclick = () => actions.browse(address, "ram");
+  }
+
   return function refresh(busy: boolean, running: boolean, loaded: boolean, live: boolean) {
     const session = actions.current(), drive = session?.bus.drive;
     const locked = busy || running;
@@ -96,9 +112,10 @@ export function createDrive8(panel: HTMLElement, { stops, write }: { stops: C64S
     memory.hidden = !reached;
     at("disk-hint").textContent = !drive.disk ? "Mount a 35-track D64. Checkpoints include the mounted disk."
       : running && session.diskStep ? "Typing through the keyboard matrix and waiting for BASIC…"
-      : reached?.note ?? (disk?.writable ? "Save ANSWER starts fresh. Use a formatted blank disk."
+      : reached?.note ?? (disk?.writable ? "Export D64 keeps your changes. Save ANSWER restarts the computer and needs a blank disk."
         : 'Boot disk restarts and types LOAD"*",8,1. Pause to exchange disks. Trace ANSWER needs the sample disk.');
     if (!live) return;
+    showProgram(session, running ? undefined : disk);
     const { board, controller, cpu } = drive.machine;
     const pins = controller.driveB();
     at("spindle").classList.toggle("lit", drive.lamp);

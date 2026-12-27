@@ -14,6 +14,10 @@ export interface C64Stop {
   readonly value: number;
   readonly line: number | null;
   readonly ram?: boolean;
+  readonly keys?: string;
+  readonly poll?: boolean;
+  readonly blank?: boolean;
+  readonly file?: string;
   readonly input?: "Delete" | "K" | "Home" | "F1" | "Idle" | "Left + Fire" | null;
   readonly note: string;
 }
@@ -24,6 +28,7 @@ export interface C64WriteStop {
   readonly track: number;
   readonly sector: number;
   readonly bits: number;
+  readonly returnPc?: number;
   readonly note: string;
 }
 export type C64Target = C64Stop | C64WriteStop;
@@ -96,14 +101,19 @@ export function createC64Debugger(current: () => C64Session, catalogue: Instruct
         reached(target, `Drive 8 · track ${drive.track}, sector ${drive.sector} · ${drive.writtenBits} bits written`);
         return true;
       }
-      if (!current().diskStep) {
+      const returned = target.returnPc === undefined ? !current().diskStep
+        : !cpu.pendingInterrupt && cpu.pc === target.returnPc && bus.readSpace(cpu.pc) === "RAM";
+      if (returned) {
         policy.pause(location(), "SAVE returned before this sector was written. Check the disk and DOS status.");
         target = undefined;
         return true;
       }
     }
-    // A flight poll can run back to itself. Consume the current instruction first.
+    // A poll can run back to itself. A disk exchange can span many such
+    // visits to the keyboard loop before the new disk reaches the head.
     if (target.kind === "execute" && !current().diskStep && !cpu.pendingInterrupt && cpu.pc === target.pc &&
+        (!target.poll || current().keyboard.settled) &&
+        (!(target.blank || target.file) || (bus.drive?.disk && !bus.drive.changing)) &&
         (!target.ram || bus.clock !== started) && inCode(target, bus.readSpace(cpu.pc)) &&
         (target.line === null || bus.video.raster() === target.line) && bus.peek(target.address) === target.value) {
       reached(target, "before $" + hex(cpu.pc));

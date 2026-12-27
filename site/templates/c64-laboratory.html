@@ -21,7 +21,7 @@
   <script type="application/json" data-instructions>{{ instructions | tojson }}</script>
   <script type="application/json" data-guide>{{ guide | tojson }}</script>
   <script type="application/json" data-disk-guide>{{ disk | tojson }}</script>
-  <script type="application/json" data-flight-guide>{{ flight | tojson }}</script>
+  <script type="application/json" data-elite-guide>{{ elite | tojson }}</script>
   <script type="application/json" data-tone-guide>{{ tone | tojson }}</script>
   <noscript><p>Enable JavaScript to run Commodore BASIC. <a href="{{ calc_url(c64_url) }}">Read the guide</a>.</p></noscript>
   <div class="workspace-scroll"><div class="workspace-dock" data-workspace-root aria-label="Commodore 64 laboratory workspace"></div></div>
@@ -65,6 +65,7 @@
         <button type="button" class="lab-memory-link" data-guide-address></button>
         <span data-guide-value></span>
       </div>
+      <p class="lab-hint" data-guide-disk role="status" hidden></p>
       <p data-guide-note></p>
       <div data-flight hidden>
         <div class="basic-controls">
@@ -79,7 +80,9 @@
       </div>
       <a href="{{ calc_url(c64_url) }}#follow-print-67" target="_blank" rel="noopener">Follow the keys to the screen ↗</a> ·
       <a href="{{ calc_url(c64_url) }}#play-a-tone-in-basic" target="_blank" rel="noopener">Play a tone in BASIC ↗</a> ·
-      <a href="{{ calc_url(c64_url) }}#flying-from-lave" target="_blank" rel="noopener">Fly from Lave ↗</a>
+      <a href="{{ calc_url(c64_url) }}#flying-from-lave" target="_blank" rel="noopener">Fly from Lave ↗</a> ·
+      <a href="{{ calc_url(c64_url) }}#saving-a-commander" target="_blank" rel="noopener">Save a commander ↗</a> ·
+      <a href="{{ calc_url(c64_url) }}#loading-a-commander-after-power-on" target="_blank" rel="noopener">Reload ↗</a>
     </section>
     <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="keyboard" data-panel-title="Keyboard" data-panel-live="true">
       <div class="c64-grid" data-keys></div>
@@ -128,9 +131,14 @@
           <button type="button" data-disk-cancel hidden>Cancel trace</button>
           <button type="button" class="lab-memory-link" data-disk-memory hidden>Memory $0801</button>
         </div>
+        <div class="c64-line" data-disk-file-info hidden>
+          <span data-prg></span>
+          <button type="button" class="lab-memory-link" data-prg-ram hidden></button>
+        </div>
         <p class="lab-hint" data-disk-hint></p>
         <a href="{{ calc_url(c64_url) }}#the-hobbit-in-drive-8" target="_blank" rel="noopener">The Hobbit ↗</a> ·
-        <a href="{{ calc_url(c64_url) }}#elite-in-drive-8" target="_blank" rel="noopener">Elite ↗</a>
+        <a href="{{ calc_url(c64_url) }}#elite-in-drive-8" target="_blank" rel="noopener">Elite ↗</a> ·
+        <a href="{{ calc_url(c64_url) }}#loading-a-commander-after-power-on" target="_blank" rel="noopener">Reload a commander ↗</a>
       </div>
       <p class="basic-message" data-disk-error role="status"></p>
     </section>

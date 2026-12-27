@@ -618,6 +618,27 @@ class PublishingTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 c64_walkthrough(source.replace("| Idle |", f"| {option} |"), "flight")
 
+    def test_c64_commander_walkthrough(self):
+        source = C64.read_text()
+        save = c64_walkthrough(source, "save")
+        load = c64_walkthrough(source, "reload")
+        self.assertEqual([s["keys"] for s in save if "keys" in s], ["1", "1\n", "X", "@", "3", "2", "VIC\n"])
+        self.assertEqual([s["keys"] for s in load if "keys" in s], ["Y", "3", "1", "VIC\n", " ", "9"])
+        self.assertEqual([(s["track"], s["sector"], s["bits"], s["returnPc"]) for s in save if s["kind"] == "record"],
+                         [(18, 1, 1320, 0x8B86), (17, 0, 1320, 0x8B86), (18, 1, 1320, 0x8B86), (18, 0, 1320, 0x8B86)])
+        stops = {s["label"]: s for s in save + load}
+        self.assertTrue(stops["Blank disk ready"]["blank"])
+        self.assertTrue(stops["Blank disk ready"]["poll"])
+        self.assertEqual(stops["VIC disk ready"]["file"], "VIC")
+        self.assertFalse(stops["Read the cargo"]["ram"])
+        self.assertEqual(stops["Read the cargo"]["address"], 0xCF17)
+        self.assertTrue(stops["Restore the hold"]["ram"])
+        for old, new in [("1541 | 17/0", "1541 | 17/21"), ("RAM:8B86", "KERNAL:8B86"),
+                         ("RAM:8B86 | X", "RAM:8B86 | W"), ("VIC Return", "VIC Enter"),
+                         ("| Close the file |", "| Open the file |")]:
+            with self.assertRaises(ValueError):
+                c64_walkthrough(source.replace(old, new), "save")
+
     def test_c64_sound_walkthrough(self):
         tone = c64_tone(C64.read_text())
         self.assertEqual(tone["text"].splitlines(), ["POKE 54296,15:POKE 54287,32:POKE 54292,248:POKE 54290,33","PRINT PEEK(54299),PEEK(54300)","POKE 54290,32"])

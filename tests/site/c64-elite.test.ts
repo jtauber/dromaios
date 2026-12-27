@@ -6,6 +6,10 @@ import { test } from "node:test";
 import type { C64Firmware } from "../../src/machines/6510/commodore-64/bus.js";
 import { D64 } from "../../src/machines/6502/commodore-1541/disk.js";
 import { c64Checkpoints, c64Firmware, c64Text, createC64Session, type C64Checkpoint } from "../../site/interactive/c64-session.js";
+import { families } from "../../src/components/cpus/semantics/generated/6502.js";
+import { instructionCatalogue6502 } from "../../site/6502-instruction-catalogue.js";
+import { createC64Debugger } from "../../site/interactive/c64-debugger.js";
+import { firstProgram } from "../../site/interactive/c64-prg.js";
 import { memoryStorage } from "../helpers/browser-storage.js";
 
 // x64sc captures with the same power-on RAM. The machine acceptance notes
@@ -15,7 +19,8 @@ const bytes = (name: string) => readFileSync(join(media!, name));
 const digest = (data: Uint8Array) => createHash("sha256").update(data).digest("hex");
 
 for (const choice of ["Y", "N"]) {
-  test("C64 Elite reaches Lave with FAST LOADER " + choice, { skip: !media }, async () => {
+  const journey = choice === "Y" ? " and reloads the saved cargo after a cold boot" : "";
+  test("C64 Elite reaches Lave with FAST LOADER " + choice + journey, { skip: !media }, async () => {
     const storage = memoryStorage(), sockets = c64Firmware(() => storage);
     const files = ["C64/chargen-901225-01.bin", "C64/kernal-901227-03.bin", "C64/basic-901226-01.bin",
       "DRIVES/dos1541-325302-01+901229-05.bin"];
@@ -134,6 +139,7 @@ for (const choice of ["Y", "N"]) {
       assert.deepEqual([bus.peek(0xd018), bus.peek(0xd016)], [0x81, 0xc0], "docked status uses single dots throughout");
     }
     assert.deepEqual(bus.drive!.disk!.exportD64(), new Uint8Array(image));
+    if (choice === "Y") await commander(roms, session.snapshot(), new D64(image, disk));
   });
 }
 
@@ -279,4 +285,108 @@ async function fly(roms: C64Firmware, title: C64Checkpoint) {
   assert.deepEqual(finish(), expected);
   session = createC64Session(roms, await saves().restore("Laser"));
   watch(0x4529, 0x30, 0x2972);
+}
+
+// Use the same docked Jameson, but boot a new computer and drive for LOAD.
+async function commander(roms: C64Firmware, docked: C64Checkpoint, game: D64) {
+  let session = createC64Session(roms, docked);
+  const debug = createC64Debugger(() => session, instructionCatalogue6502(Object.values(families).flat()));
+  const ram = (address: number, length: number) => Uint8Array.from({ length }, (_, i) => session.bus.ram.read(address + i));
+  const inventory = "1a31e060a11659c08fdf5eac61ddc0d5bf7c89c97442b5b521124a2a24fa4368";
+  function until(pc: number, clocks = 3_000_000, ready = () => true) {
+    const end = session.bus.clock + clocks;
+    while (session.bus.clock < end) {
+      const { after } = session.step();
+      if (after.pc === pc && !after.pendingInterrupt && ready()) return after;
+    }
+    assert.fail("Did not reach $" + pc.toString(16));
+  }
+  function type(text: string, pc: number) {
+    session.keyboard.send(c64Text(text));
+    until(pc, 3_000_000, () => session.keyboard.settled);
+  }
+  function insert(disk: D64) {
+    type("3", 0x8ff6);
+    session.bus.drive!.mount(disk);
+    until(0x8ff6, 2_000_000, () => !session.bus.drive!.changing);
+  }
+  function record(label: string, track: number, sector: number) {
+    debug.reset();
+    debug.start({ kind: "record", label, track, sector, bits: 1320, returnPc: 0x8b86, note: "" });
+    while (!debug.beforeStep()) debug.step();
+    assert.equal(session.stop, label);
+    return session.bus.drive!.disk!;
+  }
+
+  type("1", 0x8ff6);
+  assert.equal(session.bus.ram.read(0x4ce), 16);
+  type("1\n", 0x8ff6);
+  assert.deepEqual([...ram(0x4a2, 4)], [0, 0, 3, 0xc4]);
+  assert.equal(session.bus.ram.read(0x4b0), 1);
+  assert.equal(session.bus.ram.read(0x4ce), 15);
+  type("X", 0x8d5f);
+  assert.equal(digest(session.bus.pixels), inventory);
+  type("@", 0x8ff6);
+  const blank = new D64(bytes("blank.d64"), "blank.d64");
+  insert(blank.writableCopy());
+  type("2", 0x8ff6);
+  session.keyboard.send(c64Text("VIC\n"));
+  const save = until(0xffd8);
+  assert.deepEqual([save.a, save.x, save.y, ...ram(0xfd, 2)], [0xfd, 0, 0x26, 0xb3, 0x25]);
+  const block = ram(0x25b3, 77);
+  assert.equal(digest(block), "cbe79930cd5ad38caf955b610cf39ad25fe7477cff13b0ea14dd94b9a8a11e00");
+  assert.equal(firstProgram(record("Open", 18, 1))?.kind, "empty");
+  const writing = record("Write VIC", 17, 0);
+  assert.deepEqual(firstProgram(writing), { kind: "open", name: "VIC", track: 17, sector: 0 });
+  assert.deepEqual(writing.exportD64().slice(0x15000, 0x15100), blank.exportD64().slice(0x15000, 0x15100));
+  const storage = memoryStorage(), saves = () => c64Checkpoints(() => storage);
+  const half = session.snapshot();
+  assert.ok(half.board.drive!.recording!.length >= 1320);
+  await saves().save("Half", half);
+  function finish() {
+    const closing = record("Close", 18, 1).exportD64();
+    assert.equal(closing[0x16602], 2);
+    assert.deepEqual([...closing.slice(0x15000, 0x15051)], [0, 80, 0xb3, 0x25, ...block]);
+    const allocating = record("Allocate", 18, 0);
+    assert.deepEqual(firstProgram(allocating), { kind: "closed", name: "VIC", track: 17, sector: 0, address: 0x25b3, payload: block });
+    assert.equal(allocating.exportD64()[0x16545], 0xff);
+    assert.equal(until(0x8b86).flags.c, false);
+    const status = session.bus.drive!.snapshot().ram.slice(0x2d5, 0x2e1);
+    assert.equal(Buffer.from(status).toString("ascii"), "00, OK,00,00");
+    until(0x8ff6);
+    return session.snapshot();
+  }
+  const done = finish();
+  session = createC64Session(roms, await saves().restore("Half"));
+  assert.deepEqual(finish(), done);
+  const exported = session.bus.drive!.disk!.exportD64();
+  assert.equal(exported[0x16545], 0xfe);
+  assert.equal(digest(exported), "2225c403d4e3efc20e03667d788c89d89bdbff09ab952888d3c64b3bd4b88f62");
+
+  session = createC64Session(roms);
+  session.bus.drive!.mount(game);
+  session.traceDisk("bootDisk");
+  until(0xffe4, 12_000_000);
+  const choice = session.bus.clock + 90_000;
+  while (session.bus.clock < choice) session.step();
+  session.keyboard.send(c64Text("Y"));
+  until(0x1d22, 50_000_000);
+  for (let i = 0; i < 6; i++) until(0x8d5f);
+  type("Y", 0x8ff6);
+  insert(new D64(exported, "vic.d64"));
+  type("1", 0x8ff6);
+  session.keyboard.send(c64Text("VIC\n"));
+  const load = until(0xffd5);
+  assert.deepEqual([load.a, load.x, load.y], [0, 0, 0xcf]);
+  const result = until(0x8c19, 6_000_000);
+  assert.deepEqual([result.flags.c, result.x, result.y], [false, 77, 0xcf]);
+  assert.deepEqual(ram(0xcf00, 77), block);
+  assert.equal(session.bus.ram.read(0x4b0), 0);
+  until(0x8d5f);
+  assert.deepEqual(ram(0x25b3, 77), block);
+  type(" ", 0x8d5f);
+  assert.equal(digest(ram(0x491, 84)), "d2de08ff4efd276b0b6493b74a6d854a7aa32bdaebe6930cffc5c635aa3a6add");
+  assert.equal(digest(session.bus.pixels), "942f314705dc69cf20a051f13a5108d21cb0898aa01ebad86c0e12b27e055d2c");
+  type("9", 0x8d5f);
+  assert.equal(digest(session.bus.pixels), inventory);
 }

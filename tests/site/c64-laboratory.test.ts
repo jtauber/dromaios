@@ -3,7 +3,8 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { D64 } from "../../src/machines/6502/commodore-1541/disk.js";
+import { firstProgram } from "../../site/interactive/c64-prg.js";
+import { D64, d64Size } from "../../src/machines/6502/commodore-1541/disk.js";
 import { families } from "../../src/components/cpus/semantics/generated/6502.js";
 import { instructionCatalogue6502 } from "../../site/6502-instruction-catalogue.js";
 import { c64Breakpoints, createC64Debugger, inspectC64, type C64Stop } from "../../site/interactive/c64-debugger.js";
@@ -157,6 +158,53 @@ test("RESTORE preempts a RAM breakpoint and the NMI vector reads remain observab
   assert.equal(debug.step().record.outcome, "accepted");
   assert.match(debug.stop!.detail!, /at \$FFFA/);
   assert.equal(debug.frames.length, 1);
+});
+
+test("A C64 Poll waits for the typed contact and gap, but an ordinary execution stop can see the press", () => {
+  const { session, debug, bus } = program(0x4c, 0x00, 0xc0);
+  const poll: C64Stop = { label: "Menu", pc: 0xc000, kind: "execute", address: 0xc000, value: 0x4c, line: null, ram: true, note: "" };
+  session.keyboard.send(c64Text("X"));
+  debug.start(poll);
+  assert.equal(debug.beforeStep(), false);
+  debug.step();
+  assert.equal(debug.beforeStep(), true);
+  assert.deepEqual(session.keyboard.held, ["X"]);
+  debug.start({ ...poll, poll: true, label: "Released" });
+  while (!debug.beforeStep() && bus.clock < 100_000) debug.step();
+  assert.equal(session.stop, "Released");
+  assert.ok(session.keyboard.settled);
+});
+
+test("An early return from SAVE cancels a pending sector stop", () => {
+  const { debug } = program(0xea);
+  debug.start({ kind: "record", label: "Unwritten", track: 17, sector: 0, bits: 1320, returnPc: 0xc000, note: "" });
+  assert.equal(debug.beforeStep(), true);
+  assert.match(debug.stop!.detail!, /SAVE returned/);
+});
+
+test("Drive 8 distinguishes empty, open and complete single-sector programs without following invalid links", () => {
+  const image = new Uint8Array(d64Size);
+  const inspect = () => firstProgram(new D64(image, "test.d64"));
+  assert.equal(inspect(), undefined);
+  image.set([18, 1, 65], 0x16500);
+  image.set([21, 255, 255, 31], 0x16544);
+  image.set([0, 255], 0x16600);
+  assert.equal(inspect()?.kind, "empty");
+  image[0x16622] = 0x82;
+  assert.equal(inspect(), undefined);
+  image[0x16622] = 0;
+  image.set([2, 17, 0, 65, 160], 0x16602);
+  assert.deepEqual(inspect(), { name: "A", kind: "open", track: 17, sector: 0 });
+  image[0x16602] = 0x82;
+  image[0x1661e] = 1;
+  image.set([0, 5, 1, 8, 42, 0], 0x15000);
+  assert.deepEqual(inspect(), { name: "A", kind: "closed", track: 17, sector: 0, address: 0x801, payload: Uint8Array.of(42, 0) });
+  for (const [offset, value] of [[0x16603, 36], [0x16604, 21], [0x15000, 17], [0x15001, 3], [0x1661e, 2]] as const) {
+    const original = image[offset]!;
+    image[offset] = value;
+    assert.equal(inspect(), undefined);
+    image[offset] = original;
+  }
 });
 
 function walkthrough(current: () => C64Session) {
