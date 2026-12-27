@@ -237,6 +237,38 @@ breakpoints and Step over / Step out, with explicit stop reasons and caller
 tracking from completed execution records. The tested path follows reset to the Applesoft prompt, then a keypress
 through acknowledgement and echo.
 
+### The Hobbit in drive 1
+
+The [cross-machine comparison](../software/ports.md#the-hobbit) uses the
+same opening moves on the Spectrum and Apple II. Both Apple disk images
+are 143,360-byte DOS-order files. Keep them protected.
+
+| Side | File | SHA-256 |
+| --- | --- | --- |
+| A | `hobbit_1.dsk` | `b65fa55e9e68d1f6694351058ca801bd3c2c920037cdc4b34f9930fb26292347` |
+| B | `hobbit_2.dsk` | `06e9b48f2051fc721b0aa6021e10f0b83a474f4bca037554b53f40ba425ad44e` |
+
+1. Boot side A. Answer `N` to lower case and `N` to pictures. Press
+   Space at `MORE` and save a checkpoint at the first command prompt.
+2. Enter `INVENTORY`, `OPEN CHEST` and `EAST`. In the recorded run,
+   Gandalf had given us the map, the wooden chest opened and we entered
+   the gloomy empty land. Restoring the checkpoint and repeating the
+   commands at the same intervals reproduced the entire machine state.
+3. Insert a writable copy of a separate blank disk (143,360 zero bytes).
+   Enter `SAVE`. Only on this blank copy, answer `Y` to using it as a
+   saved-game disk. Wait for the data area prompt and press `1`. Export
+   the disk when the command prompt returns.
+4. Cold-boot side A again with both answers set to `N`. At the command
+   prompt exchange disks for the exported image, enter `LOAD` and select
+   area `1`. Use `LOOK` to redisplay the restored location. It showed the
+   gloomy empty land. `INVENTORY` was empty in both runs because Gandalf
+   had taken the map back before the save.
+
+For a separate check, answer `Y` to pictures. When asked for disk B,
+exchange disks without rebooting and press Space. The opening hall uses
+mixed high-resolution graphics with text underneath. Press Space again
+to continue the description.
+
 ## Classroom and laboratory
 
 The goal is to replace dromaios-apple2 with the new Dromaios implementation,

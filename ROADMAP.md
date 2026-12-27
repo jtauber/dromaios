@@ -248,6 +248,11 @@ of representative software for each machine, then carry it through boot,
 loading, interaction, and repeatable use. Agree those acceptance criteria before
 implementation, using existing emulators and hardware documentation as references.
 
+When software works on one machine, bring up its ports on every other
+supported machine that had one. Revisit that list when adding a machine.
+[The Hobbit](docs/software/ports.md#the-hobbit) is the first comparison,
+using the same adventure and save experiment across editions.
+
 The [PAL Commodore 64 laboratory](src/machines/6510/commodore-64.md#using-the-laboratory)
 boots BASIC, traces `PRINT 6*7` through the keyboard and VIC-II, and
 [replays the calculation](docs/machines/commodore-64.md#follow-the-first-digit-of-42)

@@ -169,6 +169,7 @@ examples add polling and consuming input reads with the same devices.
   PIAs, SAM, text/semigraphics, and the verified Color BASIC transcript.
 - [CoCo with Disk BASIC](../src/machines/6809/coco-disk.md): FD-502 cartridge,
   timed sector reads, HALT/NMI wiring, and original-ROM file loading.
+- [Software across machines](software/ports.md) tracks ports, starting with *The Hobbit*.
 - [Apple II Plus ROM walkthrough](software/apple2p-rom.md): versioned routine stops
   and an execution path from reset to the prompt, keyboard acknowledgement, and echo.
 - [Mystery House](software/mystery-house.md): selected disk, native cold boot,

@@ -1,0 +1,43 @@
+# Running the same software across machines
+
+When a program works in one laboratory, look for ports on every other
+machine we support. Revisit those programs when adding a machine. An
+edition for a computer family is a lead. Check its actual RAM, ROM,
+display and media requirements against the particular model we emulate.
+
+Use a short task that a user could repeat on each edition. Establish the
+expected behaviour on that edition independently, then cold-boot it in
+Dromaios, complete the task and restore a checkpoint along the way.
+Where the program saves to media, verify that a fresh boot can load the
+export. Link the result to the machine's acceptance notes. Identify any
+missing hardware, incompatible release or unavailable media explicitly.
+
+## The Hobbit
+
+The initial target was a 32 KiB Z80 TRS-80. The developers worked on
+Dick Smith System 80 compatibles and switched the release target to the
+ZX Spectrum. The original TRS-80 version went unreleased. The Spectrum
+edition appeared in 1982. [Veronika Megler's account](https://www.veronikamegler.com/BDCH_2014_Megler_The_Hobbit_v1.1.pdf#page=7),
+[Philip Mitchell's interview](https://www.invasivedesigns.com/otherhands/archives/articles/18/digital_hands.html)
+and the [Play It Again history](https://playitagainproject.com/the-hobbit/)
+describe the development and release.
+
+Start in the hall. Check the inventory, try opening the chest, go east
+and save the adventure. Restore after a fresh boot and check the location
+and inventory. Compare what the player can do, allowing for differences
+in graphics, command vocabulary and the timing of other characters.
+
+| Machine | Edition or next check |
+| --- | --- |
+| ZX Spectrum 48K | [Verified with version 1.2 on tape](../machines/zx-spectrum-48k.md#5-save-and-restore-the-hobbit), including a saved adventure. |
+| Commodore 64 | Start with a disk edition. Identify the release and the drive it uses for saving. |
+| BBC Micro Model B | Check the [Melbourne House disk release](https://www.computinghistory.org.uk/det/6649/The-Hobbit-Disk-Version/) against our DFS configuration. |
+| Apple II Plus | [Verified from disk](../machines/apple2.md#the-hobbit-in-drive-1), including a checkpoint replay, the picture disk and loading a saved adventure after a cold boot. |
+| IBM PC/XT | Identify the boot disk and display requirements before choosing a configuration. |
+| Macintosh 128K | Verify the minimum memory, ROM and drive requirements of the Macintosh edition. |
+| TRS-80 Color Computer | Investigate the later [CoCo 2 conversion](https://worldofdragon.org/index.php?title=The_Hobbit) with 64 KiB. This is a separate 6809 port. |
+
+The [Play It Again catalogue](https://ourdigitalheritage.org/hostedArchives/playitagain/games/the-hobbit-2/index.html)
+and [release list](https://www.mobygames.com/game/3893/the-hobbit/releases/)
+identify the commercial platforms. Keep later conversions and different
+games based on the same book distinct.
