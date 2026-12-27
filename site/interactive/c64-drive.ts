@@ -9,13 +9,14 @@ export function createDrive8(panel: HTMLElement, { stops, write }: { stops: C64S
   loadRom(): void;
   select(busy: boolean): void;
   power(): C64Session;
-  resume(stop: C64Target): void;
+  resume(stop?: C64Target): void;
   browse(address: number): void;
 }) {
   const at = <T extends HTMLElement = HTMLElement>(key: string) => panel.querySelector<T>(`[data-${key}]`)!;
   const button = (key: string) => at<HTMLButtonElement>(key);
   const rom = button("drive-rom"), file = at<HTMLInputElement>("disk-file");
   const mount = button("mount"), eject = button("eject"), error = at("disk-error");
+  const boot = button("disk-boot");
   const directory = button("directory"), answer = button("answer"), finish = button("finish");
   const cancel = button("disk-cancel"), memory = button("disk-memory");
   const copy = button("disk-copy"), exportDisk = button("disk-export"), save = button("disk-save");
@@ -61,6 +62,7 @@ export function createDrive8(panel: HTMLElement, { stops, write }: { stops: C64S
   rom.onclick = actions.loadRom;
   button("cable").onclick = () => actions.browse(0xdd00);
   memory.onclick = () => actions.browse(0x0801);
+  boot.onclick = () => { actions.power().traceDisk("bootDisk"); actions.resume(); };
   directory.onclick = () => { actions.power().traceDisk("directory"); actions.resume(listed); };
   answer.onclick = () => { actions.power().traceDisk("answer"); actions.resume(halfway); };
   save.onclick = () => { actions.power().traceDisk("program"); actions.resume(write); };
@@ -84,7 +86,7 @@ export function createDrive8(panel: HTMLElement, { stops, write }: { stops: C64S
     exportDisk.disabled = save.disabled = eject.disabled || !disk?.writable || !!drive?.writtenBits;
     at("disk-name").textContent = !drive ? "" : disk ? disk.name + (disk.writable ? " · writable copy" : " · read-only") : "Empty";
     if (!drive || !session) return;
-    directory.disabled = answer.disabled = eject.disabled;
+    boot.disabled = directory.disabled = answer.disabled = eject.disabled;
     cancel.hidden = !session.diskStep;
     cancel.disabled = finish.disabled = locked;
     const saving = session.stop === write.label;
@@ -95,7 +97,7 @@ export function createDrive8(panel: HTMLElement, { stops, write }: { stops: C64S
     at("disk-hint").textContent = !drive.disk ? "Mount a 35-track D64. Checkpoints include the mounted disk."
       : running && session.diskStep ? "Typing through the keyboard matrix and waiting for BASIC…"
       : reached?.note ?? (disk?.writable ? "Save ANSWER starts fresh. Use a formatted blank disk."
-        : "Examples restart the C64. Trace ANSWER needs the sample disk. Make a writable copy to save.");
+        : 'Boot disk restarts and types LOAD"*",8,1. Pause to exchange disks. Trace ANSWER needs the sample disk.');
     if (!live) return;
     const { board, controller, cpu } = drive.machine;
     const pins = controller.driveB();
@@ -106,7 +108,7 @@ export function createDrive8(panel: HTMLElement, { stops, write }: { stops: C64S
     at("sync").textContent = board.sync() ? "SYNC" : "";
     at("drive-cpu").textContent = "6502 $" + hex(cpu.snapshot().pc);
     at("drive-byte").textContent = "PA $" + hex(controller.inspect(1), 2);
-    at("drive-operation").textContent = drive.writtenBits ? `Writing · ${drive.writtenBits} bits` : "";
+    at("drive-operation").textContent = drive.changing ? "Changing disk…" : drive.writtenBits ? `Writing · ${drive.writtenBits} bits` : "";
     const status = Array.from({ length: 42 }, (_, i) => drive.peek(0x2d5 + i));
     // DOS reuses the buffer. A short reply can leave the end of the greeting behind.
     const message = /^\d\d, [A-Z0-9 .?]+,\d\d,\d\d/.exec(String.fromCharCode(...status));

@@ -315,6 +315,21 @@ enables byte-ready edges on the 6502's SO input. CB2 selects read
 or write, and PB4 reads low for a protected disk. With no disk the
 sensor is unobstructed and PA reads `$11` in the reference profile.
 
+### How does DOS notice a disk change?
+
+An opaque disk jacket crosses the light beam at the write-protect notch
+as it passes through the slot. Even two writable disks produce a pulse.
+Without it DOS can reuse the old directory or allocation map when the
+next disk arrives. The emulated computer has no direct access to either.
+
+For a running drive we use the three intervals from VICE 3.11
+(`drive.h` and `drive-writeprotect.c`). During a swap PB4 goes low as the
+old disk leaves, high with the slot clear, then low as the new disk enters.
+Each interval lasts 600,000 drive clocks. The head sees no cells until the
+new disk is seated. Its notch then determines PB4. These are repeatable
+delays for a manual operation, not a measured motor speed. A disk already
+in the slot at power-on starts seated.
+
 ```device
 source sync "Ten consecutive ones hold the byte counter at zero" : flag {
   value = register SHIFT
@@ -326,9 +341,17 @@ source data "Parallel read byte or the remaining write bits" : 8 {
   return value
 }
 
-source sensors "Active-low sync and write protection on PB7 and PB4" (protected: flag): 8 {
+source changePhase "Time for one stage of a disk exchange" : 32 {
+  return u32(600000)
+}
+
+source sensors "Active-low sync and write protection on PB7 and PB4" (protected: flag, remaining: 32): 8 {
   mark = source sync()
-  return and(select(protected, u8($EF), u8($FF)), select(mark, u8($7F), u8($FF)))
+  phase = source changePhase()
+  gap: flag = and(lessThan(phase, remaining, unsigned), not(lessThan(add(phase, phase), remaining, unsigned)))
+  settled: flag = zero(remaining)
+  blocked: flag = or(and(settled, protected), not(or(settled, gap)))
+  return and(select(blocked, u8($EF), u8($FF)), select(mark, u8($7F), u8($FF)))
 }
 
 source reading "CB2 is not forced low" (control: 8): flag {
@@ -421,6 +444,7 @@ interface Board1541 {
   view byteClocks
   view revolution
   view sync
+  view changePhase
   view sensors
   view data
   view reading

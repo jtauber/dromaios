@@ -388,3 +388,37 @@ test("a C64 checkpoint between samples preserves the filter, all three oscillato
   assert.notDeepEqual(output(0x4f), low);
   assert.deepEqual(output(0x10), output(0x0f)); // Zero volume or no filter outputs.
 });
+
+test("VIC-II bitmap colours come from the matrix and a raster split keeps the latched row", () => {
+  const bus = onLine51(14, []);
+  bus.write(0xdd02, 3);
+  bus.write(0xdd00, 0); // VIC bank $C000, including RAM hidden behind the KERNAL
+  bus.write(0xd011, 0x3b);
+  bus.write(0xd016, 8);
+  bus.write(0xd018, 0xf9);
+  bus.write(0xd021, 6);
+  const cell = 16 * 40;
+  bus.ram.write(0xfc00 + cell, 0x25);
+  bus.ram.write(0xfc00 + cell + 1, 0x43);
+  bus.ram.write(0xe000 + cell * 8 + 6, 0x81);
+  bus.ram.write(0xe000 + (cell + 1) * 8 + 6, 0x0f);
+  bus.write(0xd800 + cell, 9);
+  bus.ram.write(0xd800 + 0x25 * 8 + 7, 0x40); // last glyph row after the split
+  const tick = (b: C64Bus) => b.tick({ kind: "wait", address: 0xc000 });
+  while (bus.video.raster() !== 186) tick(bus);
+  const first = (185 - 16) * screenWidth + 32;
+  assert.deepEqual([...bus.pixels.slice(first, first + 16)], [2, 5, 5, 5, 5, 5, 5, 2, 3, 3, 3, 3, 4, 4, 4, 4]);
+
+  // The Hobbit selects text one line before the next row fetch.
+  bus.write(0xd011, 0x1b);
+  bus.write(0xd018, 0xe7);
+  bus.ram.write(0xf800 + cell, 0);
+  bus.write(0xd800 + cell, 1);
+  const restored = new C64Bus(firmware, bus.snapshot());
+  for (const machine of [bus, restored]) {
+    while (machine.video.cycle() < 16) tick(machine);
+    const next = first + screenWidth;
+    assert.deepEqual([...machine.pixels.slice(next, next + 8)], [6, 9, 6, 6, 6, 6, 6, 6]);
+  }
+  assert.deepEqual(restored.snapshot(), bus.snapshot());
+});

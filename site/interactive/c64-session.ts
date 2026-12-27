@@ -44,6 +44,8 @@ export function c64Chord(key: string): C64Key[] {
 export const c64Text = (text: string) => Array.from(text.replace(/\r\n?/g, "\n"), c64Chord);
 
 const diskCommands = {
+  // A self-starting program may never return to BASIC after LOAD.
+  bootDisk: ['LOAD"*",8,1', null],
   directory: ['LOAD"$",8', "list"],
   list: ["LIST", "finish"],
   answer: ['LOAD"ANSWER",8', "run"],
@@ -161,7 +163,7 @@ export function createC64Session(roms: C64Firmware, saved?: C64Checkpoint) {
     get guiding() { return scan !== null; },
     get typingTone() { return scan === "boot" || scan === "typing"; },
     get diskStep() { return diskStep(scan) ? scan : undefined; },
-    traceDisk(action: "directory" | "answer" | "program") {
+    traceDisk(action: "bootDisk" | "directory" | "answer" | "program") {
       if (!bus.drive?.disk || bus.clock !== 6) throw new Error("Start the trace with a mounted disk at power-on.");
       if (action === "program" && !bus.drive.disk.writable) throw new Error("Make a writable copy before saving.");
       scan = action;

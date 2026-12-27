@@ -264,8 +264,9 @@ and [returns its DOS greeting over IEC](docs/machines/commodore-64.md#boot-the-d
 GCR tracks reconstructed from a D64, lists the directory and resumes
 a program load after a page reload. It can also [save a program and boot
 the exported disk](docs/machines/commodore-64.md#4-save-answer-and-load-it-on-a-fresh-machine)
-in both emulators. Use the drive for *The Hobbit* and
-[the Firebird PAL disk of *Elite*](docs/machines/commodore-64.md#5-fly-from-lave-and-save-a-commander).
+in both emulators. [The Hobbit](docs/machines/commodore-64.md#the-hobbit)
+switches from bitmap to text each frame and restores an exported adventure.
+Next try [the Firebird PAL disk of *Elite*](docs/machines/commodore-64.md#5-fly-from-lave-and-save-a-commander).
 
 The [BBC Micro Model B laboratory](src/machines/6502/bbc-micro.md#using-the-laboratory)
 traces BBC BASIC from keyboard to MODE 7 and [replays sound and tape](docs/machines/bbc-micro.md#browser-laboratory-check)

@@ -218,17 +218,18 @@ export class C64Bus implements ClockedByteConnection {
     const video = this.video, line = video.raster(), cycle = video.cycle();
     if (line < 16 || line >= 288 || cycle < 11 || cycle >= 59) return;
     const start = (line - 16) * screenWidth + (cycle - 11) * 8;
-    const text = video.text();
-    if (text && cycle >= 14 && cycle < 54 && video.badLine()) {
+    const display = video.display();
+    if (display && cycle >= 14 && cycle < 54 && video.badLine()) {
       const column = cycle - 14, cell = video.cell(column);
       video.fetch(column, this.videoRead(video.screenBase() + cell), this.colour.read(cell));
     }
-    if (!text || cycle < 15 || cycle >= 55) {
+    if (!display || cycle < 15 || cycle >= 55) {
       this.pixels.fill(video.border(), start, start + 8);
       return;
     }
-    const column = cycle - 15, dots = this.videoRead(video.glyph(column));
-    const ink = video.ink(column), paper = video.paper();
+    const column = cycle - 15, code = video.matrix(column);
+    const dots = this.videoRead(video.rowByte(column));
+    const ink = video.ink(code, video.colour(column)), paper = video.paper(code);
     for (let bit = 0; bit < 8; bit++) this.pixels[start + bit] = dots & (0x80 >> bit) ? ink : paper;
   }
 

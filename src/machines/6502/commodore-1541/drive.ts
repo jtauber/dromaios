@@ -9,9 +9,10 @@ export type Drive1541Snapshot = ReturnType<Hardware["snapshot"]> & {
   readonly disk: D64Snapshot | null;
   readonly position: number;
   readonly recording?: readonly number[];
+  readonly changing?: number;
 };
 
-function hardwareState({ position, disk, recording, ...hardware }: Drive1541Snapshot) {
+function hardwareState({ position, disk, recording, changing, ...hardware }: Drive1541Snapshot) {
   return hardware;
 }
 
@@ -23,6 +24,7 @@ export class Drive1541 {
   trace?: (record: Cpu6502SampledRecord) => void;
   #disk: D64 | null = null;
   #position = 0;
+  #changing = 0;
   #recording: number[] = [];
   #period = 0;
   #interrupts = 0;
@@ -49,7 +51,7 @@ export class Drive1541 {
     }, machine.cpu.snapshot());
     if (saved === undefined) {
       this.#connect();
-      controller.inputs(machine.board.data(), machine.board.sensors(false));
+      controller.inputs(machine.board.data(), machine.board.sensors(false, 0));
       machine.reset();
       machine.clock.advance(6);
       serial.startCounters();
@@ -62,6 +64,14 @@ export class Drive1541 {
         throw new RangeError("Invalid 1541 spindle position or read channel.");
       }
       this.#position = saved.position;
+      if (saved.changing !== undefined) {
+        const limit = board.changePhase() * (this.#disk ? 3 : 1);
+        if (!Number.isInteger(saved.changing) || saved.changing < 1 || saved.changing > limit ||
+            saved.position || saved.recording || saved.board.shift || saved.board.bits || saved.board.data !== 0x11) {
+          throw new RangeError("Invalid 1541 disk change.");
+        }
+        this.#changing = saved.changing;
+      }
       if (saved.recording !== undefined) {
         const bits = saved.recording;
         if (!this.#disk?.writable || !this.motor || board.reading(controller.inspect(12)) ||
@@ -73,7 +83,7 @@ export class Drive1541 {
       }
       if (saved.serial.input_b !== board.drivePins(serial.driveB()) || saved.serial.ca1 !== board.attention() ||
           saved.serial.input_a !== 0xff || saved.controller.input_a !== board.parallel(controller.inspect(12)) ||
-          saved.controller.input_b !== board.sensors(this.writeProtected) ||
+          saved.controller.input_b !== board.sensors(this.writeProtected, this.#changing) ||
           this.clock < 6) throw new RangeError("Invalid 1541 clock or VIA wiring.");
     }
   }
@@ -81,6 +91,7 @@ export class Drive1541 {
   get clock() { return this.machine.clock.ticks; }
   get disk() { return this.#disk; }
   get writeProtected() { return this.#disk?.writable === false; }
+  get changing() { return this.#changing > 0; }
   get writtenBits() { return this.#recording.length; }
   get position() { return this.#position; }
   get track() { return this.machine.board.head() / 2; }
@@ -99,6 +110,10 @@ export class Drive1541 {
   }
 
   mount(disk: D64 | null) {
+    // A replacement passes through all three sensor phases. A single
+    // insertion or ejection crosses the beam just once.
+    const phases = disk && (this.#disk || this.changing) ? 3 : 1;
+    this.#changing = this.clock === 6 ? 0 : phases * this.machine.board.changePhase();
     this.#disk = disk;
     this.#position = 0;
     this.#loseSync();
@@ -112,7 +127,7 @@ export class Drive1541 {
 
   #inputs() {
     const { board, controller } = this.machine;
-    controller.inputs(board.parallel(controller.inspect(12)), board.sensors(this.writeProtected));
+    controller.inputs(board.parallel(controller.inspect(12)), board.sensors(this.writeProtected, this.#changing));
   }
 
   #rotate(disk: D64) {
@@ -202,7 +217,9 @@ export class Drive1541 {
       if (serial.irq() || controller.irq()) this.#interrupts |= 1 << this.#period;
       serial.cycle();
       controller.cycle();
-      if (this.#disk && this.motor && this.#rotate(this.#disk)) signalled = true;
+      if (this.#changing) {
+        if (--this.#changing % this.machine.board.changePhase() === 0) this.#inputs();
+      } else if (this.#disk && this.motor && this.#rotate(this.#disk)) signalled = true;
     }
     return signalled;
   }
@@ -225,6 +242,7 @@ export class Drive1541 {
 
   snapshot(): Drive1541Snapshot {
     return { ...this.machine.snapshot(), position: this.#position, disk: this.#disk?.snapshot() ?? null,
+      ...(this.#changing && { changing: this.#changing }),
       ...(this.#recording.length > 0 && { recording: this.#recording.slice() }) };
   }
 }

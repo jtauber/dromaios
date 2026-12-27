@@ -16,10 +16,10 @@ runs the two computers together and reads the drive's greeting over IEC.
 and resumes the transfer after a browser reload. [Writable copies](#4-save-answer-and-load-it-on-a-fresh-machine)
 let DOS save the program and load the exported disk in either emulator.
 
-The software targets are Commodore
-BASIC V2, the `ANSWER` disk round trip and Firebird's PAL disk edition of
-*Elite*. The [game checks](#5-fly-from-lave-and-save-a-commander) are based
-on the published disassembly and await a local disk and a VICE run.
+[The Hobbit](#the-hobbit) switches between a bitmap and text, then
+saves an adventure on a third disk. The [Firebird PAL disk checks for
+*Elite*](#5-fly-from-lave-and-save-a-commander) are based on the
+published disassembly and await a local disk and a VICE run.
 
 ## One PAL machine
 
@@ -693,6 +693,97 @@ line 300 matched all 1,000 cells in the respective VICE reference runs.
 
 A D64 preserves logical sectors. Use a track image for tests that depend
 on the exact magnetic layout.
+
+## The Hobbit
+
+The [laboratory walkthrough](../../src/machines/6510/commodore-64.md#the-hobbit-in-drive-8)
+uses two 35-track images. Identify the edition by the disk contents.
+The [archive entry](https://archive.org/details/Hobbit_The_1983_Melbourne_House_Side_A)
+uses 1983 in the filenames. The [disk reference card](https://mocagh.org/tolkien/hobbit-alt6-refcard.pdf)
+is dated 1985 and describes the two copies of the loader on A and
+the pictures on B. The cassette edition is different.
+
+| File | SHA-256 |
+| --- | --- |
+| `hobbit-a.d64` | `dca04d9cffd940fa38e989411b38376bbc48ee21d931dc76d74a6696f77ebb2c` |
+| `hobbit-b.d64` | `ea04c00e79d613ae79cfb3f51928f694b79b40f8cfa372856e27ac74aa5218ab` |
+| `blank.d64` | `95f3991f1541da733ec69b1984b6a383b370c68a47d18c4a13695ef71e57b245` |
+| `hobbit-save.d64` | `73b8b8763b0b602e7aba0f6a85927abd1cde72433d3fb84172c7efdc401f7188` |
+
+### The picture and the prompt
+
+Use the [same PAL and true-drive settings](#read-a-d64-in-drive-8) as
+the BASIC disk experiment, with a larger clock limit. Type `LOAD"*",8,1`.
+The small first program loads the next stage at `$0600`. In x64sc the
+first picture question reaches `$062A` at 168,821,710 clocks, compared
+with 168,762,385 in Dromaios. Use the prompts to align the two runs.
+
+Select pictures, insert B and press Return. In VICE, break at the
+keyboard poll (`until $0f06`). Use `km` as in the BASIC experiment.
+Leave each switch closed for two polls, then clear it for two. Give
+the beam time for a complete frame after drawing stops. Capture with
+`screenshot "hall.bmp"` before dismissing the picture. Read the
+four-bit indices in display order, unpacking the high nibble first and
+reversing the BMP row order. Compare all 384 × 272 indices, including
+the border. The [replay tests](../../tests/site/c64-hobbit.test.ts)
+hold the reference digests.
+
+| Action | Observation in both machines |
+| --- | --- |
+| Wait for the hall | All 104,448 indices match. The hall frame starts with SHA-256 `086c152e864a`. |
+| Space, then Space at `MORE` | The description gives way to a command prompt. Gandalf hands over a map. |
+| `INVENTORY` | The player carries the map. |
+| `OPEN CHEST` | The wooden chest opens. |
+| `EAST` | The new picture matches the VICE frame with digest prefix `18862c18fd29`. |
+| Space | The description identifies a gloomy empty land. Gandalf takes back the map. |
+
+To follow the split, set `trace store $d011` and `trace store $d018`
+while the picture is visible. The raster interrupt handler at `$13A6`
+alternates the compare line between 0 and `$B9`. On the sampled frame,
+`$1410` and `$1415` selected `$3B` and `$F9` on line 1. On line 186,
+`$141E` and `$1423` restored `$1B` and `$E7`. The [VIC-II](../../src/components/devices/specifications/mos-6569.md#a-picture-above-the-text)
+then interprets the same latched row as character codes until it
+fetches the next row.
+
+### Saving on a third disk
+
+The reference card suggests saving on a copy of B. This image already
+has a `POS1` file and reports zero blocks free. In VICE, saving in
+position 2 on a writable copy failed. Use the [formatted blank](#4-save-answer-and-load-it-on-a-fresh-machine)
+in both machines. Exchange disks only when prompted. DOS needs to see
+the [write-protect sensor change](../../src/machines/6502/commodore-1541.md#how-does-dos-notice-a-disk-change)
+even when the old and new disks have the same permission.
+
+Allow the disk change to complete before confirming. In an uninterrupted
+x64sc run, sending Return immediately after attaching the blank and then
+selecting position 1 gave `SAVE FAILED`. Letting the keyboard routine at
+`$0F06` run for another 80 polls (about 2.4 million C64 clocks) before
+Return gave `SAVE O.K.`. In Dromaios the Drive 8 panel shows **Changing
+disk…** during the exchange.
+
+The resulting D64 matched
+VICE byte for byte. `c1541 hobbit-save.d64 -read pos1 pos1.prg` extracts
+an 18-block program. The first two bytes `8B 44` give the load address.
+The remaining 4,365 bytes match RAM at `$448B–$5597` after saving and
+again immediately after loading. Compare before typing the next command,
+which can change this state.
+
+Cold-boot A again in each emulator, reach the hall via B, then use
+`LOAD` with the exported disk and select position 1. After `LOAD O.K.`
+insert B again. The old description remains on screen until `LOOK`.
+The picture, the description after Space and the empty inventory all
+matched VICE. The map is now with Gandalf.
+
+Keep all four disks alongside the `C64/` and `DRIVES/` ROM directories
+outside Git. To repeat the two cold boots after a build, run
+
+```sh
+C64_HOBBIT_MEDIA=media/commodore-64 node --test dist/tests/site/c64-hobbit.test.js
+```
+
+The two tests can run independently. The save test compares every byte
+of its export by digest. The load test checks that same digest on the
+file exported from the laboratory before trying it on a fresh machine.
 
 ## 5. Fly from Lave and save a commander
 

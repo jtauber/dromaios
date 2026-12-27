@@ -106,6 +106,42 @@ Mount the export, choose **Directory** and look for the one-block PRG.
 `42`. See [the write channel](../6502/commodore-1541.md#recording-a-sector)
 and [the reference run](../../../docs/machines/commodore-64.md#4-save-answer-and-load-it-on-a-fresh-machine).
 
+## The Hobbit in Drive 8
+
+This [two-sided edition](../../../docs/machines/commodore-64.md#the-hobbit)
+uses a picture disk during play. Have a separate formatted blank D64
+ready for the adventure. Leave both game disks read-only.
+
+1. Mount side A, choose **Unlimited** and press **Boot disk**. This
+   powers on the computer and types `LOAD"*",8,1`. The loader takes
+   almost three minutes of **machine time**. The drive head keeps
+   moving even when the screen is blank.
+2. Answer `Y` to pictures. When asked for disk B, **Pause**, choose
+   **Mount D64** with side B, then **Run** and press Return. Use this
+   same pause, exchange and resume sequence for each disk change.
+   **Boot disk** would start the adventure over.
+3. At the hall, press Space to see the description and again at
+   `MORE`. Save a checkpoint at the prompt. Try `INVENTORY`,
+   `OPEN CHEST` and `EAST` in order. Press Space after the new
+   picture. The other characters take their own turns, so keep an
+   eye on who has the map.
+4. Type `SAVE`. When asked for the save disk, mount the blank and
+   select **Writable copy** before resuming. Let **Changing disk…**
+   clear. Press Return, then `1` at the position prompt.
+   Wait for `SAVE O.K.`, pause and **Export D64**
+   before exchanging disks. To keep playing, put side B back in.
+5. Boot side A again, choose pictures and return to the opening prompt
+   via side B. Type `LOAD`. Mount the exported save when prompted,
+   press Return and select `1`. After `LOAD O.K.`, put side B back,
+   resume and press Return. Type `LOOK` to see the eastern landscape
+   again. Press Space and check `INVENTORY`.
+
+Why can the illustration and command area use different colours?
+The program [switches the VIC-II between bitmap and text](../../components/devices/specifications/mos-6569.md#a-picture-above-the-text)
+while it draws each frame. In the VIC-II panel look for the screen
+address to alternate between `$FC00` and `$F800`. Pause and inspect
+a cell. Its interpretation depends on the registers at that instant.
+
 ## Follow PRINT 6*7
 
 In Walkthrough, **PRINT 6*7** starts from fresh power-on. Save any work

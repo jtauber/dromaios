@@ -241,7 +241,10 @@ test("1541 resumes a partly shifted GCR byte with the same SO edges, head, spind
   drive.step();
   assert.equal(drive.position, angle);
   drive.mount(null);
-  assert.equal(drive.peek(0x1c00) & 0x90, 0x90);
+  assert.equal(drive.peek(0x1c00) & 0x90, 0x80, "the jacket still covers the sensor");
+  const ejected = new Drive1541(rom, { ...drive.snapshot(), changing: 1 });
+  ejected.step();
+  assert.equal(ejected.peek(0x1c00) & 0x90, 0x90, "empty slot");
 });
 
 test("D64 accepts a complete GCR field after a non-aligned sync and leaves bad or protected writes alone", () => {
@@ -315,4 +318,30 @@ test("1541 reloads the write shifter from port A on each eighth bit and resumes 
     return d.snapshot();
   }
   assert.deepEqual(finish(drive), finish(new Drive1541(rom, JSON.parse(JSON.stringify(half)))));
+});
+
+test("swapping two writable disks pulses PB4 even with the motor off, including across restore", async () => {
+  const rom = await program(0x4c, 0, 0xc0);
+  const drive = new Drive1541(rom);
+  const first = new D64(new Uint8Array(d64Size), "first.d64").writableCopy();
+  drive.mount(first);
+  drive.step();
+  const sensor = (d: Drive1541) => d.peek(0x1c00) & 0x10;
+  assert.equal(sensor(drive), 0x10);
+  drive.mount(new D64(first.exportD64(), "second.d64").writableCopy());
+  const swap = drive.snapshot();
+  assert.equal(swap.changing, 1_800_000);
+  assert.throws(() => new Drive1541(rom, { ...swap, changing: 1_800_001 }), /disk change/);
+  assert.throws(() => new Drive1541(rom, { ...swap, changing: 750_000 }), /wiring/);
+  // Start one drive clock before each edge and let the VIA see it during JMP.
+  let current = drive;
+  for (const [changing, before, after] of [[1_200_001, 0, 16], [600_001, 16, 0], [1, 0, 16]] as const) {
+    current = new Drive1541(rom, { ...current.snapshot(), changing });
+    assert.equal(sensor(current), before);
+    current.step();
+    assert.equal(sensor(current), after);
+    assert.equal(current.position, 0);
+  }
+  assert.ok(!current.changing);
+  assert.equal(current.disk!.name, "second.d64");
 });
