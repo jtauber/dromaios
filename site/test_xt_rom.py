@@ -51,6 +51,20 @@ class XtRomTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 xt_software_walkthroughs(invalid)
 
+    def test_elite_switches_between_four_colour_flight_and_text_and_writes_drive_a(self):
+        source = (Path(__file__).resolve().parents[1] / "docs/software/elite-xt.md").read_text()
+        tour, = xt_software_walkthroughs(source)
+        self.assertEqual(tour["adapter"], "ega")
+        steps = tour["steps"]
+        self.assertEqual(steps[1]["expect"]["egaPixel"]["mode"], "04h")
+        self.assertEqual(steps[2]["address"], steps[6]["address"])
+        self.assertNotEqual(steps[2]["expect"]["screen"], steps[6]["expect"]["screen"])
+        self.assertEqual(steps[8]["event"]["disk"]["offset"], 0x27467)
+        for invalid in [source.replace('"channel": 2', '"channel": 3'), source.replace('160871', '368640'),
+                        source.replace('"index": 3', '"index": 4'), source.replace('"x": 180', '"x": 320')]:
+            with self.assertRaises(ValueError):
+                xt_software_walkthroughs(invalid)
+
     def test_grid_checkpoints_reach_the_last_dot_only_on_the_350_line_raster(self):
         source = (Path(__file__).resolve().parents[1] / "src/machines/8088/pc-xt-ega.md").read_text()
         grid, mouse = xt_software_walkthroughs(source)

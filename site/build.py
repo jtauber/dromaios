@@ -233,6 +233,7 @@ def build(base):
                            "Explore the IBM PC/XT’s executable specification and boot its laboratory into ROM BASIC or DOS.")
     software = xt_software_walkthroughs(XT.with_name("pc-xt-ega.md").read_text(),
                                         XT.with_name("pc-xt-ega-fixed.md").read_text(),
+                                        (ROOT / "docs/software/elite-xt.md").read_text(),
                                         (ROOT / "docs/machines/pc-xt-ultima-v.md").read_text())
     profiles = {("cga", False): "cga", ("ega", False): "ega",
                 ("cga", True): "fixed", ("ega", True): "ega-fixed"}

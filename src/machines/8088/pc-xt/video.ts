@@ -71,7 +71,7 @@ export function renderEgaTextFrame(ega: IbmEga): XtVideoFrame {
 }
 
 export function renderEgaGraphicsFrame(ega: IbmEga): XtVideoFrame {
-  if (!ega.graphicsSupported) throw new RangeError("EGA graphics rendering requires planar mode 0Dh or 10h.");
+  if (!ega.graphicsSupported) throw new RangeError("EGA graphics rendering requires mode 04h, 0Dh or 10h.");
   return renderEgaRaster(ega, ega.videoEnabled);
 }
 

@@ -85,3 +85,16 @@ test("an instruction access condition keeps the logical caller, physical byte an
   }
   assert.equal(matchesXtEvent(condition, { kind: "iret", target }), false);
 });
+
+test("a drive A byte stop follows the floppy offset and stays distinct from a drive C transfer", () => {
+  const disk = { offset: 0x27467, direction: "memory-to-disk", value: 2 } as const;
+  const stop = { kind: "dma", disk, enabled: true } as const;
+  const event = { kind: "dma", channel: 2, address: 0xb227, terminal: false, oscillatorTicks: 15, ...disk } as const;
+  assert.deepEqual(decodeXtEventStops(JSON.stringify([{ ...stop, channel: 2 }])), [stop]);
+  assert.equal(describeXtEvent(stop), "DMA2 · write A: $27467 = $02");
+  assert.ok(matchesXtEvent(stop, event));
+  assert.ok(!matchesXtEvent(stop, { ...event, direction: "disk-to-memory" }));
+  assert.ok(!matchesXtEvent(stop, { ...event, channel: 3, bufferOnly: false }));
+  assert.ok(!matchesXtEvent(stop, { ...event, formatId: true }));
+  assert.throws(() => validateXtEventStops([{ ...stop, disk: { ...disk, offset: 360 * 1024 } }]));
+});

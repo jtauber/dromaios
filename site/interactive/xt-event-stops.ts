@@ -3,6 +3,7 @@ import { logical8088, xtHex as hex } from "./8088-disassembly.js";
 import { dosReportsErrors, type DosCall } from "./xt-dos-services.js";
 import { xtInstructionFetchCount } from "./xt-inspection.js";
 import type { XtBoundary } from "./xt-session.js";
+import { xtDisketteSize } from "../../src/machines/8088/pc-xt/diskette-image.js";
 import { xtFixedDiskSize } from "../../src/machines/8088/pc-xt/fixed-disk.js";
 
 export type XtDosCondition = { readonly kind: "dos"; readonly phase: "call" | "return" | "error"; readonly function?: number; readonly filename?: string };
@@ -16,12 +17,12 @@ export interface XtAccessCondition {
 }
 type XtAccessEvent = XtAccessCondition & { readonly value: number };
 export type XtObservedEvent = XtIoTransfer | XtAccessEvent;
-interface FixedDiskByte {
+interface DiskByte {
   readonly offset: number;
   readonly direction: "disk-to-memory" | "memory-to-disk";
   readonly value: number;
 }
-export type XtEventCondition = { readonly kind: "dma"; readonly channel?: 2 | 3; readonly address?: number; readonly disk?: FixedDiskByte }
+export type XtEventCondition = { readonly kind: "dma"; readonly channel?: 2 | 3; readonly address?: number; readonly disk?: DiskByte }
   | { readonly kind: "input" | "output"; readonly port: number; readonly value?: number }
   | { readonly kind: "interrupt"; readonly source?: XtInterruptSource; readonly vector?: number }
   | { readonly kind: "iret" } | XtDosCondition | XtAccessCondition;
@@ -63,8 +64,9 @@ export function validateXtEventStops(values: readonly XtEventStop[]): readonly X
       if (point.address !== undefined && !byte(point.address, 0xfffff)) throw new RangeError("Use a DMA address from 00000–FFFFF, or leave it blank for any byte.");
       if (point.channel !== undefined && point.channel !== 2 && point.channel !== 3) throw new RangeError("Choose DMA channel 2 or 3.");
       const { disk } = point;
-      if (disk !== undefined && (point.channel !== 3 || !disk || !byte(disk.offset, xtFixedDiskSize - 1) || !byte(disk.value)
-        || !["disk-to-memory", "memory-to-disk"].includes(disk.direction))) throw new RangeError("Invalid fixed disk byte stop.");
+      const size = point.channel === 3 ? xtFixedDiskSize : xtDisketteSize;
+      if (disk !== undefined && (!disk || !byte(disk.offset, size - 1) || !byte(disk.value)
+        || !["disk-to-memory", "memory-to-disk"].includes(disk.direction))) throw new RangeError("Invalid disk byte stop.");
       condition = { kind: "dma", ...(point.channel === 3 && { channel: 3 }), ...(point.address !== undefined && { address: point.address }),
         ...(disk && { disk: { direction: disk.direction, offset: disk.offset, value: disk.value } }) };
     } else if (point.kind === "dos") {
@@ -106,7 +108,7 @@ export function matchesXtEvent(point: XtEventCondition, event: XtObservedEvent):
     if (event.kind !== "dma" || event.channel !== (point.channel ?? 2)) return false;
     if (point.address !== undefined && point.address !== event.address) return false;
     const { disk } = point;
-    return !disk || (event.channel === 3 && !event.bufferOnly && event.offset === disk.offset
+    return !disk || ((event.channel === 2 ? !event.formatId : !event.bufferOnly) && event.offset === disk.offset
       && event.direction === disk.direction && event.value === disk.value);
   }
   if (point.kind === "input" || point.kind === "output") return point.kind === event.kind && "port" in event
@@ -144,7 +146,8 @@ export function describeXtEvent(point: XtEventCondition): string {
   if (point.kind === "iret") return "IRET";
   if (point.kind === "dma" && point.disk) {
     const { offset, direction, value } = point.disk;
-    return `DMA3 · ${direction === "disk-to-memory" ? "read" : "write"} C: $${hex(offset, 6)} = $${hex(value, 2)}`;
+    const fixed = point.channel === 3;
+    return `DMA${fixed ? 3 : 2} · ${direction === "disk-to-memory" ? "read" : "write"} ${fixed ? "C" : "A"}: $${hex(offset, fixed ? 6 : 5)} = $${hex(value, 2)}`;
   }
   if (point.kind === "dma") return `DMA${point.channel ?? 2} · ${point.address === undefined ? "any RAM byte" : "RAM $" + hex(point.address, 5)}`;
   if (point.kind === "interrupt") return `${point.source?.toUpperCase() ?? "Any interrupt"} · vector ${point.vector === undefined ? "any" : "$" + hex(point.vector, 2)}`;

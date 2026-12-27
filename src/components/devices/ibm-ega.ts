@@ -279,14 +279,16 @@ export class IbmEga {
   get videoEnabled(): boolean { return Boolean(this.#attrIndex & 32) && !(this.#seq[1]! & 0x20); }
   get textEnabled(): boolean { return this.videoEnabled && !(this.#attr[0x10]! & 1); }
   get rgbiOutput(): boolean { return !(this.#misc & 0x80); } // Positive vertical sync selects 5154 mode 1.
+  get interleavedShift(): boolean { return Boolean(this.#gc[5]! & 0x20); }
   get graphicsSupported(): boolean {
-    // Both BIOS layouts shift eight dots per plane byte and advance the address every scan line.
     const height = this.displayLines;
     if (!(this.columns === 40 && height === 200 || this.columns === 80 && height === 350)) return false;
     const lineCompare = this.#crt[0x18]! | ((this.#crt[7]! & 0x10) << 4);
-    return Boolean(this.#attr[0x10]! & 1) && Boolean(this.#gc[6]! & 1) && !(this.#gc[5]! & 0x20)
-      && (this.#crt[0x17]! & 0x4f) === 0x43 && this.#crt[8] === 0 && lineCompare >= height - 1
-      && this.cellWidth === 8 && this.cellHeight === 1;
+    if (!(this.#attr[0x10]! & 1) || !(this.#gc[6]! & 1) || this.#crt[8] !== 0
+      || lineCompare < height - 1 || this.cellWidth !== 8) return false;
+    const mode = this.#crt[0x17]! & 0x4f;
+    if (this.interleavedShift) return mode === 0x02 && height === 200 && this.cellHeight === 2;
+    return mode === 0x43 && this.cellHeight === 1;
   }
   get columns(): number { return this.#crt[1]! + 1; }
   get cellHeight(): number { return (this.#crt[9]! & 31) + 1; }
@@ -318,20 +320,30 @@ export class IbmEga {
   }
   get blinkEnabled(): boolean { return Boolean(this.#attr[0x10]! & 8); }
 
-  // Bit address in one 64 KiB plane, numbered in scan order (MSB first).
+  // Each plane address supplies eight dots. In CGA compatibility mode the
+  // CRTC repeats a row twice and substitutes the scan-line parity for A12.
   #graphicsDot(x: number, y: number): number {
-    return (8 * this.#cell(y, 0) + x + (this.#attr[0x13]! & 7)) & 0x7ffff;
+    const column = x + (this.#attr[0x13]! & 7);
+    if (!this.interleavedShift) return (8 * this.#cell(y, 0) + column) & 0x7ffff;
+    const offset = (this.#cell(y >> 1, column >> 3) & ~0x1000) | ((y & 1) << 12);
+    return 8 * offset + (column & 7);
   }
 
-  /** The four shift registers present one dot together, most significant bit first in each byte. */
-  graphicsIndex(x: number, y: number): number {
-    const dot = this.#graphicsDot(x, y), offset = dot >>> 3, shift = 7 - (dot & 7);
-    let index = 0;
-    for (let plane = 0; plane < 4; plane++) {
-      const bit = (this.#planes[plane * planeSize + offset]! >>> shift) & 1;
-      index |= bit << plane;
+  /** Shift one bit from each plane, or two bits apiece from P0/P2 then P1/P3. */
+  shiftIndex(bit: number, bytes: ArrayLike<number>, offset = 0, stride = 1): number {
+    if (this.interleavedShift) {
+      const first = bit >= 4 ? offset : offset + stride;
+      const shift = (bit & 3) * 2;
+      return ((bytes[first]! >> shift) & 3) | (((bytes[first + 2 * stride]! >> shift) & 3) << 2);
     }
+    let index = 0;
+    for (let p = 0; p < 4; p++) index |= ((bytes[offset + p * stride]! >> bit) & 1) << p;
     return index;
+  }
+
+  graphicsIndex(x: number, y: number): number {
+    const dot = this.#graphicsDot(x, y);
+    return this.shiftIndex(7 - (dot & 7), this.#planes, dot >>> 3, planeSize);
   }
 
   /** Inspect the displayed dot without reading the CPU aperture or disturbing its latches. */
@@ -342,7 +354,8 @@ export class IbmEga {
     const dot = this.#graphicsDot(x, y), offset = dot >>> 3, bit = 7 - (dot & 7);
     const planeBytes = this.#planeBytes(offset);
     const index = this.graphicsIndex(x, y), paletteIndex = this.graphicsPaletteIndex(index);
-    return { offset, bit, planeBytes, index, paletteIndex, pins: this.colour(paletteIndex) };
+    const packed = this.interleavedShift ? { plane: bit >= 4 ? 0 : 1, lowBit: (bit & 3) * 2 } : undefined;
+    return { offset, bit, planeBytes, index, paletteIndex, pins: this.colour(paletteIndex), ...(packed && { packed }) };
   }
 
   /** Six colour pins at an active raster position, also sampled by the POST diagnostic multiplexer. */

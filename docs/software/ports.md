@@ -55,3 +55,4 @@ and load the exported media after a cold boot.
 | ZX Spectrum 48K | [Turbo tape through flight](../machines/zx-spectrum-48k.md#7-launch-from-lave-in-elite) and a [commander save and cold reload](../machines/zx-spectrum-48k.md#commander-check). SkoolKit reproduced the laser shot and every byte of the recording. |
 | Commodore 64 | [Firebird GMA86 PAL rebuild](../machines/commodore-64.md#5-fly-from-lave-and-save-a-commander) through both loaders to Lave, then [flight and laser fire](../machines/commodore-64.md#flight-check) and a [commander save and cold reload](../machines/commodore-64.md#commander-check) with VICE. |
 | Apple II Plus | [Flight, speaker timing and commander save](elite-apple2.md) on Ian Bell’s disk. Apple2js matched the visible bytes, speaker transitions and exported disk. |
+| IBM PC/XT | [Original PC release on the EGA](elite-xt.md). PCjs checks the four-colour flight display, laser speaker writes and DOS commander save. |

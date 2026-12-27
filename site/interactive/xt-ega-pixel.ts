@@ -40,8 +40,10 @@ export interface XtPixelChange {
 
 export function describeXtPixel(dot: PixelSample): string {
   const bytes = dot.planeBytes.map(b => xtHex(b, 2)).join(" ");
-  const bits = dot.planeBytes.map(b => b >> dot.bit & 1).join(" ");
-  return `plane offset $${xtHex(dot.offset, 4)} · P0–P3: ${bytes} · bit ${dot.bit}: ${bits}`
+  const bits = dot.packed
+    ? `P${dot.packed.plane}/P${dot.packed.plane + 2} bits ${dot.packed.lowBit + 1}–${dot.packed.lowBit}`
+    : `bit ${dot.bit}: ${dot.planeBytes.map(b => b >> dot.bit & 1).join(" ")}`;
+  return `plane offset $${xtHex(dot.offset, 4)} · P0–P3: ${bytes} · ${bits}`
     + ` · index ${dot.index} · palette[${dot.paletteIndex}] = $${xtHex(dot.pins, 2)} · ${dot.colour}`;
 }
 
@@ -93,7 +95,7 @@ function stringStoreOperand(ega: IbmEga, record: XtBoundary, write: EgaMemoryWri
 function pixelStore(ega: IbmEga, writes: readonly EgaMemoryWrite[], record: XtBoundary, before: PixelSample, after: PixelSample): XtPixelStore | undefined {
   if (before.offset !== after.offset || before.bit !== after.bit || before.index === after.index) return;
   function colour(bytes: readonly number[]): string {
-    const index = bytes.reduce((index, byte, p) => index | ((byte >> after.bit) & 1) << p, 0);
+    const index = ega.shiftIndex(after.bit, bytes);
     return monitorColour(ega, ega.colour(ega.graphicsPaletteIndex(index)));
   }
   for (let i = writes.length - 1; i >= 0; i--) {
@@ -115,7 +117,7 @@ export function xtVideoDma({ dma }: XtBoundary) {
 export function watchXtEgaPixel(ega: IbmEga, x: number, y: number) {
   const initial = sample(ega, x, y);
   if (!initial) throw new Error("Select a visible dot in EGA graphics first.");
-  const width = ega.displayWidth, height = ega.displayLines;
+  const width = ega.displayWidth, height = ega.displayLines, interleaved = ega.interleavedShift;
   let previous = initial, blanked = false;
   let paletteWrite: XtPaletteEntry | undefined;
   const writes: EgaMemoryWrite[] = [];
@@ -124,7 +126,7 @@ export function watchXtEgaPixel(ega: IbmEga, x: number, y: number) {
   function observe(record: XtBoundary): XtPixelChange | "mode-ended" | undefined {
     // Only this plane offset or a display register can change the sample in these modes.
     if (!writes.length && !record.accesses.some(a => a.kind === "output" && a.port >= 0x3b0 && a.port <= 0x3df)) return;
-    if (!ega.graphicsSupported || ega.displayWidth !== width || ega.displayLines !== height) return "mode-ended";
+    if (!ega.graphicsSupported || ega.interleavedShift !== interleaved || ega.displayWidth !== width || ega.displayLines !== height) return "mode-ended";
     const entry = record.paletteWrite;
     if (entry && entry.transfer.paletteIndex === previous.paletteIndex && entry.transfer.before !== entry.transfer.after) paletteWrite = entry;
     const next = sample(ega, x, y);

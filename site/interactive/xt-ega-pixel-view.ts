@@ -84,6 +84,8 @@ export function createXtEgaPixelInspector(panel: HTMLElement, debug: Pick<Return
   }
   function select(x: number, y: number): void {
     if (!canSelect(x, y)) return;
+    const packed = pausedDisplay?.inspectGraphicsPixel(x, y)?.packed;
+    if (packed) planeChoice.value = String(packed.plane);
     selected = { x, y }; enabled = true;
     render(); screen.focus({ preventScroll: true });
   }

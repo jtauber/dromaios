@@ -89,6 +89,30 @@ cursor position. A character and attribute select glyph dots and palette
 entries. Six colour wires carry the resulting red, green and blue levels to
 the Enhanced Color Display.
 
+## Four colours on an EGA
+
+A program written for the CGA can ask the EGA BIOS for mode `04h`.
+The CPU sees the familiar 320 × 200 bitmap at `B800:0000`. Each byte
+holds four dots, with the leftmost in bits 7–6. Even scan lines start
+at offset zero and odd lines at `2000h`. Each bank holds 100 rows
+of 80 bytes.
+
+How does the EGA produce that layout with four planes? The sequencer
+routes even byte addresses to plane 0 and odd ones to plane 1. The
+CRTC repeats each row twice and supplies the scan-line parity on its
+address bit 12. The graphics controller selects
+[interleaved shift mode](https://www.ibm-pc.se/manuals/ibm/options/Technical_Reference_Options_and_Adapters_Volume_2_Apr84.pdf#page=135).
+For each plane address, four successive dots take pairs of bits from
+planes 0 and 2, then four from planes 1 and 3. The Attribute Controller
+enables only the low two bits. A character generator left in plane 2
+therefore cannot colour the picture.
+
+For example, the fifth dot on the first line comes from bits 7–6 of
+`B800:0001`. In Inspect pixel this is plane 1, offset zero. In
+[Elite](../../../docs/software/elite-xt.md) those bits are both set.
+The program selects palette zero at high intensity. Entry 3 drives
+`16h` on the monitor pins and the 5154 displays yellow.
+
 ## Sixteen-colour graphics
 
 In modes `0Dh` and `10h`, each of the four planes contributes one bit to the colour of a
@@ -348,7 +372,8 @@ then `0002` as the driver handles this first report. The two stops at
 ## Model limits
 
 The model rounds each scan line to an XT oscillator tick. Graphics scanout
-covers the 320×200 and 640×350 planar configurations programmed by the IBM ROM, with a
+covers the CGA-compatible 320×200 four-colour layout and the 320×200 and
+640×350 planar configurations programmed by the IBM ROM, with a
 single full-screen page and CRTC-controlled start and stride. Other graphics
 modes, split screens, alternate monitors, light-pen capture, feature cards
 and vertical-retrace interrupts are outside this profile. The Changes panel

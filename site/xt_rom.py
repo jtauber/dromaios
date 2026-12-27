@@ -38,13 +38,17 @@ def _ultima_observation(expect):
     return isinstance(party, list) and len(party) == 3 and all(type(b) is int and 0 <= b <= 255 for b in party)
 
 
-def _fixed_transfer(event):
+def _disk_transfer(event, adapter):
     if not isinstance(event, dict) or set(event) != {"kind", "channel", "disk"}:
         return False
     disk = event["disk"]
-    return (event["kind"] == "dma" and event["channel"] == 3 and isinstance(disk, dict)
+    sizes = {2: 360 * 1024}
+    if adapter == "ega-fixed":
+        sizes[3] = 306 * 4 * 17 * 512
+    return (event["kind"] == "dma" and type(event["channel"]) is int and event["channel"] in sizes
+            and isinstance(disk, dict)
             and set(disk) == {"offset", "direction", "value"}
-            and type(disk["offset"]) is int and 0 <= disk["offset"] < 306 * 4 * 17 * 512
+            and type(disk["offset"]) is int and 0 <= disk["offset"] < sizes[event["channel"]]
             and disk["direction"] in ("disk-to-memory", "memory-to-disk")
             and type(disk["value"]) is int and 0 <= disk["value"] <= 255)
 
@@ -67,9 +71,9 @@ def _software_tour(tour):
         if "boundaryLimit" in step and (type(step["boundaryLimit"]) is not int or not 1 <= step["boundaryLimit"] <= 40_000_000):
             raise ValueError("Invalid checkpoint execution limit.")
         if "event" in step:
-            if (tour.get("adapter") != "ega-fixed" or not _fixed_transfer(step["event"])
+            if (not _disk_transfer(step["event"], tour.get("adapter"))
                     or {"expect", "memory", "file", "fileRange", "access", "boundaryLimit"} & step.keys()):
-                raise ValueError("A fixed disk stop needs a channel 3 transfer, direction, image offset and byte.")
+                raise ValueError("A disk stop needs a valid DMA channel, direction, image offset and byte.")
             continue
         expect = step.get("expect")
         if not (_ultima_observation(expect) or _dos_observation(expect, 0xa0000, ega=tour.get("adapter") in ("ega", "ega-fixed"))):
@@ -119,7 +123,7 @@ def xt_software_walkthroughs(*sources):
 
 
 def _dos_observation(expect, ram_end, *, ega=False):
-    allowed = {"bytes", "registers", "ramByte"} | ({"egaPixel", "egaPlane"} if ega else {"screen"})
+    allowed = {"bytes", "registers", "ramByte", "screen"} | ({"egaPixel", "egaPlane"} if ega else set())
     if not isinstance(expect, dict) or not {"bytes"} <= set(expect) <= allowed:
         return False
     signature = expect["bytes"]
@@ -146,10 +150,10 @@ def _dos_observation(expect, ram_end, *, ega=False):
             return False
     if "egaPixel" in expect:
         pixel = expect["egaPixel"]
-        if not isinstance(pixel, dict) or pixel.get("mode", "0Dh") not in ("0Dh", "10h"):
+        if not isinstance(pixel, dict) or pixel.get("mode", "0Dh") not in ("04h", "0Dh", "10h"):
             return False
         width, height = (640, 350) if pixel.get("mode") == "10h" else (320, 200)
-        bounds = {"x": width, "y": height, "index": 16, "pins": 64}
+        bounds = {"x": width, "y": height, "index": 4 if pixel.get("mode") == "04h" else 16, "pins": 64}
         return (pixel.keys() - {"mode"} == bounds.keys()
                 and all(type(pixel[k]) is int and 0 <= pixel[k] < bound for k, bound in bounds.items()))
     if "screen" not in expect:

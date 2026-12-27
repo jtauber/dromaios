@@ -450,6 +450,13 @@ padded boot disk). After building, run
 `node --test dist/tests/machines/8088/pc-xt/rom-hobbit.test.js`.
 The test creates its own blank disk in memory.
 
+### 13. Elite on the EGA
+
+Follow [the flight and commander walkthrough](../software/elite-xt.md).
+Check the four-colour raster against PCjs at launch and through steering
+and laser fire. Restore the docked checkpoint, trade, then restore during
+a DMA2 write and verify the exported commander on a fresh XT.
+
 [ibm]: https://minuszerodegrees.net/manuals/IBM_5160_Technical_Reference_APR83.pdf
 [xebec]: https://minuszerodegrees.net/ibm_xebec/ibm_xebec.htm
 [rom-inventory]: https://www.minuszerodegrees.net/rom/rom.htm

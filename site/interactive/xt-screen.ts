@@ -17,21 +17,31 @@ function screenText(rows: number, columns: number, character: (row: number, colu
   return lines.join("\n");
 }
 
+/** Read the active page through the display adapter, including its start address and stride. */
+export function xtTextPage(machine: XtMachine): string | undefined {
+  if ("ega" in machine) {
+    const { ega } = machine;
+    if (ega.textEnabled) return screenText(ega.rows, ega.columns, (row, col) => ega.character(row, col));
+  } else {
+    const { cga, video } = machine;
+    if (cga.videoEnabled() && cga.textSupported())
+      return screenText(25, cga.columns(), (row, col) => video.read(cga.memoryAddress(cga.characterAddress(row, col))));
+  }
+}
+
 function monitor(machine: XtMachine, ready: boolean) {
   if (!ready) return "Load the required ROMs in the Firmware panel.";
   if ("ega" in machine) {
     const { ega } = machine;
     const frame = egaMonitorFrame(ega);
-    if (!frame) return "Waiting for EGA text or sixteen-colour graphics.";
-    return { ...frame, description: ega.textEnabled ? screenText(ega.rows, ega.columns, (row, col) => ega.character(row, col))
-      : `${frame.width} × ${frame.height} sixteen-colour EGA graphics.` };
+    if (!frame) return "Waiting for EGA text or graphics.";
+    return { ...frame, description: xtTextPage(machine)
+      ?? `${frame.width} × ${frame.height} ${ega.interleavedShift ? "four" : "sixteen"}-colour EGA graphics.` };
   }
-  const { cga, video } = machine;
+  const { cga } = machine;
   if (!cga.videoEnabled()) return "Waiting for the BIOS to enable CGA video.";
-  if (cga.textSupported()) {
-    return { ...renderXtTextFrame(machine), palette: cgaPalette,
-      description: screenText(25, cga.columns(), (row, col) => video.read(cga.memoryAddress(cga.characterAddress(row, col)))) };
-  }
+  const description = xtTextPage(machine);
+  if (description !== undefined) return { ...renderXtTextFrame(machine), palette: cgaPalette, description };
   if (cga.graphicsSupported()) return { ...renderXtGraphicsFrame(machine), palette: cgaPalette,
     description: "320 × 200 four-colour CGA graphics." };
   return "Waiting for CGA text or 320 × 200 four-colour graphics.";

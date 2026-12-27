@@ -110,6 +110,24 @@ test("checkpoint comparison follows the 5154 output wiring and preserves live EG
   assert.throws(() => compareXtEgaScreens(text, ega), /320 × 200.*640 × 200/);
 });
 
+test("the mode 04h pixel stop picks the correct pair and attributes the odd byte of STOSW", () => {
+  const { machine, reg } = planarMachine(), { ega } = machine;
+  reg(0x3d4, 9, 1); reg(0x3d4, 0x17, 0xa2);
+  reg(0x3c4, 2, 3); reg(0x3c4, 4, 2); reg(0x3ce, 5, 0x30); reg(0x3ce, 6, 15); reg(0x3ce, 8, 255);
+  reg(0x3c0, 0x32, 3); reg(0x3c0, 0x21, 18); reg(0x3c0, 0x23, 22);
+  machine.cpu = new Cpu8088(machine.memory, { ...machine.cpu.snapshot(), cs: 0, ip: 0x2000, es: 0xb800, di: 0 });
+  // Both words change other dots. Only the second supplies yellow at (4,0).
+  [0xb8, 0x40, 0x10, 0xab, 0x4f, 0x4f, 0xb8, 0x50, 0xd0, 0xab].forEach((byte, i) => machine.ram.write(0x2000 + i, byte));
+  const debug = createXtDebugger(() => machine, 8);
+  debug.runUntilPixelChanges(4, 0);
+  while (!debug.beforeStep()) debug.capture(() => stepTimedXtCpu(machine).record);
+  assert.equal(debug.pixelHit?.record.before.ip, 0x2009);
+  assert.equal(debug.pixelHit?.store?.write.address, 0x18001);
+  assert.deepEqual(debug.pixelHit?.store?.operand, { kind: "register", name: "AH", value: 0xd0 });
+  assert.match(xtEgaPixelReadout(ega, 4, 0), /P1\/P3 bits 7–6.*palette\[3\] = \$16 · #FFFF55/);
+  debug.dispose();
+});
+
 test("the 350-line pixel stop sees secondary pins and ignores a write to the adjacent bit", () => {
   const { machine, reg } = planarMachine(), { ega } = machine;
   const small = ega.snapshot();

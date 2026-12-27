@@ -145,3 +145,28 @@ test("the 5154 uses the secondary green pin for RGBI intensity at 200 lines", ()
   assert.deepEqual(egaRgb(0x17, false), [170, 255, 170]);
   assert.deepEqual(egaRgb(0x28, true), [0, 0, 0]); // Secondary red and blue do not drive this mode.
 });
+
+test("EGA mode 04h shifts four dot pairs per byte and alternates the two CGA scan-line banks", () => {
+  const ega = new IbmEga();
+  function reg(port: number, index: number, value: number) { ega.writePort(port, index); ega.writePort(port + 1, value); }
+  ega.writePort(0x3c2, 3);
+  reg(0x3c4, 1, 0x0b); reg(0x3c4, 2, 3); reg(0x3c4, 4, 2);
+  reg(0x3ce, 5, 0x30); reg(0x3ce, 6, 0x0f); reg(0x3ce, 8, 255);
+  for (const [i, v] of [[1, 39], [9, 1], [0x12, 199], [0x13, 20], [0x17, 0xa2], [0x18, 255]] as const) reg(0x3d4, i, v);
+  reg(0x3c0, 0x30, 1); reg(0x3c0, 0x32, 3);
+  for (const [i, pins] of [0, 18, 20, 22].entries()) reg(0x3c0, 0x20 + i, pins);
+  assert.ok(ega.graphicsSupported);
+  ega.write(0x18000, 0x1b); ega.write(0x18001, 0xe4);
+  ega.write(0x1a000, 0xc0); ega.write(0x18050, 0x40); ega.write(0x1bf3f, 2);
+  assert.deepEqual(Array.from({ length: 8 }, (_, x) => ega.pixel(x, 0)), [0, 18, 20, 22, 22, 20, 18, 0]);
+  assert.deepEqual([ega.pixel(0, 1), ega.pixel(0, 2), ega.pixel(319, 199)], [22, 18, 20]);
+  assert.deepEqual(ega.inspectGraphicsPixel(319, 199), {
+    offset: 0x1f9f, bit: 0, packed: { plane: 1, lowBit: 0 }, planeBytes: [0, 2, 0, 0], index: 2, paletteIndex: 2, pins: 20,
+  });
+  // The font in the upper planes can contribute bits but the BIOS masks them off.
+  reg(0x3c4, 2, 12); ega.write(0x18000, 0xff); ega.write(0x18001, 0x80);
+  assert.equal(ega.graphicsIndex(0, 0), 12); assert.equal(ega.pixel(0, 0), 0);
+  assert.equal(ega.graphicsIndex(4, 0), 11); assert.equal(ega.pixel(4, 0), 22);
+  assert.deepEqual(new IbmEga(ega.snapshot()).inspectGraphicsPixel(4, 0), ega.inspectGraphicsPixel(4, 0));
+  reg(0x3d4, 9, 0); assert.ok(!ega.graphicsSupported);
+});
