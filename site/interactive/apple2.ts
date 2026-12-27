@@ -155,7 +155,17 @@ export function mountApple2(root: HTMLElement, showPanel: (id: string) => void =
     schedule(callback, delay) { const id = window.setTimeout(callback, delay); return () => window.clearTimeout(id); },
     onChange: refresh, batchSize: 10000, batchTimeMs: 8,
   });
-  const explorer = createApple2Explorer(root, () => session.machine, () => { message.textContent = ""; execution.run(); }, shouldUpdate, {
+  const explorer = createApple2Explorer(root, () => session.machine, key => {
+    if (key) {
+      if (session.pendingInput) {
+        message.textContent = "Keyboard input is already queued. Run it before sending a walkthrough key.";
+        return;
+      }
+      session.send(apple2Input(key));
+    }
+    message.textContent = "";
+    execution.run();
+  }, shouldUpdate, {
     memoryAddress: () => inspection.memoryAddress, browseMemory: address => inspection.browseMemory(address), browse: navigation.browse,
     inspectPixel,
     browseDiskSector: (track, sector) => diskInspector?.browseSector(track, sector),
@@ -294,7 +304,7 @@ export function mountApple2(root: HTMLElement, showPanel: (id: string) => void =
     status.setAttribute("aria-live", execution.running ? "off" : "polite");
     element<HTMLElement>("rom-status").textContent = rom ? `Loaded: ${rom.name} · verified`
       : restoring ? "Checking saved ROM…" : "No ROM loaded.";
-    element<HTMLElement>("disk-status").textContent = diskName ? `${diskName} · drive 1 · ${drive.writable ? "writable copy" : "write protected"} · motor ${drive.motor ? "on" : "off"}`
+    element<HTMLElement>("disk-status").textContent = diskName ? `${diskName} · drive 1 · ${drive.writable ? "writable copy" : "write protected"} · motor switch ${drive.motor ? "on" : "off"}`
       : rom?.bootstrap ? "No disk loaded. Fresh power-on boots Applesoft." : "Disk boot needs the 20 KiB ROM container, which includes the Disk II bootstrap.";
     if (inputStatus) inputStatus.textContent = `${session.pendingInput} keyboard characters queued`;
     if (execution.error !== undefined) { explorer.fail(execution.error); screenInspector?.reset(); }

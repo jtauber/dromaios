@@ -56,10 +56,19 @@ test("recording gaps, unobserved host accesses and new media cannot join partial
   }
 });
 
-test("inactive reads and latch loading are absent; actual write shifts survive even an abandoned field", () => {
+test("the history records a ready byte during the motor delay and no reads once the drive stops", () => {
+  const { machine, activity, read } = reader();
+  machine.disk.read(8);
+  read();
+  assert.deepEqual(activity.entries().map(event => [event.kind, event.position]), [["read", 0]]);
+  machine.disk.advanceCpuClocks(machine.disk.inspect().motorOffClocks);
+  read();
+  assert.equal(activity.count, 1);
+});
+
+test("absent drives and latch loads produce no activity, but a write shift survives an abandoned field", () => {
   const { machine, activity, read, step } = reader();
-  machine.disk.read(8); read(); assert.equal(activity.count, 0);
-  machine.disk.read(9); machine.disk.read(11); read(); assert.equal(activity.count, 0);
+  machine.disk.read(11); read(); assert.equal(activity.count, 0);
   machine.disk.read(10); machine.disk.read(13); machine.disk.read(15);
   machine.disk.write(13, 0xa5); assert.equal(activity.count, 0);
   step(); // LDA C0EC lowers Q6 in write mode and shifts the latch.

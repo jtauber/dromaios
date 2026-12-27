@@ -31,7 +31,7 @@ import type { InspectorTool } from "./inspector-history.js";
 
 type Machine = ReturnType<typeof createApple2Session>["machine"];
 
-export function createApple2Explorer(root: HTMLElement, machine: () => Machine | undefined, run: () => void, shouldUpdate: (id: string) => boolean, navigation: {
+export function createApple2Explorer(root: HTMLElement, machine: () => Machine | undefined, run: (key?: string) => void, shouldUpdate: (id: string) => boolean, navigation: {
   readonly memoryAddress: () => number;
   readonly browseMemory: (address: number) => void;
   readonly inspectPixel: (x: number, y: number) => void;
@@ -61,10 +61,10 @@ export function createApple2Explorer(root: HTMLElement, machine: () => Machine |
     (tool, address) => navigation.browse(tool, address, "code"), { address: navigation.memoryAddress, browse: navigation.browseMemory }, breakpoints);
   const reference = createApple2RomReference(root, catalogue, (tool, address) => navigation.browse(tool, address, "rom"));
   const walkthrough = createApple2Walkthrough(root, catalogue, machine, reads, {
-    runTo: (address, space, when, limit = 10_000_000) => {
+    runTo: (address, space, when, limit = 10_000_000, key) => {
       // BLOAD and BRUN each take about six million instructions on the selected disk.
       debuggerState.runTo(location(), parseApple2Address(address), space, when ? { when, limit } : {});
-      run();
+      run(key);
     },
     browse: navigation.browse,
     inspectPixel: navigation.inspectPixel, latestInstruction,

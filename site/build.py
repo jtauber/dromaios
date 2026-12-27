@@ -22,10 +22,10 @@ from lessons import BASIC_LESSONS, LESSON_GROUPS
 from lesson_rendering import basic_lesson_catalogue, lesson_markdown
 from machines import ALTAIR, ALTAIR_PANEL, APPLE2, BBC, C64, C1541, COCO, XT, MAC128K, SPECTRUM, GAME_BOY, GAME_BOY_COLOR, MACHINES, altair_stops, bbc_walkthrough, c64_disk, c64_tone, c64_walkthrough, game_boy_walkthrough, mac_file_traps, mac_lab_stops, mac_toolbox_traps, media_record, rom_container_record, spectrum_lab_stops
 from apple2_rom import APPLE2_ROM, explorer_catalogue, dos_walkthroughs
-from apple2_software import MYSTERY_HOUSE, ULTIMA_IV, software_walkthroughs
+from apple2_software import APPLE2_GUIDES, ULTIMA_IV, software_walkthroughs
 from coco_rom import coco_annotations
 from xt_rom import xt_annotations, xt_software_walkthroughs
-from rendering import CHAPTERS, MYSTERY_HOUSE, REPOSITORY, ChapterRendering, github_slug
+from rendering import CHAPTERS, REPOSITORY, ChapterRendering, github_slug
 
 SITE = Path(__file__).resolve().parent
 ROOT = SITE.parent
@@ -151,15 +151,17 @@ def build(base):
         **render_guide(APPLE2), "apple2_container": rom_container_record(APPLE2.read_text()),
         "rom_guide": render_guide(APPLE2_ROM), "rom_explorer": catalogue,
         "load_walkthroughs": dos_walkthroughs(APPLE2.read_text()),
-        "software_walkthroughs": software_walkthroughs(ULTIMA_IV.read_text(), MYSTERY_HOUSE.read_text()),
+        "software_walkthroughs": software_walkthroughs(ULTIMA_IV.read_text(), *(source.read_text() for source in APPLE2_GUIDES)),
         "apple2_url": MACHINES[APPLE2], "apple2_lab_url": f"{MACHINES[APPLE2]}laboratory/",
     }
     site.render_template("apple2.html", f"{apple2['apple2_url']}index.html", apple2)
     site.render_template("apple2-laboratory.html", f"{apple2['apple2_lab_url']}index.html", {**apple2, "title": "Apple II Plus laboratory"})
-    site.render_template("software-guide.html", "software/mystery-house/index.html", {
-        **render_guide(MYSTERY_HOUSE), "machine_url": apple2["apple2_url"], "lab_url": apple2["apple2_lab_url"],
-        "machine_name": "Apple II Plus", "description": "Boot Mystery House and follow its first commands from the yard into the hall.",
-    })
+    for source, description in APPLE2_GUIDES.items():
+        site.render_template("software-guide.html", f"software/{source.stem}/index.html", {
+            **render_guide(source), "machine_url": apple2["apple2_url"], "lab_url": apple2["apple2_lab_url"],
+            "machine_name": "Apple II Plus", "description": description,
+        })
+
     def machine_guide(source, processor, short_name, description, *, laboratory=None):
         url = MACHINES[source]
         lab_url = f"{url}laboratory/" if laboratory is None else laboratory

@@ -7,6 +7,11 @@ import re
 SOFTWARE = Path(__file__).resolve().parent.parent / "docs/software"
 ULTIMA_IV = SOFTWARE / "ultima-iv.md"
 MYSTERY_HOUSE = SOFTWARE / "mystery-house.md"
+ELITE = SOFTWARE / "elite-apple2.md"
+APPLE2_GUIDES = {
+    MYSTERY_HOUSE: "Boot Mystery House and follow its first commands from the yard into the hall.",
+    ELITE: "Launch from Lave, trace the speaker and save a commander on a writable Disk II image.",
+}
 
 
 def software_walkthroughs(*sources):
@@ -25,17 +30,21 @@ def _guide_walkthroughs(source):
     def text(value):
         return isinstance(value, str) and bool(value.strip())
 
-    def check_bytes(check):
-        if not isinstance(check, dict) or set(check) != {"address", "bytes"}:
-            raise ValueError("A software condition needs an address and bytes.")
-        address, values = check["address"], check["bytes"]
+    def check_bytes(check, *, allow_disk=False):
+        if allow_disk and isinstance(check, dict) and "diskOffset" in check:
+            field, limit = "diskOffset", 35 * 16 * 256
+        else:
+            field, limit = "address", 0xc000
+        if not isinstance(check, dict) or set(check) != {field, "bytes"}:
+            raise ValueError("A software condition needs a location and bytes.")
+        address, values = check[field], check["bytes"]
         if (type(address) is not int or not isinstance(values, list) or not values
-                or not 0 <= address < address + len(values) <= 0xc000
+                or not 0 <= address < address + len(values) <= limit
                 or any(type(byte) is not int or not 0 <= byte <= 255 for byte in values)):
-            raise ValueError("Software conditions must compare bytes in main RAM.")
+            raise ValueError("Invalid software condition range or bytes.")
         return check
 
-    def stop(name):
+    def stop(name, *, allow_disk=False):
         if not isinstance(name, str) or not re.fullmatch(r"(?:[A-Za-z]+\.)+[A-Za-z]+", name):
             raise ValueError(f"Invalid software stop reference: {name!r}.")
         value = record
@@ -43,7 +52,7 @@ def _guide_walkthroughs(source):
             if not isinstance(value, dict) or part not in value:
                 raise ValueError(f"Missing software stop: {name}.")
             value = value[part]
-        return check_bytes(value)
+        return check_bytes(value, allow_disk=allow_disk)
 
     tours = record.get("walkthroughs")
     if not isinstance(tours, list) or not tours:
@@ -59,7 +68,7 @@ def _guide_walkthroughs(source):
         steps = []
         for step in tour["steps"]:
             required = {"title", "stop", "prepare", "observe", "when", "inspect", "limit"}
-            if not isinstance(step, dict) or not required <= set(step) <= required | {"after", "pixel"}:
+            if not isinstance(step, dict) or not required <= set(step) <= required | {"after", "pixel", "key"}:
                 raise ValueError("Invalid software checkpoint fields.")
             if not all(text(step[key]) for key in ("title", "prepare", "observe")):
                 raise ValueError("Software checkpoints need preparation and observations.")
@@ -74,6 +83,8 @@ def _guide_walkthroughs(source):
                 if type(address) is not int or not ((space == "ram" and 0 <= address < 0xc000)
                                                    or (space == "lc-upper" and 0xe000 <= address <= 0xffff)):
                     raise ValueError("Software inspections must name main or upper Language Card RAM.")
+            if "key" in step and (not isinstance(step["key"], str) or not re.fullmatch(r"[ -~\n]", step["key"])):
+                raise ValueError("A software step can send one printable ASCII key or Return.")
             if "after" in step:
                 after = step["after"]
                 if (not isinstance(after, dict) or set(after) != {"pc", "access"}
@@ -95,5 +106,5 @@ def _guide_walkthroughs(source):
                 "address": f"{resolved['address']:04X}", "bytes": resolved["bytes"],
                 "when": [check_bytes(check) for check in step["when"]],
             })
-        result.append({**tour, "requires": [stop(name) for name in tour["requires"]], "steps": steps})
+        result.append({**tour, "requires": [stop(name, allow_disk=True) for name in tour["requires"]], "steps": steps})
     return result

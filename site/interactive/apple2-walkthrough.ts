@@ -21,6 +21,7 @@ type LoadTour = Omit<RomWalkthrough, "steps"> & {
     | { name: string; type: "I"; entry: number; length: number };
 });
 const loadStep = (step: RomCheckpoint): step is LoadCheckpoint => "expect" in step;
+const keyNames: Readonly<Record<string, string>> = { " ": "Space", "\n": "Return", ",": "Comma" };
 const softwareStep = (step: RomCheckpoint): step is SoftwareCheckpoint => "when" in step;
 const softwareTour = (tour: RomWalkthrough): tour is SoftwareWalkthrough => "requires" in tour;
 const space = (step: LoadCheckpoint) => step.space ?? (parseInt(step.address, 16) < 0xc000 ? "ram" : "rom");
@@ -50,7 +51,7 @@ function matchesDisk(image: readonly number[], tour: LoadTour): boolean {
 
 export function createApple2Walkthrough(root: HTMLElement, guide: RomGuide & { instructions: InstructionCatalogue }, machine: () => Machine | undefined,
   trace: ReturnType<typeof createDos33ReadTrace> | undefined, actions: {
-    runTo(address: string, space: string, when?: () => boolean, limit?: number): void;
+    runTo(address: string, space: string, when?: () => boolean, limit?: number, key?: string): void;
     browse(tool: "code" | "memory" | "rom", address: number): void;
     inspectPixel(x: number, y: number): void;
     latestInstruction(): Cpu6502StepRecord | undefined;
@@ -75,6 +76,10 @@ export function createApple2Walkthrough(root: HTMLElement, guide: RomGuide & { i
       if (!enabled.has(load)) enabled.set(load, !!image && matchesDisk(image, load));
       return !!trace && !!selected && enabled.get(load)! && (load.fromPowerOn ? selected.disk.inspect().installed : hasDos33Rwts(selected));
     },
+    runLabel(step) {
+      if (!softwareStep(step) || !step.key) return undefined;
+      return `Run with ${keyNames[step.key] ?? step.key}`;
+    },
     runTo(address, step) {
       if (softwareStep(step)) {
         // A reusable command stop must consume the queued key before stopping there again.
@@ -83,7 +88,7 @@ export function createApple2Walkthrough(root: HTMLElement, guide: RomGuide & { i
         actions.runTo(target, "ram", () => {
           if (atStart) { atStart = false; return false; }
           return matchesSoftware(step);
-        }, step.limit);
+        }, step.limit, step.key);
       }
       else if (loadStep(step)) actions.runTo(address, space(step), () => trace!.matches(step.expect), step.limit);
       else actions.runTo(address, "rom");

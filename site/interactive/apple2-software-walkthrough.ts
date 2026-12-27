@@ -11,17 +11,22 @@ export interface SoftwareCheckpoint extends RomCheckpoint {
   readonly when: readonly SoftwareBytes[];
   readonly inspect: readonly SoftwareInspection[];
   readonly limit: number;
+  readonly key?: string;
   readonly after?: { readonly pc: number; readonly access: { readonly kind: "read" | "write"; readonly address: number; readonly value: number } };
   readonly pixel?: readonly [x: number, y: number];
 }
 export interface SoftwareWalkthrough extends Omit<RomWalkthrough, "steps"> {
-  readonly requires: readonly SoftwareBytes[];
+  readonly requires: readonly (SoftwareBytes | { readonly diskOffset: number; readonly bytes: readonly number[] })[];
   readonly steps: readonly SoftwareCheckpoint[];
 }
 
-/** Loaded code identifies the supported game build even after its saved disk has changed. */
+/** A disk signature can identify a boot tour before its code reaches RAM. */
 export function softwareWalkthroughAvailable(machine: Machine | undefined, tour: SoftwareWalkthrough): boolean {
-  return !!machine && tour.requires.every(check => matchesBytes(machine, check));
+  return !!machine && tour.requires.every(check => {
+    if ("address" in check) return matchesBytes(machine, check);
+    const image = machine.disk.inspectMedium()?.snapshot();
+    return !!image && check.bytes.every((byte, i) => image[check.diskOffset + i] === byte);
+  });
 }
 
 function matchesBytes(machine: Machine, check: SoftwareBytes): boolean {

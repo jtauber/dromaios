@@ -39,8 +39,10 @@ export function createApple2DiskActivityView(root: HTMLElement, instructions: In
       const bytes = medium.inspectTrack(track);
       stored = { image, track, bytes, fields: inspectDos33Track(bytes) };
     }
+    const motor = state.motorOffClocks ? `motor stops in ${state.motorOffClocks} clocks` : state.motor ? "motor on" : "motor off";
+    const mode = state.q7 ? "write mode" : state.q6 ? "write-protect sense" : "read mode";
     headStatus.textContent = `Drive 1 · track ${track} · half-track ${state.halfTrack} · next position $${hex(state.position)}`
-      + ` · byte phase ${state.byteClocks}/32 clocks · ${state.motor ? "motor on" : "motor off"} · ${state.q7 ? "write mode" : state.q6 ? "write-protect sense" : "read mode"}`;
+      + ` · byte phase ${state.byteClocks}/32 clocks · ${motor} · ${mode}`;
     const window = dos33HeadWindow(stored.bytes, stored.fields, state.position);
     for (let i = 0; i < window.length; i += 16) {
       const row = document.createElement("div"); row.append(`${hex(window[i]!.offset)}  `);

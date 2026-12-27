@@ -14,6 +14,7 @@ export interface DiskIIState {
   readonly byteClocks: number;
 }
 export interface DiskIISnapshot extends DiskIIState {
+  readonly motorOffClocks?: number;
   readonly bootstrap: readonly number[] | null;
   readonly media: readonly number[] | null;
   readonly writable?: boolean;
@@ -35,6 +36,8 @@ export interface DiskIITransfer {
 // Adjacent energized phases move a half track; opposite phases use the reference's convention.
 const phaseDelta = [[0, 1, 2, -1], [-1, 0, 1, 2], [-2, -1, 0, 1], [1, -2, -1, 0]] as const;
 const clocksPerByte = 32, readyClocks = 8;
+// The controller's 556 holds the drive on for about 2/3 second at 1.023 MHz.
+const motorOffDelay = 682_000;
 const powerOn = { halfTrack: 0, phase: 0, position: 0, motor: false, drive: 1, q6: false, q7: false, latch: 0, byteClocks: 0 };
 
 /** Clocked byte rotation, with sector-image writes. The machine chapter owns accuracy limits. */
@@ -42,6 +45,7 @@ export class Apple2DiskII implements MemoryConnection {
   #state: { -readonly [K in keyof DiskIIState]: DiskIIState[K] };
   #bootstrap: readonly number[] | null = null;
   #media: Dos33Disk | null = null;
+  #motorOffClocks = 0;
   #shifted: number[] = [];
   #writeStart: number | undefined;
   #readDistance: number | undefined;
@@ -50,7 +54,7 @@ export class Apple2DiskII implements MemoryConnection {
   constructor(initialState?: DiskIISnapshot) {
     this.#state = { ...powerOn };
     if (initialState === undefined) return;
-    const { bootstrap, media, writable = false, shifted = [], writeStart, ...state } = initialState;
+    const { bootstrap, media, writable = false, shifted = [], writeStart, motorOffClocks = 0, ...state } = initialState;
     if (Object.keys(state).length !== Object.keys(powerOn).length) throw new TypeError("Invalid Disk II snapshot fields.");
     for (const [field, maximum] of [["halfTrack", 68], ["phase", 3], ["position", Number.MAX_SAFE_INTEGER], ["drive", 2], ["latch", 255], ["byteClocks", clocksPerByte - 1]] as const) {
       checkUnsigned(`Disk II ${field}`, state[field], maximum);
@@ -58,6 +62,9 @@ export class Apple2DiskII implements MemoryConnection {
     if (state.drive === 0) throw new RangeError("Disk II drive is 1 or 2.");
     for (const field of ["motor", "q6", "q7"] as const) if (typeof state[field] !== "boolean") throw new TypeError(`Disk II ${field} must be Boolean.`);
     if (bootstrap !== null) this.install(bootstrap);
+    checkUnsigned("Disk II motor-off delay", motorOffClocks, motorOffDelay);
+    if (motorOffClocks && (state.motor || !this.#bootstrap)) throw new TypeError("Invalid pending Disk II motor stop.");
+    this.#motorOffClocks = motorOffClocks;
     if (typeof writable !== "boolean" || (writable && media === null)) throw new TypeError("Invalid Disk II write permission.");
     if (media !== null) this.insert(new Dos33Disk(media, { writable }));
     if (!Array.isArray(shifted) || shifted.length > dos33SectorSpan
@@ -76,6 +83,7 @@ export class Apple2DiskII implements MemoryConnection {
   get size(): number { return 0x200; }
   snapshot(): DiskIISnapshot {
     return { ...this.#state, bootstrap: this.#bootstrap, media: this.#media?.snapshot() ?? null,
+      ...(this.#motorOffClocks && { motorOffClocks: this.#motorOffClocks }),
       ...(this.#media?.writable && { writable: true }), ...(this.#shifted.length && { shifted: [...this.#shifted], writeStart: this.#writeStart! }) };
   }
   exportImage(): Uint8Array {
@@ -87,8 +95,9 @@ export class Apple2DiskII implements MemoryConnection {
 
   /** The host owns this medium and may retain it after exchanging or ejecting it. */
   get medium(): Dos33Disk | null { return this.#media; }
-  inspect(): DiskIIState & { readonly installed: boolean; readonly loaded: boolean; readonly writable: boolean } {
-    return { ...this.#state, installed: this.#bootstrap !== null, loaded: this.#media !== null, writable: this.#media?.writable ?? false };
+  inspect(): DiskIIState & { readonly installed: boolean; readonly loaded: boolean; readonly writable: boolean; readonly motorOffClocks: number } {
+    return { ...this.#state, motorOffClocks: this.#motorOffClocks, installed: this.#bootstrap !== null,
+      loaded: this.#media !== null, writable: this.#media?.writable ?? false };
   }
 
   /** Observe CPU reads of ready bytes and write shifts, not unobserved rotation. */
@@ -104,14 +113,21 @@ export class Apple2DiskII implements MemoryConnection {
   advanceCpuClocks(clocks: number): void {
     checkUnsigned("Disk II elapsed clocks", clocks, Number.MAX_SAFE_INTEGER - (clocksPerByte - 1));
     const state = this.#state;
-    if (!clocks || !state.motor || state.drive !== 1 || !this.#media) return;
+    if (!clocks) return;
+    if (!state.motor) {
+      if (!this.#motorOffClocks) return;
+      clocks = Math.min(clocks, this.#motorOffClocks);
+      this.#motorOffClocks -= clocks;
+    }
+    if (state.drive !== 1 || !this.#media) return;
     const elapsed = state.byteClocks + clocks;
     const bytes = Math.floor(elapsed / clocksPerByte);
     state.byteClocks = elapsed % clocksPerByte;
     const track = Math.floor(state.halfTrack / 2), length = this.#media.trackLength(track);
     if (this.#readDistance !== undefined) this.#readDistance = Math.min(length, this.#readDistance + bytes);
     state.position = (state.position + bytes % length) % length;
-    if (!state.q7 && !state.q6) {
+    if (!state.motor && !this.#motorOffClocks) state.latch = 0;
+    else if (!state.q7 && !state.q6) {
       if (bytes) state.latch = this.#media.read(track, (state.position + length - 1) % length);
       if (state.byteClocks >= readyClocks) state.latch = 0;
     }
@@ -169,8 +185,11 @@ export class Apple2DiskII implements MemoryConnection {
       return;
     }
     switch (address) {
-      case 8: state.motor = false; state.latch = 0; this.#shifted = []; this.#writeStart = undefined; break;
-      case 9: state.motor = true; break;
+      case 8:
+        // RWTS samples the read latch before switching on to see if the disk is still turning.
+        if (state.motor) this.#motorOffClocks = motorOffDelay;
+        state.motor = false; this.#shifted = []; this.#writeStart = undefined; break;
+      case 9: state.motor = true; this.#motorOffClocks = 0; break;
       case 10: state.drive = 1; state.latch = 0; break;
       case 11: state.drive = 2; state.latch = 0; this.#shifted = []; this.#writeStart = undefined; break;
       case 12:
@@ -205,7 +224,7 @@ export class Apple2DiskII implements MemoryConnection {
 
   #readByte(): number {
     const state = this.#state;
-    if (!state.motor || state.drive !== 1 || !this.#media) return 0;
+    if ((!state.motor && !this.#motorOffClocks) || state.drive !== 1 || !this.#media) return 0;
     const value = state.latch;
     if (value & 0x80) {
       const length = this.#media.trackLength(Math.floor(state.halfTrack / 2));

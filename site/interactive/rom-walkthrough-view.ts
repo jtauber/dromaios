@@ -4,6 +4,7 @@ import { romCheckpointPosition } from "./rom-guide.js";
 
 /** Reading and selecting checkpoints is independent of execution; only Run requests the existing debugger. */
 export function createRomWalkthrough(root: HTMLElement, guide: Pick<RomGuide, "routines" | "walkthroughs">, actions: {
+  readonly runLabel?: (checkpoint: RomCheckpoint) => string | undefined;
   readonly runTo: (address: string, checkpoint: RomCheckpoint) => void;
   readonly browse: (address: number, checkpoint: RomCheckpoint) => void;
   readonly reference: (address: number) => void;
@@ -20,7 +21,7 @@ export function createRomWalkthrough(root: HTMLElement, guide: Pick<RomGuide, "r
   const element = <T extends HTMLElement>(name: string) => panel.querySelector<T>(`[data-walkthrough-${name}]`)!;
   const choice = element<HTMLSelectElement>("choice"), checkpoints = element<HTMLSelectElement>("checkpoints");
   const previous = element<HTMLButtonElement>("previous"), next = element<HTMLButtonElement>("next"), run = element<HTMLButtonElement>("run");
-  const position = element("position");
+  const position = element("position"), runLabel = run.textContent;
   const reference = element<HTMLButtonElement>("reference"), referenceLabel = reference.textContent;
   const referenceText = panel.querySelector<HTMLElement>("[data-walkthrough-reference-text]");
   const readout = panel.querySelector<HTMLElement>("[data-walkthrough-readout]");
@@ -48,6 +49,7 @@ export function createRomWalkthrough(root: HTMLElement, guide: Pick<RomGuide, "r
   }
   function showCheckpoint(): void {
     const step = checkpoint();
+    run.textContent = actions.runLabel?.(step) ?? runLabel;
     reference.hidden = !step.routine;
     reference.textContent = referenceLabel;
     reference.onclick = () => {

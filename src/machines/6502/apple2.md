@@ -555,7 +555,8 @@ from reset to the Applesoft prompt, then trace a keypress to its screen write.
 The software guide owns the versioned labels and walkthrough; these do not
 change the machine's wiring or firmware execution.
 
-For game startup and play, follow [Mystery House](../../../docs/software/mystery-house.md)
+For game startup and play, follow [Elite](../../../docs/software/elite-apple2.md),
+[Mystery House](../../../docs/software/mystery-house.md)
 or [Ultima IV](../../../docs/software/ultima-iv.md). Their guides identify the
 selected images and accepted paths through the same machine and laboratory.
 
@@ -1095,8 +1096,9 @@ and places an outline around the **next** stream position. Byte phase shows
 before that position and the 32 starting there wrap around the track end.
 Address fields, data, and checksums have distinct colours. This window
 inspects stored bytes; a byte being visible does not mean the CPU read it.
-Motor-off and sense/write modes are named explicitly. Selecting the absent
-drive 2 removes the window rather than showing drive 1's stream.
+After the motor switch goes off, the head window counts down the remaining
+clocks until rotation stops. The window also distinguishes read, write and
+write-protect sensing. Selecting the absent drive 2 hides the stream.
 
 The sixteen map cells use physical address-field order and also name the
 corresponding DOS sector. **A** counts verified address fields: the inspector
@@ -1171,7 +1173,7 @@ the volume allocation map on track 17, sector 0 are the only sectors that
 changed (track and sector numbers here are decimal).
 
 Enter `NEW`, then `LOAD ANSWER` and `RUN`. Applesoft prints `42`.
-When drive 1 shows **motor off**, choose **Export disk image**. The browser
+When drive 1 shows **motor switch off**, choose **Export disk image**. The browser
 downloads `dos33-master-saved.dsk`, the 143,360-byte result of
 `disk.exportImage()`. Select **Fresh boot**, choose **Insert read-only…**, and select that download.
 Press **Run** to cold-boot the newly constructed Apple II. After the DOS 3.3
@@ -1555,7 +1557,7 @@ Each access first selects its switch, whether the CPU reads or writes:
 | Slot-6 address | Effect |
 | --- | --- |
 | C0E0–C0E7 | Four pairs: phase 0 off/on, phase 1 off/on, phase 2 off/on, phase 3 off/on. |
-| C0E8 / C0E9 | Motor off / on. |
+| C0E8 / C0E9 | Request delayed motor stop / turn on and cancel any pending stop. |
 | C0EA / C0EB | Select drive 1 / drive 2. Only drive 1 exists in this profile. |
 | C0EC / C0ED | Q6 low / high. |
 | C0EE / C0EF | Q7 low / high. |
@@ -1578,7 +1580,8 @@ reference emulator's writable indication.
 
 The controller stores the selected drive (initially 1), motor/Q6/Q7 booleans
 (all initially false), phase (0), half-track position (0), byte-stream position
-(0), byte phase in CPU clocks (0–31, initially 0), and data latch (00). Bootstrap and media start absent. CPU reset preserves
+(0), byte phase in CPU clocks (0–31, initially 0), remaining motor-off delay
+(initially zero), and data latch (00). Bootstrap and media start absent. CPU reset preserves
 all of these. Snapshot restoration validates the fields, owns the bootstrap
 and disk data, and resumes at the same byte without executing a guest access.
 It preserves write permission, bytes already shifted during an open write, and
@@ -1642,7 +1645,7 @@ reading the sector into 2200 recovers the same payload.
 
 ### Timing and format limits
 
-This is a **clock-driven canonical-byte model**. While the motor is on, drive 1
+This is a **clock-driven canonical-byte model**. While the disk turns, drive 1
 is selected, and media is present, one encoded byte passes the head every **32
 CPU clocks**, even when the CPU is executing unrelated instructions. Position
 wraps at the end of the track. Polling cannot speed up rotation. Read mode makes
@@ -1666,11 +1669,23 @@ place a switch transition several clocks early. Pausing, inspecting, and CPU res
 add no time; snapshots retain the remaining byte phase. Tests compare different
 polling and batch patterns at equal elapsed clocks, then replay a checkpoint.
 
-Reading with the motor off or drive/media absent returns 00. Absent drive 2 cannot
-borrow drive 1's stream or move its head. Selecting a drive clears the latch;
-rotation phase is preserved. Motor-off is immediate and preserves phase, without
-spin-up, coast-down, or the real controller's motor-off delay. Fresh power-on and
-media replacement start at zero position and phase.
+Why can DOS still read a byte after selecting motor off? The controller's
+[556 timer](https://quartdepomme.fr/quartdepomme/Hardware_maintenance/Pages/5_1_4_Drives_for_Apple_II_files/Disk%20Drive%20II%20Maintenance.pdf#page=45)
+keeps the motor running for about two thirds of a second. DOS samples the latch
+to decide whether it needs to wait for spin-up on the next request. You can
+see the effect during Elite's many short reads.
+
+Here the motor switch goes low at $C0E8. Rotation and reading continue for
+682,000 CPU clocks at 1.023 MHz. Another off access leaves the deadline alone.
+$C0E9 cancels it. Checkpoints preserve the remaining clocks, including while
+the drive is empty. The motor switch still gates stepping and writing, and
+switching off discards a partial write. We omit mechanical acceleration and
+coasting. At expiry the latch clears and the disk stops at its current phase.
+
+Reading a stopped or absent disk returns 00. Absent drive 2 cannot borrow
+drive 1's stream or move its head. Selecting a drive clears the latch and
+preserves rotation phase. Fresh power-on and media replacement start at
+zero position and phase.
 
 Writing remains the documented sector-image transaction above: Q6 transitions
 collect complete bytes, with no bit-shift, underrun, erase, or splice simulation.

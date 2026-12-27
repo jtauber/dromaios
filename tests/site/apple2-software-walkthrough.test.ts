@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { Dos33Disk } from "../../src/components/devices/dos33-disk.js";
 import { Cpu6502 } from "../../src/components/cpus/generated/6502-cpu.js";
 import { families } from "../../src/components/cpus/semantics/generated/6502.js";
 import { instructionCatalogue6502 } from "../../site/6502-instruction-catalogue.js";
@@ -17,7 +18,10 @@ test("software stops require loaded instructions and matching mode, without oper
   const { machine } = createApple2Session();
   assert.equal(softwareWalkthroughAvailable(undefined, tour), false);
   assert.equal(softwareWalkthroughAvailable(machine, tour), false);
-  for (const { address, bytes } of tour.requires) bytes.forEach((byte, i) => machine.ram.write(address + i, byte));
+  for (const check of tour.requires) {
+    assert.ok("address" in check);
+    check.bytes.forEach((byte, i) => machine.ram.write(check.address + i, byte));
+  }
   assert.equal(softwareWalkthroughAvailable(machine, tour), true);
   step.bytes.forEach((byte, i) => machine.ram.write(0x71d7 + i, byte));
   assert.equal(softwareCheckpointMatches(machine, step), false);
@@ -29,6 +33,22 @@ test("software stops require loaded instructions and matching mode, without oper
   assert.equal(softwareCheckpointMatches(machine, step), false);
   machine.ram.write(0x40c0, 0);
   assert.equal(softwareWalkthroughAvailable(machine, tour), false);
+});
+
+test("a boot walkthrough recognises the mounted disk before the game reaches RAM", () => {
+  const { machine } = createApple2Session();
+  const boot = { ...tour, requires: [{ diskOffset: 1024, bytes: [42, 43] }] };
+  const image = new Uint8Array(35 * 16 * 256);
+  assert.equal(softwareWalkthroughAvailable(machine, boot), false);
+  machine.disk.insert(new Dos33Disk(image));
+  assert.equal(softwareWalkthroughAvailable(machine, boot), false);
+  image.set([42, 43], 1024);
+  machine.disk.insert(new Dos33Disk(image));
+  const before = machine.disk.snapshot();
+  assert.equal(softwareWalkthroughAvailable(machine, boot), true);
+  assert.deepEqual(machine.disk.snapshot(), before);
+  machine.disk.eject();
+  assert.equal(softwareWalkthroughAvailable(machine, boot), false);
 });
 
 test("observed software stops require the executed instruction’s data transfer, even when RAM already holds the expected byte", () => {

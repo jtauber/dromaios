@@ -186,8 +186,9 @@ vectors, stream restoration, head movement, missing media, and absent drive 2.
 
 The browser accepts the selected local media, remains schedulable during disk
 polling, and preserves controller state during pause and inspection. The chapter
-explicitly declares clock-driven canonical bytes, a simplified head, and immediate
-motor-off behavior; these are not rotational or copy-protection compatibility.
+describes clock-driven canonical bytes, a simplified head and the controller's
+delayed motor stop. Rotational timing and copy-protected formats remain outside
+the acceptance criteria.
 
 ### 4. Writable disks and sound
 
@@ -329,6 +330,10 @@ map marks address fields as found by peeking ahead in the stored stream; its
 any future read activity from observed transfers rather than those flags.
 
 ## Next implementation slices
+
+[Elite](../software/elite-apple2.md) follows launch and laser fire through
+the speaker, then a commander save through DOS and the Disk II write latch
+to a cold reload. Apple2js provides the independent comparison.
 
 The first [Mystery House session](../software/mystery-house.md) now cold-boots
 the selected disk and reaches the entry hall through three player commands.

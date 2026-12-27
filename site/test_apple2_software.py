@@ -3,13 +3,21 @@ import json
 import re
 import unittest
 
-from apple2_software import MYSTERY_HOUSE, ULTIMA_IV, software_walkthroughs
+from apple2_software import ELITE, MYSTERY_HOUSE, ULTIMA_IV, software_walkthroughs
 
 
 class SoftwareWalkthroughTests(unittest.TestCase):
     def setUp(self):
         self.source = ULTIMA_IV.read_text()
         self.record = json.loads(re.search(r"^```json\n(.*?)^```$", self.source, re.M | re.S)[1])
+
+    def test_elite_boot_uses_disk_bytes_before_code_is_in_ram(self):
+        boot, flight, save, reload = software_walkthroughs(ELITE.read_text())
+        self.assertIn("diskOffset", boot["requires"][0])
+        self.assertEqual(boot["steps"][0]["address"], "8012")
+        self.assertEqual(flight["steps"][0]["key"], "N")
+        self.assertEqual(save["steps"][12]["after"]["access"]["address"], 0x0972)
+        self.assertEqual("".join(s.get("key", "") for s in reload["steps"]), "Y1VIC\n 0")
 
     def test_tours_resolve_the_acceptance_stops_and_publish_both_memory_spaces(self):
         party, combat, magic, companions, rooms, rules, levels = software_walkthroughs(self.source)
@@ -71,6 +79,9 @@ class SoftwareWalkthroughTests(unittest.TestCase):
 
     def test_bad_references_unbounded_runs_and_device_inspections_are_rejected(self):
         changes = [
+            lambda r: r["walkthroughs"][0]["steps"][0].update(key="AB"),
+            lambda r: r["walkthroughs"][0]["steps"][0].update(key=13),
+            lambda r: r["walkthroughs"][0]["steps"][0].update(when=[{"diskOffset": 0, "bytes": [0]}]),
             lambda r: r["walkthroughs"].append(copy.deepcopy(r["walkthroughs"][0])),
             lambda r: r["walkthroughs"][0].update(requires=[]),
             lambda r: r["walkthroughs"][0]["steps"][0].update(stop="stops.missing"),

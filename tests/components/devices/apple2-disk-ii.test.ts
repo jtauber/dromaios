@@ -44,7 +44,7 @@ test("Disk II rotates circular bytes only with motor, drive 1 and media, indepen
   disk.read(3); assert.equal(disk.inspect().halfTrack, 0, "Absent drive 2 does not move drive 1");
   assert.equal(disk.inspect().position, 1);
   disk.read(10); assert.equal(readByte(disk), 0xff);
-  disk.read(8); assert.equal(disk.read(12), 0); assert.equal(disk.inspect().position, 2);
+  disk.read(8); assert.equal(disk.read(12), media.read(0, 1)); assert.equal(disk.inspect().position, 2);
   disk.read(9); disk.eject(); assert.equal(disk.read(12), 0);
   assert.equal(disk.inspect().position, 0);
 });
@@ -206,15 +206,46 @@ test("rotation phase survives batching, motor stop and checkpoints; invalid elap
   batched.advanceCpuClocks(12345);
   for (let i = 0; i < 12345; i++) { stepped.advanceCpuClocks(1); stepped.read(12); }
   assert.deepEqual(stepped.snapshot(), batched.snapshot());
-  disk.read(8); const stopped = disk.snapshot(); disk.advanceCpuClocks(9999); disk.reset();
+  disk.read(8); disk.advanceCpuClocks(682_000); const stopped = disk.snapshot(); disk.advanceCpuClocks(9999); disk.reset();
   assert.deepEqual(disk.snapshot(), stopped);
-  disk.read(9); disk.advanceCpuClocks(11); assert.equal(disk.inspect().position, 2);
+  disk.read(9); disk.advanceCpuClocks(32 - stopped.byteClocks); assert.equal(disk.inspect().position, stopped.position + 1);
   disk.read(11); const absent = disk.snapshot(); disk.advanceCpuClocks(320); assert.deepEqual(disk.snapshot(), absent);
   disk.read(10); disk.read(13); disk.advanceCpuClocks(64);
-  assert.equal(disk.inspect().position, 4, "Sensing write protection does not stop the disk");
+  assert.equal(disk.inspect().position, stopped.position + 3, "Sensing write protection does not stop the disk");
   const before = disk.snapshot();
   for (const clocks of [-1, 0.5, NaN, Infinity, Number.MAX_SAFE_INTEGER]) assert.throws(() => disk.advanceCpuClocks(clocks));
   disk.advanceCpuClocks(0); assert.deepEqual(disk.snapshot(), before);
   assert.equal(saved.byteClocks, 21);
   disk.insert(media); assert.equal(disk.inspect().byteClocks, 0);
+});
+
+test("the Disk II motor timer keeps the latch live until expiry and a new motor-on cancels the stop", () => {
+  const disk = card();
+  disk.read(9); disk.read(8);
+  assert.equal(disk.inspect().motor, false);
+  assert.equal(disk.inspect().motorOffClocks, 682_000);
+  disk.advanceCpuClocks(32);
+  disk.read(8);
+  assert.equal(disk.read(12), media.read(0, 0));
+  const pending = disk.snapshot();
+  assert.equal(pending.motorOffClocks, 681_968);
+  assert.throws(() => new Apple2DiskII({ ...pending, motor: true }));
+  assert.throws(() => new Apple2DiskII({ ...pending, motorOffClocks: 682_001 }));
+
+  const resumed = new Apple2DiskII(pending);
+  resumed.advanceCpuClocks(681_967);
+  assert.equal(resumed.inspect().motorOffClocks, 1);
+  resumed.advanceCpuClocks(1);
+  assert.equal(resumed.read(12), 0);
+  assert.equal(resumed.inspect().position, Math.floor(682_000 / 32) % media.trackLength(0));
+  disk.advanceCpuClocks(700_000);
+  assert.deepEqual(disk.snapshot(), resumed.snapshot());
+
+  const restarted = new Apple2DiskII(pending);
+  restarted.read(9);
+  assert.equal(restarted.inspect().motorOffClocks, 0);
+  restarted.advanceCpuClocks(682_000);
+  assert.equal(restarted.inspect().position, resumed.inspect().position + 1);
+  restarted.read(8); restarted.eject(); restarted.advanceCpuClocks(682_000);
+  assert.equal(restarted.inspect().motorOffClocks, 0);
 });
