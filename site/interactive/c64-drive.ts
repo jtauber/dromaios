@@ -1,14 +1,15 @@
 import { D64, d64Size } from "../../src/machines/6502/commodore-1541/disk.js";
 import { hex } from "./6502-disassembly.js";
 import type { C64Session } from "./c64-session.js";
-import type { C64Stop } from "./c64-debugger.js";
+import { downloadDiskImage } from "./disk-download.js";
+import type { C64Stop, C64Target, C64WriteStop } from "./c64-debugger.js";
 
-export function createDrive8(panel: HTMLElement, stops: C64Stop[], actions: {
+export function createDrive8(panel: HTMLElement, { stops, write }: { stops: C64Stop[]; write: C64WriteStop }, actions: {
   current(): C64Session | undefined;
   loadRom(): void;
   select(busy: boolean): void;
   power(): C64Session;
-  resume(stop: C64Stop): void;
+  resume(stop: C64Target): void;
   browse(address: number): void;
 }) {
   const at = <T extends HTMLElement = HTMLElement>(key: string) => panel.querySelector<T>(`[data-${key}]`)!;
@@ -17,12 +18,16 @@ export function createDrive8(panel: HTMLElement, stops: C64Stop[], actions: {
   const mount = button("mount"), eject = button("eject"), error = at("disk-error");
   const directory = button("directory"), answer = button("answer"), finish = button("finish");
   const cancel = button("disk-cancel"), memory = button("disk-memory");
-  const listed = stops[0]!, halfway = stops[1]!, ran = stops[2]!;
+  const copy = button("disk-copy"), exportDisk = button("disk-export"), save = button("disk-save");
+  const listed = stops[0]!, halfway = stops[1]!, ran = stops[2]!, saved = stops[3]!;
+  const targets = [...stops, write];
 
   function change(disk: D64 | null) {
     const session = actions.current()!;
+    if (session.bus.drive?.disk?.writable &&
+        !confirm("Replace the writable copy? Export the D64 or save a checkpoint first to keep its changes.")) return;
     session.bus.drive!.mount(disk);
-    if (stops.some(stop => stop.label === session.stop)) session.stop = "";
+    if (targets.some(stop => stop.label === session.stop)) session.stop = "";
     error.textContent = "";
   }
   mount.onclick = () => file.click();
@@ -41,12 +46,25 @@ export function createDrive8(panel: HTMLElement, stops: C64Stop[], actions: {
     }
   };
   eject.onclick = () => { change(null); actions.select(false); };
+  copy.onclick = () => {
+    actions.current()!.bus.drive!.makeWritable();
+    error.textContent = "";
+    actions.select(false);
+  };
+  exportDisk.onclick = () => {
+    const disk = actions.current()!.bus.drive!.disk!;
+    try {
+      downloadDiskImage(disk.name, ".d64", disk.exportD64());
+      error.textContent = "";
+    } catch (cause) { error.textContent = (cause as Error).message; }
+  };
   rom.onclick = actions.loadRom;
   button("cable").onclick = () => actions.browse(0xdd00);
   memory.onclick = () => actions.browse(0x0801);
   directory.onclick = () => { actions.power().traceDisk("directory"); actions.resume(listed); };
   answer.onclick = () => { actions.power().traceDisk("answer"); actions.resume(halfway); };
-  finish.onclick = () => actions.resume(ran);
+  save.onclick = () => { actions.power().traceDisk("program"); actions.resume(write); };
+  finish.onclick = () => actions.resume(actions.current()!.stop === write.label ? saved : ran);
   cancel.onclick = () => { actions.current()!.cancel(); actions.select(false); };
 
   return function refresh(busy: boolean, running: boolean, loaded: boolean, live: boolean) {
@@ -60,18 +78,24 @@ export function createDrive8(panel: HTMLElement, stops: C64Stop[], actions: {
       : "Choose dos1541-325302-01+901229-05.bin. Connecting Drive 8 powers on both machines.";
     at("drive-detail").hidden = !drive;
     mount.disabled = locked || !drive || !!session?.guiding;
-    eject.disabled = mount.disabled || !drive?.disk;
-    at("disk-name").textContent = !drive ? "" : drive.disk ? drive.disk.name + " · read-only" : "Empty";
+    const disk = drive?.disk;
+    eject.disabled = mount.disabled || !disk;
+    copy.disabled = eject.disabled || !!disk?.writable;
+    exportDisk.disabled = save.disabled = eject.disabled || !disk?.writable || !!drive?.writtenBits;
+    at("disk-name").textContent = !drive ? "" : disk ? disk.name + (disk.writable ? " · writable copy" : " · read-only") : "Empty";
     if (!drive || !session) return;
     directory.disabled = answer.disabled = eject.disabled;
     cancel.hidden = !session.diskStep;
     cancel.disabled = finish.disabled = locked;
-    finish.hidden = session.stop !== halfway.label || !session.diskStep;
-    const reached = stops.find(stop => stop.label === session.stop);
+    const saving = session.stop === write.label;
+    finish.hidden = !(saving || session.stop === halfway.label) || !session.diskStep;
+    finish.textContent = saving ? "Finish SAVE" : "Finish and RUN";
+    const reached = targets.find(stop => stop.label === session.stop);
     memory.hidden = !reached;
     at("disk-hint").textContent = !drive.disk ? "Mount a 35-track D64. Checkpoints include the mounted disk."
       : running && session.diskStep ? "Typing through the keyboard matrix and waiting for BASIC…"
-      : reached?.note ?? "Both examples restart the C64. Trace ANSWER needs the sample disk.";
+      : reached?.note ?? (disk?.writable ? "Save ANSWER starts fresh. Use a formatted blank disk."
+        : "Examples restart the C64. Trace ANSWER needs the sample disk. Make a writable copy to save.");
     if (!live) return;
     const { board, controller, cpu } = drive.machine;
     const pins = controller.driveB();
@@ -81,7 +105,12 @@ export function createDrive8(panel: HTMLElement, stops: C64Stop[], actions: {
     at("density").textContent = `Density ${board.density(pins)}`;
     at("sync").textContent = board.sync() ? "SYNC" : "";
     at("drive-cpu").textContent = "6502 $" + hex(cpu.snapshot().pc);
-    at("drive-byte").textContent = "PA $" + hex(board.data(), 2);
+    at("drive-byte").textContent = "PA $" + hex(controller.inspect(1), 2);
+    at("drive-operation").textContent = drive.writtenBits ? `Writing · ${drive.writtenBits} bits` : "";
+    const status = Array.from({ length: 42 }, (_, i) => drive.peek(0x2d5 + i));
+    // DOS reuses the buffer. A short reply can leave the end of the greeting behind.
+    const message = /^\d\d, [A-Z0-9 .?]+,\d\d,\d\d/.exec(String.fromCharCode(...status));
+    at("dos-status").textContent = message ? "DOS " + message[0] : "";
     const line = (low: boolean) => low ? "L" : "H";
     at("cable").textContent = `ATN ${line(board.attention())} · CLK ${line(!(drive.computerPins & 64))} · DATA ${line(!(drive.computerPins & 128))}`;
   };

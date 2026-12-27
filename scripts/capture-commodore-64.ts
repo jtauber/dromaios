@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
-const [root, output, disk] = process.argv.slice(2);
+const [root, output, disk, blank] = process.argv.slice(2);
 if (!root || !output) throw new Error("Supply the VICE source directory and a new capture directory.");
 const vice = resolve(root), cwd = resolve(output);
 mkdirSync(cwd);
@@ -22,13 +22,14 @@ function capture(name: string, commands: string[], screen: string, raster: strin
   monitor(name, script, ["+sound"]);
 }
 
-function monitor(name: string, script: string[], sound: string[], drive: boolean | string = false) {
+function monitor(name: string, script: string[], sound: string[], drive: boolean | string | { copy: string } = false) {
   writeFileSync(join(cwd, name + ".mon"), script.join("\n") + "\n");
   execFileSync(join(vice, "src/x64sc"), [
     "-default", "-directory", join(vice, "data"), "-model", "c64", "-seed", "1",
     "-drive8type", drive ? "1541" : "0",
     ...(drive ? ["-drive8truedrive", "-drive8idle", "0", "-drive8wobbleamplitude", "0"] : []),
     ...(typeof drive === "string" ? ["-attach8ro", "-8", resolve(drive)] : []),
+    ...(typeof drive === "object" ? ["-attach8rw", "-8", drive.copy] : []),
     "+trapdevice8", "-warp", ...sound, "-console", "-silent",
     "-limitcycles", drive ? "12000000" : "4000000", "-initbreak", "reset", "-moncommands", name + ".mon",
     "-monlog", "-monlogname", name + ".monlog",
@@ -84,6 +85,7 @@ if (disk) {
   writeFileSync(join(cwd, "disk.sha256"), digest);
   const matrix: Record<string, string> = {
     L: "5 2", O: "4 6", A: "1 2", D: "2 2", '"': "7 3", "$": "1 3", ",": "5 7", "8": "3 3",
+    "1": "7 0", "0": "4 3", " ": "7 4", P: "5 1", "6": "2 3", "*": "6 1", "7": "3 0", V: "3 7",
     N: "4 7", S: "1 5", W: "1 1", E: "1 6", R: "2 1", I: "4 1", T: "2 6", U: "3 6",
   };
   function type(text: string) {
@@ -91,6 +93,23 @@ if (disk) {
       ...(key === '"' || key === "$" ? ["km 1 7 on"] : []),
       "km " + matrix[key] + " on", scan, scan, "km clear", scan, scan,
     ]);
+  }
+  if (blank) {
+    // Only the newly created scratch image is ever mounted read/write.
+    const copy = join(cwd, "vice-save.d64"), protectedDisk = join(cwd, "blank.d64");
+    const bytes = readFileSync(blank);
+    writeFileSync(copy, bytes, { flag: "wx" });
+    writeFileSync(protectedDisk, bytes, { flag: "wx" });
+    for (const name of ["save", "protected"]) {
+      monitor(name, [
+        "sidefx off", prompt, ...type("10 PRINT 6*7"), "km 0 1 on", scan, scan, "km clear", prompt,
+        ...type('SAVE"ANSWER",8'), "km 0 1 on", "until $ffd8", "km clear",
+        "trace store 8:$1c0c", "trace store 8:$1c01", prompt, "delete",
+        "device 8:", 'bsave "' + name + '-status.bin" 0 02d5 02ee', "quit",
+      ], ["+sound"], name === "save" ? { copy } : protectedDisk);
+    }
+    if (!bytes.equals(readFileSync(protectedDisk))) throw new Error("VICE changed the protected image.");
+    if (!readFileSync(copy).equals(readFileSync(disk))) throw new Error("VICE saved a different ANSWER disk.");
   }
   for (const [name, program, command, last] of [
     ["directory", "$", "LIST", "085e"], ["program", "ANSWER", "RUN", "080c"],

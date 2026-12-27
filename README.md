@@ -33,6 +33,8 @@ and inspect the SID while the note sounds. In the
 processor from reset to [the drive’s first reply](docs/machines/commodore-64.md#boot-the-drive-and-read-channel-15).
 [Mount a read-only D64](src/machines/6510/commodore-64.md#read-a-disk-in-drive-8)
 in Drive 8, list its directory and resume halfway through loading `ANSWER`.
+Or [save the program](src/machines/6510/commodore-64.md#save-a-program-in-drive-8)
+on a private copy and load the exported disk in VICE.
 
 The purpose is primarily pedagogical. Users should be able to follow an
 instruction, inspect registers and memory, understand a device, and explore how

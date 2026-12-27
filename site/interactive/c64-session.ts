@@ -43,10 +43,18 @@ export function c64Chord(key: string): C64Key[] {
 
 export const c64Text = (text: string) => Array.from(text.replace(/\r\n?/g, "\n"), c64Chord);
 
-const diskSteps = ["directory", "answer", "list", "run", "finish"] as const;
-type DiskStep = typeof diskSteps[number];
+const diskCommands = {
+  directory: ['LOAD"$",8', "list"],
+  list: ["LIST", "finish"],
+  answer: ['LOAD"ANSWER",8', "run"],
+  run: ["RUN", "finish"],
+  program: ["10 PRINT 6*7", "save"],
+  save: ['SAVE"ANSWER",8', "finish"],
+} as const;
+type DiskStep = keyof typeof diskCommands | "finish";
+
 function diskStep(scan: unknown): scan is DiskStep {
-  return diskSteps.some(value => value === scan);
+  return typeof scan === "string" && (scan === "finish" || Object.hasOwn(diskCommands, scan));
 }
 
 export interface C64Checkpoint {
@@ -114,12 +122,10 @@ export function createC64Session(roms: C64Firmware, saved?: C64Checkpoint) {
       if (!keyboard.settled || pc !== 0xe5cd || bus.readSpace(pc) !== "KERNAL") return;
       // LOAD monopolises the keyboard. Wait for the editor to return before the next line.
       if (scan === "finish") scan = null;
-      else if (scan === "directory" || scan === "answer") {
-        keyboard.send(c64Text(scan === "directory" ? 'LOAD"$",8\n' : 'LOAD"ANSWER",8\n'));
-        scan = scan === "directory" ? "list" : "run";
-      } else {
-        keyboard.send(c64Text(scan === "list" ? "LIST\n" : "RUN\n"));
-        scan = "finish";
+      else {
+        const [text, next] = diskCommands[scan];
+        keyboard.send(c64Text(text + "\n"));
+        scan = next;
       }
       return;
     }
@@ -155,8 +161,9 @@ export function createC64Session(roms: C64Firmware, saved?: C64Checkpoint) {
     get guiding() { return scan !== null; },
     get typingTone() { return scan === "boot" || scan === "typing"; },
     get diskStep() { return diskStep(scan) ? scan : undefined; },
-    traceDisk(action: "directory" | "answer") {
+    traceDisk(action: "directory" | "answer" | "program") {
       if (!bus.drive?.disk || bus.clock !== 6) throw new Error("Start the trace with a mounted disk at power-on.");
+      if (action === "program" && !bus.drive.disk.writable) throw new Error("Make a writable copy before saving.");
       scan = action;
     },
     trace(text?: string) {

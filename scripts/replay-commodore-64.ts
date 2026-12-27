@@ -366,9 +366,14 @@ if (existsSync(join(capture, "drive.monlog"))) {
   if (diskPath || existsSync(join(capture, "disk.sha256"))) {
     const bytes = readFileSync(diskPath ?? join(data, "answer.d64"));
     assert.equal(createHash("sha256").update(bytes).digest("hex"), file("disk.sha256").toString());
+    let exported: Uint8Array | undefined;
+    if (existsSync(join(capture, "vice-save.d64"))) {
+      save(attached, false);
+      exported = save(attached, true);
+    }
     for (const name of ["directory", "program"] as const) {
       const computer = C64Bus.powerOn(attached, file("cold-ram.bin"));
-      computer.drive!.mount(new D64(bytes, "answer.d64"));
+      computer.drive!.mount(new D64(exported ?? bytes, "answer.d64"));
       load(computer, attached, name);
     }
   }
@@ -388,7 +393,8 @@ function typeLine(board: C64Bus, text: string) {
   for (const key of text) {
     const shifted = key === '"' || key === "$";
     if (shifted) board.setKey("LeftShift", true);
-    board.setKey(key === '"' ? "2" : key === "$" ? "4" : key as C64Key, true);
+    const contact = key === '"' ? "2" : key === "$" ? "4" : key === " " ? "Space" : key;
+    board.setKey(contact as C64Key, true);
     until(board, 0xea31);
     until(board, 0xea31);
     board.releaseKeys();
@@ -396,6 +402,51 @@ function typeLine(board: C64Bus, text: string) {
     until(board, 0xea31);
   }
   board.setKey("Return", true);
+}
+
+function enter(board: C64Bus, text: string) {
+  typeLine(board, text);
+  until(board, 0xea31);
+  until(board, 0xea31);
+  board.releaseKeys();
+  until(board, 0xe5cd);
+}
+
+function save(roms: C64Firmware, writable: boolean) {
+  const board = C64Bus.powerOn(roms, file("cold-ram.bin"));
+  const blank = file("blank.d64"), disk = new D64(blank, "blank.d64");
+  const unit = board.drive!;
+  unit.mount(disk);
+  if (writable) unit.makeWritable();
+  until(board, 0xe5cd);
+  enter(board, "10 PRINT 6*7");
+  typeLine(board, 'SAVE"ANSWER",8');
+  until(board, 0xffd8);
+  board.releaseKeys();
+  const writes: number[][] = [];
+  unit.trace = record => {
+    if (record.before.pc === 0xf5a7) {
+      assert.equal(record.before.a, 0xff);
+      writes.push([unit.track, unit.sector!]);
+    }
+  };
+  if (writable) {
+    while (board.clock < 9_000_000 && !(unit.track === 17 && unit.writtenBits >= 1320)) board.step();
+    assert.equal(unit.sector, 0);
+    assert.ok(unit.writtenBits >= 1320);
+    const restored = new C64Bus(roms, JSON.parse(JSON.stringify(board.snapshot())));
+    until(restored, 0xe5cd);
+    until(board, 0xe5cd);
+    assert.deepEqual(restored.snapshot(), board.snapshot());
+  } else until(board, 0xe5cd);
+  assert.deepEqual(writes, writable ? [[18, 1], [17, 0], [18, 1], [18, 0]] : []);
+  const status = file(writable ? "save-status.bin" : "protected-status.bin");
+  assert.deepEqual(Buffer.from(unit.snapshot().ram.slice(0x2d5, 0x2d5 + status.length)), status);
+  const bytes = unit.disk!.exportD64();
+  assert.ok(blank.equals(disk.exportD64()));
+  assert.ok((writable ? file("vice-save.d64") : blank).equals(bytes), "D64 differs from VICE");
+  console.log("SAVE", { writable, writes, status: status.toString("ascii", 0, writable ? 12 : 26), bytes: bytes.length });
+  return bytes;
 }
 
 function load(board: C64Bus, boardFirmware: C64Firmware, name: "directory" | "program") {
@@ -422,11 +473,7 @@ function load(board: C64Bus, boardFirmware: C64Firmware, name: "directory" | "pr
     const loaded = bus.clock, end = bus.peek(0x2d) + 256 * bus.peek(0x2e);
     assert.equal(end, 0x801 + program.length);
     assert.deepEqual(Buffer.from(bus.snapshot().hardware.ram.slice(0x801, end)), program);
-    typeLine(bus, directory ? "LIST" : "RUN");
-    until(bus, 0xea31);
-    until(bus, 0xea31);
-    bus.releaseKeys();
-    until(bus, 0xe5cd);
+    enter(bus, directory ? "LIST" : "RUN");
     const final = bus.snapshot();
     assert.deepEqual(Buffer.from(final.hardware.ram.slice(0x400, 0x7e8)), screen);
     return { loaded, final };

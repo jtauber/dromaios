@@ -5,6 +5,7 @@ export const d64Size = 683 * 256;
 export interface D64Snapshot {
   readonly name: string;
   readonly bytes: readonly number[];
+  readonly writable?: boolean;
 }
 
 const format = new Board1541();
@@ -29,6 +30,8 @@ function geometry() {
   return tracks;
 }
 const tracks = geometry();
+// Retain one overflow bit so a long, unsupported write cannot look complete.
+export const recordingLimit = Math.max(...tracks.map(track => track.stride)) * 8 + 1;
 
 export function sectorOffset(track: number, sector: number) {
   const layout = tracks[track - 1];
@@ -71,27 +74,90 @@ function encode(track: number, image: Uint8Array) {
   return bytes;
 }
 
-/** Own a private, immutable copy. The drive sees the bit stream, never the sectors. */
+const fieldBytes = 1 + 256 + 1; // marker, payload and XOR checksum
+const fieldBits = fieldBytes * 10;
+
+// DOS writes a fresh sync mark and a data field under an existing header.
+// The starting phase need not be byte aligned. Locate the first zero after
+// at least ten ones and decode the two five-bit groups for each byte.
+function dataField(bits: readonly number[]) {
+  let ones = 0, start = 0;
+  for (; start < bits.length; start++) {
+    if (bits[start]) ones++;
+    else if (ones >= 10) break;
+    else ones = 0;
+  }
+  // The two pad bytes after the checksum carry no sector information.
+  if (bits.length - start < fieldBits) return;
+  const bytes = new Uint8Array(fieldBytes);
+  let group = 0;
+  for (let i = 0; i < fieldBits; i++) {
+    group = (group << 1) | bits[start + i]!;
+    if (i % 5 !== 4) continue;
+    const nibble = codes.indexOf(group);
+    if (nibble < 0) return;
+    const index = Math.floor(i / 10);
+    bytes[index] = (bytes[index]! << 4) | nibble;
+    group = 0;
+  }
+  if (bytes[0] !== 7 || bytes.subarray(1).reduce((sum, byte) => sum ^ byte, 0) !== 0) return;
+  return { start, payload: bytes.subarray(1, 257) };
+}
+
+/** A mounted image owns its bytes. Only an explicit copy accepts writes. */
 export class D64 {
   readonly name: string;
+  readonly writable: boolean;
   readonly #bytes: Uint8Array;
   readonly #tracks = new Map<number, Uint8Array>();
 
-  constructor(bytes: Uint8Array, name: string) {
+  constructor(bytes: Uint8Array, name: string, writable = false) {
     if (bytes.length !== d64Size) throw new RangeError("Choose a 35-track D64 of exactly 174,848 bytes.");
     if (!name || typeof name !== "string" || name.length > 255) throw new RangeError("Invalid D64 name.");
     this.name = name;
+    this.writable = writable;
     this.#bytes = new Uint8Array(bytes);
   }
 
   static restore(saved: D64Snapshot) {
-    checkMachineSnapshot(saved, ["name", "bytes"]);
+    // Disks in the first laboratory checkpoints were always protected.
+    const fields = ["name", "bytes"];
+    if (saved && Object.hasOwn(saved, "writable")) fields.push("writable");
+    checkMachineSnapshot(saved, fields);
+    if (saved.writable !== undefined && typeof saved.writable !== "boolean") {
+      throw new RangeError("Invalid D64 write permission.");
+    }
     if (!Array.isArray(saved.bytes) || saved.bytes.length !== d64Size ||
         saved.bytes.some(b => !Number.isInteger(b) || b < 0 || b > 255)) throw new RangeError("Invalid saved D64.");
-    return new D64(Uint8Array.from(saved.bytes), saved.name);
+    return new D64(Uint8Array.from(saved.bytes), saved.name, saved.writable);
   }
 
-  snapshot(): D64Snapshot { return { name: this.name, bytes: Array.from(this.#bytes) }; }
+  snapshot(): D64Snapshot {
+    return { name: this.name, bytes: Array.from(this.#bytes), writable: this.writable };
+  }
+
+  writableCopy() { return new D64(this.#bytes, this.name, true); }
+  exportD64() { return this.#bytes.slice(); }
+
+  /** Close the write gate. Only a complete, checksummed sector fits a D64. */
+  record(track: number, position: number, bits: readonly number[]) {
+    const layout = tracks[track - 1];
+    if (!this.writable || !layout || bits.length > layout.stride * 8) return false;
+    const field = dataField(bits);
+    if (!field) return false;
+    const { length, skew, sectors, stride } = layout;
+    const turn = length * 8;
+    // Work back from the first unwritten cell to the data marker, wrapping at index.
+    const end = Math.floor(position * turn / format.revolution());
+    const start = (end - bits.length + field.start - skew * 8 + turn) % turn;
+    const sector = Math.floor(start / (stride * 8));
+    const offset = start % (stride * 8);
+    if (sector >= sectors || offset < (syncBytes + headerBytes) * 8 || offset + fieldBits > stride * 8) return false;
+    this.#bytes.set(field.payload, sectorOffset(track, sector));
+    if (track === 18 && sector === 0) this.#tracks.clear(); // The disk ID appears in every header.
+    else this.#tracks.delete(track);
+    return true;
+  }
 
   /** Return the next bit only when a cell boundary passes the head this clock. */
   sample(track: number, position: number, zone: number): boolean | undefined {
@@ -108,7 +174,7 @@ export class D64 {
     return !!(bytes[cell >> 3]! & (0x80 >> (cell & 7)));
   }
 
-  /** Angular position is an inspector aid, never fed into DOS. */
+  /** Angular position for inspection. DOS identifies sectors from their headers. */
   sector(track: number, position: number) {
     const layout = tracks[track - 1];
     if (!layout) return;

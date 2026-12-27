@@ -1,6 +1,6 @@
 import { Cpu6502, type Cpu6502SampledRecord, type Cpu6502Sampler } from "../../../components/cpus/generated/6502-cpu.ts";
 import { create6502Commodore1541 } from "../../generated/6502/commodore-1541.ts";
-import { D64, type D64Snapshot } from "./disk.ts";
+import { D64, type D64Snapshot, recordingLimit } from "./disk.ts";
 import { IndexedTransfers } from "../indexed-transfers.ts";
 import type { RomImage } from "../../rom-image.ts";
 
@@ -8,9 +8,10 @@ type Hardware = ReturnType<typeof create6502Commodore1541>;
 export type Drive1541Snapshot = ReturnType<Hardware["snapshot"]> & {
   readonly disk: D64Snapshot | null;
   readonly position: number;
+  readonly recording?: readonly number[];
 };
 
-function hardwareState({ position, disk, ...hardware }: Drive1541Snapshot) {
+function hardwareState({ position, disk, recording, ...hardware }: Drive1541Snapshot) {
   return hardware;
 }
 
@@ -22,6 +23,7 @@ export class Drive1541 {
   trace?: (record: Cpu6502SampledRecord) => void;
   #disk: D64 | null = null;
   #position = 0;
+  #recording: number[] = [];
   #period = 0;
   #interrupts = 0;
   readonly #indexed = new IndexedTransfers();
@@ -60,14 +62,26 @@ export class Drive1541 {
         throw new RangeError("Invalid 1541 spindle position or read channel.");
       }
       this.#position = saved.position;
+      if (saved.recording !== undefined) {
+        const bits = saved.recording;
+        if (!this.#disk?.writable || !this.motor || board.reading(controller.inspect(12)) ||
+            !Number.isInteger(this.track) || this.track > 35 || board.zone(this.track) !== board.density(controller.driveB()) ||
+            !Array.isArray(bits) || bits.length === 0 || bits.length > recordingLimit || bits.some(bit => bit !== 0 && bit !== 1)) {
+          throw new RangeError("Invalid 1541 write channel.");
+        }
+        this.#recording = bits.slice();
+      }
       if (saved.serial.input_b !== board.drivePins(serial.driveB()) || saved.serial.ca1 !== board.attention() ||
-          saved.serial.input_a !== 0xff || saved.controller.input_a !== board.data() || saved.controller.input_b !== board.sensors(!!this.#disk) ||
+          saved.serial.input_a !== 0xff || saved.controller.input_a !== board.parallel(controller.inspect(12)) ||
+          saved.controller.input_b !== board.sensors(this.writeProtected) ||
           this.clock < 6) throw new RangeError("Invalid 1541 clock or VIA wiring.");
     }
   }
 
   get clock() { return this.machine.clock.ticks; }
   get disk() { return this.#disk; }
+  get writeProtected() { return this.#disk?.writable === false; }
+  get writtenBits() { return this.#recording.length; }
   get position() { return this.#position; }
   get track() { return this.machine.board.head() / 2; }
   get sector() { return this.#disk?.sector(this.track, this.#position); }
@@ -78,6 +92,12 @@ export class Drive1541 {
   get motor() { return this.machine.board.motor(this.#outputs); }
   get lamp() { return this.machine.board.lamp(this.#outputs); }
 
+  makeWritable() {
+    if (!this.#disk) throw new Error("Mount a disk first.");
+    this.#disk = this.#disk.writableCopy();
+    this.#inputs();
+  }
+
   mount(disk: D64 | null) {
     this.#disk = disk;
     this.#position = 0;
@@ -85,9 +105,14 @@ export class Drive1541 {
   }
 
   #loseSync() {
+    this.#recording.length = 0;
+    this.machine.board.loseSync();
+    this.#inputs();
+  }
+
+  #inputs() {
     const { board, controller } = this.machine;
-    board.loseSync();
-    controller.inputs(board.data(), board.sensors(!!this.#disk));
+    controller.inputs(board.parallel(controller.inspect(12)), board.sensors(this.writeProtected));
   }
 
   #rotate(disk: D64) {
@@ -97,9 +122,13 @@ export class Drive1541 {
     const level = disk.sample(this.track, position, board.density(controller.driveB()));
     if (level === undefined) return false;
     const control = controller.inspect(12);
-    if (!board.reading(control)) return false;
-    board.receive(level, board.enabled(control));
-    controller.inputs(board.data(), board.sensors(true));
+    if (board.reading(control)) {
+      board.receive(level, board.enabled(control));
+    } else {
+      if (disk.writable && this.#recording.length < recordingLimit) this.#recording.push(+board.outgoing());
+      board.transmit(controller.portA(), board.enabled(control));
+    }
+    this.#inputs();
     if (!board.byteReady()) return false;
     board.consume();
     cpu.signal("SO");
@@ -128,11 +157,19 @@ export class Drive1541 {
     const before = port === 0x1c00 ? controller.driveB() : 0;
     memory.write(address, value);
     if (port === 0x1800) this.#connect();
+    if ((address & 0x9c0f) === 0x1c0c) {
+      if (board.reading(value) && this.#recording.length) {
+        this.#disk!.record(this.track, this.#position, this.#recording);
+        this.#recording.length = 0;
+      }
+      this.#inputs();
+    }
     if (port === 0x1c00) {
       const pins = controller.driveB();
       const head = board.head();
       if (this.motor) board.seek(pins);
       if (head !== board.head() || board.density(before) !== board.density(pins)) this.#loseSync();
+      if (!this.motor) this.#recording.length = 0;
       if (board.motor(before) && !board.motor(pins) && board.byteReady()) {
         board.consume();
         cpu.signal("SO");
@@ -187,6 +224,7 @@ export class Drive1541 {
   }
 
   snapshot(): Drive1541Snapshot {
-    return { ...this.machine.snapshot(), position: this.#position, disk: this.#disk?.snapshot() ?? null };
+    return { ...this.machine.snapshot(), position: this.#position, disk: this.#disk?.snapshot() ?? null,
+      ...(this.#recording.length > 0 && { recording: this.#recording.slice() }) };
   }
 }

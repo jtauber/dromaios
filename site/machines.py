@@ -63,6 +63,19 @@ def c64_tone(source):
     return dict(text=text, stops=c64_walkthrough(source, "sound"))
 
 
+def c64_disk(source):
+    row, = _chapter_table(source, "| Drive stop | Track | Sector | Bits written | What to look for |")
+    match = re.fullmatch(r"\| ([^|]+) \| (\d+) \| (\d+) \| (\d+) \| ([^|]+) \|", row)
+    if not match:
+        raise ValueError(f"Invalid drive stop: {row}")
+    label, track, sector, bits, note = match.groups()
+    track, sector, bits = int(track), int(sector), int(bits)
+    if not (1 <= track <= 35 and 0 <= sector < 21 and 0 < bits <= 2600):
+        raise ValueError(f"Invalid drive position: {row}")
+    return dict(stops=c64_walkthrough(source, "disk"), write=dict(
+        label=label, kind="record", track=track, sector=sector, bits=bits, note=note))
+
+
 def c64_walkthrough(source, group="print"):
     stops = []
     title = {"print": "Stop | KERNAL PC", "sound": "Sound stop | ROM PC", "disk": "Disk stop | KERNAL PC"}[group]
@@ -75,8 +88,8 @@ def c64_walkthrough(source, group="print"):
             raise ValueError(f"Duplicate C64 stop or invalid raster line: {row}")
         stops.append(dict(label=label, pc=int(pc, 16), kind=dict(R="read", W="write", X="execute")[test],
                           address=int(address, 16), value=int(byte, 16), line=None if line == "—" else int(line), note=note))
-    if group == "disk" and [s["kind"] for s in stops] != ["execute", "write", "execute"]:
-        raise ValueError("Expected directory, mid-load and RUN stops in Drive 8")
+    if group == "disk" and [s["kind"] for s in stops] != ["execute", "write", "execute", "execute"]:
+        raise ValueError("Expected directory, mid-load, RUN and SAVE stops in Drive 8")
     if len(stops) < 2 or group != "sound" and (stops[0]["kind"] != "execute" or any(s["pc"] < 0xE000 for s in stops)):
         raise ValueError("Invalid C64 walkthrough or missing KERNAL boot target")
     return stops

@@ -13,8 +13,8 @@ follows a BASIC note through the third voice, including a mid-note
 reload. The [1541 startup check](#boot-the-drive-and-read-channel-15)
 runs the two computers together and reads the drive's greeting over IEC.
 [Drive 8](#read-a-d64-in-drive-8) lists a read-only D64, loads `ANSWER`
-and resumes the transfer after a browser reload. Saving and exporting
-writable copies remain ahead.
+and resumes the transfer after a browser reload. [Writable copies](#4-save-answer-and-load-it-on-a-fresh-machine)
+let DOS save the program and load the exported disk in either emulator.
 
 The software targets are Commodore
 BASIC V2, the `ANSWER` disk round trip and Firebird's PAL disk edition of
@@ -645,14 +645,54 @@ Dromaios also returns this error on the protected blank disk. BASIC
 still prints `SAVING ANSWER` and returns to `READY.`. All 174,848 bytes
 stay unchanged.
 
-**Next acceptance check.** Add writable copies and export. Reopen
-the export in VICE and load the VICE result in Dromaios. Checkpoint
-during both read and write, retaining both CPUs, clock relationship,
-VIA state, IEC levels, head position, rotation, partial encoded bytes,
-media identity, write permission and private changes. After restoring
-in the browser, compare the remainder and the exported image to an
-uninterrupted run. A D64 preserves logical sectors. Use a track image
-for tests that depend on the exact magnetic layout.
+### Repeat both SAVE runs
+
+Give the [capture script](../../scripts/capture-commodore-64.ts) the
+formatted blank as its last argument. VICE writes only to a copy in
+the new capture directory. It compares its save to the supplied
+`answer.d64` and checks that the protected copy stays unchanged.
+
+```sh
+media=media/commodore-64
+capture="$(mktemp -d)/drive"
+node dist/scripts/capture-commodore-64.js "$VICE" "$capture" "$media/answer.d64" "$media/blank.d64"
+node dist/scripts/replay-commodore-64.js "$VICE/data" "$capture" "$media/answer.d64"
+```
+
+The [replay](../../scripts/replay-commodore-64.ts) compares both status
+buffers with VICE, checks the four writes and repeats the rest of SAVE
+from the middle of the second write. It boots fresh machines with the
+exported bytes for the directory and program comparisons above.
+Four writes affect three sectors because DOS opens and then closes
+the directory entry.
+
+| Write | Track, sector | What changes |
+| --- | --- | --- |
+| 1 | 18, 1 | DOS stores `02` at image offset `$16602` for the open PRG. |
+| 2 | 17, 0 | The program, including its load address, follows the final sector link. |
+| 3 | 18, 1 | The entry becomes `82` and records a length of one block. |
+| 4 | 18, 0 | The allocation map reserves the program sector. |
+
+### Resume SAVE in the browser
+
+Follow [Save a program in Drive 8](../../src/machines/6510/commodore-64.md#save-a-program-in-drive-8)
+with `blank.d64`. At **Writing ANSWER** the C64 is at `$EEB2` after
+6,350,985 PAL clocks. The drive is at `$F5C1`. Its checkpoint holds
+1,320 recorded bits and the byte counter is at seven. The directory
+already contains the open entry. The program sector still has its old
+contents until the [write gate closes](../../src/machines/6502/commodore-1541.md#recording-a-sector).
+
+Finish, export, reload the page, restore and finish again. Both paths
+returned at 7,645,429 clocks with `00, OK,00,00` and identical complete
+checkpoints. The two 174,848-byte exports matched VICE's saved disk
+byte for byte. To repeat the reverse comparison, pass the browser export
+as the `answer.d64` argument to the capture command above. Both the
+laboratory and a fresh VICE session loaded the twelve program bytes and
+printed `42`. The two screen captures at the keyboard wait and raster
+line 300 matched all 1,000 cells in the respective VICE reference runs.
+
+A D64 preserves logical sectors. Use a track image for tests that depend
+on the exact magnetic layout.
 
 ## 5. Fly from Lave and save a commander
 

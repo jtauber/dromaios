@@ -49,7 +49,7 @@ export function createC64Walkthrough(panel: HTMLElement, guide: C64Stop[], tone:
   return {
     prompt: stops[0]!,
     select,
-    refresh(session: C64Session | undefined, runnable: boolean, running: boolean, target?: C64Stop) {
+    refresh(session: C64Session | undefined, runnable: boolean, running: boolean, target?: { label: string }) {
       const reached = session?.stop ?? "";
       const trace = session?.typingTone || tone.stops.some(s => s.label === reached) ? tone.stops : print;
       const index = trace.findIndex(stop => stop.label === reached);

@@ -16,6 +16,16 @@ export interface C64Stop {
   readonly note: string;
 }
 
+export interface C64WriteStop {
+  readonly label: string;
+  readonly kind: "record";
+  readonly track: number;
+  readonly sector: number;
+  readonly bits: number;
+  readonly note: string;
+}
+export type C64Target = C64Stop | C64WriteStop;
+
 export type MemoryView = "cpu" | "ram" | "vic";
 export function inspectC64(bus: C64Bus, address: number, view: MemoryView) {
   if (view === "ram") return bus.ram.read(address);
@@ -61,11 +71,11 @@ export function createC64Debugger(current: () => C64Session, catalogue: Instruct
   const policy = createInstructionDebugger();
   let cpu: Cpu6510Snapshot;
   let reads = new Set<number>(), writes = new Set<number>();
-  let target: C64Stop | undefined, deadline = 0;
+  let target: C64Target | undefined, deadline = 0;
   const location = (): DebugLocation => ({
     address: cpu.pc, space: current().bus.readSpace(cpu.pc), fetch: !cpu.pendingInterrupt,
   });
-  function reached(point: C64Stop, detail: string) {
+  function reached(point: C64Target, detail: string) {
     current().stop = point.label;
     policy.event(location(), point.label + " · " + detail);
     target = undefined;
@@ -77,6 +87,18 @@ export function createC64Debugger(current: () => C64Session, catalogue: Instruct
     if (policy.beforeStep(location)) return true;
     if (!target) return false;
     const { bus } = current();
+    if (target.kind === "record") {
+      const drive = bus.drive;
+      if (drive && drive.writtenBits >= target.bits && drive.track === target.track && drive.sector === target.sector) {
+        reached(target, `Drive 8 · track ${drive.track}, sector ${drive.sector} · ${drive.writtenBits} bits written`);
+        return true;
+      }
+      if (!current().diskStep) {
+        policy.pause(location(), "SAVE returned before this sector was written. Check the disk and DOS status.");
+        target = undefined;
+        return true;
+      }
+    }
     if (target.kind === "execute" && !current().diskStep && !cpu.pendingInterrupt && cpu.pc === target.pc &&
         inRom(bus.readSpace(cpu.pc)) && (target.line === null || bus.video.raster() === target.line)
         && bus.peek(target.address) === target.value) {
@@ -105,7 +127,7 @@ export function createC64Debugger(current: () => C64Session, catalogue: Instruct
         policy.observe(debugStep6502(record, from, location(), catalogue));
       } else policy.observeBoundary();
     }
-    const at = instruction && target?.pc === before.pc && inRom(bank) ? target : undefined;
+    const at = instruction && target?.kind !== "record" && target?.pc === before.pc && inRom(bank) ? target : undefined;
     if (!policy.stop && (at || reads.size || writes.size)) {
       for (let i = 0; i < record.accesses.length; i++) {
         const { address, kind, value } = record.accesses[i]!;
@@ -134,7 +156,7 @@ export function createC64Debugger(current: () => C64Session, catalogue: Instruct
     setReads(values: readonly number[]) { reads = new Set(values); },
     setWrites(values: readonly number[]) { writes = new Set(values); },
     beforeStep, step,
-    start(next?: C64Stop) {
+    start(next?: C64Target) {
       policy.run(location());
       target = next;
       deadline = current().bus.clock + 12 * current().bus.timing.hertz!;

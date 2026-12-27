@@ -13,7 +13,7 @@ from markdown import Markdown
 from check import check_site
 from diagrams import state_diagram
 from rendering import CHAPTERS, REPOSITORY, ChapterRendering, chapter_link, github_slug
-from machines import ALTAIR, ALTAIR_PANEL, APPLE2, BBC, C64, COCO, MAC128K, SPECTRUM, GAME_BOY, MACHINES, altair_stops, bbc_walkthrough, c64_tone, c64_walkthrough, game_boy_walkthrough, mac_file_traps, mac_lab_stops, mac_toolbox_traps, media_record, rom_container_record, spectrum_lab_stops
+from machines import ALTAIR, ALTAIR_PANEL, APPLE2, BBC, C64, COCO, MAC128K, SPECTRUM, GAME_BOY, MACHINES, altair_stops, bbc_walkthrough, c64_disk, c64_tone, c64_walkthrough, game_boy_walkthrough, mac_file_traps, mac_lab_stops, mac_toolbox_traps, media_record, rom_container_record, spectrum_lab_stops
 from lessons import BASIC_LESSONS
 from lesson_rendering import basic_lesson_catalogue, lesson_markdown
 from apple2_rom import APPLE2_ROM, rom_annotations, explorer_catalogue, dos_walkthroughs
@@ -580,11 +580,15 @@ class PublishingTests(unittest.TestCase):
 
     def test_c64_walkthrough_distinguishes_rom_accesses_from_raster_waits(self):
         source = C64.read_text()
-        disk = c64_walkthrough(source, "disk")
+        drive = c64_disk(source)
+        self.assertEqual((drive["write"]["label"], drive["write"]["track"], drive["write"]["sector"],
+                          drive["write"]["bits"]), ("Writing ANSWER", 17, 0, 1320))
+        disk = drive["stops"]
         self.assertEqual([(s["label"], s["pc"], s["kind"], s["address"], s["value"], s["line"]) for s in disk], [
             ("Directory listed", 0xE5CD, "execute", 0x00C6, 0, 300),
             ("Half of ANSWER", 0xF51C, "write", 0x0806, 0x20, None),
             ("ANSWER ran", 0xE5CD, "execute", 0x05E2, 0x32, 300),
+            ("SAVE returned", 0xE5CD, "execute", 0x00C6, 0, 300),
         ])
         guide = c64_walkthrough(source)
         self.assertEqual([s["label"] for s in guide],

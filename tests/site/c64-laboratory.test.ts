@@ -240,17 +240,20 @@ test("BASIC plays the SID tone and restores every remaining sample after the osc
 });
 
 const disks = process.env.C64_DISK_MEDIA;
+function diskRom(path: string) {
+  return new File([Uint8Array.from(readFileSync(join(disks!, path)))], path.split("/").pop()!);
+}
+const computerRoms = ["C64/chargen-901225-01.bin", "C64/kernal-901227-03.bin", "C64/basic-901226-01.bin"];
+const driveRom = "DRIVES/dos1541-325302-01+901229-05.bin";
+
 test("Drive 8 lists the VICE disk and restores both computers halfway through LOAD", { skip: !disks }, async () => {
   const storage = memoryStorage(), sockets = () => c64Firmware(() => storage), saves = () => c64Checkpoints(() => storage);
   const files = sockets();
-  function file(path: string) {
-    return new File([Uint8Array.from(readFileSync(join(disks!, path)))], path.split("/").pop()!);
-  }
-  await files.load(["C64/chargen-901225-01.bin", "C64/kernal-901227-03.bin", "C64/basic-901226-01.bin"].map(file));
+  await files.load(computerRoms.map(diskRom));
   assert.ok(files.ready);
   const standalone = await files.roms();
   const original = createC64Session(standalone).snapshot();
-  assert.ok(await files.load([file("DRIVES/dos1541-325302-01+901229-05.bin")]));
+  assert.ok(await files.load([diskRom(driveRom)]));
   const attached = await files.roms();
   assert.deepEqual(createC64Session(attached, original).snapshot(), original);
   const disk = new D64(readFileSync(join(disks!, "answer.d64")), "answer.d64");
@@ -287,4 +290,58 @@ test("Drive 8 lists the VICE disk and restores both computers halfway through LO
   assert.equal(session.bus.drive!.disk!.name, disk.name);
   debug.reset();
   assert.deepEqual(finish(), expected);
+});
+
+test("Drive 8 restores a SAVE mid-sector, exports the VICE image and cold-boots ANSWER", { skip: !disks }, async () => {
+  const storage = memoryStorage(), sockets = () => c64Firmware(() => storage), saves = () => c64Checkpoints(() => storage);
+  const files = sockets();
+  await files.load([...computerRoms, driveRom].map(diskRom));
+  const roms = await files.roms();
+  let session = createC64Session(roms);
+  const { debug, reach } = walkthrough(() => session);
+  const blank = readFileSync(join(disks!, "blank.d64"));
+  const original = new D64(blank, "blank.d64");
+  session.bus.drive!.mount(original);
+  assert.throws(() => session.traceDisk("program"), /writable copy/);
+  session.bus.drive!.makeWritable();
+  session.traceDisk("program");
+  debug.reset();
+  debug.start({ kind: "record", label: "Writing ANSWER", track: 17, sector: 0, bits: 1320, note: "" });
+  while (!debug.beforeStep() && session.bus.clock < 6_400_000) debug.step();
+  assert.equal(session.stop, "Writing ANSWER");
+  assert.equal(session.bus.clock, 6_350_985);
+  const half = session.snapshot(), drive = half.board.drive!;
+  assert.equal(drive.cpu.pc, 0xf5c1);
+  assert.equal(drive.recording?.length, 1320);
+  assert.equal(drive.board.bits, 7);
+  assert.equal(drive.disk!.bytes[0x16602], 0x02); // Open PRG
+  assert.equal(drive.disk!.bytes[0x15001], 0); // Last sector has no length yet.
+  await saves().save("Writing", half);
+
+  function finish() {
+    reach("SAVE returned", 0xe5cd, "execute", 0xc6, 0, 7_645_429, 300);
+    const unit = session.bus.drive!;
+    assert.equal(unit.writtenBits, 0);
+    assert.ok(unit.disk!.writable);
+    assert.equal(Buffer.from(unit.snapshot().ram.slice(0x2d5, 0x2e1)).toString("ascii"), "00, OK,00,00");
+    return session.snapshot();
+  }
+  const uninterrupted = finish();
+  const restored = sockets();
+  assert.ok(await restored.restore());
+  session = createC64Session(await restored.roms(), await saves().restore("Writing"));
+  debug.reset();
+  assert.deepEqual(finish(), uninterrupted);
+  assert.ok(blank.equals(original.exportD64()));
+  const bytes = session.bus.drive!.disk!.exportD64();
+  assert.equal(bytes[0x16602], 0x82); // Closed PRG
+  assert.ok(readFileSync(join(disks!, "answer.d64")).equals(bytes));
+
+  session = createC64Session(roms);
+  session.bus.drive!.mount(new D64(bytes, "blank-saved.d64"));
+  debug.reset();
+  session.traceDisk("answer");
+  reach("Half of ANSWER", 0xf51c, "write", 0x806, 0x20, 4_975_315);
+  reach("ANSWER ran", 0xe5cd, "execute", 0x5e2, 0x32, 5_326_020, 300);
+  assert.deepEqual(session.snapshot().board.hardware.ram.slice(0x5e1, 0x5e3), [0x34, 0x32]);
 });

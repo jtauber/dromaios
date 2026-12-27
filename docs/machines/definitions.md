@@ -60,8 +60,10 @@ Use `C64Bus.powerOn({ ...roms, drive: dos })` with a verified DOS ROM
 to attach the [1541](../../src/machines/6502/commodore-1541.md). Its
 generated factory owns a separate CPU, map, clock and pair of VIAs.
 Mount a read-only [D64](../../src/machines/6502/commodore-1541/disk.ts)
-with `bus.drive.mount(new D64(bytes, name))`. Use `bus.drive.mount(null)`
-to eject it. The checkpoint includes the second machine and its disk.
+with `bus.drive.mount(new D64(bytes, name))`. Use `bus.drive.makeWritable()`
+for a private copy and `bus.drive.disk.exportD64()` after DOS finishes.
+Use `bus.drive.mount(null)` to eject it. The checkpoint includes the
+second machine, its disk and any write in progress.
 The [CoCo chapter](../../src/machines/6809/coco.md) composes the generated 6809,
 PIAs, SAM, and VDG with physical RAM and an externally verified Color BASIC ROM.
 Its concrete board helpers sample interrupt levels and render physical RAM;

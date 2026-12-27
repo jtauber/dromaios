@@ -68,11 +68,43 @@ receives a byte over the cable.
 | Directory listed | E5CD | X 00C6 | 00 | 300 | LIST has finished. The keyboard queue is empty. |
 | Half of ANSWER | F51C | W 0806 | 20 | — | The sixth byte is the space after PRINT. Save a checkpoint here. |
 | ANSWER ran | E5CD | X 05E2 | 32 | 300 | RUN has printed 42 and the beam has drawn the last digit. |
+| SAVE returned | E5CD | X 00C6 | 00 | 300 | Check for DOS status 00 before exporting the disk. |
 
 At **Half of ANSWER**, inspect `$0801` in Memory and save a checkpoint.
 Reload the page and restore it. Choose **Finish and RUN**. The KERNAL
 receives the last six bytes before the keyboard sends `RUN`. For other
 programs use **Start BASIC** and type the commands directly on the screen.
+
+## Save a program in Drive 8
+
+Mount a formatted blank 35-track disk and choose **Writable copy**.
+Changes belong to this copy. The file on your computer stays untouched.
+**Save ANSWER** powers on the machine and types two lines at the BASIC
+prompt, waiting for the editor between them.
+
+```text
+10 PRINT 6*7
+SAVE"ANSWER",8
+```
+
+The first directory write creates an open file. Watch the drive step
+to track 17. The KERNAL has already sent the program over the serial
+cable. Now the 1541 is recording it on the disk.
+
+| Drive stop | Track | Sector | Bits written | What to look for |
+| --- | --- | --- | --- | --- |
+| Writing ANSWER | 17 | 0 | 1320 | Save a checkpoint while the head is partway through the program sector. |
+
+Choose **Finish SAVE**. DOS rewrites the directory to close the file
+and updates the block allocation map. BASIC can print `READY.` even
+after a failed save. Check the status in Drive 8 before choosing
+**Export D64**. Restore the checkpoint after a page reload and finish
+the same save again. The two exports should be identical.
+
+Mount the export, choose **Directory** and look for the one-block PRG.
+**Trace ANSWER** starts a fresh computer and **Finish and RUN** prints
+`42`. See [the write channel](../6502/commodore-1541.md#recording-a-sector)
+and [the reference run](../../../docs/machines/commodore-64.md#4-save-answer-and-load-it-on-a-fresh-machine).
 
 ## Follow PRINT 6*7
 

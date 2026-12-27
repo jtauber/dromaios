@@ -321,18 +321,24 @@ source sync "Ten consecutive ones hold the byte counter at zero" : flag {
   return equal(value, u16($3FF))
 }
 
-source data "Last complete parallel byte" : 8 {
+source data "Parallel read byte or the remaining write bits" : 8 {
   value = register DATA
   return value
 }
 
-source sensors "Active-low sync and write protection on PB7 and PB4" (disk: flag): 8 {
+source sensors "Active-low sync and write protection on PB7 and PB4" (protected: flag): 8 {
   mark = source sync()
-  return select(disk, select(mark, u8($6F), u8($EF)), u8($FF))
+  return and(select(protected, u8($EF), u8($FF)), select(mark, u8($7F), u8($FF)))
 }
 
 source reading "CB2 is not forced low" (control: 8): flag {
   return not(equal(and(control, u8($E0)), u8($C0)))
+}
+
+source parallel "Release the read drivers while the VIA drives port A" (control: 8): 8 {
+  read = source reading(control)
+  data = register DATA
+  return select(read, data, u8($FF))
 }
 
 source enabled "CA2 is driven high for byte-ready pulses" (control: 8): flag {
@@ -360,6 +366,42 @@ action receive "Shift one recorded bit into the read channel" (level: flag, gate
   }
 }
 
+```
+
+## Recording a sector
+
+For a read, port A listens to the shift register. For a write, the
+drive's 6502 puts eight bits on that same port and CB2 goes low.
+The current byte shifts out first, most significant bit first. Every
+eighth bit the mechanism samples the pins again. CA2 enables the same
+SO pulses in both directions. The counter keeps running through a
+string of ones so DOS can write a sync mark.
+
+Follow the stock DOS ROM through one write. At `$F596` it makes all
+of port A an output. At `$F5A0` it stores `$CE` in `$1C0C`, enabling
+byte-ready pulses and selecting write mode. At `$F5A7` a single store
+of `$FF` to `$1C01` supplies a run of ones. The ROM counts pulses
+with `BVC` and `CLV` while the hardware repeatedly samples that value.
+Then `$F5B9` and `$F5C4` supply the 325 encoded bytes from two buffers.
+At `$F5D1` the ROM releases the write gate. `$F5D6` returns port A to
+input so the drive can verify the recording.
+
+```device
+source outgoing "Next bit under the write head" : flag {
+  value = register DATA
+  return bit(value, 7)
+}
+
+action transmit "Shift a cell and reload from the VIA every eighth bit" (pins: 8, gate: flag) {
+  count = register BITS
+  value = register DATA
+  reload: flag = equal(count, u8(7))
+  SHIFT <- u16(0)
+  BITS <- and(add(count, u8(1)), u8(7))
+  DATA <- select(reload, pins, shiftBits(value, left, 1))
+  BYTE_READY <- and(reload, gate)
+}
+
 interface Board1541 {
   size 1
   initialize reset
@@ -367,6 +409,8 @@ interface Board1541 {
   validate valid
   input seek
   input receive
+  input transmit
+  view outgoing
   input loseSync
   view head
   view lamp
@@ -380,6 +424,7 @@ interface Board1541 {
   view sensors
   view data
   view reading
+  view parallel
   view enabled
   input computer
   input consume
@@ -392,12 +437,24 @@ interface Board1541 {
 }
 ```
 
+The [D64 image](commodore-1541/disk.ts) can store a replacement sector
+under an existing header. When the gate closes, work back from the
+spindle angle by the number of bits written. Locate sync and the `07`
+marker, decode the five-bit groups and check the XOR. Replace the 256
+payload bytes only if that field fits the sector. A protected disk or
+an incomplete or invalid field leaves the image unchanged. A real drive
+can damage a sector with a partial write. A standard D64 has nowhere
+to preserve that damage.
+
+See [Save a program in Drive 8](../6510/commodore-64.md#save-a-program-in-drive-8)
+to stop on track 17 with seven bits of the current byte already shifted.
+
 Each bit is sampled at its angular position on the reconstructed track.
 At the wrong density or between recorded tracks the reader loses sync.
 This model omits motor acceleration, analog noise, protection schemes
-and physical writes. A checkpoint keeps the spindle angle, head position,
-partly shifted byte and mounted image. Encoded tracks are derived again
-on restore.
+and formatting. A checkpoint keeps the spindle angle, head position,
+partly shifted byte, bits already recorded, write permission and
+private disk image. Encoded tracks are derived again on restore.
 
 In the VICE startup profile one byte-ready edge is already pending.
 Switching off the motor delivers it and sets V, even with no disk.

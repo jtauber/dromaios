@@ -243,3 +243,76 @@ test("1541 resumes a partly shifted GCR byte with the same SO edges, head, spind
   drive.mount(null);
   assert.equal(drive.peek(0x1c00) & 0x90, 0x90);
 });
+
+test("D64 accepts a complete GCR field after a non-aligned sync and leaves bad or protected writes alone", () => {
+  // At density 0 every cell takes four clocks. Borrow a real encoded
+  // sector from a second image, allowing for wrap at index.
+  const source = new Uint8Array(d64Size);
+  const start = sectorOffset(35, 0);
+  source[start] = 0x81;
+  source[start + 255] = 0x42;
+  const reference = new D64(source, "source.d64");
+  let position = 0;
+  while (position < 200_000 && reference.sector(35, position) !== 16) position++;
+  while (position < 400_000 && reference.sector(35, position % 200_000) !== 0) position++;
+  assert.ok(position < 400_000);
+  // Start three cells before the five sync bytes, after header and gap.
+  const first = position + (24 * 8 - 3) * 4;
+  const count = 3 + 40 + 325 * 8;
+  const end = (first + count * 4) % 200_000;
+  const bits = Array.from({ length: count }, (_, i) => +reference.sample(35, (first + i * 4 + 3) % 200_000, 0)!);
+  const blank = new D64(new Uint8Array(d64Size), "blank.d64");
+  const disk = blank.writableCopy();
+  const stream = () => bits.map((_, i) => +disk.sample(35, (first + i * 4 + 3) % 200_000, 0)!);
+  const old = stream();
+  assert.equal(blank.record(35, end, bits), false);
+  assert.equal(disk.record(35, end, bits.slice(0, -40)), false);
+  const bad = bits.slice();
+  bad.fill(0, 43, 48); // Illegal GCR symbol.
+  assert.equal(disk.record(35, end, bad), false);
+  // Another valid group in place of the first data nibble breaks the XOR.
+  bad.splice(43, 15, ...bits.slice(43, 53), 0, 1, 0, 1, 0);
+  assert.equal(disk.record(35, end, bad), false);
+  assert.deepEqual(stream(), old);
+  assert.equal(disk.record(35, end, bits), true);
+  assert.deepEqual(stream(), bits);
+  assert.deepEqual(disk.exportD64(), source);
+  assert.equal(blank.exportD64()[start], 0);
+  disk.exportD64().fill(0);
+  assert.equal(disk.exportD64()[start], 0x81);
+  const { bytes, name } = disk.snapshot();
+  assert.equal(D64.restore({ bytes, name }).writable, false);
+  assert.throws(() => D64.restore({ bytes, name, writable: 1 as unknown as boolean }), /permission/);
+});
+
+test("1541 reloads the write shifter from port A on each eighth bit and resumes between edges", async () => {
+  const rom = await program(0xb8, 0x4c, 0, 0xc0);
+  const drive = new Drive1541(rom);
+  drive.mount(new D64(new Uint8Array(d64Size), "blank.d64"));
+  drive.write(0x1c00, 0x46); // T18, motor on, 28 clocks per byte
+  drive.write(0x1c02, 0x6f);
+  assert.equal(drive.peek(0x1c00) & 16, 0);
+  drive.makeWritable();
+  assert.equal(drive.peek(0x1c00) & 16, 16);
+  drive.write(0x1c03, 0xff);
+  drive.write(0x1c0c, 0xce);
+  drive.write(0x1c01, 0xff);
+  assert.equal(drive.peek(0x1c01), 0xff);
+  while (drive.clock < 78) drive.step();
+  const half = drive.snapshot();
+  assert.equal(half.recording!.length, 20);
+  assert.deepEqual(half.recording!.slice(8), Array(12).fill(1));
+  assert.equal(half.board.bits, 4);
+  assert.throws(() => new Drive1541(rom, { ...half, recording: [2] }), /write channel/);
+  assert.throws(() => new Drive1541(rom, { ...half, disk: { ...half.disk!, writable: false } }), /write channel/);
+  function finish(d: Drive1541) {
+    d.write(0x1c01, 0xa2);
+    while (d.clock < 120) d.step();
+    assert.deepEqual(d.snapshot().recording!.slice(24, 32), [1, 0, 1, 0, 0, 0, 1, 0]);
+    d.write(0x1c0c, 0xee);
+    assert.equal(d.writtenBits, 0);
+    assert.ok(d.disk!.exportD64().every(byte => !byte));
+    return d.snapshot();
+  }
+  assert.deepEqual(finish(drive), finish(new Drive1541(rom, JSON.parse(JSON.stringify(half)))));
+});

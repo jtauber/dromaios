@@ -198,7 +198,8 @@ examples add polling and consuming input reads with the same devices.
 - [Commodore 1541](../src/machines/6502/commodore-1541.md) runs its own
   processor and [answers on channel 15](machines/commodore-64.md#boot-the-drive-and-read-channel-15).
   [List a D64 and load ANSWER](machines/commodore-64.md#read-a-d64-in-drive-8)
-  in Drive 8 and restore the transfer halfway through.
+  in Drive 8. [Save and export a copy](machines/commodore-64.md#4-save-answer-and-load-it-on-a-fresh-machine)
+  and resume a sector write after a page reload.
 - [Altair serial example](../src/machines/8080/altair-serial.md): an executable
   composition that polls and echoes through the historical serial port pair.
 - [Altair BASIC chapter](../src/machines/8080/altair-basic.md): executable

@@ -385,9 +385,11 @@ interrupt entry and HALT refresh periods all advance that clock.
 The [C64 and 1541](../src/machines/6502/commodore-1541.md#one-cable-two-clocks)
 have separate processors, memories and clocks. Each C64 board tick advances
 the drive to the corresponding instruction boundary. The two boards exchange
-IEC pin levels and share one checkpoint. The drive turns a read-only
+IEC pin levels and share one checkpoint. The drive turns a
 sector image into [GCR tracks](../src/machines/6502/commodore-1541.md#recovering-a-byte).
-Its DOS sees the recovered bytes through the controller VIA.
+Its DOS sees the recovered bytes through the controller VIA. In the other
+direction, the [write channel](../src/machines/6502/commodore-1541.md#recording-a-sector)
+records bits and the image accepts complete sectors on writable copies.
 Paired programs expose common encodings alongside their different flag semantics.
 The [segmented runtime](../src/components/cpus/segmented-execution.ts) advances
 the live word counter after each successful fetch. External vector offers

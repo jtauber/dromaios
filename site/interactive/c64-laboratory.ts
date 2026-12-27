@@ -3,7 +3,7 @@ import type { C64Firmware } from "../../src/machines/6510/commodore-64/bus.js";
 import { c64SampleRate } from "../../src/machines/6510/commodore-64/sound.js";
 import { createSampledMachineSound } from "./machine-sound-view.js";
 import { createCallStack } from "./call-stack-view.js";
-import { c64Breakpoints, createC64Debugger, inspectC64, type C64Stop, type MemoryView } from "./c64-debugger.js";
+import { c64Breakpoints, createC64Debugger, inspectC64, type C64Stop, type C64Target, type MemoryView } from "./c64-debugger.js";
 import { createDrive8 } from "./c64-drive.js";
 import { createC64Hardware } from "./c64-hardware.js";
 import { createC64Screen } from "./c64-screen.js";
@@ -219,7 +219,7 @@ function mountC64(root: HTMLElement) {
     walkthrough.select(session?.stop ?? "");
     at("input-error").textContent = at("screen-status").textContent = "";
   }
-  function resume(target?: C64Stop) {
+  function resume(target?: C64Target) {
     intervals.clearStep(); debug.start(target); execution.run();
   }
   run.onclick = () => { resume(); screen.focus(); };
