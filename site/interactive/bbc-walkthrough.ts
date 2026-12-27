@@ -10,7 +10,7 @@ const commands = {
 };
 type Command = keyof typeof commands;
 export type WalkthroughStop = BbcStop & {
-  readonly command: Command | "CAT" | "BOOT" | "FLIGHT" | "TRADE" | "PROTECT" | "RELOAD";
+  readonly command: Command | "CAT" | "BOOT" | "FLIGHT" | "TRADE" | "PROTECT" | "RELOAD" | "HOBBIT";
   readonly actions?: readonly { label: string; target: string; strokes: readonly BbcStroke[] }[];
 };
 
@@ -120,6 +120,7 @@ export function createBbcWalkthrough(panel: HTMLElement, stops: readonly Walkthr
       next.disabled = idle.disabled = other.disabled = !canAdvance();
       at("hint").textContent = running ? "Following the live machine. Pause to inspect it or save a checkpoint."
         : !session.bbc.ticks ? "Start BASIC to pause at the first prompt. Choose an example to type it and reach its first stop."
+        : stop().command === "HOBBIT" ? "The Hobbit · At PLAY THEN RETURN, queue Return and run to Hills from tape. Next stop follows the byte."
         : stop().command === "TRADE" ? "Drive 0 · Inspect the catalogue, cash, cargo and file buffer. Export after BEEB saved."
         : stop().command === "RELOAD" ? "Follow E.BEEB from track 45 sector 1 to the commander's status and inventory."
         : stop().command === "FLIGHT" ? "Run to fly · , . roll · S X pitch · Space / speed · A fire · F10 launches from dock."

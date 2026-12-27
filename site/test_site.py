@@ -631,6 +631,10 @@ class PublishingTests(unittest.TestCase):
         self.assertEqual(stops["Laser on screen"]["earliest"], 47_058_000)
         self.assertEqual(stops["Light the laser"]["address"], 0x7727)
         self.assertEqual(stops["Tokenise PRINT"]["bank"], "BASIC")
+        self.assertEqual([(stop["pc"], stop["kind"], stop["address"], stop["value"])
+                          for stop in guide["stops"] if stop["command"] == "HOBBIT"],
+                         [(0x0737, "write", 0x35c8, 4), (0x0709, "write", 0x00c8, 4),
+                          (0x0706, "write", 0x35c8, 4)])
         self.assertEqual([(stop["pc"], stop["kind"], stop["address"])
                           for stop in guide["stops"] if stop["value"] == 0xf1],
                          [(0xbd0a, "write", 0x1905), (0xf5a5, "write", 0xfe09),

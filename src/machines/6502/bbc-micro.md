@@ -205,6 +205,42 @@ digit keys. AT is the BBC @ key.
 | BEEB loaded | Show status | Commander status | SPACE 3724–3744 |
 | Commander status | Show inventory | Commander inventory | F9 3824–3844 |
 
+## The Hobbit from disc to tape
+
+The [HOB-L edition](../../../docs/machines/bbc-micro.md#the-hobbit)
+boots from Drive 0 and saves the adventure on cassette. Leave the disc
+read-only. Use **Unlimited** for the tape transfers if you like. Recording
+takes just over three minutes on the BBC's clock.
+
+1. **Load SSD** and choose **Shift-Break**. Click the screen and press
+   Space at each of the five introduction pages, then once at the title.
+   The hall appears as coloured MODE 7 text. The bottom window takes
+   commands. Wait for a new `>` before typing each one and press Return.
+2. Try `INVENTORY`, `OPEN CHEST` and `EAST`. The map starts in your
+   hands. By the time you reach the hills Gandalf has taken it back.
+3. Type `SAVE`, then `HILLS` at the name prompt. At `RECORD then RETURN`,
+   **Pause**, open **Cassette** and choose **Record**. Press **Run**
+   and Return. Try pausing around 2,000 frames. Save a named checkpoint,
+   reload the page, restore it and resume. Wait for `SAVE COMPLETE`,
+   pause and **Export UEF**.
+4. Reload the page and boot the original disc again. At the hall, pause
+   and **Load UEF** with the exported file. Run, enter `LOAD`, then
+   `HILLS`. At `PLAY THEN RETURN`, pause. Click the screen and press
+   Return once to queue the key. Choose **Hills from tape** in
+   Walkthrough and **Run to stop**.
+5. Click $35C8 to inspect the eleventh byte of the adventure. It was
+   $01 in the hall. Now it is $04. Use **Next stop** twice to follow it
+   into zero page and back. Press **Run** to finish loading. The hall
+   text is still on screen after `LOAD COMPLETE`. Type `LOOK` to see
+   the hills again and `INVENTORY` to check who has the map.
+
+Why does this byte move? The game and the operating system both need
+fast access to zero page. The loop at $06FF exchanges $0090–$00FF with
+$3590–$35FF. At $0706 it stores A in the workspace. At $0709 it stores
+X in zero page. The two stores exchange one pair of bytes before Y
+counts down to the next pair. A checkpoint can catch the exchange
+between the two stores.
+
 ## Laboratory stops
 
 R and W observe a completed instruction that read or wrote the byte.
@@ -268,6 +304,9 @@ This keeps the wait for the operator out of the recorded leader.
 | RELOAD | BEEB loaded | 3C27 | X 3C27 after 37240000 | E8 | Check BEEB at $0350. Show status presses Space to return to Lave. |
 | RELOAD | Commander status | 260F | X 260F after 38240000 | A5 | BEEB is docked at Lave with 96.4 Cr. Show inventory presses f9. |
 | RELOAD | Commander inventory | 260F | X 260F after 39240000 | A5 | The hold contains one tonne of food after a cold boot of the exported disc. |
+| HOBBIT | Hills from tape | 0737 | W 35C8 | 04 | After OSBGET the game stores byte 10 of the first HILLS block. The saved value is still outside zero page. |
+| HOBBIT | Hills in zero page | 0709 | W 00C8 | 04 | With Y at $38, STX $90,Y puts the saved byte at $00C8. The previous occupant is at $35C8. |
+| HOBBIT | Hills back in workspace | 0706 | W 35C8 | 04 | Both locations hold $04 until the next instruction restores the operating system byte. Step once and compare them. |
 
 ## The address decoder
 

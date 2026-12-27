@@ -99,7 +99,7 @@ def bbc_walkthrough(source):
     digest, = re.findall(r"dot array described below, with SHA-256\s+`([a-f0-9]{64})`", source)
     stops = []
     for row in _chapter_table(source, "| Walkthrough | Stop | PC | Access | Byte | What to look for |"):
-        match = re.fullmatch(r"\| (PRINT|SAVE|LOAD|RUN|CAT|BOOT|FLIGHT|TRADE|PROTECT|RELOAD) \| ([^|]+) \| (?:(BASIC|DFS):)?([0-9A-F]{4}) "
+        match = re.fullmatch(r"\| ([A-Z]+) \| ([^|]+) \| (?:(BASIC|DFS):)?([0-9A-F]{4}) "
                              r"\| ([RWX]) ([0-9A-F]{4})(?: after ([0-9]+))? "
                              r"\| ([0-9A-F]{2}) \| ([^|]+) \|", row)
         if not match:
@@ -115,7 +115,7 @@ def bbc_walkthrough(source):
                           earliest=int(earliest or 0), address=int(address, 16),
                           kind={"R": "read", "W": "write", "X": "execute"}[direction], value=int(value, 16), note=note))
     commands = [stop["command"] for stop in stops]
-    expected = ["PRINT", "SAVE", "LOAD", "RUN", "CAT", "BOOT", "FLIGHT", "TRADE", "PROTECT", "RELOAD"]
+    expected = ["PRINT", "SAVE", "LOAD", "RUN", "CAT", "BOOT", "FLIGHT", "TRADE", "PROTECT", "RELOAD", "HOBBIT"]
     if [command for command, _ in groupby(commands)] != expected:
         raise ValueError("Unexpected BBC walkthrough order.")
     if not any(stop["label"] == "Recording prompt" and stop["earliest"] and

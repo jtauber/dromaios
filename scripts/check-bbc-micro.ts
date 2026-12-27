@@ -4,7 +4,7 @@ import { BbcMicro } from "../src/machines/6502/bbc-micro/runtime.ts";
 import type { BbcTransfer } from "../src/machines/6502/bbc-micro/runtime.ts";
 import type { BbcKey } from "../src/machines/6502/bbc-micro/keyboard.ts";
 import { renderMode7 } from "../src/machines/6502/bbc-micro/display.ts";
-import { BBC, digest, font, newBenchmarkMachine, roms } from "./bbc-reference.ts";
+import { BBC, checkMode7Field, digest, font, newBenchmarkMachine, roms } from "./bbc-reference.ts";
 
 const reference = await newBenchmarkMachine("B-stock", {}, { drainKind: "js" });
 const cpu = reference.processor;
@@ -98,15 +98,7 @@ async function checkPage(answer: boolean) {
   ]);
   assert.deepEqual(frame.cursor, { row: answer ? 9 : 7, column: 1, visible: answer });
   assert.ok(field);
-  // jsbeeb scales twelve dots to sixteen antialiased samples. At each dot's centre
-  // a majority-white sample is 199 or brighter. A minority-white one is at most 145.
-  for (let y = 0; y < frame.height; y++) {
-    for (let x = 0; x < frame.width; x++) {
-      const sample = field[(64 + y) * 1024 + 216 + Math.floor((4 * x + 2) / 3)]!;
-      const white = (sample & 0xff) > 160;
-      if (frame.pixels[y * frame.width + x] !== (white ? 7 : 0)) throw new Error(`Different dot at (${x},${y})`);
-    }
-  }
+  checkMode7Field(frame, field);
   field = undefined;
   await run(30_000);
   const ram = Buffer.from(bbc.snapshot().ram);

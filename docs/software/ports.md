@@ -31,7 +31,7 @@ in graphics, command vocabulary and the timing of other characters.
 | --- | --- |
 | ZX Spectrum 48K | [Verified with version 1.2 on tape](../machines/zx-spectrum-48k.md#5-save-and-restore-the-hobbit), including a saved adventure. |
 | Commodore 64 | [Verified on disk](../machines/commodore-64.md#the-hobbit) with VICE, including both illustrations and an exported adventure on a separate D64. |
-| BBC Micro Model B | Check the [Melbourne House disk release](https://www.computinghistory.org.uk/det/6649/The-Hobbit-Disk-Version/) against our DFS configuration. |
+| BBC Micro Model B | [Verified the HOB-L disc](../machines/bbc-micro.md#the-hobbit) with jsbeeb, including MODE 7, a mid-recording checkpoint and a cold boot with the exported cassette. |
 | Apple II Plus | [Verified from disk](../machines/apple2.md#the-hobbit-in-drive-1), including a checkpoint replay, the picture disk and loading a saved adventure after a cold boot. |
 | IBM PC/XT | Identify the boot disk and display requirements before choosing a configuration. |
 | Macintosh 128K | Verify the minimum memory, ROM and drive requirements of the Macintosh edition. |

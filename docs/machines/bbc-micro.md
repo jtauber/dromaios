@@ -15,7 +15,8 @@ across page reloads. The [disc read check](#disc-read-check) matches
 `*CAT` and *Elite* through the docked program at Lave. The [flight check](#flight-check)
 compares the split display, controls and laser sound. The
 [commander check](#commander-check) matches a complete exported SSD
-and both screens after a cold boot. A separate
+and both screens after a cold boot. [The Hobbit](#the-hobbit) boots
+from disc and moves a saved adventure between machines on tape. A separate
 [CPU replay](#what-the-cpu-replay-establishes) checks the processor.
 
 ## One machine and one disc
@@ -572,6 +573,70 @@ byte for byte. Reinserting the download as a protected disc reproduced
 the file buffer, status and inventory. The [drive tests](../../tests/machines/6502/bbc-disc.test.ts)
 also use a varying byte pattern to catch a shifted or lost byte where
 the commander file has trailing zeroes.
+
+## The Hobbit
+
+Use the [archive's HOB-L disc](https://bbcmicro.co.uk/game.php?id=1681),
+`Disc094-HobbitSTT.ssd`, 204,800 bytes, SHA-256
+`34908c74f714be36ba10b8f3f5eff95322ddc2385ad92f0bc845e0b3070ad651`.
+The [comparison](../../scripts/check-bbc-hobbit.ts) takes the pinned
+jsbeeb checkout, that SSD and optionally a new path for the exported
+tape. Run it after the [native build](#native-board-check).
+
+```sh
+node dist/scripts/check-bbc-hobbit.js /path/to/jsbeeb /path/to/hobbit.ssd HILLS.uef
+```
+
+Both boards cold-boot with the disc write-protected. Compare clocks,
+registers and all 32 KiB of RAM at every key transition. Compare the
+480 × 500 MODE 7 dots with the completed jsbeeb field at each scene,
+including the title mosaics and the two coloured text windows. With
+the scripted key timings the following observations repeat.
+
+| Board clock | Observation |
+| ---: | --- |
+| 29,000,001 | In the hall Gandalf gives the player a map. |
+| 36,800,002 | `INVENTORY` lists the map. |
+| 45,800,000 | `OPEN CHEST` succeeds and Gandalf goes east. |
+| 56,600,001 | `EAST` reaches the hills. Gandalf takes back the map. |
+| 435,400,000 | The motor is off and the game reports a successful save. |
+
+`SAVE` asks for a name. Enter `HILLS`. The game calls OSBPUT at
+`$0763` for 3,623 bytes, taken in order from `$35BE–$35D5`,
+`$24B8–$2A0D`, `$326A–$355A` and `$2AB8–$307F`. Check the 14 full
+blocks of 256 bytes and the last 39 bytes against RAM. Compare each
+block from sync through both CRCs with jsbeeb's writes to `$FE09`.
+The scripted export is 4,273 bytes, SHA-256
+`c99125119dd658b2609040f24e7229f1e713a22187612e015b92c80e76500eae`.
+Manual key timing can change the carrier lengths.
+
+Start both boards again from the original SSD. Mount the exported UEF,
+choose `LOAD` and supply the same name. The first block includes the
+byte at file offset 10. Follow it through the
+[three laboratory stops](../../src/machines/6502/bbc-micro.md#the-hobbit-from-disc-to-tape).
+
+| Stop | Store | $35C8 | $00C8 |
+| --- | --- | --- | --- |
+| Hills from tape | $0737 | $04 | $44 |
+| Hills in zero page | $0709 | $44 | $04 |
+| Hills back in workspace | $0706 | $04 | $04 |
+| One step later | $0709 | $04 | $44 |
+
+At 264,800,003 clocks all 3,623 bytes match the four ranges above.
+If paused elsewhere the first 24 may be at `$00BE–$00D5` instead.
+`LOOK` shows the hills and Gandalf with the map. `INVENTORY` is empty.
+
+Repeat from serialised checkpoints in the eighth block, after 2,160
+recorded frames and partway through playback of the same block.
+Compare the complete resumed machine with the uninterrupted run.
+
+In Chromium the recording resumed after a page reload at 1,861 frames.
+Both emulators cold-booted and loaded that download. In jsbeeb, tracing
+the stores through the pointer at `$008A` at instruction `$0737` gave
+the four address ranges above in order. The 3,623 bytes had SHA-256
+`6e1c28d47b4416bf5b5fea44bbffbc819eab0cf7501670c1ca9383f1e7f933be`
+in both runs. Restoring **Hills from tape** after a second page reload
+reproduced the last two stops with identical state and clocks.
 
 [service]: https://acorn.huininga.nl/pub/docs/manuals/Acorn/BBC%20B/BBC%20Microcomputer%20Service%20Manual.pdf
 [dfs]: https://chrisacorns.computinghistory.org.uk/docs/Acorn/Manuals/Acorn_DiscSystemUG.pdf#page=81

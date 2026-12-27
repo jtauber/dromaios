@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import type { BbcMicro } from "../src/machines/6502/bbc-micro/runtime.ts";
+import type { Mode7Frame } from "../src/machines/6502/bbc-micro/display.ts";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -34,6 +35,21 @@ export function checkBbcState(bbc: BbcMicro, reference: Benchmark) {
   const ram = Buffer.from(bbc.machine.snapshot().ram);
   assert.ok(ram.equals(cpu.ramRomOs.subarray(0, 0x8000)), `RAM differs at ${bbc.ticks}`);
   return ram;
+}
+
+/** Compare a steady MODE 7 screen with the completed jsbeeb field, including coloured backgrounds. */
+export function checkMode7Field(frame: Mode7Frame, field: Uint32Array) {
+  // jsbeeb scales twelve dots to sixteen antialiased samples. At each dot's centre
+  // a majority component is 199 or brighter and a minority one is at most 145.
+  for (let y = 0; y < frame.height; y++) {
+    for (let x = 0; x < frame.width; x++) {
+      const sample = field[(64 + y) * 1024 + 216 + Math.floor((4 * x + 2) / 3)]!;
+      const red = (sample & 255) > 160 ? 1 : 0;
+      const green = ((sample >> 8) & 255) > 160 ? 2 : 0;
+      const blue = ((sample >> 16) & 255) > 160 ? 4 : 0;
+      if (frame.pixels[y * frame.width + x] !== (red | green | blue)) throw new Error(`Different dot at (${x},${y})`);
+    }
+  }
 }
 
 /** Observe the completed 512 × 248 Elite display without advancing either machine. */
