@@ -33,7 +33,7 @@ in graphics, command vocabulary and the timing of other characters.
 | Commodore 64 | [Verified on disk](../machines/commodore-64.md#the-hobbit) with VICE, including both illustrations and an exported adventure on a separate D64. |
 | BBC Micro Model B | [Verified the HOB-L disc](../machines/bbc-micro.md#the-hobbit) with jsbeeb, including MODE 7, a mid-recording checkpoint and a cold boot with the exported cassette. |
 | Apple II Plus | [Verified from disk](../machines/apple2.md#the-hobbit-in-drive-1), including a checkpoint replay, the picture disk and loading a saved adventure after a cold boot. |
-| IBM PC/XT | Identify the boot disk and display requirements before choosing a configuration. |
+| IBM PC/XT | [Verified the CGA boot disk](../machines/pc-xt.md#12-the-hobbit) against PCjs, including both illustrations, mid-save recovery and reloading the exported disk in both emulators. |
 | Macintosh 128K | Verify the minimum memory, ROM and drive requirements of the Macintosh edition. |
 | TRS-80 Color Computer | Investigate the later [CoCo 2 conversion](https://worldofdragon.org/index.php?title=The_Hobbit) with 64 KiB. This is a separate 6809 port. |
 

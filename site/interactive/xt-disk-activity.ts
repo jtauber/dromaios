@@ -116,7 +116,14 @@ export function createXtDiskActivity(current: () => XtIo, capacity = 64) {
   }
   function dma(transfer: XtDisketteTransfer, ticks: number): void {
     if (!active) append(undefined, ticks, true).state = "executing";
-    const op = active!, offset = transfer.offset - transfer.offset % 512, byte = transfer.offset % 512;
+    const op = active!;
+    op.bytes++; op.updated = ticks; revision++;
+    // Format DMA sends IDs to the controller. No payload comes from these RAM addresses.
+    if (transfer.formatId) {
+      result(io!.disketteState().diskette, ticks);
+      return;
+    }
+    const offset = transfer.offset - transfer.offset % 512, byte = transfer.offset % 512;
     let sector = op.sectors.at(-1);
     // Split at a sector boundary, discontinuity, direction change, or a 64 KiB RAM wrap.
     if (!sector || sector.offset !== offset || byte !== sector.lastByte + 1 || transfer.address !== sector.lastAddress + 1 || sector.direction !== transfer.direction) {
@@ -126,7 +133,6 @@ export function createXtDiskActivity(current: () => XtIo, capacity = 64) {
       if (op.sectors.length > 128) { op.sectors.shift(); op.omittedSectors++; }
     }
     sector.lastByte = byte; sector.lastAddress = transfer.address; sector.bytes++; sector.terminal ||= transfer.terminal;
-    op.bytes++; op.updated = ticks; revision++;
     // Results are available at completion, even before software reads the first status byte.
     if (transfer.terminal || byte === 511) result(io!.disketteState().diskette, ticks);
   }

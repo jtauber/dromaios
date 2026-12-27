@@ -14,8 +14,9 @@ export function screen(machine: Machine): string[] {
       { length: machine.ega.columns }, (_, col) => machine.ega.character(row, col))).trimEnd());
   }
   // BASIC also prints character FF, the blank nonbreaking-space glyph in the CGA ROM.
-  return Array.from({ length: 25 }, (_, row) => String.fromCharCode(...Array.from({ length: 80 }, (_, column) =>
-    machine.video.read((row * 80 + column) * 2)).map(code => code === 0xff ? 0x20 : code)).trimEnd());
+  const { cga, video } = machine;
+  return Array.from({ length: 25 }, (_, row) => String.fromCharCode(...Array.from({ length: cga.columns() }, (_, column) =>
+    video.read(cga.memoryAddress(cga.characterAddress(row, column)))).map(code => code === 0xff ? 0x20 : code)).trimEnd());
 }
 
 export function checkEgaBars(m: ReturnType<typeof create8088PcXtEga>) {

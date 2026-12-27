@@ -42,6 +42,14 @@ export class XtDisketteImage {
     if (terminal) bytes.fill(0, offset + 1, offset - offset % 512 + 512);
   }
 
+  fillSector(offset: number, byte: number): void {
+    checkUnsigned("XT diskette sector offset", offset, xtDisketteSize - 1);
+    if (offset % 512) throw new RangeError("XT format requires a sector-aligned offset.");
+    checkUnsigned("XT diskette fill byte", byte, 255);
+    const bytes = this.#edited ??= this.#saved.slice();
+    bytes.fill(byte, offset, offset + 512);
+  }
+
   snapshot(): readonly number[] {
     if (this.#edited) {
       this.#saved = freezeImage(this.#edited);

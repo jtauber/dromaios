@@ -820,7 +820,7 @@ clock phase, and pixels. `XT_CGA_ROM` enables the original-font pixel checks.
 
 ## CGA four-colour graphics
 
-When the BIOS selects mode `04h`, the Screen panel switches to a 320 × 200
+When the BIOS selects mode `04h` or `05h`, the Screen panel switches to a 320 × 200
 bitmap. The [graphics renderer](pc-xt/video.ts) reads the packed pixels from
 video RAM and maps them to RGBI using the adapter's current palette. The
 character ROM is used only for text. The original-ROM tests set mode `04h`
@@ -989,6 +989,8 @@ determines what boots.
   [MS-DOS 3.30 system disk](#cold-booting-ms-dos-330). Its filename appears in
   the panel. Choose **Fresh power-on**, then **Run**. Click the screen and press
   Enter at each date and time prompt. At `A>`, try `VER` and `DIR`.
+- **The Hobbit.** Choose **CGA** and **Floppy**. [Boot the adventure](#the-hobbit)
+  from A and keep a second 360 KiB image for saves.
 - **Ultima V.** Insert the [bootable `ULTIMA-BOOT.IMG`](../../../docs/machines/pc-xt-ultima-v.md#media)
   and choose **Quick boot**. Press Space while the Origin Systems logo is
   visible. The game draws its four-colour title menu with **Journey Onward** selected.
@@ -999,6 +1001,45 @@ determines what boots.
 The first part of POST runs with video disabled. The address and emulated
 seconds in **Execution** show the board advancing. **Step** advances one timed
 CPU boundary.
+
+### The Hobbit
+
+This [PC edition](../../../docs/machines/pc-xt.md#12-the-hobbit) boots straight
+from A. Keep the game disk write-protected. Prepare a separate blank 360 KiB
+image for the adventure to format. **Saving erases tracks on that disk.**
+
+1. Insert the game disk and choose **Quick boot**. Click the screen. At the
+   monitor question press **C**. At the alignment screen press **Space**,
+   then **4** for 40 columns and **Y** for pictures at the next two prompts.
+2. Press Space to leave the hall picture and again at `MORE`. Type each
+   command followed by Enter. Try `INVENTORY`, `OPEN CHEST` and `EAST`.
+   Watch who has the map. Space reveals the text behind the hills picture.
+   The other characters keep acting as time passes.
+3. Enter `SAVE` and choose position `1`. When asked for the save disk, choose
+   **Writable copy…** in **Drive A** and select the blank image. Click the
+   screen and press Enter. Wait for the prompt and **Motor off**, then
+   **Export**. Keep the exported file.
+4. Insert the original game disk and start the XT again. At the hall prompt
+   enter `LOAD` and choose `1`. Insert the exported disk when asked and
+   press Enter. The old hall text can still be on screen.
+5. At the prompt put the **game disk** back in A before typing `LOOK`. The
+   picture comes from that disk. Check for the hills, then press Space,
+   advance any `MORE` prompt and try `INVENTORY` again.
+
+In **DMA / diskette** look for three pairs of commands. Each **Format Track**
+asks channel 2 for 36 bytes describing nine sectors. The controller supplies
+the fill byte. The following **Write Data** transfers the game's own bytes
+from RAM. The first pair records the slot on the back of cylinder zero.
+The other two store the adventure on the front of cylinders zero and one.
+
+To pause halfway through the nine-sector write, wait for the save disk
+prompt, mount the writable copy and add a **DMA channel 2** event stop at
+RAM address `108FF` in **Debugger**. Press Enter on the XT. The buffer
+starts at `10000`, so by the time the stop fires the controller has taken
+2,304 of 4,608 bytes. Save a checkpoint with the motor on. Run to completion
+and export. Reload the page, restore that checkpoint and run again. The two
+exports should be identical. Disable the stop before using `LOAD`, which
+also transfers through this address.
 
 ### Speed, clock measurements and the speaker
 

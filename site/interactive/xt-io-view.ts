@@ -49,7 +49,9 @@ export function createXtIoView(root: HTMLElement, trace: ReturnType<typeof creat
       const transfer = entry.transfer;
       if (transfer.kind === "dma") {
         const ram = memoryLink(transfer.address, () => browseMemory(transfer.address), `RAM $${hex(transfer.address, 5)}`);
-        const disk = `${transfer.channel === 3 && transfer.bufferOnly ? "buffer" : "disk"} +$${hex(transfer.offset, 5)}`;
+        const disk = transfer.channel === 2 && transfer.formatId
+          ? `format ID ${1 + (transfer.offset >> 2)} · ${"CHRN"[transfer.offset & 3]}`
+          : `${transfer.channel === 3 && transfer.bufferOnly ? "buffer" : "disk"} +$${hex(transfer.offset, 5)}`;
         heading.append(`DMA${transfer.channel} · `);
         if (transfer.direction === "disk-to-memory") heading.append(disk, " → ", ram);
         else heading.append(ram, " → ", disk);

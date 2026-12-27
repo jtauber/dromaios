@@ -28,11 +28,13 @@ export interface XtDisketteTransfer {
   readonly address: number;
   readonly value: number;
   readonly direction: "disk-to-memory" | "memory-to-disk";
+  /** Offset into the image, or into the CHRN table for Format Track. */
   readonly offset: number;
+  readonly formatId?: true;
   readonly terminal: boolean;
   readonly oscillatorTicks: number;
 }
-export type XtFixedDiskTransfer = Omit<XtDisketteTransfer, "channel"> & {
+export type XtFixedDiskTransfer = Omit<XtDisketteTransfer, "channel" | "formatId"> & {
   readonly channel: 3;
   readonly bufferOnly: boolean;
 };
@@ -350,18 +352,28 @@ abstract class XtBoardIo implements MemoryConnection {
         throw new RangeError(`XT disk DMA requires the memory bus and channel ${channel} in the command's transfer direction.`);
       }
       address |= (fixed?.page ?? this.#diskettePage) << 16;
-      const offset = controller.mediaOffset(), terminal = this.#dma.terminalTransfer();
-      let value: number;
-      if (writing) {
-        value = memory.read(address);
-        image.write(offset, value, terminal);
+      const terminal = this.#dma.terminalTransfer();
+      if (image instanceof XtDisketteImage && this.#diskette.formatting()) {
+        const value = memory.read(address), offset = this.#diskette.formatIndex();
+        if (this.#diskette.completesFormatId(value)) {
+          image.fillSector(this.#diskette.mediaOffset(), this.#diskette.formatFill());
+        }
+        this.#diskette.acknowledgeFormat(value, terminal);
+        transfer = { channel: 2, address, value, direction: "memory-to-disk", formatId: true, offset, terminal, oscillatorTicks };
       } else {
-        value = image.read(offset);
-        memory.write(address, value);
+        const offset = controller.mediaOffset();
+        let value: number;
+        if (writing) {
+          value = memory.read(address);
+          image.write(offset, value, terminal);
+        } else {
+          value = image.read(offset);
+          memory.write(address, value);
+        }
+        const byte = { address, value, direction: writing ? "memory-to-disk" : "disk-to-memory", offset, terminal, oscillatorTicks } as const;
+        transfer = fixed ? { ...byte, channel: 3, bufferOnly: fixed.controller.bufferOnly() } : { ...byte, channel: 2 };
+        controller.acknowledgeByte(terminal);
       }
-      const byte = { address, value, direction: writing ? "memory-to-disk" : "disk-to-memory", offset, terminal, oscillatorTicks } as const;
-      transfer = fixed ? { ...byte, channel: 3, bufferOnly: fixed.controller.bufferOnly() } : { ...byte, channel: 2 };
-      controller.acknowledgeByte(terminal);
     }
     this.#dma.completeTransfer();
     this.updateWiring(refresh);

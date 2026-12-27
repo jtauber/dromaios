@@ -48,7 +48,7 @@ Select 80-column colour display and one floppy drive in the
 equipment switches. The disk milestone uses a **360 KiB drive**, with 40
 cylinders, two heads, nine 512-byte sectors per track, and the XT diskette adapter.
 
-CGA supports 40/80-column text and BIOS graphics mode `04h`. The alternative
+CGA supports 40/80-column text and BIOS graphics modes `04h` and `05h`. The alternative
 is IBM’s 256 KiB EGA and Enhanced Color Display. Either can be paired with
 a 10 MB fixed disk. All four configurations include an 8250 at COM1 with
 a two-button Microsoft mouse. They omit the 8087, AT keyboard controller
@@ -392,6 +392,63 @@ set `XT_BIOS_ROM`, `XT_BASIC_ROM`, `XT_EGA_ROM`, `XT_FIXED_ROM`,
 `XT_WINDOWS` (the five-image directory). After building, run
 `node --test dist/tests/machines/8088/pc-xt/rom-windows.test.js`.
 All installation and document writes stay in private copies.
+
+### 12. The Hobbit
+
+Use **CGA, floppy only** and the [laboratory procedure](../../src/machines/8088/pc-xt.md#the-hobbit).
+The audited `thobbit/hobbit.dat` in the [PC edition](https://archive.org/details/msdos_Hobbit_The_1983)
+contains 700 sectors starting with a boot sector. Append 20 zero sectors to
+reach 368,640 bytes. The XT boots that image directly without the DOS launcher.
+Keep both disks and the firmware outside version control.
+
+| Image | SHA-256 |
+| --- | --- |
+| 358,400-byte original | `154f8c67a226deff516171778318e95a16bdae4902869d7ad1bc07503af4131c` |
+| 360 KiB boot disk | `917db7ff46463345d83d7f06228681c62d728e1d6b993c4d6ffaa3512d1c8288` |
+
+The independent run used [PCjs PCx86](https://github.com/jeffpar/pcjs/tree/99621d6396a085f785d0090b7ce2e820ed1b5e66/machines/pcx86/modules/v2)
+with the same XT BIOS, BASIC and CGA ROMs, 640 KiB, an 83-key keyboard and
+one 360 KiB drive. At each picture prompt capture the 16 KiB at `B800:0000`
+and the CGA mode and colour registers. For each scan line `y`, read 80 bytes
+at `(y % 2) * 8192 + floor(y / 2) * 80`. Expand each byte from bits 7–6 down
+to 1–0 using the four RGBI indices below. The
+[acceptance test](../../tests/machines/8088/pc-xt/rom-hobbit.test.ts) hashes
+the resulting 64,000 bytes in screen order. This compares the active picture
+independently of browser scaling and the reference emulator's RGB conversion.
+
+| Stop | Ports `3D8` / `3D9` (hex) | RGBI indices (decimal) |
+| --- | --- | --- |
+| Monitor question | `2E` / `30` | 0, 11, 12, 15 |
+| Opening hall | `0A` / `00` | 0, 2, 4, 6 |
+| East and restored `LOOK` | `0A` / `01` | 1, 2, 4, 6 |
+
+Both runs showed the round green door and the wooden chest. Gandalf gave
+the player the curious map, `INVENTORY` listed it, and `OPEN CHEST` succeeded.
+`EAST` led to the hills with exits east, north and northeast. Gandalf took
+the map back. Incidental dialogue and the wording of the exits varied.
+
+Slot 1 on a blank disk wrote one index sector at C0/H1/R1, nine sectors at
+C0/H0/R1–9 and three at C1/H0/R1–3. Restore once after 18 ID bytes during
+the first format and again 2,304 bytes into the nine-sector write. Both
+continuations must reproduce the uninterrupted machine snapshot and export.
+The laboratory also restored the second stop (DMA2 at `108FF`) across a page
+reload with the motor running and the disk writable. The exports matched
+across all 368,640 bytes.
+Cold-boot a new XT, load position 1, reinsert the game disk and check the
+hills picture, the map with Gandalf and an empty inventory.
+
+The laboratory export also loaded in a fresh PCjs session. Use the Dromaios
+export for this cross-check. The game's final format leaves C0/H0 in IDs
+4–9 while the head is on cylinder 1. This revision of
+[PCjs writeFormat](https://github.com/jeffpar/pcjs/blob/99621d6396a085f785d0090b7ce2e820ed1b5e66/machines/pcx86/modules/v2/fdc.js#L3889-L3915)
+uses those ID fields to address the image and overwrote six earlier sectors
+with `F6` in its own save. The [XT controller](../../src/components/devices/specifications/ibm-xt-diskette.md#formatting-a-track)
+fills the physically selected track.
+
+Set `XT_BIOS_ROM`, `XT_BASIC_ROM`, `XT_CGA_ROM` and `XT_HOBBIT_DISK` (the
+padded boot disk). After building, run
+`node --test dist/tests/machines/8088/pc-xt/rom-hobbit.test.js`.
+The test creates its own blank disk in memory.
 
 [ibm]: https://minuszerodegrees.net/manuals/IBM_5160_Technical_Reference_APR83.pdf
 [xebec]: https://minuszerodegrees.net/ibm_xebec/ibm_xebec.htm

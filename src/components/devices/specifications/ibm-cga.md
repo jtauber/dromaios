@@ -5,7 +5,7 @@ IBM introduced the Color/Graphics Monitor Adapter with the PC in 1981. Its
 in graphics modes. A Motorola 6845 supplies character addresses and raster
 position; the adapter adds its own character ROM, colour logic, and blink
 counter. This chapter covers the XT BIOS's 40/80-column text modes and its
-320 × 200 four-colour graphics mode (`04h`) on an RGBI monitor.
+320 × 200 four-colour graphics modes (`04h` and `05h`) on an RGBI monitor.
 
 The references are [IBM's Technical Reference][ibm], printed pages 1-123–1-148
 and schematics D-36–D-41, and the [Motorola MC6845 datasheet][motorola], Figures
@@ -301,9 +301,9 @@ source cursorVisible "Cursor address, shape, enable, and external divide-by-sixt
 
 ## Four-colour graphics
 
-In BIOS mode `04h` the CRTC counts 40 character periods across and 100 rows
-down. Mode bit 1 selects graphics. Bits 0, 2, and 4 are clear for the slow
-character clock, colour burst, and medium resolution respectively. Each
+In BIOS modes `04h` and `05h` the CRTC counts 40 character periods across and 100 rows
+down. Mode bit 1 selects graphics. Bits 0 and 4 are clear for the slow
+character clock and medium resolution. Each
 character period supplies two bytes, and each row takes two scan lines.
 The low raster-address bit selects one of two 8 KiB banks. Even lines use
 `B8000` and odd lines use `BA000`. Within each bank the display starts at twice the
@@ -312,8 +312,11 @@ latched CRTC start address and advances 80 bytes per line, wrapping at 8 KiB.
 Each byte holds four pixels. Bits 7:6 select the leftmost pixel, then 5:4,
 3:2, and 1:0. Pixel zero takes its RGBI colour directly from the low nibble
 of port `3D9`. For pixels 1–3, the two pixel bits drive red and green.
-Colour-select bit 5 supplies blue (green/red/brown or cyan/magenta/light
-grey) and bit 4 supplies intensity. The text blink and cursor have no part
+In mode `04h`, colour-select bit 5 supplies blue (green/red/brown or
+cyan/magenta/light grey). Mode `05h` sets mode bit 2 to suppress the composite
+colour burst. On the RGBI connector blue then follows green instead, giving
+cyan/red/light grey regardless of palette selection. In both modes colour-select
+bit 4 supplies intensity. The text blink and cursor have no part
 in the graphics picture. [IBM Technical Reference, pp. 1-133–134, 1-138–142][ibm].
 
 ```device
@@ -323,7 +326,7 @@ source graphicsSupported "Standard 320 by 200 colour graphics with two scan line
   rows = array CRTC[u8(6)]
   interlace = array CRTC[u8(8)]
   raster = array CRTC[u8(9)]
-  colourGraphics: flag = equal(and(mode, u8($17)), u8($02))
+  colourGraphics: flag = equal(and(mode, u8($13)), u8($02))
   geometry: flag = and(equal(columns, u8(40)), equal(rows, u8(100)))
   return and(and(colourGraphics, geometry), and(not(bit(interlace, 0)), equal(raster, u8(1))))
 }
@@ -338,7 +341,8 @@ source graphicsAddress "RA0 selects the bank and the low twelve CRTC address bit
 source graphicsColour "Map a packed pixel's two-bit index to RGBI" (pixel: 8): 8 {
   colour = register COLOUR
   index = and(pixel, u8(3))
-  blue = select(bit(colour, 5), u8(1), u8(0))
+  mode = register MODE
+  blue = select(bit(mode, 2), and(index, u8(1)), and(shiftBits(colour, right, 5), u8(1)))
   intensity = select(bit(colour, 4), u8(8), u8(0))
   return select(zero(index), and(colour, u8($0F)), or(shiftBits(index, left, 1), or(blue, intensity)))
 }
@@ -415,7 +419,7 @@ phase, not reconstruct it from a host timestamp or restart a frame.
 
 The renderer reconstructs one active image from current RAM and this state. It
 does not replay raster history, show CGA snow, or emulate composite colour,
-borders, graphics modes `05h`/`06h`, light pens, or precise mid-frame register effects.
+borders, graphics mode `06h`, light pens, or precise mid-frame register effects.
 Mode bit 2 controls composite colour burst and does not desaturate RGBI text.
 Active text colours come from cell attributes.
 

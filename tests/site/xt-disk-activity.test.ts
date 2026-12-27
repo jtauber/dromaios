@@ -5,7 +5,7 @@ import { Cpu8088 } from "../../src/components/cpus/generated/8088-cpu.js";
 import { XtKeyboard } from "../../site/interactive/xt-keyboard.js";
 import { stepXtSessionCpu } from "../../site/interactive/xt-session.js";
 import { createXtDiskActivity } from "../../site/interactive/xt-disk-activity.js";
-import { xtDisketteCommand, xtDisketteResult } from "../../site/interactive/xt-diskette-decode.js";
+import { xtDisketteCommand, xtDisketteParameters, xtDisketteResult } from "../../site/interactive/xt-diskette-decode.js";
 
 function fixture(writing = false, start = 0x24000, count = 1024) {
   let machine = create8088PcXt({ bios: null, basic: null, font: null });
@@ -131,5 +131,35 @@ test("uncaptured accesses break continuity and a captured controller reset inter
   f.program([0xba, 0xf2, 3, 0xb0, 0, 0xee]); f.step(); f.step(); f.step();
   assert.equal(f.activity.entries().at(-1)!.state, "interrupted");
   assert.match(f.activity.entries().at(-1)!.note!, /Controller reset/);
+  f.activity.dispose();
+});
+
+test("Format Track consumes IDs, fills the selected side and resumes halfway through an ID", () => {
+  const f = fixture(true, 0x24000, 512); // BIOS DMA count exceeds the ID table.
+  const blank = new Uint8Array(360 * 1024).fill(0x55);
+  f.machine.io.setDiskette(blank, { writable: true });
+  const command = [0x4d, 4, 2, 2, 0x50, 0xf6];
+  f.program([...command.flatMap(byte => [0xb0, byte, 0xee]), 0xeb, 0xfe]);
+  // Nonsequential slots. As in The Hobbit, the second ID still names another track.
+  [0, 1, 7, 2, 1, 0, 3, 2].forEach((value, i) => f.machine.ram.write(0x24000 + i, value));
+  f.until(() => f.activity.entries()[0]?.bytes === 6);
+  const partial = f.machine.snapshot();
+  const expected = blank.slice();
+  expected.fill(0xf6, 15 * 512, 16 * 512);
+  assert.deepEqual(f.machine.io.exportDiskette(), expected);
+  expected.fill(0xf6, 11 * 512, 12 * 512);
+  for (const replay of [false, true]) {
+    if (replay) f.restore(partial);
+    f.until(() => f.machine.io.disketteState().irq);
+    const op = f.activity.entries()[0]!;
+    assert.equal(xtDisketteCommand(op.command), "Format Track");
+    assert.match(xtDisketteParameters(op.command, op.parameters), /head 1.*2 sector IDs.*fill \$F6/);
+    assert.deepEqual(op.sectors, []); // An ID byte is not a write to image byte zero.
+    assert.equal(op.bytes, replay ? 2 : 8);
+    assert.deepEqual(op.result, [4, 0, 0, 1, 0, 3, 2]);
+    assert.deepEqual(f.machine.io.exportDiskette(), expected);
+    f.drain();
+    assert.equal(f.activity.entries()[0]!.state, "complete");
+  }
   f.activity.dispose();
 });

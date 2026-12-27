@@ -108,7 +108,7 @@ test("CGA mode 04h follows the CRTC geometry and the colour-select register", ()
       assert.deepEqual([0, 1, 2, 3].map(i => cga.graphicsColour(i)), [background, ...colours]);
     }
   }
-  for (const mode of [0x28, 0x2b, 0x2e, 0x1a]) {
+  for (const mode of [0x28, 0x2b, 0x1a]) {
     cga.write(8, mode); assert.equal(cga.graphicsSupported(), false);
   }
   cga.write(8, 0x02); // Video enable and the text blink bit do not select the pixel format.
@@ -116,5 +116,17 @@ test("CGA mode 04h follows the CRTC geometry and the colour-select register", ()
   for (const [index, value] of [[1, 80], [6, 25], [8, 1], [9, 7]] as const) {
     register(cga, index, value); assert.equal(cga.graphicsSupported(), false);
     register(cga, index, crtc[index]); assert.ok(cga.graphicsSupported());
+  }
+});
+
+test("CGA mode 05h drives blue from green on RGBI even when the colour burst is disabled", () => {
+  const cga = configured(40);
+  register(cga, 6, 100); register(cga, 9, 1);
+  cga.write(8, 0x2e);
+  assert.ok(cga.graphicsSupported());
+  for (let colour = 0; colour < 64; colour++) {
+    cga.write(9, colour);
+    const bright = colour & 16 ? 8 : 0;
+    assert.deepEqual([0, 1, 2, 3].map(i => cga.graphicsColour(i)), [colour & 15, bright | 3, bright | 4, bright | 7]);
   }
 });

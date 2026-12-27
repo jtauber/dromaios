@@ -130,7 +130,7 @@ test("XT controller reset cancels every protocol phase while retaining Specify a
 
 test("XT diskette rejects unsupported modes, commands, units, inputs and contradictory saved state", () => {
   const device = fixture();
-  for (const opcode of [9, 0x49, 0x4d, 0x51]) {
+  for (const opcode of [9, 0x49, 0x0d, 0x51]) {
     const before = device.snapshot(); assert.throws(() => command(device, opcode), RangeError); assert.deepEqual(device.snapshot(), before);
   }
   command(device, 3, 0xaf); const specify = device.snapshot();
@@ -207,4 +207,34 @@ test("XT Write Data samples write protection before requesting bytes and when th
   assert.throws(() => new IbmXtDiskette({ ...device.snapshot(), writable: false }), /Invalid/);
   device.mountMedia(true, false); expectProtected();
   device.mountMedia(true, true); device.reset(); assert.equal(device.writable(), true);
+});
+
+test("XT Format Track requires writable media, complete IDs and representable sectors", () => {
+  const device = fixture();
+  function result(st1: number) {
+    assert.ok(device.irq());
+    assert.equal(device.dreq(), false);
+    const bytes = Array.from({ length: 7 }, () => device.read(3));
+    assert.deepEqual(bytes.slice(0, 3), [0x40, st1, 0]);
+  }
+  command(device, 0x4d, 0, 2, 9, 0x50, 0xf6);
+  assert.equal(device.status(), 0x10);
+  device.setMedia(true);
+  result(2);
+  device.mountMedia(true, true);
+  for (const [size, count] of [[1, 9], [2, 0], [2, 10]] as const) {
+    command(device, 0x4d, 0, size, count, 0x50, 0xf6);
+    result(4);
+  }
+  for (const id of [[0, 0], [0, 0, 0, 2], [0, 0, 10, 2], [0, 0, 1, 3]]) {
+    command(device, 0x4d, 0, 2, 9, 0x50, 0xf6);
+    assert.throws(() => new IbmXtDiskette({ ...device.snapshot(), byte_offset: 36 }), /Invalid/);
+    for (const [index, byte] of id.entries()) {
+      device.advanceMicroseconds(32);
+      assert.ok(device.dreq());
+      assert.equal(device.completesFormatId(byte), false);
+      device.acknowledgeFormat(byte, index === id.length - 1);
+    }
+    result(4);
+  }
 });

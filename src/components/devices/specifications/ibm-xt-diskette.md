@@ -9,10 +9,10 @@ onto channel 2. These are separate from the PIC's interrupt acknowledgement.
 Drive 0 accepts a 40-cylinder, double-sided MFM disk with nine 512-byte sectors
 per track. It starts empty. Inserted disks can be write-protected.
 It supports Specify, Sense Drive Status, Recalibrate, Seek, Sense Interrupt
-Status, Read Data, Write Data, and Read ID. Commands naming other logical
-drives, parallel seeks, non-DMA operation, and other defined transfer commands
+Status, Read Data, Write Data, Read ID, and MFM Format Track. Commands naming
+other logical drives, parallel seeks, non-DMA operation, and other transfer commands
 are outside this profile and rejected. Unknown controller commands return `80`.
-Each DMA acknowledgement moves one byte between memory and disk. The board
+Each DMA acknowledgement moves one data or sector ID byte. The board
 owns the media bytes and memory bus. The controller owns the sector address
 and result phase.
 
@@ -297,7 +297,29 @@ the head switches and the cylinder advances after side one. With MT disabled,
 the head stays selected and the cylinder advances. These result bytes describe
 the ID sequence. They do not step the physical head. [NEC command description, table 6][nec-commands]
 
+### Formatting a track
+
+For Format Track (`4D`) the parameters select a drive and head, sector size,
+sector count, gap and fill byte. DMA supplies **four ID bytes** per sector
+(cylinder, head, sector number, size code), not 512 bytes of data. The
+controller generates the data field itself. The sector count ends the
+command even when the DMA count is larger. [NEC Format Track][nec-commands]
+
+The raw image represents nine 512-byte slots per side. The physical cylinder
+and selected head determine the track. The sector number picks a slot within
+it, so interleaved IDs work. An ID cannot move the head. For example, *The
+Hobbit* changes only the first few IDs in its table between tracks. We retain
+the last ID for the result, but the image cannot preserve nonstandard ID
+labels, duplicate sectors or gap lengths. Each complete ID fills its slot
+immediately. A truncated ID or unsupported size, count or slot reports No Data.
+We model DMA byte spacing, omitting the intervening rotation and fill time.
+
 ```device
+source formatting "MFM Format Track requests IDs from memory" : flag {
+  command = register COMMAND
+  return equal(command, u8($4D))
+}
+
 action finishTransfer "Publish ST0, ST1, ST2 and the four ID bytes and raise the controller interrupt" (st1: 8, st2: 8) {
   selectByte = array PARAMETERS[u8(0)]
   c = array PARAMETERS[u8(1)]
@@ -308,10 +330,13 @@ action finishTransfer "Publish ST0, ST1, ST2 and the four ID bytes and raise the
   RESULTS[u8(0)] <- or(abnormal, and(selectByte, u8(4)))
   RESULTS[u8(1)] <- st1
   RESULTS[u8(2)] <- st2
-  RESULTS[u8(3)] <- c
-  RESULTS[u8(4)] <- h
-  RESULTS[u8(5)] <- r
-  RESULTS[u8(6)] <- n
+  format = source formatting()
+  when not(format) {
+    RESULTS[u8(3)] <- c
+    RESULTS[u8(4)] <- h
+    RESULTS[u8(5)] <- r
+    RESULTS[u8(6)] <- n
+  }
   RESULT_INDEX <- u8(0)
   RESULT_LEFT <- u8(7)
   PHASE <- u8(2)
@@ -342,10 +367,23 @@ source sectorCommand "Read Data also permits the SK bit" (byte: 8): flag {
   return or(write, equal(and(byte, u8($1F)), u8(6)))
 }
 
+source formatGeometry "Only 512-byte sectors on a nine-slot track fit this image" : flag {
+  size = array PARAMETERS[u8(1)]
+  count = array PARAMETERS[u8(2)]
+  return and(equal(size, u8(2)), and(not(zero(count)), lessThan(count, u8(10), unsigned)))
+}
+
 source writing "The active command takes data from memory" : flag {
   command = register COMMAND
-  result = source writeDataCommand(command)
-  return result
+  write = source writeDataCommand(command)
+  format = source formatting()
+  return or(write, format)
+}
+
+action startTransfer "Wait one byte time before the first DMA request" {
+  PHASE <- u8(4)
+  BYTE_US <- u8(32)
+  BYTE_OFFSET <- u16(0)
 }
 
 action findSector "Resolve a waiting command when a disk is under the selected head" {
@@ -363,13 +401,26 @@ action findSector "Resolve a waiting command when a disk is under the selected h
       PARAMETERS[u8(3)] <- u8(1)
       PARAMETERS[u8(4)] <- u8(2)
     }
+    format = source formatting()
+    when format {
+      RESULTS[] <- u8(0)
+    }
     writing = source writing()
     writable = latch WRITABLE
     blocked: flag = and(writing, not(writable))
     when blocked {
       perform finishTransfer(u8(2), u8(0))
     }
-    when not(blocked) {
+    when and(not(blocked), format) {
+      fits = source formatGeometry()
+      when not(fits) {
+        perform finishTransfer(u8(4), u8(0))
+      }
+      when fits {
+        perform startTransfer()
+      }
+    }
+    when and(not(blocked), not(format)) {
       matches = source sectorMatches()
       when not(matches) {
         c = array PARAMETERS[u8(1)]
@@ -379,9 +430,7 @@ action findSector "Resolve a waiting command when a disk is under the selected h
         perform finishTransfer(u8(0), u8(0))
       }
       when and(matches, not(readId)) {
-        PHASE <- u8(4)
-        BYTE_US <- u8(32)
-        BYTE_OFFSET <- u16(0)
+        perform startTransfer()
       }
     }
   }
@@ -394,11 +443,55 @@ source dreq "Gate the byte request onto channel 2 when the adapter enables DMA" 
   return and(equal(phase, u8(4)), and(zero(delay), bit(dor, 3)))
 }
 
+source formatIndex "Byte position in the DMA table of IDs" : 16 {
+  index = register BYTE_OFFSET
+  return index
+}
+
+source formatFill "The controller repeats this byte for the sector data field" : 8 {
+  fill = array PARAMETERS[u8(4)]
+  return fill
+}
+
+source completesFormatId "The fourth ID byte authorizes a fill only for a representable sector" (size: 8): flag {
+  index = register BYTE_OFFSET
+  sector = array RESULTS[u8(5)]
+  fourth: flag = equal(and(index, u16(3)), u16(3))
+  return and(and(fourth, equal(size, u8(2))), and(not(zero(sector)), lessThan(sector, u8(10), unsigned)))
+}
+
+action acknowledgeFormat "Collect C/H/R/N in the result queue and count IDs, not payload bytes" (value: 8, terminal: flag) {
+  request = source dreq()
+  format = source formatting()
+  when and(request, format) {
+    index = register BYTE_OFFSET
+    field = and(truncate(index, 8), u8(3))
+    RESULTS[and(add(u8(3), field), u8(7))] <- value
+    count = array PARAMETERS[u8(2)]
+    nextIndex = add(index, u16(1))
+    complete = source completesFormatId(value)
+    failed: flag = and(not(complete), or(terminal, equal(field, u8(3))))
+    done: flag = or(or(failed, terminal), equal(nextIndex, shiftBits(extend(count, 16), left, 2)))
+    when done {
+      perform finishTransfer(select(failed, u8(4), u8(0)), u8(0))
+    }
+    when not(done) {
+      BYTE_OFFSET <- nextIndex
+      BYTE_US <- u8(32)
+    }
+  }
+}
+
 source mediaOffset "Locate the pending byte in cylinder, head, sector order" : 32 {
   c = register CYLINDER
-  h = array PARAMETERS[u8(2)]
-  r = array PARAMETERS[u8(3)]
-  byte = register BYTE_OFFSET
+  format = source formatting()
+  drive = array PARAMETERS[u8(0)]
+  h = select(bit(drive, 2), u8(1), u8(0))
+  dataSector = array PARAMETERS[u8(3)]
+  idSector = array RESULTS[u8(5)]
+  r = select(format, idSector, dataSector)
+  index = register BYTE_OFFSET
+  byte = select(format, u16(0), index)
   track = add(multiply(c, u8(2)), extend(h, 16))
   sector = add(multiply(track, u16(9)), extend(subtract(r, u8(1)), 32))
   return add(shiftBits(sector, left, 9), extend(byte, 32))
@@ -406,7 +499,8 @@ source mediaOffset "Locate the pending byte in cylinder, head, sector order" : 3
 
 action acknowledgeByte "Consume one DACK2 and sample terminal count on this transfer" (terminal: flag) {
   request = source dreq()
-  when request {
+  format = source formatting()
+  when and(request, not(format)) {
     byte = register BYTE_OFFSET
     sectorDone: flag = or(terminal, equal(byte, u16(511)))
     when not(sectorDone) {
@@ -517,7 +611,8 @@ action executeCommand "Execute a complete supported command" {
     }
   }
   transfer = source sectorCommand(command)
-  when or(transfer, equal(and(command, u8($BF)), u8($0A))) {
+  format = source formatting()
+  when or(format, or(transfer, equal(and(command, u8($BF)), u8($0A)))) {
     PHASE <- u8(3)
     perform findSector()
   }
@@ -530,10 +625,10 @@ source commandLength "Count parameters; distinguish unsupported hardware operati
   transfer = source sectorCommand(byte)
   readTrack: flag = equal(and(byte, u8($9F)), u8(2))
   writeDeleted: flag = equal(and(byte, u8($3F)), u8(9))
-  format: flag = equal(and(byte, u8($BF)), u8($0D))
+  format: flag = equal(byte, u8($4D))
   scan: flag = or(equal(code, u8($11)), or(equal(code, u8($19)), equal(code, u8($1D))))
-  unsupported: flag = or(or(readTrack, writeDeleted), or(or(format, scan), equal(code, u8($0C))))
-  return select(two, u8(2), select(one, u8(1), select(transfer, u8(8), select(unsupported, u8($FF), u8(0)))))
+  unsupported: flag = or(or(readTrack, writeDeleted), or(or(equal(byte, u8($0D)), scan), equal(code, u8($0C))))
+  return select(two, u8(2), select(one, u8(1), select(format, u8(5), select(transfer, u8(8), select(unsupported, u8($FF), u8(0))))))
 }
 
 source writeData "Accept a command byte only in the advertised host-to-controller phase" (byte: 8): flag {
@@ -640,7 +735,8 @@ source validState "Reject impossible phases, timers, head positions, and interru
   resetRange: flag = and(not(lessThan(u16(2048), reset, unsigned)), or(bit(dor, 2), zero(reset)))
   resetValid: flag = and(resetRange, or(and(bit(dor, 2), zero(reset)), resetIdle))
   transfer = source sectorCommand(command)
-  searches: flag = or(transfer, equal(and(command, u8($BF)), u8($0A)))
+  format = source formatting()
+  searches: flag = or(format, or(transfer, equal(and(command, u8($BF)), u8($0A))))
   byte = register BYTE_OFFSET
   delay = register BYTE_US
   media = latch MEDIA
@@ -651,8 +747,13 @@ source validState "Reject impossible phases, timers, head positions, and interru
   writing = source writing()
   writable = latch WRITABLE
   canTransfer: flag = or(not(writing), writable)
-  dataCommand: flag = and(transfer, and(canTransfer, equal(received, u8(8))))
-  active: flag = and(and(media, selected), and(dataCommand, and(matches, not(pending))))
+  dataCommand: flag = and(transfer, and(matches, equal(received, u8(8))))
+  count = array PARAMETERS[u8(2)]
+  fits = source formatGeometry()
+  inTable: flag = lessThan(byte, shiftBits(extend(count, 16), left, 2), unsigned)
+  formatCommand: flag = and(and(format, fits), and(equal(received, u8(5)), inTable))
+  ready: flag = and(and(media, selected), and(canTransfer, not(pending)))
+  active: flag = and(ready, or(dataCommand, formatCommand))
   position: flag = and(lessThan(byte, u16(512), unsigned), not(lessThan(u8(32), delay, unsigned)))
   transferring: flag = equal(phase, u8(4))
   transferValid: flag = or(and(transferring, and(active, position)), and(not(transferring), and(zero(byte), zero(delay))))
@@ -673,6 +774,11 @@ interface IbmXtDiskette {
   input setMedia
   input mountMedia
   input acknowledgeByte
+  input acknowledgeFormat
+  view formatting
+  view formatIndex
+  view formatFill
+  view completesFormatId
   view motorOn
   view writable
   view dreq
@@ -696,7 +802,8 @@ of these. Board reset clears DOR and the controller while retaining the head.
 
 [Component tests](../../../../tests/components/devices/ibm-xt-diskette.test.ts)
 check command phases, IRQ gating, seeks without media, reset cancellation,
-empty reads, mounted-media IDs, byte requests, terminal count, and restored continuation. The
+empty reads, mounted-media IDs, format errors, byte requests, terminal count,
+and restored continuation. The
 [XT chapter](../../../machines/8088/pc-xt.md) owns board wiring and firmware
 acceptance.
 

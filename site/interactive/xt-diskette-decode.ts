@@ -1,6 +1,6 @@
 import { xtHex as hex } from "./8088-disassembly.js";
 
-const commands = new Map([[3, "Specify"], [4, "Sense Drive Status"], [7, "Recalibrate"], [8, "Sense Interrupt Status"], [15, "Seek"]]);
+const commands = new Map([[3, "Specify"], [4, "Sense Drive Status"], [7, "Recalibrate"], [8, "Sense Interrupt Status"], [15, "Seek"], [0x4d, "Format Track"]]);
 
 /** Names describe the commands implemented by the XT's literate 765 profile. */
 export function xtDisketteCommand(command: number | undefined): string {
@@ -16,6 +16,8 @@ export function xtDisketteParameters(command: number | undefined, p: readonly nu
   if (name === "Specify") return p.length < 2 ? "Receiving timing parameters" : `Step ${(16 - (p[0]! >>> 4)) * 2} ms · ${p[1]! & 1 ? "non-DMA" : "DMA"}`;
   if (!p.length) return "No parameters observed";
   const drive = `Drive ${p[0]! & 3} · head ${p[0]! >> 2 & 1}`;
+  if (name === "Format Track") return drive + (p.length < 5 ? " · receiving format parameters"
+    : ` · ${p[2]} sector IDs · N=${p[1]} · gap $${hex(p[3]!, 2)} · fill $${hex(p[4]!, 2)}`);
   if (name === "Seek") return drive + (p.length > 1 ? ` · cylinder ${p[1]}` : " · receiving cylinder");
   if (name === "Read Data" || name === "Write Data") return drive
     + ` · C/H/R/N ${p.slice(1, 5).join("/")}${p.length < 5 ? "/…" : ""}`

@@ -42,7 +42,7 @@ export function renderXtTextFrame({ cga, video, font }: Display): XtTextFrame {
 
 /** Read the four packed pixels in each byte of the CGA's interleaved scan lines. */
 export function renderXtGraphicsFrame({ cga, video }: Pick<Display, "cga" | "video">): XtVideoFrame {
-  if (!cga.graphicsSupported()) throw new RangeError("CGA graphics rendering requires 320 × 200 four-colour mode (04h).");
+  if (!cga.graphicsSupported()) throw new RangeError("CGA graphics rendering requires 320 × 200 four-colour mode (04h or 05h).");
   const width = 320, height = 200, pixels = new Uint8Array(width * height);
   if (!cga.videoEnabled()) return { width, height, pixels };
   const colours = [0, 1, 2, 3].map(index => cga.graphicsColour(index));
