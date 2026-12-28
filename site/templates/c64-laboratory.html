@@ -117,11 +117,40 @@
     </section>
     <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="debugger" data-panel-title="Debugger">
       <p class="basic-message" data-debug-detail></p>
+      <button type="button" data-debug-files>File stops</button>
       <p class="lab-hint">Use KERNAL:E5CD or RAM:E5CD to match a specific bank. A bare address matches any mapping.</p>
       {% set point_width = 11 %}
       {% set read_hint = "Data and I/O reads, excluding instruction fetches" %}
       {% set write_hint = "Bus writes, including RAM and I/O" %}
       {% include "byte-points.html" %}
+    </section>
+    <section class="lab-tool lab-panel-body lab-scroll c64-files" data-workspace-panel="files" data-panel-title="Files" data-panel-detail="D64">
+      <div class="c64-line"><button type="button" class="lab-memory-link" data-files-drive>Drive 8</button><span data-files-disk></span></div>
+      <div data-files-contents>
+        <div class="c64-line">
+          <select data-files-choice aria-label="Drive 8 directory"></select>
+          <input data-files-name aria-label="Filename to watch" placeholder="Filename" size="16" maxlength="64" hidden>
+          <label>File +$<input data-files-offset value="0000" size="5" maxlength="6" spellcheck="false" aria-label="Hexadecimal file offset"></label>
+        </div>
+        <div class="c64-line" data-files-entry></div>
+        <div class="c64-line" data-files-chain aria-label="Data sectors in file order"></div>
+        <div data-files-selection>
+          <div class="c64-line" data-files-bytes></div>
+          <div class="c64-line" data-files-location></div>
+          <div class="c64-line">
+            <button type="button" class="lab-memory-link" data-files-buffer></button>
+            <button type="button" class="lab-memory-link" data-files-ram></button>
+            <label data-files-base-label>RAM base $<input data-files-base size="4" maxlength="5" aria-label="RAM base override"></label>
+          </div>
+        </div>
+        <p class="lab-hint" data-files-note role="status"></p>
+        <div class="basic-controls">
+          <button type="button" data-files-read>Watch reads</button><button type="button" data-files-write>Watch writes</button>
+          <span>File stops<span data-event-count></span></span>
+        </div>
+      </div>
+      <div data-event-rows></div><p data-event-status class="lab-hint" role="status"></p>
+      <p class="lab-hint">Stops follow the name and hex offset on the mounted disk. The first two PRG bytes give the load address. Reads stop at the decoded 1541 buffer, writes when the sector reaches disk.</p>
     </section>
     <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="drive" data-panel-title="Drive 8" data-panel-detail="1541" data-panel-live="true">
       <div class="basic-controls">
@@ -131,6 +160,7 @@
         <button type="button" data-eject disabled>Eject</button>
         <button type="button" data-disk-copy disabled>Writable copy</button>
         <button type="button" data-disk-export disabled>Export D64</button>
+        <button type="button" data-disk-files>Files</button>
         <span class="basic-readout" data-disk-name></span>
       </div>
       <p class="lab-hint" data-drive-setup></p>
@@ -165,7 +195,7 @@
         <button type="button" data-rom-load disabled>Load ROMs…</button>
         <button type="button" data-rom-forget disabled>Forget ROMs</button>
       </div>
-      <dl class="c64-files">
+      <dl class="c64-roms">
         {% for slot, title in [('basic','BASIC'), ('kernal','KERNAL'), ('characters','Characters'), ('drive','1541 · optional')] %}
         <dt>{{ title }}</dt><dd data-slot="{{ slot }}">Empty</dd>
         {% endfor %}
@@ -183,6 +213,7 @@
         <button type="button" data-machine-power disabled>Fresh power-on</button></div>
       <p class="basic-readout" data-machine-status></p>
       <p class="basic-message" data-debug-status role="status"></p>
+      <button type="button" data-file-hit hidden>Inspect file byte</button>
       <p class="basic-message" data-machine-error role="alert"></p>
       <div class="c64-clock">{{ run_speed() }}{{ sound_controls() }}{{ clock_measurements() }}</div>
     </section>
@@ -195,13 +226,13 @@
     <section class="lab-tool lab-tool-memory" data-workspace-panel="memory" data-panel-title="Memory" data-panel-live="true">
       <div class="lab-panel-body">
         <div class="c64-addresses">
-          {% for view, label in [('cpu','CPU'), ('ram','RAM'), ('vic','VIC-II'), ('colour','Colour')] %}
+          {% for view, label in [('cpu','CPU'), ('ram','RAM'), ('vic','VIC-II'), ('colour','Colour'), ('drive','1541 RAM')] %}
           <button type="button" data-view="{{ view }}">{{ label }}</button>
           {% endfor %}
           <span data-memory-source></span>
         </div>
         <div class="lab-memory-scroll" data-memory-scroll><div class="lab-memory-space" data-memory-space><pre data-memory-output aria-label="Observed memory"></pre></div></div>
-        <div class="c64-addresses">
+        <div class="c64-addresses" data-cpu-addresses>
           {% for address, label in [('0001','Port'),('0277','Keys'),('0400','Screen')] %}
           <button type="button" data-address="{{ address }}">{{ label }}</button>
           {% endfor %}

@@ -2,6 +2,10 @@ import { Board1541 } from "../../../components/devices/generated/board-1541.ts";
 import { checkMachineSnapshot } from "../../snapshot.ts";
 
 export const d64Size = 683 * 256;
+export interface D64Sector {
+  readonly track: number;
+  readonly sector: number;
+}
 export interface D64Snapshot {
   readonly name: string;
   readonly bytes: readonly number[];
@@ -110,6 +114,7 @@ export class D64 {
   readonly writable: boolean;
   readonly #bytes: Uint8Array;
   readonly #tracks = new Map<number, Uint8Array>();
+  #lastWrite?: D64Sector;
 
   constructor(bytes: Uint8Array, name: string, writable = false) {
     if (bytes.length !== d64Size) throw new RangeError("Choose a 35-track D64 of exactly 174,848 bytes.");
@@ -138,6 +143,8 @@ export class D64 {
 
   writableCopy() { return new D64(this.#bytes, this.name, true); }
   exportD64() { return this.#bytes.slice(); }
+  /** A new identity for every accepted sector, even when the data did not change. */
+  get lastWrite() { return this.#lastWrite; }
 
   /** Close the write gate. Only a complete, checksummed sector fits a D64. */
   record(track: number, position: number, bits: readonly number[]) {
@@ -154,6 +161,7 @@ export class D64 {
     const offset = start % (stride * 8);
     if (sector >= sectors || offset < (syncBytes + headerBytes) * 8 || offset + fieldBits > stride * 8) return false;
     this.#bytes.set(field.payload, sectorOffset(track, sector));
+    this.#lastWrite = Object.freeze({ track, sector });
     if (track === 18 && sector === 0) this.#tracks.clear(); // The disk ID appears in every header.
     else this.#tracks.delete(track);
     return true;

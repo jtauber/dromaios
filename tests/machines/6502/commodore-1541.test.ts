@@ -277,7 +277,12 @@ test("D64 accepts a complete GCR field after a non-aligned sync and leaves bad o
   bad.splice(43, 15, ...bits.slice(43, 53), 0, 1, 0, 1, 0);
   assert.equal(disk.record(35, end, bad), false);
   assert.deepEqual(stream(), old);
+  assert.equal(disk.lastWrite, undefined);
   assert.equal(disk.record(35, end, bits), true);
+  const firstWrite = disk.lastWrite;
+  assert.deepEqual(firstWrite, { track: 35, sector: 0 });
+  assert.equal(disk.record(35, end, bits), true);
+  assert.notEqual(disk.lastWrite, firstWrite);
   assert.deepEqual(stream(), bits);
   assert.deepEqual(disk.exportD64(), source);
   assert.equal(blank.exportD64()[start], 0);

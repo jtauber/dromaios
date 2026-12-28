@@ -1,38 +1,30 @@
 import { sectorOffset, type D64 } from "../../src/machines/6502/commodore-1541/disk.js";
+import { inspectD64, readC64File } from "./c64-files.js";
+
+const bam = sectorOffset(18, 0), firstEntry = sectorOffset(18, 1) + 2;
 
 // A multi-sector loader can identify a disk without decoding its payload.
 export function firstProgramName(disk: D64) {
-  const image = disk.exportD64(), directory = sectorOffset(18, 1);
-  if (image[directory + 2] === 0x82) return entryName(image, directory);
+  const { files, image } = inspectD64(disk);
+  if (image[firstEntry] === 0x82) return files[0]?.name;
 }
 
-function entryName(image: Uint8Array, directory: number) {
-  return String.fromCharCode(...image.subarray(directory + 5, directory + 21)).split("\xa0")[0]!;
-}
-
-// The SAVE examples start with a freshly formatted disk. Inspect only
-// completed sectors, even while the drive is replacing one of them.
+// The guided SAVE examples start with a freshly formatted disk and
+// create a single-block PRG in the first slot.
 export function firstProgram(disk: D64) {
-  const image = disk.exportD64(), bam = sectorOffset(18, 0), directory = sectorOffset(18, 1);
-  if (image[bam] !== 18 || image[bam + 1] !== 1 || image[bam + 2] !== 0x41) return;
-  const type = image[directory + 2];
-  if (!type && !image[directory] && image[directory + 1] === 255) {
-    for (let i = 1; i < 8; i++) if (image[directory + 32 * i + 2]) return;
-    if (image[bam + 4 * 17] === 21 && (image[bam + 4 * 17 + 1]! & 1)) return { kind: "empty" } as const;
+  const directory = inspectD64(disk);
+  const { image, files } = directory;
+  if (image[bam + 2] !== 0x41 || directory.warnings.length) return;
+  const file = files[0];
+  if (!file) {
+    if (!image[firstEntry - 2] && image[firstEntry - 1] === 255 &&
+        image[bam + 4 * 17] === 21 && (image[bam + 4 * 17 + 1]! & 1)) return { kind: "empty" } as const;
+    return;
   }
-  if (type !== 2 && type !== 0x82) return;
-  const name = entryName(image, directory);
-  const track = image[directory + 3]!, sector = image[directory + 4]!;
-  let offset;
-  try { offset = sectorOffset(track, sector); } catch { return; }
-  const entry = { name, track, sector };
-  if (type === 2) return { ...entry, kind: "open" } as const;
-  // A single-sector PRG ends with a zero link and the index of the last
-  // used byte. The first two file bytes supply the load address.
-  const last = image[offset + 1]!;
-  if (image[directory + 30] !== 1 || image[directory + 31] || image[offset] || last < 4) return;
-  const address = image[offset + 2]! | image[offset + 3]! << 8;
-  const payload = image.subarray(offset + 4, offset + last + 1);
-  if (address + payload.length > 65536) return;
-  return { ...entry, kind: "closed", address, payload } as const;
+  if (file.entryOffset !== firstEntry || file.type !== "PRG" || file.locked || file.issues.length) return;
+  const entry = { name: file.name, ...file.first };
+  if (!file.closed) return { ...entry, kind: "open" } as const;
+  const { address } = file;
+  if (address === undefined || file.blocks !== 1 || file.size <= 2 || address + file.size - 2 > 65536) return;
+  return { ...entry, kind: "closed", address, payload: readC64File(directory, file).subarray(2) } as const;
 }

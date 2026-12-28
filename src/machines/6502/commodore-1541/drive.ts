@@ -1,6 +1,6 @@
 import { Cpu6502, type Cpu6502SampledRecord, type Cpu6502Sampler } from "../../../components/cpus/generated/6502-cpu.ts";
 import { create6502Commodore1541 } from "../../generated/6502/commodore-1541.ts";
-import { D64, type D64Snapshot, recordingLimit } from "./disk.ts";
+import { D64, type D64Sector, type D64Snapshot, recordingLimit } from "./disk.ts";
 import { IndexedTransfers } from "../indexed-transfers.ts";
 import type { RomImage } from "../../rom-image.ts";
 
@@ -22,6 +22,7 @@ const via = (address: number) => (address & 0x9800) === 0x1800;
 export class Drive1541 {
   readonly machine: Hardware;
   trace?: (record: Cpu6502SampledRecord) => void;
+  sectorWritten?: (sector: D64Sector, record: Cpu6502SampledRecord) => void;
   #disk: D64 | null = null;
   #position = 0;
   #changing = 0;
@@ -230,12 +231,16 @@ export class Drive1541 {
   };
 
   step() {
+    const previous = this.sectorWritten && this.#disk?.lastWrite;
     this.#indexed.begin();
     this.#period = this.#interrupts = 0;
     const step = this.machine.cpu.stepSampled(this.#sample);
     // SO may arrive after the processor's interrupt poll, on the last clock.
     const record = this.#advance(step.clocks) ? { ...step, after: this.machine.cpu.snapshot() } : step;
     this.machine.clock.advance(record.clocks);
+    if (this.sectorWritten && this.#disk?.lastWrite && this.#disk.lastWrite !== previous) {
+      this.sectorWritten(this.#disk.lastWrite, record);
+    }
     this.trace?.(record);
     return record;
   }

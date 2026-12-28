@@ -108,6 +108,52 @@ Mount the export, choose **Directory** and look for the one-block PRG.
 `42`. See [the write channel](../6502/commodore-1541.md#recording-a-sector)
 and [the reference run](../../../docs/machines/commodore-64.md#4-save-answer-and-load-it-on-a-fresh-machine).
 
+## Follow a file from disk to RAM
+
+Pause and choose **Files** in **Drive 8**. This reads the mounted image
+without replacing the BASIC program in memory. Choose a directory entry,
+then a track/sector button to visit the start of that block. The arrows
+move eight bytes at a time. Select a byte or enter its hexadecimal
+**File +$** offset. Track and sector numbers are decimal.
+
+The first two bytes of a PRG give its usual load address, low byte first.
+For example, the first two bytes of `S80` are `00 AA`. File offset `$1A`
+is payload offset `$18`, so **PRG $AA18** opens the character's hit points
+in physical C64 RAM. The value beside the link is the byte *now* in RAM.
+Use **RAM base** to compare a relocated copy. This changes only the
+inspector. Clear the field to use the suggested address again.
+
+Choose **Watch reads** or **Watch writes**. For a file yet to be created,
+choose **Other filename…** and enter its name and offset. A stop follows
+that name on whichever disk is mounted, even across a checkpoint restore
+or page reload. Each stop covers the [sector containing that byte](../6502/commodore-1541.md#from-a-directory-to-a-program).
+The drive can read ahead or rewrite a sector without changing the selected
+byte. Use **Inspect file byte** in Execution at the stop. To follow the
+byte along the cable, open the C64 RAM link and watch that address
+separately. Disable or remove file stops in **Files** before resuming the
+guided examples.
+
+### Three transfers to try
+
+* **Ultima IV**. On the writable Play disk watch writes to `S80` at
+  `$1A`, then both reads and writes to `S1A` at `$11`. Restore
+  [Writing the party](#recover-a-partly-written-party) and choose **Run**
+  after each stop. The first write completes on 19/5. On the reference
+  disk, the drive then reads the old party count `$00` on 19/0 into
+  **1541 $0613**. The C64 already has `$02` at `$001F`. The next write
+  records that value at image offset `$17813`.
+* **Elite**. Watch `VIC` at `$02`. Restore [Write VIC](#saving-a-commander)
+  and run to the write on 17/0. Compare the first payload byte at
+  `$25B3`. On [loading](#loading-a-commander-after-power-on), the same
+  byte passes through **1541 $0404**. Elite asks the KERNAL to load at
+  `$CF00`, overriding the header. The **LOAD** link shows that destination
+  before the C64 receives the byte.
+* **The Hobbit**. Watch `POS1` at `$FE` during [SAVE and LOAD](#the-hobbit-in-drive-8).
+  This is the first byte of the second of 18 blocks. On the exported
+  save disk, compare `$AD` at 17/10 offset `$02` with C64 RAM at `$4587`.
+  The image offset is `$15A02`. The picture disk also has a `POS1` file,
+  with a different allocation chain.
+
 ## The Hobbit in Drive 8
 
 This [two-sided edition](../../../docs/machines/commodore-64.md#the-hobbit)

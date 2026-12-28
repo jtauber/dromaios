@@ -4,6 +4,7 @@ import { c64SampleRate } from "../../src/machines/6510/commodore-64/sound.js";
 import { createSampledMachineSound } from "./machine-sound-view.js";
 import { createCallStack } from "./call-stack-view.js";
 import { c64Breakpoints, createC64Debugger, inspectC64, type C64RunTarget, type C64Stop, type MemoryView } from "./c64-debugger.js";
+import { createC64FilesView } from "./c64-files-view.js";
 import { createDrive8 } from "./c64-drive.js";
 import { createC64Hardware } from "./c64-hardware.js";
 import { createC64Screen } from "./c64-screen.js";
@@ -69,6 +70,7 @@ function mountC64(root: HTMLElement) {
     let device: string;
     switch (view) {
       case "cpu": device = bus.readSpace(address); break;
+      case "drive": device = address < 0x800 ? "1541 RAM" : "Outside 1541 RAM"; break;
       case "ram": device = "RAM"; break;
       case "colour":
         device = inspectC64(bus, address, view) === undefined ? "Outside colour RAM" : "Colour RAM";
@@ -83,10 +85,12 @@ function mountC64(root: HTMLElement) {
   function changeView(next: MemoryView) {
     if (view !== next) memory.reset();
     view = next;
+    at("cpu-addresses").hidden = view === "drive";
     for (const button of views) button.setAttribute("aria-pressed", String(button.dataset.view === view));
   }
   for (const button of views) button.onclick = () => {
     changeView(button.dataset.view as MemoryView);
+    if (view === "drive" && memory.address >= 0x800) memory.browse(0x300);
     if (view === "vic" && session && (memory.address & 0xc000) !== session.bus.videoBank) {
       memory.browse(session.bus.videoBank + session.bus.video.screenBase());
     }
@@ -130,6 +134,14 @@ function mountC64(root: HTMLElement) {
     },
     select(busy) { selecting = busy; refresh(); },
   });
+  const directory = createC64FilesView(panel("files"), debug.files, browse);
+  button("disk-files").onclick = button("debug-files").onclick = () => {
+    workspace.show("files"); refresh("files");
+  };
+  button("files-drive").onclick = () => { workspace.show("drive"); refresh("drive"); };
+  button("file-hit").onclick = () => {
+    directory.selectHit(); workspace.show("files"); refresh("files");
+  };
   const walkthrough = createC64Walkthrough(panel("walkthrough"), {
     guide, tone: JSON.parse(at("tone-guide").textContent!), elite: JSON.parse(at("elite-guide").textContent!),
     ultima: JSON.parse(at("ultima-guide").textContent!),
@@ -171,6 +183,8 @@ function mountC64(root: HTMLElement) {
     load.disabled = busy || running || files.ready && hasDrive;
     forget.disabled = busy || running || files.missing.length === 3 && !hasDrive;
     drive(busy, running, hasDrive, visible("drive"));
+    button("file-hit").hidden = running || !debug.files.hit || debug.files.hit.disk !== bus?.drive?.disk;
+    if (visible("files")) directory.refresh(bus, running);
     start.disabled = busy;
     at("start").hidden = running || (bus !== undefined && bus.clock !== 6) || !!error;
     start.textContent = files.ready ? "Start BASIC" : "Load ROMs…";
@@ -217,7 +231,7 @@ function mountC64(root: HTMLElement) {
     if (wantMemory || wantCode) {
       const image = wantCode || view === "cpu" ? captureMemory(address => bus.peek(address)) : undefined;
       if (wantMemory) {
-        memory.refreshImage(view === "cpu" ? image! : captureMemory(address => inspectC64(bus, address, view)), cpu.pc);
+        memory.refreshImage(view === "cpu" ? image! : captureMemory(address => inspectC64(bus, address, view)), view === "drive" ? undefined : cpu.pc);
         showSource();
       }
       if (wantCode) code.refresh(cpu, image!, records.flatMap(({ record, bank }) =>
@@ -230,9 +244,9 @@ function mountC64(root: HTMLElement) {
     if (session) {
       session.bus.audio.sample = value => sound.observer?.(value);
       debug.reset();
-    } else screen.keyboard(undefined);
+    } else { screen.keyboard(undefined); debug.files.reset(undefined); }
     root.classList.toggle("c64-empty", !session);
-    for (const button of views) button.disabled = !session && button.dataset.view !== "ram";
+    for (const button of views) button.disabled = button.dataset.view === "drive" ? !session?.bus.drive : !session && button.dataset.view !== "ram";
     changeView(session ? "cpu" : "ram");
     walkthrough.select(session?.stop ?? "");
     at("input-error").textContent = at("screen-status").textContent = "";

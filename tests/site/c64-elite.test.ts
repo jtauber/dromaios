@@ -10,6 +10,7 @@ import { families } from "../../src/components/cpus/semantics/generated/6502.js"
 import { instructionCatalogue6502 } from "../../site/6502-instruction-catalogue.js";
 import { createC64Debugger } from "../../site/interactive/c64-debugger.js";
 import { firstProgram } from "../../site/interactive/c64-prg.js";
+import { fileStop } from "../helpers/c64-file-stop.js";
 import { memoryStorage } from "../helpers/browser-storage.js";
 
 // x64sc captures with the same power-on RAM. The machine acceptance notes
@@ -344,6 +345,8 @@ async function commander(roms: C64Firmware, docked: C64Checkpoint, game: D64) {
   assert.ok(half.board.drive!.recording!.length >= 1320);
   await saves().save("Half", half);
   function finish() {
+    const write = fileStop(session, "VIC", "write", 2);
+    assert.deepEqual([write.imageOffset, write.ramAddress, write.value], [0x15004, 0x25b3, block[0]]);
     const closing = record("Close", 18, 1).exportD64();
     assert.equal(closing[0x16602], 2);
     assert.deepEqual([...closing.slice(0x15000, 0x15051)], [0, 80, 0xb3, 0x25, ...block]);
@@ -378,6 +381,8 @@ async function commander(roms: C64Firmware, docked: C64Checkpoint, game: D64) {
   session.keyboard.send(c64Text("VIC\n"));
   const load = until(0xffd5);
   assert.deepEqual([load.a, load.x, load.y], [0, 0, 0xcf]);
+  const read = fileStop(session, "VIC", "read", 2);
+  assert.deepEqual([read.imageOffset, read.driveAddress, read.ramAddress, read.value], [0x15004, 0x404, 0xcf00, block[0]]);
   const result = until(0x8c19, 6_000_000);
   assert.deepEqual([result.flags.c, result.x, result.y], [false, 77, 0xcf]);
   assert.deepEqual(ram(0xcf00, 77), block);

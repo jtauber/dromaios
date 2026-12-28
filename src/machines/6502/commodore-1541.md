@@ -531,4 +531,42 @@ directory entry to track 17, sector 0. Watch the density change from
 The controller presents those bytes at `$1C01`. The 6502 checks and
 decodes them before sending the program over the serial cable.
 
+### Where does one file byte live?
+
+The block allocation map at 18/0 records free sectors. Its first two
+bytes point to the directory at 18/1. Each directory sector has eight
+32-byte slots. Bytes 0 and 1 of the sector link to the next directory
+sector. Within each slot the type is at +2, the first data track and
+sector at +3 and +4, the padded PETSCII name at +5 and the block count
+at +30. Bit 7 of the type marks a closed file. During SAVE you can see
+the name before the final size or allocation map is on disk.
+
+Each data sector also starts with a link. A nonzero track leaves 254
+file bytes in this sector. A zero track ends the chain and the second
+byte gives the index of the last used byte. A final link of `00 03`,
+for instance, leaves two file bytes at offsets 2 and 3. The
+[Files inspector](../6510/commodore-64.md#follow-a-file-from-disk-to-ram)
+follows PRG, SEQ and USR chains. An open chain is provisional because
+a new link may still lead to old data. The inspector flags broken
+closed chains and does not interpret REL side sectors.
+
+### When did the drive transfer the sector?
+
+On this DOS ROM a READ job in slot *n* starts with `$80` at RAM
+address *n*, for *n* from 0 to 4. The requested track and sector are at
+`$06 + 2n` and `$07 + 2n`. The decoded buffer starts at `$0300 + $100n`.
+At `$F96B`, `STA $0000,Y` stores the result. A read stop requires
+success (`$01`) and all 256 buffer bytes to agree with the mounted
+sector. A verify job, a failed read, a cached byte or a custom loader
+bypassing the DOS job queue will not produce that stop.
+
+For a write, wait for the [write gate](#recording-a-sector) to close.
+In the examples the store at `$F5D1` changes the control register at
+`$1C0C`. The stop requires the D64 to accept a complete sector. The
+link bytes and payload are then available even while the directory
+entry is still open. Restoring a checkpoint midway through recording
+resumes with the saved bits and spindle position. Both kinds of stop
+pause the C64 at the next instruction boundary, so Execution shows a
+C64 program counter as well as the instruction in the drive.
+
 [manual]: https://www.zimmers.net/anonftp/pub/cbm/schematics/drives/new/1541/service/index.html

@@ -1,0 +1,125 @@
+import type { D64, D64Sector } from "../../src/machines/6502/commodore-1541/disk.js";
+import type { C64Bus } from "../../src/machines/6510/commodore-64/bus.js";
+import { hex } from "./6502-disassembly.js";
+import { diskName, fileByte, inspectD64, maxFileOffset, sectorLabel, type C64File } from "./c64-files.js";
+
+export interface C64FileCondition {
+  readonly name: string;
+  readonly offset: number;
+  readonly direction: "read" | "write";
+}
+type Point = C64FileCondition & { readonly enabled: boolean };
+
+// The chooser displays non-ASCII PETSCII bytes as \xHH. Accept the same
+// notation for a filename entered before the program creates its file.
+export function fileStopName(text: string) {
+  const name = text.toUpperCase().replace(/\\X([0-9A-F]{2})/g, "\\x$1");
+  const bytes = name.replace(/\\x[0-9A-F]{2}/g, "?");
+  if (bytes.length > 16 || !bytes.trim() || /[^ -_]|\\/.test(bytes)) return;
+  return name;
+}
+
+export function decodeFileStops(saved: string | null): Point[] {
+  try {
+    const points = JSON.parse(saved ?? "[]");
+    return Array.isArray(points) ? points.filter(p => p && typeof p.name === "string" && p.name.length > 0 &&
+      p.name.length <= 64 && fileStopName(p.name) === p.name && Number.isInteger(p.offset) && p.offset >= 0 && p.offset <= maxFileOffset &&
+      (p.direction === "read" || p.direction === "write") && typeof p.enabled === "boolean") : [];
+  } catch { return []; }
+}
+
+export function describeFileStop(point: C64FileCondition) {
+  return point.direction + " " + point.name + " +$" + hex(point.offset);
+}
+
+// During a secondary-address-zero KERNAL LOAD the requested destination
+// survives in MEMUSS. Check the command and filename in live RAM, so this
+// still works when the checkpoint was taken after entry to LOAD.
+function loadAddress(bus: C64Bus, file: C64File) {
+  if (bus.readSpace(bus.cpu.snapshot().pc) !== "KERNAL") return;
+  const ram = bus.ram;
+  if (file.type !== "PRG" || ram.read(0xba) !== 8 || ram.read(0xb9) !== 0x60) return;
+  const length = ram.read(0xb7), address = ram.read(0xbb) | ram.read(0xbc) << 8;
+  if (length > 16 || address + length > 65536) return;
+  const name = Uint8Array.from({ length }, (_, i) => ram.read(address + i));
+  if (diskName(name) === file.name) return ram.read(0xc3) | ram.read(0xc4) << 8;
+}
+
+export interface C64FileHit extends C64FileCondition, D64Sector {
+  readonly disk: D64;
+  readonly pc: number;
+  readonly imageOffset: number;
+  readonly value: number;
+  readonly driveAddress?: number;
+  readonly destination?: number;
+  readonly ramAddress?: number;
+  readonly detail: string;
+}
+
+export function createC64FileWatches() {
+  let points: readonly Point[] = [];
+  let disconnect: (() => void) | undefined, bus: C64Bus | undefined;
+  let hit: C64FileHit | undefined;
+
+  function connect() {
+    disconnect?.();
+    disconnect = undefined;
+    const board = bus, drive = board?.drive;
+    const active = points.filter(p => p.enabled);
+    if (!board || !drive || !active.length) return;
+
+    const transfer = (direction: Point["direction"], sector: D64Sector, pc: number, buffer?: number) => {
+      const disk = drive.disk;
+      if (!disk || hit) return;
+      const directory = inspectD64(disk);
+      if (directory.warnings.length) return;
+      for (const point of active) {
+        if (point.direction !== direction) continue;
+        const matches = directory.files.filter(file => file.name === point.name);
+        if (matches.length !== 1) continue;
+        const file = matches[0]!;
+        if (!file.closed && direction === "read") continue;
+        const byte = fileByte(file, point.offset);
+        if (!byte || byte.block.track !== sector.track || byte.block.sector !== sector.sector) continue;
+        if (buffer !== undefined) {
+          for (let i = 0; i < 256; i++) {
+            if (drive.peek(buffer + i) !== directory.image[byte.block.imageOffset + i]) return;
+          }
+        }
+        const driveAddress = buffer === undefined ? undefined : buffer + byte.sectorOffset;
+        const destination = direction === "read" ? loadAddress(board, file) : undefined;
+        const base = destination ?? file.address;
+        const ramAddress = base !== undefined && byte.payloadOffset !== undefined && base + byte.payloadOffset < 65536
+          ? base + byte.payloadOffset : undefined;
+        const value = directory.image[byte.imageOffset]!;
+        const detail = "1541 $" + hex(pc) + " · " + describeFileStop(point) + " = $" + hex(value, 2) +
+          " · " + sectorLabel(sector) + " +$" + hex(byte.sectorOffset, 2) + " · image $" + hex(byte.imageOffset, 5) +
+          (driveAddress === undefined ? "" : " · buffer $" + hex(driveAddress)) +
+          (ramAddress === undefined ? "" : (destination === undefined ? " · PRG $" : " · LOAD $") + hex(ramAddress));
+        hit = { ...point, ...sector, disk, pc, imageOffset: byte.imageOffset, value, driveAddress, destination, ramAddress, detail };
+        return;
+      }
+    };
+
+    // CBM DOS 2.6 finishes a successful READ with STA $0000,Y at $F96B.
+    // The head is already elsewhere. Use the job's own header and buffer.
+    const unsubscribe = active.some(p => p.direction === "read") ? drive.machine.ram.observeWrites(write => {
+      const slot = write.address;
+      if (slot >= 5 || write.before !== 0x80 || write.after !== 1 || drive.machine.cpu.snapshot().pc !== 0xf96e) return;
+      transfer("read", { track: drive.peek(6 + slot * 2), sector: drive.peek(7 + slot * 2) }, 0xf96b, 0x300 + slot * 256);
+    }) : undefined;
+    const written: NonNullable<typeof drive.sectorWritten> = (sector, record) => transfer("write", sector, record.before.pc);
+    if (active.some(p => p.direction === "write")) drive.sectorWritten = written;
+    disconnect = () => {
+      unsubscribe?.();
+      if (drive.sectorWritten === written) drive.sectorWritten = undefined;
+    };
+  }
+  return {
+    values: () => points,
+    set(next: readonly Point[]) { points = next; connect(); },
+    reset(next?: C64Bus) { bus = next; hit = undefined; connect(); },
+    clear() { hit = undefined; },
+    get hit() { return hit; },
+  };
+}

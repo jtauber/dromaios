@@ -2,6 +2,7 @@ import type { Cpu6510SampledRecord, Cpu6510Snapshot } from "../../src/components
 import type { C64Bus } from "../../src/machines/6510/commodore-64/bus.js";
 import { debugStep6502 } from "./6502-debugger.js";
 import { hex, type InstructionCatalogue } from "./6502-disassembly.js";
+import { createC64FileWatches } from "./c64-file-stops.js";
 import type { C64Session } from "./c64-session.js";
 import { createInstructionDebugger, decodeInstructionBreakpoints, type DebugLocation } from "./instruction-debugger.js";
 import { parseMemoryAddress } from "./memory-window.js";
@@ -43,8 +44,9 @@ export interface C64Prompts {
 }
 export type C64RunTarget = C64Target | C64Prompts;
 
-export type MemoryView = "cpu" | "ram" | "vic" | "colour";
+export type MemoryView = "cpu" | "ram" | "vic" | "colour" | "drive";
 export function inspectC64(bus: C64Bus, address: number, view: MemoryView) {
+  if (view === "drive") return address < 0x800 ? bus.drive?.machine.ram.read(address) : undefined;
   if (view === "ram") return bus.ram.read(address);
   if (view === "colour") return address >= 0xd800 && address < 0xdc00 ? bus.colour.read(address - 0xd800) : undefined;
   if (view === "vic") return (address & 0xc000) === bus.videoBank ? bus.videoRead(address) : undefined;
@@ -86,7 +88,7 @@ export function isC64Fetch(record: Cpu6510SampledRecord, index: number) {
 }
 
 export function createC64Debugger(current: () => C64Session, catalogue: InstructionCatalogue) {
-  const policy = createInstructionDebugger();
+  const policy = createInstructionDebugger(), files = createC64FileWatches();
   let cpu: Cpu6510Snapshot;
   let reads = new Set<number>(), writes = new Set<number>();
   let target: C64RunTarget | undefined, started = 0, seconds = 12, deadline = 0;
@@ -144,6 +146,7 @@ export function createC64Debugger(current: () => C64Session, catalogue: Instruct
   }
   function step() {
     const session = current(), bank = session.bus.readSpace(cpu.pc);
+    files.clear();
     const record = session.step();
     const { before, after, instruction } = record;
     cpu = after;
@@ -173,10 +176,16 @@ export function createC64Debugger(current: () => C64Session, catalogue: Instruct
         break;
       }
     }
+    if (!policy.stop && files.hit) {
+      target = undefined;
+      session.stop = "";
+      policy.event(location(), files.hit.detail);
+    }
     return { record, bank };
   }
 
   return {
+    files,
     get stop() { return policy.stop; },
     get request() { return policy.request; },
     get canStepOut() { return policy.canStepOut; },
@@ -197,6 +206,6 @@ export function createC64Debugger(current: () => C64Session, catalogue: Instruct
     },
     over() { target = undefined; policy.overBoundary(location()); },
     out() { target = undefined; policy.out(location()); },
-    reset() { policy.reset(); cpu = current().bus.cpu.snapshot(); target = undefined; },
+    reset() { policy.reset(); files.reset(current().bus); cpu = current().bus.cpu.snapshot(); target = undefined; },
   };
 }

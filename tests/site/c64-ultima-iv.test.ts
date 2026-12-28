@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { D64, sectorOffset } from "../../src/machines/6502/commodore-1541/disk.js";
 import { c64Checkpoints, c64Firmware, c64Text, createC64Session } from "../../site/interactive/c64-session.js";
+import { fileStop } from "../helpers/c64-file-stop.js";
 import { memoryStorage } from "../helpers/browser-storage.js";
 
 // Private media. The independent x64sc run and the two different battles
@@ -205,11 +206,20 @@ test("C64 Ultima IV recruits Iolo, wins a battle and reloads a recovered Play di
     session.step();
   }
   await saves().save("Halfway", session.snapshot());
-  until(command);
+  function finishSave() {
+    const partyWrite = fileStop(session, "S80", "write", 0x1a);
+    assert.deepEqual([partyWrite.imageOffset, partyWrite.ramAddress, partyWrite.value], [0x17d1c, 0xaa18, 1]);
+    const old = fileStop(session, "S1A", "read", 0x11);
+    assert.deepEqual([old.imageOffset, old.driveAddress, old.value], [0x17813, 0x613, 0]);
+    const update = fileStop(session, "S1A", "write", 0x11);
+    assert.deepEqual([update.imageOffset, update.ramAddress, update.value], [0x17813, 0x1f, 2]);
+    until(command);
+  }
+  finishSave();
   const result = session.snapshot(), original = drive().disk!.exportD64();
   session = createC64Session(roms, await saves().restore("Halfway"));
   assert.ok(drive().disk!.writable);
-  until(command);
+  finishSave();
   assert.deepEqual(session.snapshot(), result);
   const image = drive().disk!.exportD64();
   assert.deepEqual(image, original);

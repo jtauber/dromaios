@@ -4,7 +4,9 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { D64 } from "../../src/machines/6502/commodore-1541/disk.js";
+import { inspectD64, readC64File } from "../../site/interactive/c64-files.js";
 import { c64Firmware, c64Text, createC64Session } from "../../site/interactive/c64-session.js";
+import { fileStop } from "../helpers/c64-file-stop.js";
 import { memoryStorage } from "../helpers/browser-storage.js";
 
 // Full, border-inclusive VIC-II colour indices from x64sc. See the C64
@@ -34,15 +36,16 @@ async function opening() {
   const files = ["C64/chargen-901225-01.bin", "C64/kernal-901227-03.bin", "C64/basic-901226-01.bin",
     "DRIVES/dos1541-325302-01+901229-05.bin"];
   await sockets.load(files.map(path => new File([Uint8Array.from(bytes(path))], path.split("/").pop()!)));
-  const session = createC64Session(await sockets.roms());
+  const roms = await sockets.roms(), session = createC64Session(roms);
   const { bus, keyboard } = session, drive = bus.drive!;
   const pictures = disk("hobbit-b.d64");
 
   // Wait in emulated time, using only matrix contacts. Leave long enough
   // for a complete PAL frame after the last operation at each prompt.
-  function play(keys: string, clocks: number, screen?: keyof typeof frames) {
+  function play(keys: string, clocks: number, screen?: keyof typeof frames, during?: () => void) {
     keyboard.send(c64Text(keys));
     const end = bus.clock + clocks;
+    during?.();
     while (bus.clock < end) session.step();
     assert.ok(keyboard.settled);
     if (screen) assert.equal(digest(bus.pixels), frames[screen], screen);
@@ -62,11 +65,11 @@ async function opening() {
     const position = Uint8Array.from(bus.snapshot().hardware.ram.slice(0x448b, 0x5598));
     assert.equal(digest(position), "662488a4c2603faa541772085c5ddc4b79d7005ba8113d4be2babe520efb0b6e");
   }
-  return { drive, pictures, play, checkPosition };
+  return { session, roms, drive, pictures, play, checkPosition };
 }
 
 test("C64 Hobbit matches VICE from the hall through the exported POS1 disk", { skip: !media }, async () => {
-  const { drive, play, checkPosition } = await opening();
+  const { session, roms, drive, play, checkPosition } = await opening();
   play("INVENTORY\n", 3_900_000, "map");
   play("OPEN CHEST\n", 3_900_000, "chest");
   play("EAST\n", 12_500_000, "east");
@@ -76,20 +79,39 @@ test("C64 Hobbit matches VICE from the hall through the exported POS1 disk", { s
   drive.mount(blank);
   drive.makeWritable();
   play("\n", 600_000);
-  play("1", 33_000_000, "saved");
+  play("1", 33_000_000, "saved", () => {
+    const limit = session.bus.clock + 6_000_000;
+    while (drive.track !== 17 || drive.sector !== 10 || drive.writtenBits < 1320) {
+      if (session.bus.clock >= limit) assert.fail("No second POS1 sector");
+      session.step();
+    }
+    const half = session.snapshot();
+    const write = fileStop(session, "POS1", "write", 254);
+    assert.deepEqual([write.imageOffset, write.ramAddress, write.value], [0x15a02, 0x4587, 0xad]);
+    const replay = createC64Session(roms, half);
+    assert.equal(fileStop(replay, "POS1", "write", 254).detail, write.detail);
+    assert.deepEqual(replay.snapshot(), session.snapshot());
+  });
   checkPosition();
   assert.equal(digest(drive.disk!.exportD64()), savedDisk);
   assert.deepEqual(blank.exportD64(), new Uint8Array(bytes("blank.d64")));
 });
 
 test("C64 Hobbit cold-boots and restores the exported position, picture and inventory", { skip: !media }, async () => {
-  const { drive, pictures, play, checkPosition } = await opening();
+  const { session, drive, pictures, play, checkPosition } = await opening();
   const saved = disk("hobbit-save.d64");
   assert.equal(digest(saved.exportD64()), savedDisk);
   play("LOAD\n", 1_200_000);
   drive.mount(saved);
   play("\n", 600_000);
-  play("1", 20_200_000, "loaded");
+  play("1", 20_200_000, "loaded", () => {
+    const read = fileStop(session, "POS1", "read", 254);
+    assert.deepEqual([read.imageOffset, read.ramAddress, read.value], [0x15a02, 0x4587, 0xad]);
+  });
+  const directory = inspectD64(saved), position = directory.files[0]!;
+  assert.equal(position.chain.length, 18);
+  assert.equal(digest(readC64File(directory, position).subarray(2)),
+    digest(Uint8Array.from(session.bus.snapshot().hardware.ram.slice(0x448b, 0x5598))));
   checkPosition();
   drive.mount(pictures);
   play("\n", 900_000);
