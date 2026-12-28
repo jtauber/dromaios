@@ -82,8 +82,7 @@ def _software_tour(tour):
         if {"file", "fileRange", "memory", "access"} & step.keys():
             if not isinstance(address, str) or not re.fullmatch(r"[0-9A-F]{5}", address) or int(address, 16) >= 0xa0000:
                 raise ValueError("The XT software memory link must identify a byte in conventional RAM.")
-        has_access = "access" in step
-        if has_access:
+        if "access" in step:
             access = step.pop("access")
             if (not isinstance(access, dict) or set(access) != {"direction", "value"}
                     or access["direction"] not in ("read", "write")
@@ -92,7 +91,7 @@ def _software_tour(tour):
             cs, ip = (int(part, 16) for part in step["execution"].split(":"))
             step["event"] = {"kind": "access", "cs": cs, "ip": ip, "address": int(address, 16),
                              "direction": access["direction"], "value": int(access["value"], 16)}
-        if {"file", "fileRange"} & step.keys() or ("memory" in step and not has_access):
+        if {"file", "fileRange"} & step.keys():
             # Link the on-disk source to the instruction or data it supplies in RAM.
             span, name = step.get("fileRange"), step.get("file")
             if (not isinstance(span, dict) or set(span) != {"offset", "length"}

@@ -237,7 +237,7 @@ function mount(root: HTMLElement): void {
           show: () => { const at = transferAddress(event); if (at !== undefined) browseMemory(at); } }];
       } else if (event?.kind === "access") {
         tools.push({ label: "Inspect memory", show: () => browseMemory(event.address) });
-      } else if (file && address) {
+      } else if (address && expect && "bytes" in expect) {
         tools.push({ label: "Inspect memory", show: () => browseMemory(parseInt(address, 16)) },
           { label: "Instruction", show: () => workspace.show("instruction") });
       } else if (address) {

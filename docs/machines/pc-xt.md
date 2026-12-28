@@ -460,6 +460,13 @@ and laser fire. Compare the speaker transitions for one shot and for
 Restore the docked checkpoint, trade, then restore during a DMA2 write
 and verify the exported commander on a fresh XT.
 
+### 14. Ultima IV on the EGA and fixed disk
+
+Follow [Iolo from Britain to the party file](../software/ultima-iv-xt.md).
+Compare the title, illustrated story, recruitment and bridge fight
+with PCjs. Restore during a channel 3 write, then cold-boot the export
+and compare the complete DOS read buffer.
+
 [ibm]: https://minuszerodegrees.net/manuals/IBM_5160_Technical_Reference_APR83.pdf
 [xebec]: https://minuszerodegrees.net/ibm_xebec/ibm_xebec.htm
 [rom-inventory]: https://www.minuszerodegrees.net/rom/rom.htm

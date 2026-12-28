@@ -67,3 +67,4 @@ party on the exported disk with a fresh boot.
 | --- | --- |
 | Apple II Plus | [Four disks](ultima-iv.md), including the [bridge encounter with Iolo](ultima-iv.md#win-one-encounter-with-both-characters). |
 | Commodore 64 | [Two-disk 1541 edition](ultima-iv-c64.md). Both Dromaios and VICE recovered all 512 party bytes from the same Play disk. |
+| IBM PC/XT | [PC Games edition on C](ultima-iv-xt.md). Dromaios and PCjs recruited Iolo, won a bridge fight and cold-booted the same 502-byte party save. |

@@ -51,6 +51,18 @@ class XtRomTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 xt_software_walkthroughs(invalid)
 
+    def test_ultima_iv_tracks_the_party_in_ram_and_on_drive_c(self):
+        source = (Path(__file__).resolve().parents[1] / "docs/software/ultima-iv-xt.md").read_text()
+        tour, = xt_software_walkthroughs(source)
+        self.assertEqual(tour["adapter"], "ega-fixed")
+        steps = tour["steps"]
+        self.assertEqual(steps[2]["memory"], steps[6]["memory"])
+        self.assertEqual(steps[4]["memory"], "24E9C")
+        self.assertEqual(steps[7]["event"], {"kind": "dma", "channel": 3,
+                         "disk": {"offset": 0xa7400 + 255, "direction": "memory-to-disk", "value": 0}})
+        with self.assertRaises(ValueError):
+            xt_software_walkthroughs(source.replace('"memory": "24CC4"', '"memory": "A0000"'))
+
     def test_elite_switches_between_four_colour_flight_and_text_and_writes_drive_a(self):
         source = (Path(__file__).resolve().parents[1] / "docs/software/elite-xt.md").read_text()
         tour, = xt_software_walkthroughs(source)

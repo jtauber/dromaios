@@ -3,7 +3,8 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { inspectFat12, readFat12File } from "../site/interactive/fat12.ts";
 import { checkCuteMouse } from "./make-xt-mouse.ts";
-import { dosFile, setFat12, type DiskFile } from "./xt-floppy.ts";
+import { xtFixedDisk } from "./xt-fixed-disk.ts";
+import { dosFile, type DiskFile } from "./xt-floppy.ts";
 
 const sourceDisks = [
   "7dcfc9c2933fa808306b34ab6ec6c0de46ec1e485994a767a3ab1b706cc4b692",
@@ -36,44 +37,12 @@ const startup = lines("@ECHO OFF", "IF EXIST C:\\WINDOWS\\WIN.COM GOTO START",
 
 /** Stage sources on a copy of the exact blank DOS disk. Only Microsoft's Setup installs Windows. */
 export function prepareWindowsDisk(dos: Buffer, driver: Buffer, directory: string): Buffer {
-  if (digest(dos) !== "f6a3a4ccaea4010c718d360dfea5e95936ecd90e51442d5d902353b350344d9d") {
-    throw new Error("Expected the freshly formatted DOS 3.30 XT-C.IMG.");
-  }
+  const disk = xtFixedDisk(dos);
   checkCuteMouse(driver);
   const files = installationFiles(directory);
-  const disk = Buffer.from(dos);
-  // DOS partition at LBA 17. Two eight-sector FATs, 512 root entries, eight sectors per cluster.
-  const fat = disk.subarray(18 * 512, 26 * 512), root = 34 * 512, data = 66 * 512;
-  const clusterBytes = 4096;
-  let next = 23; // IO.SYS, MSDOS.SYS and COMMAND.COM occupy clusters 2–22.
-  function allocate(length: number) {
-    const first = next;
-    next += Math.ceil(length / clusterBytes);
-    for (let cluster = first; cluster < next; cluster++) setFat12(fat, cluster, cluster + 1 === next ? 0xfff : cluster + 1);
-    return { first, offset: data + (first - 2) * clusterBytes };
-  }
-  function put(at: number, { entry, contents }: DiskFile) {
-    const { first, offset } = allocate(contents.length);
-    entry.copy(disk, at);
-    disk.writeUInt16LE(contents.length ? first : 0, at + 26);
-    disk.writeUInt32LE(contents.length, at + 28);
-    contents.copy(disk, offset);
-  }
-  function folder(at: number, name: string, cluster: number) {
-    disk.fill(0, at, at + 32);
-    disk.write(name.padEnd(11), at, "ascii");
-    disk[at + 11] = 0x10;
-    disk.writeUInt16LE(cluster, at + 26);
-  }
-  const install = allocate((files.length + 2) * 32);
-  folder(root + 3 * 32, "INSTALL", install.first);
-  folder(install.offset, ".", install.first);
-  folder(install.offset + 32, "..", 0);
-  files.forEach((file, i) => put(install.offset + (i + 2) * 32, file));
-  put(root + 4 * 32, dosFile("CTMOUSE.EXE", driver));
-  put(root + 5 * 32, dosFile("AUTOEXEC.BAT", startup));
-  fat.copy(disk, 26 * 512);
-  return disk;
+  const install = disk.folder("INSTALL", files.length);
+  install.children.set(Buffer.concat(files.map(disk.file)));
+  return disk.finish(install.entry, disk.file(dosFile("CTMOUSE.EXE", driver)), disk.file(dosFile("AUTOEXEC.BAT", startup)));
 }
 
 if (import.meta.main) {
