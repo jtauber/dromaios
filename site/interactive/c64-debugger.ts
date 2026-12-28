@@ -15,9 +15,12 @@ export interface C64Stop {
   readonly line: number | null;
   readonly ram?: boolean;
   readonly keys?: string;
+  readonly actions?: readonly string[];
   readonly poll?: boolean;
   readonly blank?: boolean;
   readonly file?: string;
+  readonly disk?: { first: string; writable: boolean };
+  readonly seconds?: number;
   readonly input?: "Delete" | "K" | "Home" | "F1" | "Idle" | "Left + Fire" | null;
   readonly note: string;
 }
@@ -32,6 +35,13 @@ export interface C64WriteStop {
   readonly note: string;
 }
 export type C64Target = C64Stop | C64WriteStop;
+export interface C64Prompts {
+  readonly kind: "prompts";
+  readonly label: string;
+  readonly stops: readonly C64Stop[];
+  pollInput?(pc: number): void;
+}
+export type C64RunTarget = C64Target | C64Prompts;
 
 export type MemoryView = "cpu" | "ram" | "vic" | "colour";
 export function inspectC64(bus: C64Bus, address: number, view: MemoryView) {
@@ -79,7 +89,7 @@ export function createC64Debugger(current: () => C64Session, catalogue: Instruct
   const policy = createInstructionDebugger();
   let cpu: Cpu6510Snapshot;
   let reads = new Set<number>(), writes = new Set<number>();
-  let target: C64Target | undefined, started = 0, deadline = 0;
+  let target: C64RunTarget | undefined, started = 0, seconds = 12, deadline = 0;
   const location = (): DebugLocation => ({
     address: cpu.pc, space: current().bus.readSpace(cpu.pc), fetch: !cpu.pendingInterrupt,
   });
@@ -90,6 +100,14 @@ export function createC64Debugger(current: () => C64Session, catalogue: Instruct
   }
   function inCode(stop: C64Stop, bank: string) {
     return stop.ram ? bank === "RAM" : bank === "BASIC" || bank === "KERNAL";
+  }
+  function matches(stop: C64Stop) {
+    if (cpu.pc !== stop.pc || cpu.pendingInterrupt) return false;
+    const { bus, keyboard, diskStep } = current();
+    return !diskStep && (!stop.poll || keyboard.settled) &&
+      (!(stop.blank || stop.file || stop.disk) || (bus.drive?.disk && !bus.drive.changing)) &&
+      (!stop.ram || bus.clock !== started) && inCode(stop, bus.readSpace(cpu.pc)) &&
+      (stop.line === null || bus.video.raster() === stop.line) && bus.peek(stop.address) === stop.value;
   }
   function beforeStep() {
     if (policy.beforeStep(location)) return true;
@@ -111,16 +129,16 @@ export function createC64Debugger(current: () => C64Session, catalogue: Instruct
     }
     // A poll can run back to itself. A disk exchange can span many such
     // visits to the keyboard loop before the new disk reaches the head.
-    if (target.kind === "execute" && !current().diskStep && !cpu.pendingInterrupt && cpu.pc === target.pc &&
-        (!target.poll || current().keyboard.settled) &&
-        (!(target.blank || target.file) || (bus.drive?.disk && !bus.drive.changing)) &&
-        (!target.ram || bus.clock !== started) && inCode(target, bus.readSpace(cpu.pc)) &&
-        (target.line === null || bus.video.raster() === target.line) && bus.peek(target.address) === target.value) {
-      reached(target, "before $" + hex(cpu.pc));
+    let hit: C64Stop | undefined;
+    if (target.kind === "prompts") hit = target.stops.find(matches);
+    if (target.kind === "execute" && matches(target)) hit = target;
+    if (hit) {
+      reached(hit, "before $" + hex(cpu.pc));
       return true;
     }
+    if (target.kind === "prompts") target.pollInput?.(cpu.pc);
     if (bus.clock < deadline) return false;
-    policy.pause(location(), target.label + " was not reached within twelve seconds of machine time.");
+    policy.pause(location(), `${target.label} was not reached within ${seconds} seconds of machine time.`);
     target = undefined;
     return true;
   }
@@ -141,7 +159,7 @@ export function createC64Debugger(current: () => C64Session, catalogue: Instruct
         policy.observe(debugStep6502(record, from, location(), catalogue));
       } else policy.observeBoundary();
     }
-    const at = instruction && target?.kind !== "record" && target?.pc === before.pc && inCode(target, bank) ? target : undefined;
+    const at = instruction && target && "pc" in target && target.pc === before.pc && inCode(target, bank) ? target : undefined;
     if (!policy.stop && (at || reads.size || writes.size)) {
       for (let i = 0; i < record.accesses.length; i++) {
         const { address, kind, value } = record.accesses[i]!;
@@ -170,11 +188,12 @@ export function createC64Debugger(current: () => C64Session, catalogue: Instruct
     setReads(values: readonly number[]) { reads = new Set(values); },
     setWrites(values: readonly number[]) { writes = new Set(values); },
     beforeStep, step,
-    start(next?: C64Target) {
+    start(next?: C64RunTarget) {
       policy.run(location());
       target = next;
       started = current().bus.clock;
-      deadline = started + 12 * current().bus.timing.hertz!;
+      seconds = next?.kind === "execute" ? next.seconds ?? 12 : 12;
+      deadline = started + seconds * current().bus.timing.hertz!;
     },
     over() { target = undefined; policy.overBoundary(location()); },
     out() { target = undefined; policy.out(location()); },

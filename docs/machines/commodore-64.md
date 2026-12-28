@@ -22,6 +22,9 @@ rebuild of *Elite*](#5-fly-from-lave-and-save-a-commander) reach Lave.
 The [flight check](#flight-check) compares steering, the sprite sight,
 laser fire and SID writes with VICE. The [commander check](#commander-check)
 follows a purchase through four 1541 writes and a cold boot.
+[Ultima IV](../software/ultima-iv-c64.md) follows the exchange of Start
+for Play, a two-character battle and a checkpoint halfway through replacing
+a sector on track 19. VICE also loads the exported party after a cold boot.
 
 ## One PAL machine
 

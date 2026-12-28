@@ -1,12 +1,13 @@
 import { hex } from "./6502-disassembly.js";
-import type { C64Stop, C64Target } from "./c64-debugger.js";
-import { firstProgram } from "./c64-prg.js";
+import type { C64Prompts, C64RunTarget, C64Stop, C64Target } from "./c64-debugger.js";
+import { firstProgram, firstProgramName } from "./c64-prg.js";
 import { c64Text, type C64Session } from "./c64-session.js";
 
 interface Guides {
   guide: C64Stop[];
   tone: { text: string; stops: C64Stop[] };
   elite: { flight: C64Stop[]; save: C64Target[]; reload: C64Target[] };
+  ultima: { begin: C64Stop[]; turn: C64Stop[]; party: C64Target[]; journey: C64Stop[] };
 }
 
 function input(stop?: C64Target) {
@@ -15,8 +16,16 @@ function input(stop?: C64Target) {
 }
 
 function diskHint(session: C64Session, stop?: C64Target) {
-  if (!stop || stop.kind === "record" || !(stop.blank || stop.file)) return;
-  const disk = session.bus.drive?.disk, file = disk && firstProgram(disk);
+  if (!stop || stop.kind === "record") return;
+  const disk = session.bus.drive?.disk;
+  if (stop.disk) {
+    if (!disk || firstProgramName(disk) !== stop.disk.first) {
+      return "In Drive 8, mount the Play D64" + (stop.disk.writable ? " and choose Writable copy." : " you exported.");
+    }
+    if (stop.disk.writable && !disk.writable) return "In Drive 8, choose Writable copy before continuing.";
+  }
+  if (!(stop.blank || stop.file)) return;
+  const file = disk && firstProgram(disk);
   if (stop.blank && (file?.kind !== "empty" || !disk?.writable)) {
     return "In Drive 8, mount a formatted blank D64 and choose Writable copy.";
   }
@@ -25,10 +34,32 @@ function diskHint(session: C64Session, stop?: C64Target) {
   }
 }
 
-export function createC64Walkthrough(panel: HTMLElement, { guide, tone, elite }: Guides, actions: {
+// All the turn prompts are JSRs to the game's keyboard reader. A short
+// tap can fall between scans in combat. Once the call returns, even a
+// long redraw must never cause a second tap on the next character's turn.
+export function c64Turn({ bus, keyboard }: C64Session, keys: string, stops: C64Stop[]): C64Prompts {
+  const chords = c64Text(keys);
+  keyboard.send(chords);
+  const pc = bus.cpu.snapshot().pc;
+  let retries = chords.length === 1 && bus.peek(pc) === 0x20 ? 3 : 0;
+  let next = bus.clock + 300_000;
+  return {
+    kind: "prompts", label: "Next prompt", stops,
+    pollInput(address) {
+      if (address === pc + 3) retries = 0;
+      if (retries && bus.clock >= next && keyboard.settled) {
+        keyboard.send(chords);
+        retries--;
+        next = bus.clock + 300_000;
+      }
+    },
+  };
+}
+
+export function createC64Walkthrough(panel: HTMLElement, { guide, tone, elite, ultima }: Guides, actions: {
   current(): C64Session;
   start(stop: C64Stop, text?: string): void;
-  resume(stop: C64Target): void;
+  resume(stop: C64RunTarget): void;
   drive(): void;
   browse(address: number): void;
   cancel(): void;
@@ -42,11 +73,13 @@ export function createC64Walkthrough(panel: HTMLElement, { guide, tone, elite }:
   const stick = at<HTMLSelectElement>("flight-stick"), poll = at<HTMLButtonElement>("flight-poll");
   const { flight, save, reload } = elite;
   const controls = flight.find(stop => stop.input === "Idle")!;
-  const stops = [...guide, ...tone.stops, ...flight, ...save, ...reload];
+  const { begin, turn, party, journey } = ultima;
+  const stops: C64Target[] = [];
   const selected = () => stops[choice.selectedIndex]!;
   // The visible prompt is a separate boot target.
   const print = guide.slice(1);
   function group(label: string, rows: C64Target[]) {
+    stops.push(...rows);
     const group = document.createElement("optgroup");
     group.label = label;
     for (const stop of rows) group.append(new Option(stop.label, stop.label));
@@ -57,6 +90,12 @@ export function createC64Walkthrough(panel: HTMLElement, { guide, tone, elite }:
   group("Elite · Fly from Lave", flight);
   group("Elite · Save a commander", save);
   group("Elite · Reload a commander", reload);
+  group("Ultima IV · Begin", begin);
+  group("Ultima IV · Take a turn", turn);
+  group("Ultima IV · Save the party", party);
+  group("Ultima IV · Journey onward", journey);
+  const turns = panel.querySelectorAll<HTMLButtonElement>("[data-turn]");
+  for (const button of turns) button.onclick = () => actions.resume(c64Turn(actions.current(), button.dataset.turn!, turn));
   function select(label: string) {
     choice.value = stops.some(stop => stop.label === label) ? label : print[0]!.label;
     const stop = selected();
@@ -116,12 +155,21 @@ export function createC64Walkthrough(panel: HTMLElement, { guide, tone, elite }:
     refresh(session: C64Session | undefined, runnable: boolean, running: boolean, target?: { label: string }) {
       if (!running && release) { release(); release = undefined; }
       const reached = session?.stop ?? "";
-      const trace = [flight, save, reload].find(rows => rows.some(s => s.label === reached))
+      const trace = [flight, save, reload, begin, party, journey].find(rows => rows.some(s => s.label === reached))
         ?? (session?.typingTone || tone.stops.some(s => s.label === reached) ? tone.stops : print);
-      const atPoll = !running && session && session.bus.cpu.snapshot().pc === controls.pc &&
-        session.bus.readSpace(controls.pc) === "RAM" && session.bus.peek(controls.address) === controls.value;
+      const bus = session?.bus;
+      const pausedPc = running ? undefined : bus?.cpu.snapshot().pc;
+      const atPoll = bus && pausedPc === controls.pc &&
+        bus.readSpace(controls.pc) === "RAM" && bus.peek(controls.address) === controls.value;
       at("flight").hidden = !atPoll;
       poll.disabled = stick.disabled = !runnable || !atPoll;
+      const prompt = bus && turn.find(stop => stop.pc === pausedPc &&
+        bus.readSpace(stop.pc) === "RAM" && bus.peek(stop.address) === stop.value);
+      at("adventure").hidden = !prompt;
+      if (prompt && bus) {
+        for (const button of turns) button.disabled = !runnable || !prompt.actions?.includes(button.dataset.turn!);
+        at("party-position").textContent = `Party (${bus.peek(0x10)},${bus.peek(0x11)}) · Moons ${bus.peek(0x22)}/${bus.peek(0x23)}`;
+      }
       const index = trace.findIndex(stop => stop.label === reached);
       following = session?.diskStep || index < 0 && !session?.guiding ? undefined : trace[index + 1];
       if (last !== reached) { last = reached; select(reached); }
@@ -137,6 +185,7 @@ export function createC64Walkthrough(panel: HTMLElement, { guide, tone, elite }:
       run.title = "Continue from the current state. Use PRINT 6*7 or SID tone to start typing from power-on.";
       address.disabled = pc.disabled = !session;
       hint.textContent = running && target ? "Running to " + target.label + "…"
+        : prompt ? prompt.label
         : index >= 0 ? `Stop ${index + 1} of ${trace.length} · ${reached}` + (following ? " → " + following.label : " · Complete")
         : "Save work before starting. For audio, choose Normal and turn on Sound in Execution.";
     },

@@ -309,6 +309,114 @@ consumes them even though Elite supplies its own destination. Follow the
 [sector and memory comparison](../../../docs/machines/commodore-64.md#commander-check)
 to see how the same byte reaches three addresses.
 
+## Ultima IV in Drive 8
+
+What does the drive remember halfway through a save? A laboratory
+checkpoint preserves the bits the head has already written. A D64
+stores complete sectors. We'll use both to follow two characters
+from the keyboard to the disk and back.
+
+Use the [two-disk 1541 edition](../../../docs/software/ultima-iv-c64.md).
+Keep Start read-only. In **Drive 8**, mount Start, choose **Unlimited**
+and **Boot disk**. The drive loads a BASIC program. When READY returns,
+type `RUN` and press Return. Allow a few seconds at the brown introductory
+screen, press Space and wait for **Start Game**. Leave every option at
+**No** and press Return. At the title, press Space for the menu. Pause
+and save a checkpoint here if you want to try different characters.
+
+1. Run and press `I`, type `DROMAIOS`, press Return and select `M`.
+   Tap `A` to advance the story and choose A for all seven questions.
+2. Pause at **INSERT PLAY DISK**. In **Walkthrough**, choose **Wait for
+   Play** under **Ultima IV · Begin** and run to the stop. In **Drive 8**
+   mount Play and choose **Writable copy**. Keep the computer powered on.
+3. Return to **Walkthrough**. Use **Next stop** to let the disk settle.
+   Only then use **Next · Space**. The drive scans the disk for about
+   37 seconds of machine time. The 60s in the table is the time limit
+   for that scan. Sending Space during the exchange can
+   leave the loader waiting indefinitely. Britain and its inhabitants
+   are on this same disk.
+
+| Begin stop | PC or drive | Test | Byte or bits | Input | What to look for |
+| --- | --- | --- | --- | --- | --- |
+| Wait for Play | RAM:40B5 | X 40B5 | C5 | — | The loader compares the KERNAL keyboard count with zero. Mount Play and choose Writable copy. |
+| Play disk ready | RAM:40B5 | Poll 40B5 | C5 | Writable SAVE GAME EDITOR | The replacement disk has passed the write-protect sensor. Its first directory entry identifies the side. Leave the editor alone. |
+| Start at Moonglow | RAM:408F | X 0010 | E7 | Space (60s) | X is $E7 and Y is $88. Save a checkpoint here before walking. |
+
+### Meet Iolo in Britain
+
+Use the direction buttons in **Walkthrough**. Each runs to the next
+prompt, so you can read the coordinates without spending turns. The game
+uses `@`, `/`, `:` and `;` for north, south, west and east. A thicket can
+cost a turn without moving you. Check the coordinates after each step.
+
+1. Go north to Y 131, west to X 226, south to Y 133 and west to X 225.
+   With the moons at 0/1, go west once more. The gate takes you to
+   (96,102). If you're early, let the moons advance with **Pass**.
+   If you've missed the gate, restore the Moonglow checkpoint.
+2. Go west to (84,102), south to (84,104), west to (82,104) and south
+   to (82,106). Choose **Enter**. In Britain the coordinates restart
+   at (1,15).
+3. Go east to X 19 and south to **Y 24**. Cross the bridge to X 26,
+   go south to Y 29, then east once. At (27,29), choose **Talk east**
+   and **Join**. Check the party count at `$1F`. Iolo's name was
+   already in memory at `$AA20`. Increasing the count makes him active.
+4. Go west once, north to Y 24, west to X 19, north to Y 15 and west
+   to X 0. Go west again and choose **Yes**. Check (82,106) and save
+   a checkpoint outside Britain.
+
+### A turn for each character
+
+**Pass** until attacked. The encounter depends on elapsed time and
+earlier turns. At the combat prompt, look at `$45`. The same instruction
+asks for a command from the mage (1) or Iolo (2). **Attack** asks a
+second question. Choose a direction. The staff reaches an adjacent
+enemy and Iolo can fire his sling along a row or column. The
+[example battle](../../../docs/software/ultima-iv-c64.md#combat) gives
+both sets of moves. After victory the next prompt is back on the world
+map. Check both names before saving.
+
+| Turn stop | PC or drive | Test | Byte or bits | Input | What to look for |
+| --- | --- | --- | --- | --- | --- |
+| World command | RAM:408F | X 001B | 01 | @, /, :, ;, Space, E | $10 and $11 hold map coordinates. Enter Britain at (82,106). After victory choose Quit and save. |
+| Britain command | RAM:408F | X 001B | 02 | @, /, :, ;, T; | In town, walk to (27,29). Iolo stands one square east. |
+| Iolo conversation | RAM:8A36 | Poll 001B | 02 | JOIN Return | At Your interest, ask the bard to join. |
+| Leave Britain | RAM:8398 | X 001B | 02 | Y | Confirm the exit at the west edge. |
+| Mage command | RAM:70EB | X 0045 | 01 | @, /, :, ;, Space, A | The mage carries a staff. Check HP at $AA18. |
+| Iolo command | RAM:70EB | X 0045 | 02 | @, /, :, ;, Space, A | Iolo has a sling. Check HP at $AA38. |
+| Aim the attack | RAM:829C | X 001B | 80 | @, /, :, ; | Choose the direction from the active character. |
+
+### Recover a partly written party
+
+At a world command with Iolo, select **Quit and save** in **Ultima IV ·
+Save the party**. Run with Q and use **Next stop** to reach **Writing
+the party**. Save a checkpoint there. Continue through the remaining
+stops, then export the writable Play disk in **Drive 8**. Restore that
+checkpoint, finish both stops again and export a second time. Compare
+the images before replacing the disk. The drive updates existing files,
+so the directory needs no new entry.
+
+| Party stop | PC or drive | Test | Byte or bits | Input | What to look for |
+| --- | --- | --- | --- | --- | --- |
+| Quit and save | RAM:4092 | X 001F | 02 | Q | Two characters are active. Q has just returned from the keyboard reader. |
+| Writing the party | 1541 | 19/5 | 1320 | — | Save a checkpoint now. S80 begins with the address $AA00 and the first character. |
+| Writing the position | 1541 | 19/0 | 1320 | — | The party is on disk. S1A holds 32 bytes from $10 including coordinates and the move count. |
+| Party saved | RAM:408F | X 001F | 02 | — | Export the Play disk. The saved move count precedes the next command. |
+
+### Journey onward
+
+Boot Start again with **Boot disk**. Repeat RUN and the opening steps
+up to the title menu. Pause there. In **Ultima IV · Journey onward**,
+run with J. At the disk request, mount the exported Play image read-only.
+Use **Next stop** twice. Compare the two characters and the location
+with your pre-save checkpoint. The game starts the moons again. If you
+want to save further progress, choose **Writable copy** before using Q.
+
+| Journey stop | PC or drive | Test | Byte or bits | Input | What to look for |
+| --- | --- | --- | --- | --- | --- |
+| Ask for the saved game | RAM:40B5 | X 40B5 | C5 | J | Mount the Play image exported after the save. |
+| Saved disk ready | RAM:40B5 | Poll 40B5 | C5 | Mount SAVE GAME EDITOR | The disk has settled. The loader can now scan it. |
+| Rejoin the party | RAM:408F | X 001F | 02 | Space (60s) | Both characters are back. Compare $AA00–$ABFF with the party on disk. |
+
 ## Follow PRINT 6*7
 
 In Walkthrough, **PRINT 6*7** starts from fresh power-on. Save any work

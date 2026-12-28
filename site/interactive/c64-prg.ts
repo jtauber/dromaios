@@ -1,5 +1,15 @@
 import { sectorOffset, type D64 } from "../../src/machines/6502/commodore-1541/disk.js";
 
+// A multi-sector loader can identify a disk without decoding its payload.
+export function firstProgramName(disk: D64) {
+  const image = disk.exportD64(), directory = sectorOffset(18, 1);
+  if (image[directory + 2] === 0x82) return entryName(image, directory);
+}
+
+function entryName(image: Uint8Array, directory: number) {
+  return String.fromCharCode(...image.subarray(directory + 5, directory + 21)).split("\xa0")[0]!;
+}
+
 // The SAVE examples start with a freshly formatted disk. Inspect only
 // completed sectors, even while the drive is replacing one of them.
 export function firstProgram(disk: D64) {
@@ -11,7 +21,7 @@ export function firstProgram(disk: D64) {
     if (image[bam + 4 * 17] === 21 && (image[bam + 4 * 17 + 1]! & 1)) return { kind: "empty" } as const;
   }
   if (type !== 2 && type !== 0x82) return;
-  const name = String.fromCharCode(...image.subarray(directory + 5, directory + 21)).split("\xa0")[0]!;
+  const name = entryName(image, directory);
   const track = image[directory + 3]!, sector = image[directory + 4]!;
   let offset;
   try { offset = sectorOffset(track, sector); } catch { return; }

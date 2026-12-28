@@ -3,12 +3,13 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { firstProgram } from "../../site/interactive/c64-prg.js";
+import { firstProgram, firstProgramName } from "../../site/interactive/c64-prg.js";
 import { D64, d64Size } from "../../src/machines/6502/commodore-1541/disk.js";
 import { families } from "../../src/components/cpus/semantics/generated/6502.js";
 import { instructionCatalogue6502 } from "../../site/6502-instruction-catalogue.js";
 import { c64Breakpoints, createC64Debugger, inspectC64, type C64Stop } from "../../site/interactive/c64-debugger.js";
 import { c64Checkpoints, c64Firmware, c64Text, createC64Session, type C64Session } from "../../site/interactive/c64-session.js";
+import { c64Turn } from "../../site/interactive/c64-walkthrough.js";
 import { memoryStorage } from "../helpers/browser-storage.js";
 import { firmware } from "../helpers/c64-firmware.js";
 
@@ -104,6 +105,39 @@ test("An RTS discarded read is observable even when it hits the last JSR operand
   assert.match(debug.stop!.detail!, /RAM:C004 read \$C0 at \$C002/);
 });
 
+test("a missed tap can be retried only until the keyboard reader returns", () => {
+  const { bus, session, debug } = program(0x20, 0x00, 0xc1, 0x4c, 0x03, 0xc0);
+  bus.ram.write(0xc100, 0x4c); // JMP $C100 until the reader sees the key
+  bus.ram.write(0xc101, 0);
+  bus.ram.write(0xc102, 0xc1);
+  debug.start(c64Turn(session, "A", []));
+  function runTo(clock: number) {
+    while (bus.clock < clock && !debug.beforeStep()) debug.step();
+  }
+  runTo(250_000);
+  assert.ok(session.keyboard.settled);
+  runTo(310_000);
+  assert.deepEqual(session.keyboard.held, ["A"]);
+  bus.ram.write(0xc100, 0x60); // RTS, followed by a long wait at $C003
+  runTo(620_000);
+  assert.equal(debug.cpu.pc, 0xc003);
+  assert.ok(session.keyboard.settled);
+});
+
+test("one turn stops at the next matching prompt, even when two actors share a command reader", () => {
+  const { bus, debug, session } = program(0xe6, 0x45, 0x4c, 0x00, 0xc0); // INC $45, JMP $C000
+  bus.ram.write(0x45, 1);
+  const first: C64Stop = { label: "Mage", ram: true, pc: 0xc000, kind: "execute",
+    address: 0x45, value: 1, line: null, note: "" };
+  debug.start({ kind: "prompts", label: "Turn", stops: [first, { ...first, label: "Bard", value: 2 }] });
+  assert.equal(debug.beforeStep(), false);
+  debug.step();
+  assert.equal(debug.beforeStep(), false);
+  debug.step();
+  assert.equal(debug.beforeStep(), true);
+  assert.equal(session.stop, "Bard");
+});
+
 test("a RAM walkthrough polls the joystick once before stopping again and ignores a mapped ROM", () => {
   const { bus, debug, session } = program(0xad, 0x00, 0xdc, 0x4c, 0x00, 0xc0);
   const poll: C64Stop = { label: "Poll", ram: true, pc: 0xc000, kind: "execute",
@@ -194,8 +228,12 @@ test("Drive 8 distinguishes empty, open and complete single-sector programs with
   assert.equal(inspect(), undefined);
   image[0x16622] = 0;
   image.set([2, 17, 0, 65, 160], 0x16602);
+  assert.equal(firstProgramName(new D64(image, "open.d64")), undefined);
   assert.deepEqual(inspect(), { name: "A", kind: "open", track: 17, sector: 0 });
   image[0x16602] = 0x82;
+  image[0x1661e] = 35;
+  assert.equal(firstProgramName(new D64(image, "loader.d64")), "A");
+  assert.equal(inspect(), undefined);
   image[0x1661e] = 1;
   image.set([0, 5, 1, 8, 42, 0], 0x15000);
   assert.deepEqual(inspect(), { name: "A", kind: "closed", track: 17, sector: 0, address: 0x801, payload: Uint8Array.of(42, 0) });

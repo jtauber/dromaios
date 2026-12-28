@@ -22,6 +22,7 @@
   <script type="application/json" data-guide>{{ guide | tojson }}</script>
   <script type="application/json" data-disk-guide>{{ disk | tojson }}</script>
   <script type="application/json" data-elite-guide>{{ elite | tojson }}</script>
+  <script type="application/json" data-ultima-guide>{{ ultima | tojson }}</script>
   <script type="application/json" data-tone-guide>{{ tone | tojson }}</script>
   <noscript><p>Enable JavaScript to run Commodore BASIC. <a href="{{ calc_url(c64_url) }}">Read the guide</a>.</p></noscript>
   <div class="workspace-scroll"><div class="workspace-dock" data-workspace-root aria-label="Commodore 64 laboratory workspace"></div></div>
@@ -67,6 +68,21 @@
       </div>
       <p class="lab-hint" data-guide-disk role="status" hidden></p>
       <p data-guide-note></p>
+      <div data-adventure hidden>
+        <p class="lab-hint">One action advances to the next prompt. <span data-party-position></span></p>
+        <div class="basic-controls">
+          <button type="button" data-turn="@">North</button>
+          <button type="button" data-turn="/">South</button>
+          <button type="button" data-turn=":">West</button>
+          <button type="button" data-turn=";">East</button>
+          <button type="button" data-turn=" ">Pass</button>
+          <button type="button" data-turn="A">Attack</button>
+          <button type="button" data-turn="E">Enter</button>
+          <button type="button" data-turn="T;">Talk east</button>
+          <button type="button" data-turn="JOIN&#10;">Join</button>
+          <button type="button" data-turn="Y">Yes</button>
+        </div>
+      </div>
       <div data-flight hidden>
         <div class="basic-controls">
           <label>Port 2
@@ -82,7 +98,8 @@
       <a href="{{ calc_url(c64_url) }}#play-a-tone-in-basic" target="_blank" rel="noopener">Play a tone in BASIC ↗</a> ·
       <a href="{{ calc_url(c64_url) }}#flying-from-lave" target="_blank" rel="noopener">Fly from Lave ↗</a> ·
       <a href="{{ calc_url(c64_url) }}#saving-a-commander" target="_blank" rel="noopener">Save a commander ↗</a> ·
-      <a href="{{ calc_url(c64_url) }}#loading-a-commander-after-power-on" target="_blank" rel="noopener">Reload ↗</a>
+      <a href="{{ calc_url(c64_url) }}#loading-a-commander-after-power-on" target="_blank" rel="noopener">Reload ↗</a> ·
+      <a href="{{ calc_url(c64_url) }}#ultima-iv-in-drive-8" target="_blank" rel="noopener">Ultima IV ↗</a>
     </section>
     <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="keyboard" data-panel-title="Keyboard" data-panel-live="true">
       <div class="c64-grid" data-keys></div>

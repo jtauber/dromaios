@@ -84,37 +84,55 @@ def _c64_cpu(label, pc, test, address, byte, note):
                 address=int(address, 16), value=int(byte, 16), line=None, note=note)
 
 
-def _c64_commander(source, title):
+def _c64_input(stop, action, title):
+    if title == "Turn":
+        choices = action.split(", ")
+        allowed = {"@", "/", ":", ";", "Space", "A", "E", "T;", "JOIN Return", "Y"}
+        if not stop["ram"] or stop["kind"] != "execute" or not set(choices) <= allowed:
+            raise ValueError(f"Invalid turn prompt: {stop['label']}")
+        stop["actions"] = [key.replace("Space", " ").replace(" Return", "\n") for key in choices]
+        return
+    if action == "Writable blank":
+        stop["blank"] = True
+    elif disk := re.fullmatch(r"(Mount|Writable) ([A-Z0-9][A-Z0-9 ]{0,15})", action):
+        stop["disk"] = dict(first=disk[2], writable=disk[1] == "Writable")
+    elif re.fullmatch(r"Read [A-Z0-9]{1,16}", action):
+        stop["file"] = action[5:]
+    elif action != "—":
+        keys, _, duration = action.partition(" (")
+        if duration:
+            if stop["kind"] != "execute" or not re.fullmatch(r"[1-9][0-9]?s\)", duration):
+                raise ValueError(f"Invalid wait for {stop['label']}")
+            stop["seconds"] = int(duration[:-2])
+        if not re.fullmatch(r"Space|[A-Z0-9@]{1,16}( Return)?", keys):
+            raise ValueError(f"Unknown {title} input: {action}")
+        stop["keys"] = " " if keys == "Space" else keys.replace(" Return", "\n")
+
+
+def _c64_software(source, title):
     stops = []
     recording = []
     header = f"| {title} stop | PC or drive | Test | Byte or bits | Input | What to look for |"
     for row in _chapter_table(source, header):
         drive = re.fullmatch(r"\| ([^|]+) \| 1541 \| (\d+)/(\d+) \| (\d+) \| — \| ([^|]+) \|", row)
         if drive:
+            if title == "Turn":
+                raise ValueError("A turn prompt must be in RAM")
             stop = _c64_record(*drive.groups())
             recording.append(stop)
         else:
             match = re.fullmatch(r"\| ([^|]+) \| (RAM|KERNAL):([0-9A-F]{4}) \| (Poll|[RWX]) ([0-9A-F]{4}) "
                                  r"\| ([0-9A-F]{2}) \| ([^|]+) \| ([^|]+) \|", row)
             if not match:
-                raise ValueError(f"Invalid commander stop: {row}")
+                raise ValueError(f"Invalid {title} stop: {row}")
             label, bank, pc, test, address, byte, action, note = match.groups()
             stop = _c64_cpu(label, pc, "X" if test == "Poll" else test, address, byte, note)
             if test == "Poll":
                 stop["poll"] = True
             stop["ram"] = bank == "RAM"
             if stop["pc"] < (2 if stop["ram"] else 0xE000):
-                raise ValueError(f"Invalid commander memory bank: {row}")
-            if action == "Writable blank":
-                stop["blank"] = True
-            elif re.fullmatch(r"Read [A-Z0-9]{1,16}", action):
-                stop["file"] = action[5:]
-            elif action == "Space":
-                stop["keys"] = " "
-            elif re.fullmatch(r"[A-Z0-9@]{1,16}( Return)?", action):
-                stop["keys"] = action.replace(" Return", "\n")
-            elif action != "—":
-                raise ValueError(f"Unknown commander input: {row}")
+                raise ValueError(f"Invalid {title} memory bank: {row}")
+            _c64_input(stop, action, title)
             # If SAVE returns without reaching a sector, stop at the caller.
             if recording:
                 if not stop["ram"] or test != "X":
@@ -123,7 +141,7 @@ def _c64_commander(source, title):
                     write["returnPc"] = stop["pc"]
                 recording.clear()
         if any(s["label"] == stop["label"] for s in stops):
-            raise ValueError(f"Duplicate commander stop: {row}")
+            raise ValueError(f"Duplicate {title} stop: {row}")
         stops.append(stop)
     if recording or stops[0]["kind"] != "execute":
         raise ValueError(f"Incomplete {title} walkthrough")
@@ -131,8 +149,8 @@ def _c64_commander(source, title):
 
 
 def c64_walkthrough(source, group="print"):
-    if group in ("save", "reload"):
-        return _c64_commander(source, group.title())
+    if group in ("save", "reload", "begin", "turn", "party", "journey"):
+        return _c64_software(source, group.title())
     stops = []
     flight = group == "flight"
     title = {"print": "Stop | KERNAL PC", "sound": "Sound stop | ROM PC",

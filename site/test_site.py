@@ -618,6 +618,27 @@ class PublishingTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 c64_walkthrough(source.replace("| Idle |", f"| {option} |"), "flight")
 
+    def test_c64_ultima_walkthrough(self):
+        source = C64.read_text()
+        begin = c64_walkthrough(source, "begin")
+        turn = c64_walkthrough(source, "turn")
+        party = c64_walkthrough(source, "party")
+        journey = c64_walkthrough(source, "journey")
+        self.assertEqual(begin[1]["disk"], dict(first="SAVE GAME EDITOR", writable=True))
+        self.assertTrue(begin[1]["poll"])
+        self.assertFalse(journey[1]["disk"]["writable"])
+        self.assertEqual(journey[0]["keys"], "J")
+        for scan in (begin[-1], journey[-1]):
+            self.assertEqual((scan["keys"], scan["seconds"], scan["pc"]), (" ", 60, 0x408F))
+        self.assertEqual([(s["address"], s["value"]) for s in turn if s["pc"] == 0x70EB],
+                         [(0x45, 1), (0x45, 2)])
+        self.assertEqual(next(s for s in turn if s["pc"] == 0x8A36)["actions"], ["JOIN\n"])
+        self.assertEqual([(s["track"], s["sector"], s["bits"], s["returnPc"]) for s in party if s["kind"] == "record"],
+                         [(19, 5, 1320, 0x408F), (19, 0, 1320, 0x408F)])
+        for old, new in [("X 0045", "W 0045"), ("JOIN Return", "JOIN Enter"), ("RAM:70EB", "KERNAL:E000")]:
+            with self.assertRaises(ValueError):
+                c64_walkthrough(source.replace(old, new), "turn")
+
     def test_c64_commander_walkthrough(self):
         source = C64.read_text()
         save = c64_walkthrough(source, "save")
