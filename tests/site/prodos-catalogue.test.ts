@@ -3,6 +3,8 @@ import { test } from "node:test";
 import { prodosCatalogue, prodosFileLocation, prodosPosition, prodosSector } from "../../site/interactive/prodos-catalogue.js";
 import { prodosRows, prodosSelection } from "../../site/interactive/apple2-prodos.js";
 import { apple2FileAt } from "../../site/interactive/apple2-file-stops.js";
+import { createApple2Session } from "../../site/interactive/apple2-session.js";
+import { prodosOpenFile, prodosTransferRanges } from "../../site/interactive/apple2-prodos-transfer.js";
 
 function example() {
   const image = new Array<number>(143360).fill(0);
@@ -33,6 +35,42 @@ function example() {
   put(9, 1, 14);
   return { image, put };
 }
+
+test("pending sapling pointers must agree with the open file, directory slot and driver block", () => {
+  const { machine } = createApple2Session(), { image } = example();
+  const volume = prodosCatalogue(image)!;
+  const open = { ref: 1, path: "/DISK/ONE", buffer: 0x800, mark: 0, eof: 1025 };
+  const record = (offset: number, value: number) => machine.bank1.write(0x800 + offset, value);
+  // Reference 1 on slot 6, directory block 2 slot 2, key 31, writing block 256.
+  [1, 0x60, 0, 0, 2, 0, 2, 2, 0, 0, 0, 0, 31, 0, 31, 0, 0, 1, 0, 2, 0, 1, 4, 0].forEach((b, i) => record(i, b));
+  machine.ram.write(0xa00, 28);
+  machine.ram.write(0xb01, 1);
+  const hit = () => apple2FileAt(image, prodosSector(256, 0), 0, { machine, buffer: open.buffer, flushing: open });
+  assert.deepEqual(hit(), { name: open.path, offset: 512, pending: true });
+  record(16, 1);
+  assert.equal(hit(), undefined);
+  record(16, 0);
+  record(6, 3);
+  assert.equal(hit(), undefined);
+  record(6, 2);
+  for (const block of [1, 2, 6, 29, 31, 256, 280]) {
+    machine.ram.write(0xa02, block & 255);
+    machine.ram.write(0xb02, block >> 8);
+    assert.equal(prodosOpenFile(machine, volume, open), undefined);
+    assert.equal(hit(), undefined);
+  }
+});
+
+test("MLI ranges split an unaligned short read at the file boundary and exclude the unused buffer", () => {
+  const file = prodosCatalogue(example().image)!.files.find(item => item.path === "/DISK/TWO")!;
+  const input = [4, 1, 0x15, 8, 0, 4, 0, 0];
+  const call = { pc: 0x200, sp: 0xff, command: 0xca, params: 0x400, input, path: file.path, mark: 511, sample: [] };
+  assert.deepEqual(prodosTransferRanges(call, file).map(r => r.length), [1, 512]);
+  const result = { error: 0, output: [...input.slice(0, 6), 3, 0], sample: [] };
+  const rows = prodosTransferRanges({ ...call, result }, file);
+  assert.deepEqual(rows.map(r => [r.block, r.address, r.length]), [[29, 0x815, 1], [279, 0x816, 2]]);
+  assert.deepEqual(prodosTransferRanges({ ...call, result: { ...result, error: 0x4c } }, file), []);
+});
 
 test("all 280 ProDOS blocks translate both ways in a DOS-order image", () => {
   assert.deepEqual(Array.from({ length: 16 }, (_, i) => prodosSector(i >> 1, i % 2)),

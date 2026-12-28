@@ -1154,13 +1154,26 @@ from OPEN through CLOSE and records the mark for each transfer. Read and
 write counts belong to the caller. The Disk panel measures sector commits,
 including directory and bitmap updates.
 
+Try [saving a 1,025-byte binary](../../../docs/software/prodos-apple2.md#three-blocks-for-two-digits).
+Select a READ or WRITE to follow each part of the transfer from its
+caller address to a 512-byte block. For a sapling, **Low** and **High**
+locate the two bytes of each block pointer. The call parameters and
+return count are captured. The allocation links follow the current
+disk and open file, so you can reselect WRITE after CLOSE to see what
+changed.
+
 Inspection covers main RAM parameter lists and buffers. It relies on calls
 seen since insertion or restored with the checkpoint. Exchanging disks
 clears these associations. Private sector drivers need their own evidence
 for RAM links. For ProDOS 2.4.3 writes, the inspector checks the slot-6
 driver in Language Card bank 1, the block request at `$42–$47` and all
 256 source bytes against the committed data. Only then does it link
-a main RAM buffer.
+a main RAM buffer. During seedling promotion the lab also recognizes
+reference 1's open file record at `$D800` in bank 1 on this version of
+ProDOS. It checks the unit, directory slot and key before following
+the buffered index. It omits pending pointers if the allocation is
+ambiguous. The live mark can advance during WRITE while the MLI mark
+still reflects the last completed call.
 
 ### Stopping on a file byte
 
@@ -1188,12 +1201,12 @@ Use the checkboxes to disable them or × to remove them. A disk exchange
 clears transfer history and resolves names on the new disk. A DOS name
 applies to any disk containing that name. A ProDOS path includes the
 volume. Holes and ambiguous names do not identify a file byte. A write
-beyond the on-disk EOF can match while CLOSE or FLUSH commits a known
+beyond the on-disk EOF can match while WRITE, CLOSE or FLUSH commits a known
 open file. The inspector requires its I/O buffer, pending length and
-block ownership to agree and labels the directory EOF pending. Restoring a checkpoint clears the transfer
-history. A field stop needs a complete address and data field observed
-since the restore. A read or write can still stop at the end of a
-transfer that was in progress.
+block ownership to agree and labels the directory EOF pending.
+Restoring a checkpoint clears the transfer history. A field stop needs a
+complete address and data field observed since the restore. A read or
+write can still stop at the end of a transfer that was in progress.
 
 Try these experiments with one stop enabled at a time.
 

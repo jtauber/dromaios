@@ -148,7 +148,7 @@
       <p data-walkthrough-position class="lab-hint" role="status"></p>
       <p data-walkthrough-stop-status class="basic-message" role="status"></p>
       <h3>What to observe</h3><p data-walkthrough-observe></p>
-      <p class="lab-hint"><a href="{{ calc_url('software/prodos-apple2/') }}" target="_blank" rel="noopener">Save ANSWER under DOS 3.3 and ProDOS ↗</a></p>
+      <p class="lab-hint"><a href="{{ calc_url('software/prodos-apple2/') }}" target="_blank" rel="noopener">Save ANSWER and THREE.BLOCKS under ProDOS ↗</a></p>
       <p class="lab-hint"><a href="{{ calc_url('software/elite-apple2/') }}" target="_blank" rel="noopener">Elite flight and commander save ↗</a> · <a href="{{ calc_url('software/ultima-v-apple2/') }}" target="_blank" rel="noopener">Ultima V in Iolo’s hut ↗</a> · <a href="{{ calc_url('software/mystery-house/') }}#catch-the-instruction-that-draws-the-open-door" target="_blank" rel="noopener">Mystery House porch walkthrough ↗</a> · <a href="{{ repository }}/blob/main/docs/software/ultima-iv.md#win-a-bridge-troll-encounter" target="_blank" rel="noopener">Ultima IV routes and memory guide ↗</a></p>
       <p class="lab-hint">Selecting a checkpoint changes only the guide. Run sends the keys or command shown on the button. ↵ means Return. Most stops pause before the named instruction. DOS stops also check the sector transfer, memory access, or jump just completed. Breakpoints, watchpoints, and the instruction limit still apply.</p>
       <p><a href="{{ calc_url(apple2_url ~ '#rom-walkthrough') }}" target="_blank" rel="noopener">ROM walkthrough ↗</a> · <a href="{{ calc_url(apple2_url ~ '#from-slot-6-to-the-first-instruction-on-disk') }}" target="_blank" rel="noopener">Booting from slot 6 ↗</a> · <a href="{{ calc_url(apple2_url ~ '#how-the-first-sector-loads-the-next-ten') }}" target="_blank" rel="noopener">Ten-sector map ↗</a> · <a href="{{ calc_url(apple2_url ~ '#how-the-dos-loader-reads-the-next-27-sectors') }}" target="_blank" rel="noopener">DOS loader reads ↗</a> · <a href="{{ calc_url(apple2_url ~ '#relocating-dos-into-high-ram') }}" target="_blank" rel="noopener">DOS relocation ↗</a> · <a href="{{ calc_url(apple2_url ~ '#installing-and-calling-rwts') }}" target="_blank" rel="noopener">Installing and calling RWTS ↗</a> · <a href="{{ calc_url(apple2_url ~ '#how-dos-starts-hello') }}" target="_blank" rel="noopener">How DOS starts HELLO ↗</a> · <a href="{{ calc_url(apple2_url ~ '#how-hello-loads-integer-basic') }}" target="_blank" rel="noopener">HELLO, INT and FP ↗</a> · <a href="{{ calc_url(apple2_url ~ '#running-color-demo-from-disk') }}" target="_blank" rel="noopener">RUN COLOR DEMO ↗</a> · <a href="{{ calc_url(apple2_url ~ '#following-load-answer') }}" target="_blank" rel="noopener">Following LOAD ANSWER ↗</a> · <a href="{{ calc_url(apple2_url ~ '#following-a-dos-binary-into-execution') }}" target="_blank" rel="noopener">BLOAD and BRUN BEACON ↗</a></p>
@@ -340,7 +340,7 @@
     <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="mli" data-panel-live="true" data-panel-title="MLI">
       <h2>ProDOS Machine Language Interface</h2>
       <p class="lab-hint">Calls through $BF00, newest first. Select a call to inspect the captured parameters and follow the live addresses.
-        <a href="{{ calc_url('software/prodos-apple2/') }}" target="_blank" rel="noopener">Compare DOS 3.3 and ProDOS ↗</a></p>
+        <a href="{{ calc_url('software/prodos-apple2/#three-blocks-for-two-digits') }}" target="_blank" rel="noopener">Trace a three-block binary ↗</a></p>
       <details data-mli-stops>
         <summary>MLI stops<span data-event-count></span></summary>
         <div data-event-rows></div>
@@ -358,6 +358,8 @@
       <select data-mli-history aria-label="ProDOS MLI calls" size="6"></select>
       <pre data-mli-detail></pre>
       <div class="basic-controls" data-mli-links></div>
+      <pre data-mli-allocation></pre>
+      <div data-mli-ranges></div>
       <p class="lab-hint">The latest 64 returns belong to this mount. Saved states retain in-flight calls and open files. The history starts again on restore.</p>
     </section>
     <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="disk" data-panel-live="true" data-panel-title="Disk">

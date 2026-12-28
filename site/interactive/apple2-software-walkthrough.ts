@@ -10,7 +10,7 @@ import { prodosFileLocation } from "./prodos-catalogue.js";
 type Machine = ReturnType<typeof createApple2Session>["machine"];
 export interface SoftwareBytes { readonly address: number; readonly bytes: readonly number[] }
 export type SoftwareInspection = { readonly label: string; readonly address: number } &
-  ({ readonly space: "ram" | "lc-upper" } | { readonly space: "prodos"; readonly file: string });
+  ({ readonly space: "ram" | "lc-bank1" | "lc-upper" } | { readonly space: "prodos"; readonly file: string });
 export interface SoftwareCheckpoint extends RomCheckpoint {
   readonly space?: "rom" | "lc-bank1" | "lc-bank2" | "lc-upper";
   readonly bytes: readonly number[];
@@ -69,5 +69,5 @@ export function softwareDiskLocation(machine: Machine | undefined, path: string,
 
 export function softwareInspectionAvailable(machine: Machine | undefined, inspection: SoftwareInspection): boolean {
   if (inspection.space === "prodos") return !!softwareDiskLocation(machine, inspection.file, inspection.address);
-  return !!machine && (inspection.space === "ram" || machine.language.ramRead());
+  return !!machine && apple2DebugLocation(machine, inspection.address).space === inspection.space;
 }

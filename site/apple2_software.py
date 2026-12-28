@@ -11,7 +11,7 @@ ELITE = SOFTWARE / "elite-apple2.md"
 ULTIMA_V = SOFTWARE / "ultima-v-apple2.md"
 PRODOS = SOFTWARE / "prodos-apple2.md"
 APPLE2_GUIDES = {
-    PRODOS: "Boot BASIC.SYSTEM and follow SAVE ANSWER from Applesoft through the ProDOS MLI to Disk II.",
+    PRODOS: "Boot BASIC.SYSTEM, save ANSWER and trace a 1,025-byte binary through BSAVE, BLOAD and BRUN.",
     MYSTERY_HOUSE: "Boot Mystery House and follow its first commands from the yard into the hall.",
     ELITE: "Launch from Lave, trace the speaker and save a commander on a writable Disk II image.",
     ULTIMA_V: "Walk south in Iolo’s hut, hear the footstep and catch a Britannia sector halfway through a save.",
@@ -99,8 +99,9 @@ def _guide_walkthroughs(source):
                     raise ValueError("Invalid software inspection link.")
                 address, space = link["address"], link["space"]
                 if type(address) is not int or not ((space == "ram" and 0 <= address < 0xc000)
+                                                   or (space == "lc-bank1" and 0xd000 <= address < 0xe000)
                                                    or (space == "lc-upper" and 0xe000 <= address <= 0xffff)):
-                    raise ValueError("Software inspections must name main or upper Language Card RAM.")
+                    raise ValueError("Software inspections must name main RAM, Language Card bank 1 or upper RAM.")
             if "key" in step:
                 keys = step["key"]
                 if isinstance(keys, str):

@@ -204,7 +204,9 @@ compares checkpoint continuation and fresh power-on during the same sector write
 
 The [ProDOS 2.4.3 comparison](../software/prodos-apple2.md) boots BASIC.SYSTEM,
 traces the Machine Language Interface and recovers a checkpoint inside CLOSE.
-The exported disk matches Apple2js in sector order and boots in both emulators.
+The [binary walkthrough](../software/prodos-apple2.md#three-blocks-for-two-digits)
+resumes WRITE as a seedling becomes a sapling, then checks BLOAD and BRUN.
+Both exported disks match Apple2js in sector order and boot in both emulators.
 
 The [speaker contract](../../src/machines/6502/apple2.md#speaker-sound) samples
 the chapter-defined output latch at instruction-end CPU clocks. Independent

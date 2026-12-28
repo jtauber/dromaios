@@ -36,7 +36,7 @@ function pathAt(machine: Machine, address: number) {
   return /^[ -~]+$/.test(name) ? name.toUpperCase() : "";
 }
 
-interface OpenFile { ref: number; path: string; buffer: number; mark: number; eof?: number }
+export interface OpenFile { ref: number; path: string; buffer: number; mark: number; eof?: number }
 interface Request {
   pc: number; sp: number; command: number; params: number; input: Bytes; path: string; mark: number; sample: Bytes;
 }
@@ -174,7 +174,8 @@ export function createApple2Mli() {
     get points() { return points; },
     setPoints(next: readonly MliPoint[]) { points = next; },
     flushing(buffer: number) {
-      if (!active || active.command !== 0xcc && active.command !== 0xcd) return;
+      // A WRITE that crosses a block boundary can flush the previous block.
+      if (!active || ![0xcb, 0xcc, 0xcd].includes(active.command)) return;
       const { ref } = mliFields(active);
       return Array.from(files.values()).find(f => (!ref || f.ref === ref) && f.buffer === buffer);
     },

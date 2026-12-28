@@ -1,4 +1,6 @@
 import type { createApple2Session } from "./apple2-session.js";
+import type { OpenFile } from "./apple2-mli.js";
+import { pendingProdosByte } from "./apple2-prodos-transfer.js";
 import { hex } from "./6502-disassembly.js";
 import { dos33Catalogue, dos33FileByteLookup, dos33HeaderSize, type Dos33File } from "./dos33-catalogue.js";
 import { prodosCatalogue, prodosPosition, type ProdosCatalogue } from "./prodos-catalogue.js";
@@ -85,19 +87,22 @@ export function apple2Directory(image: Image): Directory {
 }
 
 /** Resolve against the image at this transfer, never a sector remembered from a previous mount. */
-export function apple2FileAt(image: Image, index: number, byte: number, write?: { machine: Machine; buffer: number; flushing?: { path: string; eof?: number } }):
+export function apple2FileAt(image: Image, index: number, byte: number, write?: { machine: Machine; buffer: number; flushing?: OpenFile }):
     (Apple2FileByte & { pending?: boolean }) | undefined {
   if (!Number.isInteger(index) || index < 0 || index >= 560 || !Number.isInteger(byte) || byte < 0 || byte > 255) return;
   const disk = apple2Directory(image);
   if (disk.volume) {
     const { block, offset } = prodosPosition(index, byte);
     const owner = disk.volume.owners.get(block);
+    if (!owner && write?.flushing) {
+      return pendingProdosByte(write.machine, disk.volume, write.flushing, block, offset);
+    }
     if (!owner || owner.file.warning || owner.allocation.role !== "Data") return;
     const at = owner.allocation.offset + offset;
     const { path, size } = owner.file;
     if (disk.volume.files.filter(item => item.path === path).length !== 1) return;
     if (at < size) return fileByte(path, at);
-    // CLOSE can write a seedling before its directory EOF. Require the
+    // WRITE or CLOSE can write a seedling before its directory EOF. Require the
     // observed reference, block owner, source buffer and logical length.
     const flushing = write?.flushing;
     if (flushing?.path === path && at < (flushing.eof ?? 0)) return { name: path, offset: at, pending: true };

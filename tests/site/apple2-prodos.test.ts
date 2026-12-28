@@ -6,13 +6,15 @@ import { romImages } from "../../src/machines/generated/6502/apple2.js";
 import { createApple2DiskTrace, type Apple2FileHit } from "../../site/interactive/apple2-disk-trace.js";
 import { exportApple2Disk, readApple2Disk, readApple2Rom, type Apple2Media } from "../../site/interactive/apple2-media.js";
 import { checkMliState, createApple2Mli, decodeMliStops, mliFields } from "../../site/interactive/apple2-mli.js";
+import { prodosOpenFile, prodosTransferRanges } from "../../site/interactive/apple2-prodos-transfer.js";
 import { encodeApple2SavedState, prepareApple2SavedState } from "../../site/interactive/apple2-saved-state.js";
 import { createApple2Session } from "../../site/interactive/apple2-session.js";
 import { prodosCatalogue, prodosFileLocation } from "../../site/interactive/prodos-catalogue.js";
 import { file, record, runSoftwareStep, softwareTour, type SoftwareGuide } from "./apple2-software-session.js";
 
 const media: Apple2Media = record("src/machines/6502/apple2.md");
-const guide: SoftwareGuide & { original: string; saved: string; apple2js: string } = record("docs/software/prodos-apple2.md");
+type ExportHashes = { saved: string; apple2js: string };
+const guide: SoftwareGuide & ExportHashes & { original: string; binary: ExportHashes & { payload: string } } = record("docs/software/prodos-apple2.md");
 const hash = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 
 test("block order is confined to .po import and export, including the second half of a block", async () => {
@@ -85,9 +87,9 @@ test("MLI pairs inline calls with the right RTI, tracks short transfers and igno
 });
 
 const romPath = process.env.APPLE2_ROM, image = process.env.APPLE2_PRODOS;
-test("native BASIC.SYSTEM saves ANSWER, resumes CLOSE and cold-boots the Apple2js-matched export", {
-  skip: !romPath || !image ? "Set APPLE2_ROM and APPLE2_PRODOS to the local Plus ROM and ProDOS 2.4.3 .po" : false,
-}, async () => {
+const native = { skip: !romPath || !image ? "Set APPLE2_ROM and APPLE2_PRODOS to the local Plus ROM and ProDOS 2.4.3 .po" : false };
+
+async function laboratory() {
   assert.ok(romPath && image);
   const rom = await readApple2Rom(file(romPath), romImages.firmware, media);
   const bootstrap = rom.bootstrap;
@@ -95,10 +97,8 @@ test("native BASIC.SYSTEM saves ANSWER, resumes CLOSE and cold-boots the Apple2j
   const original = file(image);
   assert.equal(hash(new Uint8Array(await original.arrayBuffer())), guide.original);
   const { disk } = await readApple2Disk(original, media.disk, "writable-copy");
-  const trace = createApple2DiskTrace(), path = "/PRODOS.2.4.3/ANSWER";
+  const trace = createApple2DiskTrace();
   const hits: Apple2FileHit[] = [];
-  trace.setPoints([{ name: path, offset: 4, direction: "write", enabled: true },
-    { name: path, offset: 4, direction: "read", enabled: true } ]);
   function follow(session: ReturnType<typeof createApple2Session>) {
     trace.connect(session.machine, true);
     return { ...session, get pendingInput() { return session.pendingInput; }, step() {
@@ -112,7 +112,25 @@ test("native BASIC.SYSTEM saves ANSWER, resumes CLOSE and cold-boots the Apple2j
     const tour = softwareTour(guide, "prodos-" + name);
     for (const step of tour.steps.slice(start, end)) runSoftwareStep(session, tour, step);
   };
+  async function restore(saved: Awaited<ReturnType<typeof encodeApple2SavedState>>) {
+    const decoded = JSON.parse(JSON.stringify(saved)) as typeof saved;
+    session = follow((await prepareApple2SavedState(decoded, rom.image, media)).session);
+    trace.mli.reset(decoded.mli);
+  }
+  const coldBoot = async (bytes: Uint8Array) => {
+    const fresh = await readApple2Disk(file("Saved.po", new Uint8Array(bytes)), media.disk, "read-only");
+    session = follow(createApple2Session(rom.image, { bootstrap, image: fresh.disk }));
+    run("boot");
+  };
   run("boot");
+  return { trace, hits, run, restore, coldBoot, get session() { return session; } };
+}
+
+test("native BASIC.SYSTEM saves ANSWER, resumes CLOSE and cold-boots the Apple2js-matched export", native, async () => {
+  const lab = await laboratory(), path = "/PRODOS.2.4.3/ANSWER";
+  const { trace, hits, run } = lab;
+  trace.setPoints([{ name: path, offset: 4, direction: "write", enabled: true },
+    { name: path, offset: 4, direction: "read", enabled: true } ]);
   const basic = trace.mli.history.find(c => c.command === 0xca && c.path.endsWith("/BASIC.SYSTEM"));
   assert.ok(basic);
   assert.equal(mliFields(basic).actual, 0x2800);
@@ -124,7 +142,7 @@ test("native BASIC.SYSTEM saves ANSWER, resumes CLOSE and cold-boots the Apple2j
   assert.equal(mliFields(write).actual, 11);
   assert.deepEqual(write.sample, [10, 8, 10, 0, 0xba, 54, 0xca, 55, 0, 0, 0]);
   const saved = await encodeApple2SavedState({ machine: "apple2-plus", name: "Mid-CLOSE", savedAt: new Date().toISOString(),
-    diskName: "ProDOS.po", flash: false, state: session.snapshot(), mli: trace.mli.snapshot() });
+    diskName: "ProDOS.po", flash: false, state: lab.session.snapshot(), mli: trace.mli.snapshot() });
   assert.equal(saved.state.hardware.disk.shifted?.length, 100);
   assert.equal(saved.mli?.active?.command, 0xcc);
   function close() {
@@ -134,7 +152,7 @@ test("native BASIC.SYSTEM saves ANSWER, resumes CLOSE and cold-boots the Apple2j
       ["ProDOS", 0xd5df, 31 * 16 + 3, 0x9604, 0xba, true]);
     assert.equal(trace.mli.history[0]?.result?.error, 0);
     assert.deepEqual([...trace.mli.files], []);
-    const sectors = session.machine.disk.exportImage();
+    const sectors = lab.session.machine.disk.exportImage();
     assert.equal(hash(sectors), guide.apple2js);
     const answer = prodosCatalogue(sectors)!.files.find(item => item.path === path)!;
     assert.deepEqual([answer.type, answer.aux, answer.size, answer.key], ["BAS", 0x801, 11, 254]);
@@ -144,20 +162,100 @@ test("native BASIC.SYSTEM saves ANSWER, resumes CLOSE and cold-boots the Apple2j
     assert.equal(hash(bytes), guide.saved);
     return bytes;
   }
-  const bytes = close(), completed = session.snapshot();
-  const decoded = JSON.parse(JSON.stringify(saved)) as typeof saved;
-  const restored = await prepareApple2SavedState(decoded, rom.image, media);
-  session = follow(restored.session);
-  trace.mli.reset(decoded.mli);
+  const bytes = close(), completed = lab.session.snapshot();
+  await lab.restore(saved);
   assert.deepEqual(close(), bytes);
   assert.equal(hits.length, 2);
-  assert.deepEqual(session.snapshot(), completed);
-  const fresh = await readApple2Disk(file("Saved.po", new Uint8Array(bytes)), media.disk, "read-only");
-  session = follow(createApple2Session(rom.image, { bootstrap, image: fresh.disk }));
-  run("boot"); run("load");
+  assert.deepEqual(lab.session.snapshot(), completed);
+  await lab.coldBoot(bytes);
+  run("load");
   assert.equal(hits.length, 3);
   const read = hits[2]!;
   assert.deepEqual([read.driver, read.record.after.pc, read.address, read.value], ["ProDOS", 0xbe88, 0x805, 0xba]);
   assert.deepEqual(trace.mli.history.find(c => c.command === 0xca)?.result?.sample, write.sample);
-  assert.deepEqual(session.snapshot().hardware.ram.slice(0x700, 0x702), [0xb4, 0xb2]);
+  assert.deepEqual(lab.session.snapshot().hardware.ram.slice(0x700, 0x702), [0xb4, 0xb2]);
+});
+
+test("BSAVE promotes a seedling during WRITE, then BLOAD and BRUN recover all three data blocks", native, async () => {
+  const lab = await laboratory(), path = "/PRODOS.2.4.3/THREE.BLOCKS";
+  const { trace, hits, run } = lab;
+  trace.setPoints([{ name: path, offset: 512, direction: "write", enabled: true },
+    { name: path, offset: 1024, direction: "write", enabled: true },
+    { name: path, offset: 512, direction: "read", enabled: true }]);
+  const payload = Uint8Array.from({ length: 1025 }, (_, i) => i % 2 ? 0xaa : 0x55);
+  payload.set([0xad, 0, 0x62, 0x20, 0xed, 0xfd, 0xad, 0, 0x64, 0x20, 0xed, 0xfd, 0x4c, 0x8e, 0xfd]);
+  payload[512] = 0xb4; payload[1024] = 0xb2;
+  assert.equal(hash(payload), guide.binary.payload);
+  const memory = () => Uint8Array.from(lab.session.snapshot().hardware.ram.slice(0x6000, 0x6401));
+  run("binary");
+  assert.deepEqual(memory(), payload);
+  run("bsave", 0, 5);
+  assert.equal(trace.writes.length, 14);
+  assert.equal(hits.length, 0);
+  const saved = await encodeApple2SavedState({ machine: "apple2-plus", name: "Mid-BSAVE", savedAt: new Date().toISOString(),
+    diskName: "ProDOS.po", flash: false, state: lab.session.snapshot(), mli: trace.mli.snapshot() });
+  assert.equal(saved.state.hardware.disk.shifted?.length, 100);
+  assert.equal(saved.mli?.active?.command, 0xcb);
+
+  function finish() {
+    const { machine } = lab.session;
+    const volume = prodosCatalogue(machine.disk.inspectMedium()!.snapshot())!;
+    const open = trace.mli.flushing(0x9600)!;
+    const live = prodosOpenFile(machine, volume, open)!;
+    assert.deepEqual([open.path, open.mark, live.file.key, live.file.size], [path, 0, 254, 0]);
+    assert.deepEqual([live.key, live.data, live.mark, live.eof, live.index], [255, 256, 512, 1025, 0x9800]);
+    const call = trace.mli.active!;
+    assert.deepEqual(call.input, [4, 1, 0, 0x60, 1, 4, 0, 0]);
+    const pending = prodosTransferRanges(call, live.file, live);
+    assert.deepEqual(pending.map(r => [r.block, r.indexRam]), [[254, 0x9800], [256, 0x9800], [undefined, undefined]]);
+    run("bsave", 5, 7);
+    const write = trace.mli.history[0]!;
+    assert.equal(mliFields(write).actual, 1025);
+    assert.equal(machine.ram.read(0x9600), 0xb2);
+    assert.equal(machine.ram.read(0x9802), 1);
+    assert.equal(machine.ram.read(0x9902), 1);
+    assert.equal(hits.length, 1);
+    run("bsave", 7);
+    assert.deepEqual(hits.splice(0).map(h => [h.point.offset, h.index, h.value, h.address, h.pending, h.record.before.pc]),
+      [[512, 32 * 16, 0xb4, 0x9600, true, 0xd5df], [1024, 32 * 16 + 13, 0xb2, 0x9600, true, 0xd5df]]);
+    const sectors = machine.disk.exportImage(), bytes = exportApple2Disk("Three.po", sectors);
+    assert.equal(hash(sectors), guide.binary.apple2js);
+    assert.equal(hash(bytes), guide.binary.saved);
+    const binary = prodosCatalogue(sectors)!.files.find(item => item.path === path)!;
+    assert.deepEqual([binary.type, binary.aux, binary.storage, binary.key, binary.used, binary.size],
+      ["BIN", 0x6000, "Sapling", 255, 4, 1025]);
+    assert.deepEqual([...bytes.slice(0x1fe00, 0x1fe03), ...bytes.slice(0x1ff00, 0x1ff03)], [254, 0, 1, 0, 1, 1]);
+    const ranges = prodosTransferRanges(write, binary);
+    assert.deepEqual(ranges.map(r => [r.offset, r.address, r.length, r.block, r.index]), [
+      [0, 0x6000, 512, 254, 255], [512, 0x6200, 512, 256, 255], [1024, 0x6400, 1, 257, 255],
+    ]);
+    for (const { block, length, offset } of ranges) {
+      const start = block! * 512;
+      assert.deepEqual(bytes.slice(start, start + length), payload.slice(offset, offset + length));
+    }
+    assert.equal(prodosFileLocation(binary, 1025), undefined);
+    return bytes;
+  }
+
+  const bytes = finish(), completed = lab.session.snapshot();
+  assert.equal(trace.writes.length, 30);
+  await lab.restore(saved);
+  assert.deepEqual(finish(), bytes);
+  assert.equal(trace.writes.length, 16);
+  assert.deepEqual(lab.session.snapshot(), completed);
+  await lab.coldBoot(bytes);
+  assert.notDeepEqual(memory(), payload);
+  run("brun", 0, 2);
+  assert.equal(mliFields(trace.mli.history[0]!).actual, 1025);
+  assert.deepEqual(memory(), payload);
+  run("brun", 2, 4);
+  assert.equal(lab.session.machine.ram.read(0x6400), 0);
+  run("brun", 4, 5);
+  assert.deepEqual(memory(), payload);
+  assert.deepEqual(hits.map(h => [h.address, h.value, h.record.after.pc]), [[0x6200, 0xb4, 0xbe88], [0x6200, 0xb4, 0xbe88]]);
+  run("brun", 5, 7);
+  const { pc, a } = lab.session.machine.cpu.snapshot();
+  assert.deepEqual([pc, a], [0x6009, 0xb2]);
+  run("brun", 7);
+  assert.deepEqual(lab.session.snapshot().hardware.ram.slice(0x780, 0x782), [0xb4, 0xb2]);
 });

@@ -330,7 +330,7 @@ export function mountApple2(root: HTMLElement, showPanel: (id: string) => void =
       button.setAttribute("aria-pressed", String(button.dataset.diskAction === diskAction));
     }
     diskInspector?.refresh(session.machine.disk, shouldUpdate("disk"));
-    if (shouldUpdate("mli")) mliView?.refresh();
+    if (shouldUpdate("mli")) mliView?.refresh(!execution.running);
     if (fileMemory) fileMemory.hidden = diskInspector?.trace.hit?.address === undefined;
     if (fileHit) fileHit.hidden = execution.running || !diskInspector?.trace.hit;
     if (exportDisk) exportDisk.disabled = selecting || !drive.loaded || drive.motor;

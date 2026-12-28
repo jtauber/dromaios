@@ -7,6 +7,10 @@ export function prodosSector(block: number, half: number): number {
   return Math.floor(block / 8) * 16 + order[(block % 8) * 2 + half]!;
 }
 
+export function prodosImageByte(block: number, offset: number) {
+  return prodosSector(block, (offset >> 8) & 1) * 256 + (offset & 255);
+}
+
 export function prodosPosition(sector: number, byte: number) {
   const part = order.indexOf(sector % 16);
   return { block: Math.floor(sector / 16) * 8 + (part >> 1), offset: (part & 1) * 256 + byte };

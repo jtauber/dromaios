@@ -6,6 +6,10 @@ will find it at different offsets. The most useful place to pause is just
 after ProDOS says it has written the program. At that moment the only copy
 on the disk is an empty file.
 
+For a machine-language program, start with [Three blocks for two digits](#three-blocks-for-two-digits).
+The program needs just 15 bytes of code. Where it keeps its two digits
+makes ProDOS change the way it stores the file.
+
 ## Start BASIC.SYSTEM
 
 Use the 20 KiB Plus ROM container with the slot-6 bootstrap. In **Disk**
@@ -131,13 +135,107 @@ another difference at the end. On this run DOS saved 12 bytes after its
 length word, including one extra byte beyond the terminating zero link.
 ProDOS saved the 11 bytes through the link itself.
 
+## Three blocks for two digits
+
+Start [BASIC.SYSTEM](#start-basicsystem) on a fresh writable copy of the
+**original** disk. Saving ANSWER first would change which blocks are free.
+Choose **ProDOS · Build THREE.BLOCKS**. The walkthrough types these lines
+at the Applesoft and Monitor prompts.
+
+```text
+CALL -151
+6000:AD 00 62 20 ED FD AD 00 64
+6009:20 ED FD 4C 8E FD AA 55
+6011<600F.63FDM
+6200:B4
+6400:B2
+3D0G
+```
+
+Read the program in **Disassembly** at `$6000`. Each `LDA` takes a
+character from memory and each `JSR $FDED` prints it. The final
+`JMP $FD8E` prints a carriage return. The Monitor's move command copies
+forward, so it reads back the `AA 55` pairs it just wrote. This fills the
+gap through `$63FF` with a pattern you can check after loading.
+
+ProDOS stores 512 bytes per block. The `4` at `$6200` is the first byte
+of the second block. The `2` at `$6400` is the only byte of the third.
+Both have the high bit set for the Apple II display.
+
+### Watch the seedling become a sapling
+
+Choose **ProDOS · BSAVE a sapling**. Run `BSAVE THREE.BLOCKS,A$6000,L$401`
+once. CREATE supplies type BIN (`$06`) and auxiliary type `$6000`, the
+address BASIC.SYSTEM will use to reload the program. The new file is a
+*seedling*. Its directory entry points directly to data block 254.
+
+After OPEN and SET_EOF, look at **MLI → WRITE**. The parameter list at
+`$BED5` reads `04 01 00 60 01 04 00 00`. Reference 1 takes `$0401` bytes
+from `$6000`. The final two bytes will hold the transferred count.
+
+ProDOS writes the first 512 bytes to block 254. To reach the next block
+it makes a *sapling*. The key now points to an index block, 255, whose
+first pointer points back to block 254. The low bytes occupy one page
+and the high bytes another. Select **Low** and **High** in **MLI** to see
+the two halves in RAM while the index is pending and on disk after CLOSE.
+
+| File offsets | RAM | Pointer low and high | Data block | Start in the exported `.po` |
+| --- | --- | --- | --- | --- |
+| `$0000–$01FF` | `$6000–$61FF` | `FE` and `00` | 254 | `$1FC00` |
+| `$0200–$03FF` | `$6200–$63FF` | `00` and `01` | 256 | `$20000` |
+| `$0400` | `$6400` | `01` and `01` | 257 | `$20200` |
+
+### Interrupt the second block
+
+1. At **Checkpoint inside WRITE**, save **Mid-BSAVE**. Fourteen sectors
+   have been committed and the drive has accepted 100 encoded bytes of
+   the next field. The 6502 is at `$D564` in Language Card bank 1.
+2. Compare the three views in **MLI**. The directory still says seedling,
+   key 254, length zero. The open file at `$D800` already says sapling,
+   key 255, mark `$0200` and length `$0401`. The MLI mark remains zero
+   because the call has yet to return. Follow `$9801` and `$9901` to see
+   the pointer to block 256. The third pointer is still missing.
+3. Continue to **Inspect the buffered tail**. WRITE has returned `01 04`,
+   but the last digit is still in the I/O buffer at `$9600`. CLOSE writes
+   block 257, the bitmap, the completed index and the directory. At
+   **Export THREE.BLOCKS** check the four allocated blocks in **Disk**.
+   Export the `.po` after all 30 sector commits.
+4. Arm a **Write** file stop at `/PRODOS.2.4.3/THREE.BLOCKS` offset `0200`.
+   Reload the page, restore **Mid-BSAVE** and press **Run**. The instruction
+   at `$D5DF` commits `$B4` from `$9600` to T32 S0. At `$D5E2` the directory
+   still has no link to this block. Select **Inspect file byte** to confirm
+   the pending attribution. Resume the walkthrough at **Inspect the buffered
+   tail** and export again. Both images should be identical.
+
+### Load, erase and run
+
+Use **Fresh boot**, insert the export read-only and repeat **ProDOS · Boot
+BASIC.SYSTEM**. Select **ProDOS · BLOAD and BRUN**. `BLOAD THREE.BLOCKS`
+needs no address or length. BASIC.SYSTEM obtains them from GET_FILE_INFO
+and GET_EOF. At the READ return, select **Block 257** to see `$B2` on disk
+and **RAM $6400** to see it in memory.
+
+The next experiment distinguishes loading a file from jumping to bytes
+already in RAM. `POKE 25600,0` erases the second digit. Run `BRUN THREE.BLOCKS`
+and pause at `$AE38`. The digit has returned. `JMP ($BED7)` uses the READ
+buffer address to enter the program at `$6000`. At `$6006` watch the
+accumulator take `$B2` from `$6400`. The first digit is already on screen.
+Continue to see `42` above the prompt.
+
 ## Independent comparison
 
 [Apple2js](https://github.com/whscullin/apple2js/tree/ee0aed25f73c69d0245e86a2a5fccb3324c3056c)
 ran the same launcher and commands with its own 6502, Language Card and
 Disk II. Its entire saved disk matched Dromaios after placing both in DOS
 sector order. Apple2js also cold-booted the laboratory export in that order,
-loaded ANSWER and printed `42`. This checks file contents and allocation.
+loaded ANSWER and printed `42`.
+
+In a separate run Apple2js entered the Monitor commands and saved
+THREE.BLOCKS. All 143,360 bytes matched the browser export directly in
+`.po` format. A second comparison in DOS sector order also matched.
+Apple2js then cold-booted the exported `.po`. All 1,025 bytes
+matched after BLOAD and again after the POKE and BRUN experiment, which
+printed `42`. This checks file contents and allocation.
 The emulators need not rotate the disk at the same instant.
 
 ## Acceptance record
@@ -146,10 +244,12 @@ Set `APPLE2_ROM` to the ROM container and `APPLE2_PRODOS` to the original
 `ProDOS_2_4_3.po`. After `npm run build`, run
 `node --test dist/tests/site/apple2-prodos.test.js`. The
 [session test](../../tests/site/apple2-prodos.test.ts) also compares the
-entire machine state at the two returns from CLOSE.
+entire machine state after each uninterrupted save and its checkpoint replay.
 
 The SHA-256 values below identify the input and exported `.po`, then
-the independent DOS-order result. The laboratory uses the same named
+the independent DOS-order result for ANSWER. The `binary` record gives
+the corresponding export and independent result for THREE.BLOCKS plus
+the digest of the 1,025 program bytes. The laboratory uses the same named
 stops as the local test. Disk conditions use DOS-order sector offsets.
 
 ```json
@@ -204,13 +304,25 @@ stops as the local test. Disk conditions use DOS-order sector offsets.
       "address": 54751,
       "bytes": [189, 142, 192],
       "space": "lc-bank1"
+    },
+    "runBinary": {
+      "address": 44600,
+      "bytes": [108, 215, 190]
+    },
+    "firstDigit": {
+      "address": 24576,
+      "bytes": [173, 0, 98]
+    },
+    "secondDigit": {
+      "address": 24582,
+      "bytes": [173, 0, 100]
     }
   },
   "walkthroughs": [
     {
       "id": "prodos-boot",
       "title": "ProDOS · Boot BASIC.SYSTEM",
-      "setup": "Fresh boot a writable copy of ProDOS_2_4_3.po in Drive 1. Repeat this tour with the exported image before LOAD. Use Unlimited for the disk waits.",
+      "setup": "Fresh boot a writable copy of ProDOS_2_4_3.po in Drive 1. Repeat with the read-only export before LOAD or BLOAD. Use Unlimited for the disk waits.",
       "requires": [
         "stops.volume"
       ],
@@ -322,7 +434,7 @@ stops as the local test. Disk conditions use DOS-order sector offsets.
           "stop": "stops.keyboard",
           "title": "Reach the Applesoft prompt",
           "prepare": "Let BASIC.SYSTEM install its commands.",
-          "observe": "PRODOS BASIC 1.7 is ready. Choose Save ANSWER for the original disk or Load ANSWER after a fresh boot of the export.",
+          "observe": "PRODOS BASIC 1.7 is ready. On the original disk choose Save ANSWER or Build THREE.BLOCKS. On an export choose Load ANSWER or BLOAD and BRUN.",
           "inspect": [
             {
               "label": "Banner",
@@ -683,7 +795,811 @@ stops as the local test. Disk conditions use DOS-order sector offsets.
           "key": "RUN\n"
         }
       ]
+    },
+    {
+      "id": "prodos-binary",
+      "title": "ProDOS · Build THREE.BLOCKS",
+      "setup": "Begin at the prompt after Boot BASIC.SYSTEM on the original writable disk, before saving ANSWER. Each button enters a Monitor command or a BASIC line including Return.",
+      "requires": [
+        "stops.volume"
+      ],
+      "steps": [
+        {
+          "stop": "stops.keyboard",
+          "title": "Enter the Monitor",
+          "prepare": "Send CALL -151.",
+          "observe": "The asterisk replaces the Applesoft prompt. The next steps enter a 15-byte program followed by two filler bytes.",
+          "inspect": [
+            {
+              "label": "Monitor prompt",
+              "address": 1664,
+              "space": "ram"
+            }
+          ],
+          "when": [
+            {
+              "address": 1664,
+              "bytes": [170]
+            }
+          ],
+          "limit": 6000000,
+          "key": "CALL -151\n"
+        },
+        {
+          "stop": "stops.keyboard",
+          "title": "Load and print the first digit",
+          "prepare": "Deposit nine bytes.",
+          "observe": "LDA $6200 reads the first byte of the second block. JSR $FDED prints it. Another LDA will read the one byte in the third block.",
+          "inspect": [
+            {
+              "label": "Entry",
+              "address": 24576,
+              "space": "ram"
+            }
+          ],
+          "when": [
+            {
+              "address": 24576,
+              "bytes": [173, 0, 98, 32, 237, 253, 173, 0, 100]
+            }
+          ],
+          "limit": 6000000,
+          "key": "6000:AD 00 62 20 ED FD AD 00 64\n"
+        },
+        {
+          "stop": "stops.keyboard",
+          "title": "Finish the program",
+          "prepare": "Deposit the remaining instructions and AA 55.",
+          "observe": "The second JSR prints the other digit. JMP $FD8E prints a carriage return. The two bytes after it seed a repeating pattern.",
+          "inspect": [
+            {
+              "label": "Second JSR",
+              "address": 24585,
+              "space": "ram"
+            }
+          ],
+          "when": [
+            {
+              "address": 24585,
+              "bytes": [32, 237, 253, 76, 142, 253, 170, 85]
+            }
+          ],
+          "limit": 6000000,
+          "key": "6009:20 ED FD 4C 8E FD AA 55\n"
+        },
+        {
+          "stop": "stops.keyboard",
+          "title": "Fill two blocks",
+          "prepare": "Move the bytes forward by two places.",
+          "observe": "The Monitor copies from low addresses to high. Each pair it writes supplies the next pair, all the way through $63FF.",
+          "inspect": [
+            {
+              "label": "Last pair",
+              "address": 25598,
+              "space": "ram"
+            }
+          ],
+          "when": [
+            {
+              "address": 25596,
+              "bytes": [85, 170, 85, 170]
+            }
+          ],
+          "limit": 6000000,
+          "key": "6011<600F.63FDM\n"
+        },
+        {
+          "stop": "stops.keyboard",
+          "title": "Put 4 in block two",
+          "prepare": "Change the byte at $6200.",
+          "observe": "The high-bit character B4 replaces 55 exactly 512 bytes after the entry point.",
+          "inspect": [
+            {
+              "label": "Digit 4",
+              "address": 25088,
+              "space": "ram"
+            }
+          ],
+          "when": [
+            {
+              "address": 25088,
+              "bytes": [180]
+            }
+          ],
+          "limit": 6000000,
+          "key": "6200:B4\n"
+        },
+        {
+          "stop": "stops.keyboard",
+          "title": "Put 2 in block three",
+          "prepare": "Deposit the last byte.",
+          "observe": "The program now spans $6000–$6400 inclusive. B2 is byte 1,025.",
+          "inspect": [
+            {
+              "label": "Digit 2",
+              "address": 25600,
+              "space": "ram"
+            }
+          ],
+          "when": [
+            {
+              "address": 25600,
+              "bytes": [178]
+            }
+          ],
+          "limit": 6000000,
+          "key": "6400:B2\n"
+        },
+        {
+          "stop": "stops.keyboard",
+          "title": "Return to BASIC.SYSTEM",
+          "prepare": "Run the warm start vector at $03D0.",
+          "observe": "The ] prompt is back. Select ProDOS · BSAVE a sapling to save all three blocks.",
+          "inspect": [
+            {
+              "label": "Entry",
+              "address": 24576,
+              "space": "ram"
+            },
+            {
+              "label": "Digit 4",
+              "address": 25088,
+              "space": "ram"
+            },
+            {
+              "label": "Digit 2",
+              "address": 25600,
+              "space": "ram"
+            }
+          ],
+          "when": [
+            {
+              "address": 1448,
+              "bytes": [221]
+            },
+            {
+              "address": 24576,
+              "bytes": [173, 0, 98, 32, 237, 253, 173, 0, 100]
+            },
+            {
+              "address": 25600,
+              "bytes": [178]
+            }
+          ],
+          "limit": 6000000,
+          "key": "3D0G\n"
+        }
+      ]
+    },
+    {
+      "id": "prodos-bsave",
+      "title": "ProDOS · BSAVE a sapling",
+      "setup": "Continue from Build THREE.BLOCKS. Leave other stops off for the first pass. Inspect the active WRITE and the open file in MLI as you go.",
+      "requires": [
+        "stops.volume"
+      ],
+      "steps": [
+        {
+          "stop": "stops.create",
+          "title": "Create a binary file",
+          "prepare": "Send BSAVE once.",
+          "observe": "The CREATE list names a BIN file (06) with auxiliary type $6000. The directory initially points straight to one data block.",
+          "inspect": [
+            {
+              "label": "CREATE list",
+              "address": 48800,
+              "space": "ram"
+            },
+            {
+              "label": "Entry",
+              "address": 24576,
+              "space": "ram"
+            }
+          ],
+          "when": [
+            {
+              "address": 48804,
+              "bytes": [6, 0, 96]
+            }
+          ],
+          "limit": 6000000,
+          "key": "BSAVE THREE.BLOCKS,A$6000,L$401\n"
+        },
+        {
+          "stop": "stops.write",
+          "title": "Write 1,025 bytes",
+          "prepare": "Continue past OPEN and SET_EOF.",
+          "observe": "The source is $6000. The requested count 01 04 means $0401. A single MLI WRITE will need multiple driver requests.",
+          "inspect": [
+            {
+              "label": "Transfer list",
+              "address": 48853,
+              "space": "ram"
+            },
+            {
+              "label": "Entry",
+              "address": 24576,
+              "space": "ram"
+            }
+          ],
+          "when": [
+            {
+              "address": 48853,
+              "bytes": [4, 1, 0, 96, 1, 4]
+            }
+          ],
+          "limit": 6000000
+        },
+        {
+          "stop": "stops.commit",
+          "title": "Write the seedling",
+          "prepare": "Stop at the end of the first data field.",
+          "observe": "The driver is writing block 254 from $9600. The first instruction is AD 00 62. The open file still has a direct pointer.",
+          "inspect": [
+            {
+              "label": "Open file",
+              "address": 55296,
+              "space": "lc-bank1"
+            },
+            {
+              "label": "Data buffer",
+              "address": 38400,
+              "space": "ram"
+            }
+          ],
+          "when": [
+            {
+              "address": 64,
+              "bytes": [213, 190, 2, 96, 0, 150, 254, 0]
+            },
+            {
+              "address": 38400,
+              "bytes": [173, 0, 98]
+            }
+          ],
+          "limit": 6000000
+        },
+        {
+          "stop": "stops.commit",
+          "title": "Allocate an index",
+          "prepare": "Continue to the first half of block 255.",
+          "observe": "The new index points back to the original block. FE at $9800 and 00 at $9900 encode 254. The disk directory has yet to change.",
+          "inspect": [
+            {
+              "label": "Index low",
+              "address": 38912,
+              "space": "ram"
+            },
+            {
+              "label": "Index high",
+              "address": 39168,
+              "space": "ram"
+            },
+            {
+              "label": "Open file",
+              "address": 55296,
+              "space": "lc-bank1"
+            }
+          ],
+          "when": [
+            {
+              "address": 64,
+              "bytes": [213, 190, 2, 96, 0, 152, 255, 0]
+            },
+            {
+              "address": 38912,
+              "bytes": [254, 0]
+            }
+          ],
+          "limit": 6000000
+        },
+        {
+          "stop": "stops.shift",
+          "title": "Checkpoint inside WRITE",
+          "prepare": "Continue into block 256.",
+          "observe": "Save a state named Mid-BSAVE. Disk II has shifted 100 bytes. The open mark is $0200. Pointer 1 is 00 at $9801 and 01 at $9901. Look for B4 at $9600.",
+          "inspect": [
+            {
+              "label": "Open file",
+              "address": 55296,
+              "space": "lc-bank1"
+            },
+            {
+              "label": "Pointer 1 high",
+              "address": 39169,
+              "space": "ram"
+            },
+            {
+              "label": "Data buffer",
+              "address": 38400,
+              "space": "ram"
+            },
+            {
+              "label": "Digit 4",
+              "address": 25088,
+              "space": "ram"
+            }
+          ],
+          "when": [
+            {
+              "address": 64,
+              "bytes": [213, 190, 2, 96, 0, 150, 0, 1]
+            },
+            {
+              "address": 39168,
+              "bytes": [0, 1]
+            }
+          ],
+          "limit": 6000000,
+          "shifted": 100
+        },
+        {
+          "stop": "stops.commit",
+          "title": "Commit the second block",
+          "prepare": "Continue from Mid-BSAVE. Step once to commit T32 S0.",
+          "observe": "The driver writes B4 from $9600. A write stop at /PRODOS.2.4.3/THREE.BLOCKS +0200 can catch this sector before the directory points to it.",
+          "inspect": [
+            {
+              "label": "Digit 4",
+              "address": 25088,
+              "space": "ram"
+            },
+            {
+              "label": "Data buffer",
+              "address": 38400,
+              "space": "ram"
+            },
+            {
+              "label": "Open file",
+              "address": 55296,
+              "space": "lc-bank1"
+            }
+          ],
+          "when": [
+            {
+              "address": 64,
+              "bytes": [213, 190, 2, 96, 0, 150, 0, 1]
+            },
+            {
+              "address": 38400,
+              "bytes": [180]
+            }
+          ],
+          "limit": 6000000
+        },
+        {
+          "stop": "stops.returned",
+          "title": "Inspect the buffered tail",
+          "prepare": "Run to the return from WRITE.",
+          "observe": "All 1,025 bytes were accepted. Only the last byte, B2, is waiting in the data buffer. The index now has three pointers. Select WRITE in MLI.",
+          "inspect": [
+            {
+              "label": "Transfer list",
+              "address": 48853,
+              "space": "ram"
+            },
+            {
+              "label": "Digit 2",
+              "address": 25600,
+              "space": "ram"
+            },
+            {
+              "label": "Data buffer",
+              "address": 38400,
+              "space": "ram"
+            },
+            {
+              "label": "Index low",
+              "address": 38912,
+              "space": "ram"
+            },
+            {
+              "label": "Index high",
+              "address": 39168,
+              "space": "ram"
+            }
+          ],
+          "when": [
+            {
+              "address": 48773,
+              "bytes": [203, 213, 190]
+            },
+            {
+              "address": 48859,
+              "bytes": [1, 4]
+            },
+            {
+              "address": 38400,
+              "bytes": [178]
+            }
+          ],
+          "limit": 6000000
+        },
+        {
+          "stop": "stops.commit",
+          "title": "Flush byte 1,025",
+          "prepare": "Continue into CLOSE.",
+          "observe": "Block 257 contains one file byte. The other 511 bytes lie beyond EOF. The open mark and length are both $0401.",
+          "inspect": [
+            {
+              "label": "Open file",
+              "address": 55296,
+              "space": "lc-bank1"
+            },
+            {
+              "label": "Digit 2",
+              "address": 25600,
+              "space": "ram"
+            },
+            {
+              "label": "Data buffer",
+              "address": 38400,
+              "space": "ram"
+            }
+          ],
+          "when": [
+            {
+              "address": 64,
+              "bytes": [221, 190, 2, 96, 0, 150, 1, 1]
+            }
+          ],
+          "limit": 6000000
+        },
+        {
+          "stop": "stops.commit",
+          "title": "Publish the index",
+          "prepare": "Continue to the second half of block 255.",
+          "observe": "The low bytes FE 00 01 and high bytes 00 01 01 point to 254, 256 and 257. The next directory write will publish this index.",
+          "inspect": [
+            {
+              "label": "Index low",
+              "address": 38912,
+              "space": "ram"
+            },
+            {
+              "label": "Index high",
+              "address": 39168,
+              "space": "ram"
+            }
+          ],
+          "when": [
+            {
+              "address": 64,
+              "bytes": [221, 190, 2, 96, 0, 153, 255, 0]
+            }
+          ],
+          "limit": 6000000
+        },
+        {
+          "stop": "stops.returned",
+          "title": "Export THREE.BLOCKS",
+          "prepare": "Wait for CLOSE, then export. Restore Mid-BSAVE and repeat from Commit the second block for a second export.",
+          "observe": "In MLI select WRITE again. Follow each RAM address, data block and pair of index bytes. In Disk the BIN file occupies four blocks with EOF 1,025.",
+          "inspect": [
+            {
+              "label": "Code",
+              "address": 0,
+              "space": "prodos",
+              "file": "/PRODOS.2.4.3/THREE.BLOCKS"
+            },
+            {
+              "label": "Digit 4",
+              "address": 512,
+              "space": "prodos",
+              "file": "/PRODOS.2.4.3/THREE.BLOCKS"
+            },
+            {
+              "label": "Digit 2",
+              "address": 1024,
+              "space": "prodos",
+              "file": "/PRODOS.2.4.3/THREE.BLOCKS"
+            }
+          ],
+          "when": [
+            {
+              "address": 48773,
+              "bytes": [204, 221, 190]
+            },
+            {
+              "address": 24576,
+              "bytes": [173, 0, 98, 32, 237, 253, 173, 0, 100]
+            },
+            {
+              "address": 25600,
+              "bytes": [178]
+            }
+          ],
+          "limit": 6000000
+        }
+      ]
+    },
+    {
+      "id": "prodos-brun",
+      "title": "ProDOS · BLOAD and BRUN",
+      "setup": "Fresh boot the THREE.BLOCKS export read-only and repeat Boot BASIC.SYSTEM. The program and its digits must come from this disk.",
+      "requires": [
+        "stops.volume"
+      ],
+      "steps": [
+        {
+          "stop": "stops.read",
+          "title": "Read the binary",
+          "prepare": "Send BLOAD without an address.",
+          "observe": "GET_FILE_INFO supplied the load address $6000 and GET_EOF supplied $0401. READ requests the entire binary.",
+          "inspect": [
+            {
+              "label": "Transfer list",
+              "address": 48853,
+              "space": "ram"
+            },
+            {
+              "label": "Entry",
+              "address": 24576,
+              "space": "ram"
+            },
+            {
+              "label": "First byte",
+              "address": 0,
+              "space": "prodos",
+              "file": "/PRODOS.2.4.3/THREE.BLOCKS"
+            }
+          ],
+          "when": [
+            {
+              "address": 48853,
+              "bytes": [4, 1, 0, 96, 1, 4]
+            }
+          ],
+          "limit": 6000000,
+          "key": "BLOAD THREE.BLOCKS\n"
+        },
+        {
+          "stop": "stops.returned",
+          "title": "Follow all three ranges",
+          "prepare": "Continue through READ.",
+          "observe": "In MLI compare the three file ranges with $6000, $6200 and $6400. The returned count is 01 04. Each low or high link selects the corresponding index byte on disk.",
+          "inspect": [
+            {
+              "label": "Entry",
+              "address": 24576,
+              "space": "ram"
+            },
+            {
+              "label": "Digit 4",
+              "address": 25088,
+              "space": "ram"
+            },
+            {
+              "label": "Digit 2",
+              "address": 25600,
+              "space": "ram"
+            },
+            {
+              "label": "Final byte",
+              "address": 1024,
+              "space": "prodos",
+              "file": "/PRODOS.2.4.3/THREE.BLOCKS"
+            }
+          ],
+          "when": [
+            {
+              "address": 48773,
+              "bytes": [202, 213, 190]
+            },
+            {
+              "address": 48859,
+              "bytes": [1, 4]
+            },
+            {
+              "address": 24576,
+              "bytes": [173, 0, 98, 32, 237, 253, 173, 0, 100]
+            },
+            {
+              "address": 25088,
+              "bytes": [180]
+            },
+            {
+              "address": 25600,
+              "bytes": [178]
+            }
+          ],
+          "limit": 6000000
+        },
+        {
+          "stop": "stops.keyboard",
+          "title": "Wait for BLOAD",
+          "prepare": "Continue to the prompt.",
+          "observe": "BLOAD has returned without executing the program.",
+          "inspect": [
+            {
+              "label": "Entry",
+              "address": 24576,
+              "space": "ram"
+            }
+          ],
+          "when": [
+            {
+              "address": 1408,
+              "bytes": [221, 194, 204, 207, 193, 196, 160, 212, 200, 210, 197, 197, 174, 194, 204, 207, 195, 203, 211]
+            },
+            {
+              "address": 1536,
+              "bytes": [221]
+            },
+            {
+              "address": 25600,
+              "bytes": [178]
+            }
+          ],
+          "limit": 6000000
+        },
+        {
+          "stop": "stops.keyboard",
+          "title": "Erase the last digit",
+          "prepare": "POKE zero into decimal address 25600.",
+          "observe": "$6400 now contains 00. Block 257 on disk still begins with B2. If BRUN merely jumped to the old code it could not print both digits.",
+          "inspect": [
+            {
+              "label": "Digit 2",
+              "address": 25600,
+              "space": "ram"
+            },
+            {
+              "label": "Saved 2",
+              "address": 1024,
+              "space": "prodos",
+              "file": "/PRODOS.2.4.3/THREE.BLOCKS"
+            }
+          ],
+          "when": [
+            {
+              "address": 1792,
+              "bytes": [221]
+            },
+            {
+              "address": 25600,
+              "bytes": [0]
+            }
+          ],
+          "limit": 6000000,
+          "key": "POKE 25600,0\n"
+        },
+        {
+          "stop": "stops.runBinary",
+          "title": "Catch the handoff",
+          "prepare": "Run BRUN THREE.BLOCKS.",
+          "observe": "BRUN has reloaded B2 and closed the file. JMP ($BED7) takes its destination from the READ buffer pointer 00 60.",
+          "inspect": [
+            {
+              "label": "Jump pointer",
+              "address": 48855,
+              "space": "ram"
+            },
+            {
+              "label": "Digit 2",
+              "address": 25600,
+              "space": "ram"
+            }
+          ],
+          "when": [
+            {
+              "address": 48855,
+              "bytes": [0, 96]
+            },
+            {
+              "address": 25600,
+              "bytes": [178]
+            }
+          ],
+          "limit": 6000000,
+          "key": "BRUN THREE.BLOCKS\n"
+        },
+        {
+          "stop": "stops.firstDigit",
+          "title": "Execute at $6000",
+          "prepare": "Continue to the entry point.",
+          "observe": "The first LDA will fetch the 4 from the start of the second data block.",
+          "inspect": [
+            {
+              "label": "Entry",
+              "address": 24576,
+              "space": "ram"
+            },
+            {
+              "label": "Digit 4",
+              "address": 25088,
+              "space": "ram"
+            },
+            {
+              "label": "Saved 4",
+              "address": 512,
+              "space": "prodos",
+              "file": "/PRODOS.2.4.3/THREE.BLOCKS"
+            }
+          ],
+          "when": [
+            {
+              "address": 25088,
+              "bytes": [180]
+            },
+            {
+              "address": 25600,
+              "bytes": [178]
+            }
+          ],
+          "limit": 6000000
+        },
+        {
+          "stop": "stops.secondDigit",
+          "title": "Read byte 1,025",
+          "prepare": "Run through the second LDA.",
+          "observe": "The accumulator now contains B2 from $6400. The first digit is already on the screen. JSR $FDED prints the second.",
+          "inspect": [
+            {
+              "label": "Digit 2",
+              "address": 25600,
+              "space": "ram"
+            },
+            {
+              "label": "Saved 2",
+              "address": 1024,
+              "space": "prodos",
+              "file": "/PRODOS.2.4.3/THREE.BLOCKS"
+            }
+          ],
+          "when": [
+            {
+              "address": 25600,
+              "bytes": [178]
+            }
+          ],
+          "limit": 6000000,
+          "after": {
+            "pc": 24585,
+            "access": {
+              "kind": "read",
+              "address": 25600,
+              "value": 178
+            }
+          }
+        },
+        {
+          "stop": "stops.keyboard",
+          "title": "See 42",
+          "prepare": "Return to the prompt.",
+          "observe": "The two digits come from different blocks. Compare B4 B2 on screen with the bytes at $6200 and $6400.",
+          "inspect": [
+            {
+              "label": "Result",
+              "address": 1920,
+              "space": "ram"
+            },
+            {
+              "label": "Digit 4",
+              "address": 25088,
+              "space": "ram"
+            },
+            {
+              "label": "Digit 2",
+              "address": 25600,
+              "space": "ram"
+            }
+          ],
+          "when": [
+            {
+              "address": 1920,
+              "bytes": [180, 178]
+            }
+          ],
+          "limit": 6000000
+        }
+      ]
     }
-  ]
+  ],
+  "binary": {
+    "saved": "2c2815c9e601b62af4885ce5c6594ab935f8968aad56ee5d56b4601a80d9fee8",
+    "apple2js": "83d32d346154cf343bb5e4368b69a9813f8e0c0ab6914639aac392088bd82cb1",
+    "payload": "c64b3554cde42af870b2c296911c0a5ebcea9c7d80db268dd6aaa70ed63ecbb2"
+  }
 }
 ```

@@ -12,12 +12,19 @@ class SoftwareWalkthroughTests(unittest.TestCase):
         self.record = json.loads(re.search(r"^```json\n(.*?)^```$", self.source, re.M | re.S)[1])
 
     def test_prodos_uses_the_launcher_and_native_disk_driver(self):
-        boot, save, load = software_walkthroughs(PRODOS.read_text())
+        boot, save, load, build, binary, run = software_walkthroughs(PRODOS.read_text())
         self.assertEqual(boot["steps"][2]["key"], ["ArrowDown"] * 3 + ["\n"])
         self.assertEqual(boot["steps"][-1]["space"], "rom")
         self.assertEqual([(s["address"], s["space"], s["shifted"]) for s in save["steps"] if "shifted" in s],
                          [("D564", "lc-bank1", 100)])
         self.assertEqual([s["key"] for s in load["steps"] if "key" in s], ["LOAD ANSWER\n", "RUN\n"])
+
+        self.assertEqual(build["steps"][-1]["key"], "3D0G\n")
+        self.assertEqual(binary["steps"][0]["key"], "BSAVE THREE.BLOCKS,A$6000,L$401\n")
+        mid = next(s for s in binary["steps"] if s.get("shifted"))
+        self.assertEqual((mid["address"], mid["shifted"]), ("D564", 100))
+        self.assertIn(dict(space="lc-bank1", label="Open file", address=0xd800), mid["inspect"])
+        self.assertEqual(run["steps"][-2]["after"]["access"], dict(kind="read", address=0x6400, value=0xb2))
 
     def test_ultima_v_uses_real_keys_and_language_card_stops(self):
         boot, hut, save = software_walkthroughs(ULTIMA_V.read_text())
@@ -116,6 +123,7 @@ class SoftwareWalkthroughTests(unittest.TestCase):
             lambda r: r["walkthroughs"][0]["steps"][0].update(limit=True),
             lambda r: r["walkthroughs"][0]["steps"][0].update(prepare=""),
             lambda r: r["walkthroughs"][0]["steps"][0].update(unrecognized="ignored?"),
+            lambda r: r["walkthroughs"][0]["steps"][0]["inspect"][0].update(space="lc-bank1", address=0xe000),
             lambda r: r["walkthroughs"][0]["steps"][0]["inspect"][0].update(address=0xc010),
             lambda r: r["walkthroughs"][0]["steps"][0]["inspect"][0].update(space="rom"),
             lambda r: r["walkthroughs"][0]["steps"][0]["when"][0].update(address=0xc080),
