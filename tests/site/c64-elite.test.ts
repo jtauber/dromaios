@@ -8,7 +8,7 @@ import { D64 } from "../../src/machines/6502/commodore-1541/disk.js";
 import { c64Checkpoints, c64Firmware, c64Text, createC64Session, type C64Checkpoint } from "../../site/interactive/c64-session.js";
 import { families } from "../../src/components/cpus/semantics/generated/6502.js";
 import { instructionCatalogue6502 } from "../../site/6502-instruction-catalogue.js";
-import { createC64Debugger } from "../../site/interactive/c64-debugger.js";
+import { createC64Debugger, type C64Target } from "../../site/interactive/c64-debugger.js";
 import { firstProgram } from "../../site/interactive/c64-prg.js";
 import { fileStop } from "../helpers/c64-file-stop.js";
 import { memoryStorage } from "../helpers/browser-storage.js";
@@ -340,6 +340,13 @@ async function commander(roms: C64Firmware, docked: C64Checkpoint, game: D64) {
   const writing = record("Write VIC", 17, 0);
   assert.deepEqual(firstProgram(writing), { kind: "open", name: "VIC", track: 17, sector: 0 });
   assert.deepEqual(writing.exportD64().slice(0x15000, 0x15100), blank.exportD64().slice(0x15000, 0x15100));
+  function checkWire(direction: "send" | "receive") {
+    const bytes = session.iec!.edges.flatMap(edge => edge.byte?.name === "VIC" && edge.byte.direction === direction
+      ? [edge.byte] : []);
+    assert.deepEqual(bytes.map(byte => byte.value), [0xb3, 0x25, ...block]);
+    assert.deepEqual(bytes.filter(byte => byte.eoi).map(byte => byte.offset), [78]);
+  }
+  checkWire("send");
   const storage = memoryStorage(), saves = () => c64Checkpoints(() => storage);
   const half = session.snapshot();
   assert.ok(half.board.drive!.recording!.length >= 1320);
@@ -381,12 +388,51 @@ async function commander(roms: C64Firmware, docked: C64Checkpoint, game: D64) {
   session.keyboard.send(c64Text("VIC\n"));
   const load = until(0xffd5);
   assert.deepEqual([load.a, load.x, load.y], [0, 0, 0xcf]);
-  const read = fileStop(session, "VIC", "read", 2);
-  assert.deepEqual([read.imageOffset, read.driveAddress, read.ramAddress, read.value], [0x15004, 0x404, 0xcf00, block[0]]);
-  const result = until(0x8c19, 6_000_000);
-  assert.deepEqual([result.flags.c, result.x, result.y], [false, 77, 0xcf]);
-  assert.deepEqual(ram(0xcf00, 77), block);
-  assert.equal(session.bus.ram.read(0x4b0), 0);
+  function reach(stop: C64Target) {
+    debug.start(stop);
+    while (!debug.beforeStep()) debug.step();
+    assert.equal(session.stop, stop.label, debug.stop?.detail);
+  }
+  const food = { name: "VIC", offset: 0x19 };
+  const wire = { ...food, direction: "receive" } as const;
+  const locations = () => [0xcf17, 0x25ca, 0x04b0].map(address => session.bus.ram.read(address));
+  debug.reset();
+  reach({ kind: "file", label: "Locate the food", condition: { ...food, direction: "read" }, note: "" });
+  const read = debug.files.hit!;
+  assert.deepEqual([read.imageOffset, read.driveAddress, read.destination, read.ramAddress, read.value],
+    [0x1501b, 0x41b, 0xcf00, 0xcf17, 1]);
+  reach({ kind: "iec", label: "Half the food byte", condition: { ...wire, kind: "bit", bits: 4 }, note: "" });
+  const decoder = session.iec!.state;
+  assert.deepEqual([decoder.bits, decoder.value, decoder.offset, decoder.channel], [4, 1, 25, 0]);
+  const inFlight = session.snapshot();
+  await saves().save("Four bits", inFlight);
+  function receive() {
+    reach({ kind: "iec", label: "Accept the food byte", condition: { ...wire, kind: "byte", value: 1 }, note: "" });
+    const samples = session.iec!.edges.filter(e => e.bit?.name === "VIC" && e.bit.offset === 25);
+    assert.deepEqual(samples.map(e => e.lines & 1), [1, 0, 0, 0, 0, 0, 0, 0]);
+    assert.equal(debug.iec.hit!.source, "c64");
+    assert.deepEqual(locations(), [10, 0, 0]);
+    function store(pc: number, address: number) {
+      reach({ kind: "write", label: "Store at " + address, pc, address, ram: pc < 0xe000, value: 1, line: null, note: "" });
+    }
+    store(0xf51c, 0xcf17);
+    assert.deepEqual(locations(), [1, 0, 0]);
+    const result = until(0x8c19, 6_000_000);
+    assert.deepEqual([result.flags.c, result.x, result.y], [false, 77, 0xcf]);
+    assert.deepEqual(ram(0xcf00, 77), block);
+    checkWire("receive");
+    debug.reset();
+    store(0x8c4d, 0x25ca);
+    assert.deepEqual(locations(), [1, 1, 0]);
+    store(0x88f5, 0x04b0);
+    assert.deepEqual(locations(), [1, 1, 1]);
+    return session.snapshot();
+  }
+  const delivered = receive();
+  session = createC64Session(roms, await saves().restore("Four bits"));
+  debug.reset();
+  assert.deepEqual(session.snapshot(), inFlight);
+  assert.deepEqual(receive(), delivered);
   until(0x8d5f);
   assert.deepEqual(ram(0x25b3, 77), block);
   type(" ", 0x8d5f);

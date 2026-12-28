@@ -1,7 +1,7 @@
 import type { D64, D64Sector } from "../../src/machines/6502/commodore-1541/disk.js";
 import type { C64Bus } from "../../src/machines/6510/commodore-64/bus.js";
 import { hex } from "./6502-disassembly.js";
-import { diskName, fileByte, inspectD64, maxFileOffset, sectorLabel, type C64File } from "./c64-files.js";
+import { diskName, fileByte, inspectD64, maxFileOffset, sectorLabel, type C64Block, type C64File } from "./c64-files.js";
 
 export interface C64FileCondition {
   readonly name: string;
@@ -35,7 +35,7 @@ export function describeFileStop(point: C64FileCondition) {
 // During a secondary-address-zero KERNAL LOAD the requested destination
 // survives in MEMUSS. Check the command and filename in live RAM, so this
 // still works when the checkpoint was taken after entry to LOAD.
-function loadAddress(bus: C64Bus, file: C64File) {
+export function loadAddress(bus: C64Bus, file: C64File) {
   if (bus.readSpace(bus.cpu.snapshot().pc) !== "KERNAL") return;
   const ram = bus.ram;
   if (file.type !== "PRG" || ram.read(0xba) !== 8 || ram.read(0xb9) !== 0x60) return;
@@ -43,6 +43,20 @@ function loadAddress(bus: C64Bus, file: C64File) {
   if (length > 16 || address + length > 65536) return;
   const name = Uint8Array.from({ length }, (_, i) => ram.read(address + i));
   if (diskName(name) === file.name) return ram.read(0xc3) | ram.read(0xc4) << 8;
+}
+
+// A slot can be reused as soon as the job completes. Verify the header
+// and all 256 bytes before linking the buffer, including after a restore.
+export function sectorBuffer(bus: C64Bus, image: Uint8Array, block: C64Block, job?: number) {
+  const drive = bus.drive;
+  if (!drive) return;
+  for (let slot = 0; slot < 5; slot++) {
+    if (job !== undefined && job !== slot) continue;
+    if (drive.peek(6 + slot * 2) !== block.track || drive.peek(7 + slot * 2) !== block.sector) continue;
+    const buffer = 0x300 + slot * 256;
+    const sector = image.subarray(block.imageOffset, block.imageOffset + 256);
+    if (sector.every((value, i) => drive.peek(buffer + i) === value)) return buffer;
+  }
 }
 
 export interface C64FileHit extends C64FileCondition, D64Sector {
@@ -58,6 +72,7 @@ export interface C64FileHit extends C64FileCondition, D64Sector {
 
 export function createC64FileWatches() {
   let points: readonly Point[] = [];
+  let target: C64FileCondition | undefined;
   let disconnect: (() => void) | undefined, bus: C64Bus | undefined;
   let hit: C64FileHit | undefined;
 
@@ -65,10 +80,11 @@ export function createC64FileWatches() {
     disconnect?.();
     disconnect = undefined;
     const board = bus, drive = board?.drive;
-    const active = points.filter(p => p.enabled);
+    const active: C64FileCondition[] = points.filter(p => p.enabled);
+    if (target) active.unshift(target);
     if (!board || !drive || !active.length) return;
 
-    const transfer = (direction: Point["direction"], sector: D64Sector, pc: number, buffer?: number) => {
+    const transfer = (direction: Point["direction"], sector: D64Sector, pc: number, job?: number) => {
       const disk = drive.disk;
       if (!disk || hit) return;
       const directory = inspectD64(disk);
@@ -81,11 +97,8 @@ export function createC64FileWatches() {
         if (!file.closed && direction === "read") continue;
         const byte = fileByte(file, point.offset);
         if (!byte || byte.block.track !== sector.track || byte.block.sector !== sector.sector) continue;
-        if (buffer !== undefined) {
-          for (let i = 0; i < 256; i++) {
-            if (drive.peek(buffer + i) !== directory.image[byte.block.imageOffset + i]) return;
-          }
-        }
+        const buffer = job === undefined ? undefined : sectorBuffer(board, directory.image, byte.block, job);
+        if (job !== undefined && buffer === undefined) return;
         const driveAddress = buffer === undefined ? undefined : buffer + byte.sectorOffset;
         const destination = direction === "read" ? loadAddress(board, file) : undefined;
         const base = destination ?? file.address;
@@ -106,7 +119,7 @@ export function createC64FileWatches() {
     const unsubscribe = active.some(p => p.direction === "read") ? drive.machine.ram.observeWrites(write => {
       const slot = write.address;
       if (slot >= 5 || write.before !== 0x80 || write.after !== 1 || drive.machine.cpu.snapshot().pc !== 0xf96e) return;
-      transfer("read", { track: drive.peek(6 + slot * 2), sector: drive.peek(7 + slot * 2) }, 0xf96b, 0x300 + slot * 256);
+      transfer("read", { track: drive.peek(6 + slot * 2), sector: drive.peek(7 + slot * 2) }, 0xf96b, slot);
     }) : undefined;
     const written: NonNullable<typeof drive.sectorWritten> = (sector, record) => transfer("write", sector, record.before.pc);
     if (active.some(p => p.direction === "write")) drive.sectorWritten = written;
@@ -118,7 +131,10 @@ export function createC64FileWatches() {
   return {
     values: () => points,
     set(next: readonly Point[]) { points = next; connect(); },
-    reset(next?: C64Bus) { bus = next; hit = undefined; connect(); },
+    until(next?: C64FileCondition) {
+      if (target !== next) { target = next; connect(); }
+    },
+    reset(next?: C64Bus) { target = undefined; bus = next; hit = undefined; connect(); },
     clear() { hit = undefined; },
     get hit() { return hit; },
   };

@@ -651,6 +651,17 @@ class PublishingTests(unittest.TestCase):
         self.assertTrue(stops["Blank disk ready"]["blank"])
         self.assertTrue(stops["Blank disk ready"]["poll"])
         self.assertEqual(stops["VIC disk ready"]["file"], "VIC")
+        food = [s for s in load if s["kind"] in ("file", "iec")]
+        self.assertEqual([s["condition"] for s in food], [
+            dict(direction="read", name="VIC", offset=25),
+            dict(direction="receive", name="VIC", offset=25, kind="bit", bits=4),
+            dict(direction="receive", name="VIC", offset=25, kind="byte", value=1),
+        ])
+        self.assertEqual(stops["Copy the food"]["address"], 0x25CA)
+        for old, new in [("4 bits", "9 bits"), ("Read VIC +0019", "Receive VIC +0019"),
+                         ("Receive VIC +0019", "Receive VIC +00ZZ"), ("IEC | Receive", "IEC | Read")]:
+            with self.assertRaises(ValueError):
+                c64_walkthrough(source.replace(old, new), "reload")
         self.assertFalse(stops["Read the cargo"]["ram"])
         self.assertEqual(stops["Read the cargo"]["address"], 0xCF17)
         self.assertTrue(stops["Restore the hold"]["ram"])

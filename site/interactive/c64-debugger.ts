@@ -2,7 +2,9 @@ import type { Cpu6510SampledRecord, Cpu6510Snapshot } from "../../src/components
 import type { C64Bus } from "../../src/machines/6510/commodore-64/bus.js";
 import { debugStep6502 } from "./6502-debugger.js";
 import { hex, type InstructionCatalogue } from "./6502-disassembly.js";
-import { createC64FileWatches } from "./c64-file-stops.js";
+import { iecDetail, matchesIec, type IecCondition, type IecPoint } from "./c64-iec-stops.js";
+import type { IecEdge } from "./c64-iec.js";
+import { createC64FileWatches, type C64FileCondition } from "./c64-file-stops.js";
 import type { C64Session } from "./c64-session.js";
 import { createInstructionDebugger, decodeInstructionBreakpoints, type DebugLocation } from "./instruction-debugger.js";
 import { parseMemoryAddress } from "./memory-window.js";
@@ -35,7 +37,11 @@ export interface C64WriteStop {
   readonly returnPc?: number;
   readonly note: string;
 }
-export type C64Target = C64Stop | C64WriteStop;
+type TransferStop = { readonly label: string; readonly note: string } & (
+  { readonly kind: "file"; readonly condition: C64FileCondition } |
+  { readonly kind: "iec"; readonly condition: IecCondition }
+);
+export type C64Target = C64Stop | C64WriteStop | TransferStop;
 export interface C64Prompts {
   readonly kind: "prompts";
   readonly label: string;
@@ -89,6 +95,19 @@ export function isC64Fetch(record: Cpu6510SampledRecord, index: number) {
 
 export function createC64Debugger(current: () => C64Session, catalogue: InstructionCatalogue) {
   const policy = createInstructionDebugger(), files = createC64FileWatches();
+  let points: readonly IecPoint[] = [];
+  let serial: { edge: IecEdge; detail: string; guided: boolean } | undefined;
+  function observe(edge: IecEdge) {
+    if (serial) return;
+    const guide = target?.kind === "iec" && matchesIec(target.condition, edge) ? target.condition : undefined;
+    const point = guide ?? points.find(p => p.enabled && matchesIec(p, edge));
+    if (point) serial = { edge, detail: iecDetail(point, edge), guided: !!guide };
+  }
+  function prepare(next?: C64RunTarget) {
+    target = next;
+    serial = undefined;
+    files.until(next?.kind === "file" ? next.condition : undefined);
+  }
   let cpu: Cpu6510Snapshot;
   let reads = new Set<number>(), writes = new Set<number>();
   let target: C64RunTarget | undefined, started = 0, seconds = 12, deadline = 0;
@@ -177,15 +196,25 @@ export function createC64Debugger(current: () => C64Session, catalogue: Instruct
       }
     }
     if (!policy.stop && files.hit) {
-      target = undefined;
-      session.stop = "";
-      policy.event(location(), files.hit.detail);
+      const hit = files.hit;
+      if (target?.kind === "file" && hit.direction === target.condition.direction &&
+          hit.name === target.condition.name && hit.offset === target.condition.offset) reached(target, hit.detail);
+      else policy.event(location(), hit.detail);
+    }
+    if (!policy.stop && serial) {
+      if (serial.guided && target?.kind === "iec") reached(target, serial.detail);
+      else policy.event(location(), serial.detail);
     }
     return { record, bank };
   }
 
   return {
     files,
+    iec: {
+      values: () => points,
+      set(next: readonly IecPoint[]) { points = next; },
+      get hit() { return serial?.edge; },
+    },
     get stop() { return policy.stop; },
     get request() { return policy.request; },
     get canStepOut() { return policy.canStepOut; },
@@ -199,13 +228,20 @@ export function createC64Debugger(current: () => C64Session, catalogue: Instruct
     beforeStep, step,
     start(next?: C64RunTarget) {
       policy.run(location());
-      target = next;
+      prepare(next);
       started = current().bus.clock;
       seconds = next?.kind === "execute" ? next.seconds ?? 12 : 12;
       deadline = started + seconds * current().bus.timing.hertz!;
     },
-    over() { target = undefined; policy.overBoundary(location()); },
-    out() { target = undefined; policy.out(location()); },
-    reset() { policy.reset(); files.reset(current().bus); cpu = current().bus.cpu.snapshot(); target = undefined; },
+    over() { prepare(); policy.overBoundary(location()); },
+    out() { prepare(); policy.out(location()); },
+    reset() {
+      const { bus, iec } = current();
+      policy.reset();
+      files.reset(bus);
+      cpu = bus.cpu.snapshot();
+      target = serial = undefined;
+      if (iec) iec.observe = observe;
+    },
   };
 }

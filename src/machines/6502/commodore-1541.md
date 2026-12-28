@@ -207,6 +207,44 @@ action consume "Deliver one edge to SO" {
 
 ```
 
+### Reading a byte on the cable
+
+In the [C64 laboratory](../6510/commodore-64.md#follow-one-tonne-of-food)
+choose **IEC** in Drive 8. The signals in the diagram are the physical
+levels on the cable. A **1** means high. The spacing between transitions
+follows elapsed PAL clocks. The history lists the newest changes first.
+A timestamp records when this model publishes a line change to the
+computer. The two processors still finish their own instructions, so
+the PC shown at a stop may be a few clocks later.
+
+With ATN low the C64 sends commands. Follow a load from the disk in
+drive 8. `$28` asks the drive to listen, `$F0` opens channel 0, and
+the C64 releases ATN to send the filename. A subsequent `$3F` ends
+listening. `$48` asks the drive to talk and `$60` selects channel 0.
+Watch who changes CLK once the drive starts sending data.
+
+The talker releases CLK and waits for the listener to release DATA.
+After both lines are high the talker pulls CLK low to start the byte.
+The listener samples DATA on the next eight rising edges of CLK, least
+significant bit first. After the eighth bit, with CLK low, the listener
+pulls DATA low to acknowledge receipt. **Bytes** records the byte at
+this acknowledgement. On the last byte, the talker prolongs the ready
+interval and the listener pulses DATA low before the first bit. The
+inspector marks this handshake **EOI** (end of information).
+
+**Signals** retains up to 4,096 changes of ATN, CLK or DATA. A checkpoint
+keeps those changes and the decoder state at their start. Restoring it
+replays the trace into the inspector alone, including any unfinished
+byte. Older checkpoints resume observation at the saved line levels.
+
+The decoder follows the ordinary device 8 handshake. Byte offsets start
+at zero each time ATN changes. They correspond to file offsets during
+a single continuous PRG transfer. The last literal OPEN name can label
+bytes on the matching channel. The **Files** link compares that offset
+on the currently mounted disk. Wildcards, overlapping open files,
+repositioning and custom fast-loader protocols require inspecting the
+signals directly. The monitor never supplies data to either processor.
+
 ## Moving between tracks
 
 On the second VIA, PB0 and PB1 select one of four stepper coils. The

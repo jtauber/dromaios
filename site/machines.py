@@ -109,13 +109,36 @@ def _c64_input(stop, action, title):
         stop["keys"] = " " if keys == "Space" else keys.replace(" Return", "\n")
 
 
+def _c64_transfer(row):
+    match = re.fullmatch(r"\| ([^|]+) \| (1541|IEC) \| (Read|Write|Receive|Send) ([A-Z0-9]{1,16}) \+([0-9A-F]{4}) "
+                         r"\| (—|[1-8] bits|[0-9A-F]{2}) \| — \| ([^|]+) \|", row)
+    if not match:
+        return None
+    label, unit, action, name, offset, expected, note = match.groups()
+    condition = dict(direction=action.lower(), name=name, offset=int(offset, 16))
+    if unit == "1541" and action in ("Read", "Write") and expected == "—":
+        return dict(label=label, kind="file", condition=condition, note=note)
+    if unit == "IEC" and action in ("Receive", "Send") and expected != "—":
+        if expected.endswith(" bits"):
+            condition.update(kind="bit", bits=int(expected[0]))
+        else:
+            condition.update(kind="byte", value=int(expected, 16))
+        return dict(label=label, kind="iec", condition=condition, note=note)
+    raise ValueError(f"Invalid C64 transfer: {row}")
+
+
 def _c64_software(source, title):
     stops = []
     recording = []
     header = f"| {title} stop | PC or drive | Test | Byte or bits | Input | What to look for |"
     for row in _chapter_table(source, header):
         drive = re.fullmatch(r"\| ([^|]+) \| 1541 \| (\d+)/(\d+) \| (\d+) \| — \| ([^|]+) \|", row)
-        if drive:
+        transfer = _c64_transfer(row)
+        if transfer:
+            if title == "Turn" or recording:
+                raise ValueError(f"Unexpected transfer: {row}")
+            stop = transfer
+        elif drive:
             if title == "Turn":
                 raise ValueError("A turn prompt must be in RAM")
             stop = _c64_record(*drive.groups())

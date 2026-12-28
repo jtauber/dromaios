@@ -22,6 +22,8 @@ const via = (address: number) => (address & 0x9800) === 0x1800;
 export class Drive1541 {
   readonly machine: Hardware;
   trace?: (record: Cpu6502SampledRecord) => void;
+  /** Passive observation of the resolved lines after either port changes. */
+  cable?: (source: "c64" | "drive", attention: boolean, pins: number) => void;
   sectorWritten?: (sector: D64Sector, record: Cpu6502SampledRecord) => void;
   #disk: D64 | null = null;
   #position = 0;
@@ -153,17 +155,19 @@ export class Drive1541 {
 
   get computerPins() { return this.machine.board.computerPins(this.machine.serial.driveB()); }
 
-  #connect() {
+  #connect(source: "c64" | "drive" = "drive") {
     const { serial, board } = this.machine;
     serial.inputs(0xff, board.drivePins(serial.driveB()));
     serial.ca1Input(board.attention());
-    this.#receive?.(this.computerPins);
+    const pins = this.computerPins;
+    this.#receive?.(pins);
+    this.cable?.(source, board.attention(), pins);
   }
 
   /** CIA2 can assert ATN independently of the drive instruction stream. */
   computer(port: number, direction: number) {
     this.machine.board.computer(port, direction);
-    this.#connect();
+    this.#connect("c64");
   }
 
   write(address: number, value: number) {

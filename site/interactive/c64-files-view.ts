@@ -1,6 +1,7 @@
-import type { C64Bus } from "../../src/machines/6510/commodore-64/bus.js";
+import type { C64Session } from "./c64-session.js";
+import type { IecEdge } from "./c64-iec.js";
 import { hex } from "./6502-disassembly.js";
-import { decodeFileStops, describeFileStop, fileStopName, type C64FileCondition, type createC64FileWatches } from "./c64-file-stops.js";
+import { decodeFileStops, describeFileStop, fileStopName, loadAddress, sectorBuffer, type C64FileCondition, type createC64FileWatches } from "./c64-file-stops.js";
 import { fileByte, inspectD64, maxFileOffset, sectorLabel, type C64Directory } from "./c64-files.js";
 import { createEventStopList } from "./event-stop-list.js";
 import { parseMemoryAddress } from "./memory-window.js";
@@ -21,7 +22,7 @@ function choice(label: string, title: string, selected: boolean, action: () => v
 }
 
 export function createC64FilesView(root: HTMLElement, watches: ReturnType<typeof createC64FileWatches>,
-  browse: (address: number, view: "ram" | "drive") => void) {
+  browse: (address: number, view: "ram" | "drive") => void, showIec: (edge: IecEdge) => void) {
   const at = <T extends HTMLElement = HTMLElement>(key: string) => root.querySelector<T>(`[data-files-${key}]`)!;
   const button = (key: string) => at<HTMLButtonElement>(key);
   const select = at<HTMLSelectElement>("choice"), name = at<HTMLInputElement>("name");
@@ -31,8 +32,8 @@ export function createC64FilesView(root: HTMLElement, watches: ReturnType<typeof
     storageKey: "dromaios:c64:file-stops:1", key: describeFileStop, describe: describeFileStop,
     values: watches.values, set: watches.set, decode: decodeFileStops,
   });
-  let bus: C64Bus | undefined, directory: C64Directory | undefined;
-  let pending: C64FileCondition | undefined;
+  let session: C64Session | undefined, directory: C64Directory | undefined;
+  let pending: Pick<C64FileCondition, "name" | "offset"> | undefined;
   function selected() { return directory?.files[select.selectedIndex]; }
   function watch(direction: C64FileCondition["direction"]) {
     const filename = selected()?.name ?? fileStopName(name.value);
@@ -48,6 +49,7 @@ export function createC64FilesView(root: HTMLElement, watches: ReturnType<typeof
   select.onchange = () => { base.value = ""; jump(selected()?.type === "PRG" ? 2 : 0); };
   name.oninput = offset.oninput = base.oninput = draw;
   function draw() {
+    const bus = session?.bus;
     const file = selected(), start = address(offset, maxFileOffset);
     const byte = file && start !== undefined ? fileByte(file, start) : undefined;
     const duplicate = file && directory!.files.some(f => f !== file && f.name === file.name);
@@ -89,14 +91,21 @@ export function createC64FilesView(root: HTMLElement, watches: ReturnType<typeof
       sectorLabel(block) + " +$" + hex(sectorOffset, 2) + " · image $" + hex(imageOffset, 5);
     const hit = watches.hit;
     const sameFile = hit?.disk === bus.drive?.disk && hit?.name === file.name;
-    const driveAddress = sameFile && hit?.driveAddress !== undefined && hit.track === block.track && hit.sector === block.sector
-      ? (hit.driveAddress & 0xff00) + sectorOffset : undefined;
-    buffer.hidden = driveAddress === undefined;
-    if (driveAddress !== undefined) {
+    const origin1541 = sectorBuffer(bus, directory.image, block);
+    buffer.hidden = origin1541 === undefined;
+    if (origin1541 !== undefined) {
+      const driveAddress = origin1541 + sectorOffset;
       buffer.textContent = "1541 $" + hex(driveAddress);
       buffer.onclick = () => browse(driveAddress, "drive");
     }
-    const destination = sameFile ? hit?.destination : undefined;
+    const match = session?.iec?.edges.filter(edge => {
+      const data = edge.byte ?? edge.bit;
+      return data?.name === file.name && data.offset === start;
+    }).at(-1);
+    const iec = button("iec");
+    iec.hidden = !match || !!duplicate;
+    iec.onclick = match ? () => showIec(match) : null;
+    const destination = sameFile ? hit?.destination : loadAddress(bus, file);
     const suggested = destination ?? file.address;
     base.placeholder = suggested === undefined ? "—" : hex(suggested);
     at("base-label").hidden = payloadOffset === undefined;
@@ -114,16 +123,16 @@ export function createC64FilesView(root: HTMLElement, watches: ReturnType<typeof
     ram.onclick = () => browse(target, "ram");
   }
   return {
-    selectHit() { pending = watches.hit; },
-    refresh(current: C64Bus | undefined, running: boolean) {
-      bus = current;
+    select(name: string, offset: number) { pending = { name, offset }; },
+    refresh(current: C64Session | undefined, running: boolean) {
+      session = current;
       if (running) {
         at("disk").textContent = "Pause to inspect the disk.";
         at("contents").hidden = true;
         return;
       }
       at("contents").hidden = false;
-      const disk = bus?.drive?.disk;
+      const disk = session?.bus.drive?.disk;
       const next = disk ? inspectD64(disk) : undefined;
       if (next !== directory || pending || !select.options.length) {
         const previous = pending?.name ?? selected()?.name;
@@ -132,7 +141,8 @@ export function createC64FilesView(root: HTMLElement, watches: ReturnType<typeof
         select.replaceChildren(...files.map(file => new Option(file.name + " · " + (file.closed ? "" : "*") +
           file.type + (file.locked ? "<" : "") + " · " + file.blocks + (file.blocks === 1 ? " block" : " blocks"))), new Option("Other filename…"));
         const index = files.findIndex(file => file.name === previous);
-        select.selectedIndex = Math.max(0, index);
+        select.selectedIndex = pending && index < 0 ? files.length : Math.max(0, index);
+        if (pending && index < 0) name.value = pending.name;
         base.value = "";
         if (pending) offset.value = hex(pending.offset);
         else if (index < 0) offset.value = selected()?.type === "PRG" ? "0002" : "0000";

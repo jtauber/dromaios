@@ -7,6 +7,7 @@ import { romImages as driveImages } from "../../src/machines/generated/6502/comm
 import { romImages } from "../../src/machines/generated/6510/commodore-64.js";
 import { checkMachineSnapshot } from "../../src/machines/snapshot.js";
 import { compressCheckpoint, expandCheckpoint, namedCheckpoints } from "./checkpoint-storage.js";
+import { observeIec, type IecSnapshot } from "./c64-iec.js";
 import { firmwareSockets } from "./firmware-sockets.js";
 import { createKeyboardTransport, type KeyboardTransportState } from "./keyboard-transport.js";
 import type { StateStorage } from "./named-state-storage.js";
@@ -62,6 +63,7 @@ function diskStep(scan: unknown): scan is DiskStep {
 
 export interface C64Checkpoint {
   readonly board: C64Snapshot;
+  readonly iec?: IecSnapshot;
   readonly keyboard: KeyboardTransportState<C64Key>;
   readonly scan: number | "boot" | "typing" | DiskStep | null;
   readonly stop: string;
@@ -127,7 +129,7 @@ export type C64Session = ReturnType<typeof createC64Session>;
 
 export function createC64Session(roms: C64Firmware, saved?: C64Checkpoint) {
   if (saved !== undefined) {
-    checkMachineSnapshot(saved, ["board", "keyboard", "scan", "stop"]);
+    checkMachineSnapshot(saved, ["board", "keyboard", "scan", "stop", ...(saved.iec === undefined ? [] : ["iec"])]);
     if (!saved.board || !saved.keyboard || typeof saved.stop !== "string" ||
         saved.scan !== null && saved.scan !== "boot" && saved.scan !== "typing" && !diskStep(saved.scan) &&
         (!Number.isInteger(saved.scan) || saved.scan < -1 || saved.scan > returnScan)) {
@@ -137,6 +139,7 @@ export function createC64Session(roms: C64Firmware, saved?: C64Checkpoint) {
   if (saved?.board.drive && !roms.drive) throw new Error("Load the 1541 DOS ROM to restore this checkpoint.");
   const bus = saved ? restoreBus(roms, saved.board) : C64Bus.powerOn(roms);
   if (diskStep(saved?.scan) && !bus.drive?.disk) throw new Error("Missing disk in the saved Drive 8 walkthrough.");
+  const iec = observeIec(bus, saved?.iec);
   const contacts = saved?.board.hardware.board;
   const keyboard = createKeyboardTransport<C64Key>(40_000, {
     current: contacts ? [...contacts.keys, +contacts.restore] : c64Switches([]),
@@ -190,7 +193,7 @@ export function createC64Session(roms: C64Firmware, saved?: C64Checkpoint) {
     if (scan % 4 === 2) keyboard.release();
   }
   return {
-    bus, keyboard,
+    bus, keyboard, iec,
     get stop() { return stop; },
     set stop(value: string) { stop = value; },
     get guiding() { return scan !== null; },
@@ -220,7 +223,7 @@ export function createC64Session(roms: C64Firmware, saved?: C64Checkpoint) {
       return record;
     },
     snapshot(): C64Checkpoint {
-      return { board: bus.snapshot(), keyboard: keyboard.snapshot(), scan, stop };
+      return { board: bus.snapshot(), keyboard: keyboard.snapshot(), scan, stop, ...(iec && { iec: iec.snapshot() }) };
     },
   };
 }

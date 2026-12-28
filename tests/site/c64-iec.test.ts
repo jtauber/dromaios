@@ -1,0 +1,141 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { romImages } from "../../src/machines/generated/6502/commodore-1541.js";
+import { RomImage } from "../../src/machines/rom-image.js";
+import { IecMonitor, iecCommand, type IecSample } from "../../site/interactive/c64-iec.js";
+import { decodeIecStops, iecByteStop, matchesIec } from "../../site/interactive/c64-iec-stops.js";
+import { createC64Session } from "../../site/interactive/c64-session.js";
+import { firmware } from "../helpers/c64-firmware.js";
+
+// Generate physical levels only. No value, direction or byte boundaries
+// are communicated to the decoder except through changes on the wires.
+function cable() {
+  const monitor = new IecMonitor(7, 0);
+  let clock = 0, atn = 4;
+  function change(source: IecSample[1], pair: number) {
+    monitor.change(++clock, source, atn | pair);
+  }
+  function attention(asserted: boolean) {
+    atn = asserted ? 0 : 4;
+    change("c64", 0);
+  }
+  function send(source: IecSample[1], value: number, last = false, bits = 8) {
+    const listener = source === "c64" ? "drive" : "c64";
+    change(source, 2);
+    change(listener, 3);
+    if (last) {
+      change(listener, 2);
+      change(listener, 3);
+    }
+    change(source, 1);
+    for (let i = 0; i < bits; i++) {
+      const bit = value >> i & 1;
+      change(source, bit);
+      change(source, bit | 2);
+      change(source, bit);
+      change(source, 1);
+    }
+    if (bits === 8) change(listener, 0);
+  }
+  function talk() {
+    attention(true);
+    send("c64", 0x48);
+    send("c64", 0x60);
+    attention(false);
+  }
+  return { monitor, attention, send, talk, change };
+}
+
+test("IEC separates command, filename and data, counts only rising bit clocks and waits for ACK", () => {
+  const { monitor, attention, send, talk } = cable();
+  attention(true);
+  send("c64", 0x28);
+  send("c64", 0xf0);
+  attention(false);
+  send("c64", 65, true);
+  attention(true);
+  send("c64", 0x3f);
+  talk();
+  send("drive", 0xa6);
+  send("drive", 0xff, true);
+  const bytes = monitor.edges.flatMap(edge => edge.byte ?? []);
+  assert.deepEqual(bytes.map(b => b.value), [0x28, 0xf0, 65, 0x3f, 0x48, 0x60, 0xa6, 0xff]);
+  assert.deepEqual(bytes.filter(b => b.direction === "command").map(b => iecCommand(b.value)),
+    ["LISTEN 8", "OPEN 0", "UNLISTEN", "TALK 8", "Channel 0"]);
+  assert.deepEqual(bytes.slice(-2).map(b => [b.name, b.channel, b.offset, b.eoi]), [["A", 0, 0, false], ["A", 0, 1, true]]);
+  assert.deepEqual(bytes.filter(b => b.eoi).map(b => b.value), [65, 255]);
+  const bits = monitor.edges.filter(e => e.bit?.name === "A" && e.bit.offset === 0);
+  assert.deepEqual(bits.map(e => e.lines & 1), [0, 1, 1, 0, 0, 1, 0, 1]);
+  const stop = iecByteStop(bytes.at(-2)!);
+  assert.ok(bits.every(edge => !matchesIec(stop, edge)));
+  assert.equal(monitor.edges.filter(e => matchesIec(stop, e)).length, 1);
+  assert.ok(matchesIec(iecByteStop(bytes.at(-2)!, 4), bits[3]!));
+  assert.ok(matchesIec({ kind: "edge", wire: "CLK", high: true }, bits[3]!));
+  assert.ok(!matchesIec({ kind: "edge", wire: "DATA", high: false }, bits[3]!));
+  assert.ok(!matchesIec({ ...stop, name: "B" }, monitor.edges.find(e => e.byte?.name === "A")!));
+});
+
+test("attention abandons a partial byte and unaddressed traffic stays visible as signals", () => {
+  const { monitor, talk, send, attention } = cable();
+  talk();
+  send("drive", 0xff, false, 4);
+  assert.equal(monitor.state.bits, 4);
+  attention(true);
+  send("c64", 0x5f);
+  attention(false);
+  send("drive", 0xff);
+  assert.equal(monitor.state.bits, 0);
+  assert.deepEqual(monitor.edges.flatMap(edge => edge.byte?.value ?? []), [0x48, 0x60, 0x5f]);
+  assert.equal(monitor.edges.at(-1)!.lines, 4);
+});
+
+test("IEC history stays bounded and replays across rollover in the middle of any handshake", () => {
+  const { monitor, talk, send } = cable();
+  talk();
+  for (let i = 0; i < 256; i++) send("drive", i);
+  assert.ok(monitor.edges.length <= 4096);
+  assert.ok(monitor.edges[0]!.clock > 1);
+  assert.equal(monitor.state.offset, 256);
+  const saved = monitor.snapshot();
+  const clock = saved.samples.at(-1)![0];
+  const replay = new IecMonitor(monitor.state.lines, clock, JSON.parse(JSON.stringify(saved)));
+  assert.deepEqual(replay.edges, monitor.edges);
+  assert.deepEqual(replay.state, monitor.state);
+  assert.throws(() => new IecMonitor(7, clock, saved), /levels/);
+  assert.throws(() => new IecMonitor(4, clock - 1, saved), /transition/);
+  assert.throws(() => new IecMonitor(4, clock, { ...saved, initial: { ...saved.initial, bits: 9 } }), /history/);
+  assert.throws(() => new IecMonitor(4, clock, { ...saved, samples: [[clock, "c64", 8]] }), /transition/);
+});
+
+test("saved IEC stop preferences reject invalid directions, levels, offsets, bits and bytes", () => {
+  const byte = { kind: "byte", enabled: true, direction: "receive", value: 1, offset: 25, name: "VIC" };
+  const bit = { kind: "bit", enabled: true, direction: "send", bits: 4 };
+  const edge = { kind: "edge", enabled: false, wire: "DATA", high: true };
+  assert.deepEqual(decodeIecStops("broken"), []);
+  assert.deepEqual(decodeIecStops(JSON.stringify([byte, bit, edge, null, {}, { ...byte, direction: "other" },
+    { ...byte, offset: -1 }, { ...byte, value: 256 }, { ...bit, bits: 0 }, { ...bit, bits: 9 },
+    { ...edge, wire: "ATNA" }, { ...edge, high: 1 }])), [byte, bit, edge]);
+});
+
+test("IEC observes the resolved pins, leaves VIA interrupts untouched and accepts earlier checkpoints", async () => {
+  const drive = await RomImage.verify(new Uint8Array(0x4000), romImages.dos, async () => romImages.dos.sha256);
+  const roms = { ...firmware, drive }, session = createC64Session(roms), unit = session.bus.drive!;
+  unit.write(0x1802, 0x1a);
+  unit.write(0x180c, 1);
+  unit.write(0x180e, 0x82);
+  session.bus.write(0xdd02, 0x38);
+  session.bus.write(0xdd00, 8);
+  assert.equal(session.iec!.state.lines, 2); // ATN pulls DATA low in hardware.
+  const length = session.iec!.edges.length;
+  session.bus.write(0xdd00, 8);
+  assert.equal(session.iec!.edges.length, length);
+  assert.equal(unit.peek(0x180d), 0x82);
+  const { iec, ...old } = session.snapshot();
+  assert.equal(createC64Session(roms, old).iec!.state.lines, 2);
+  assert.equal(createC64Session(roms, old).iec!.edges.length, 0);
+  assert.deepEqual(createC64Session(roms, { ...old, iec }).snapshot(), session.snapshot());
+  assert.throws(() => createC64Session(firmware, { ...createC64Session(firmware).snapshot(), iec }), /drive/);
+  unit.write(0x1800, 0x10);
+  assert.equal(session.iec!.state.lines, 3);
+  assert.equal(session.iec!.edges.at(-1)!.source, "drive");
+});

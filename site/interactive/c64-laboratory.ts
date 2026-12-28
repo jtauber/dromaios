@@ -4,6 +4,7 @@ import { c64SampleRate } from "../../src/machines/6510/commodore-64/sound.js";
 import { createSampledMachineSound } from "./machine-sound-view.js";
 import { createCallStack } from "./call-stack-view.js";
 import { c64Breakpoints, createC64Debugger, inspectC64, type C64RunTarget, type C64Stop, type MemoryView } from "./c64-debugger.js";
+import { createIecView } from "./c64-iec-view.js";
 import { createC64FilesView } from "./c64-files-view.js";
 import { createDrive8 } from "./c64-drive.js";
 import { createC64Hardware } from "./c64-hardware.js";
@@ -134,20 +135,41 @@ function mountC64(root: HTMLElement) {
     },
     select(busy) { selecting = busy; refresh(); },
   });
-  const directory = createC64FilesView(panel("files"), debug.files, browse);
+  const directory = createC64FilesView(panel("files"), debug.files, browse, edge => {
+    showIec();
+    serial.select(edge);
+  });
   button("disk-files").onclick = button("debug-files").onclick = () => {
     workspace.show("files"); refresh("files");
   };
   button("files-drive").onclick = () => { workspace.show("drive"); refresh("drive"); };
+  function showFile(name: string, offset: number) {
+    directory.select(name, offset);
+    workspace.show("files");
+    refresh("files");
+  }
   button("file-hit").onclick = () => {
-    directory.selectHit(); workspace.show("files"); refresh("files");
+    const hit = debug.files.hit!;
+    showFile(hit.name, hit.offset);
   };
+  const serial = createIecView(panel("iec"), debug.iec, showFile);
+  function showIec() {
+    workspace.show("iec");
+    refresh("iec");
+    if (debug.iec.hit) serial.select(debug.iec.hit);
+  }
+  button("disk-iec").onclick = button("cable").onclick = button("iec-hit").onclick = showIec;
+  button("debug-iec").onclick = () => { showIec(); serial.showStops(); };
+  button("iec-cia").onclick = () => browse(0xdd00);
+  button("iec-drive").onclick = () => { workspace.show("drive"); refresh("drive"); };
   const walkthrough = createC64Walkthrough(panel("walkthrough"), {
     guide, tone: JSON.parse(at("tone-guide").textContent!), elite: JSON.parse(at("elite-guide").textContent!),
     ultima: JSON.parse(at("ultima-guide").textContent!),
   }, {
     current: () => session!,
     drive() { workspace.show("drive"); refresh("drive"); },
+    iec: showIec,
+    files({ name, offset }) { showFile(name, offset); },
     start(stop, text) {
       powerOn().trace(text);
       if (text) workspace.show("sid");
@@ -184,7 +206,9 @@ function mountC64(root: HTMLElement) {
     forget.disabled = busy || running || files.missing.length === 3 && !hasDrive;
     drive(busy, running, hasDrive, visible("drive"));
     button("file-hit").hidden = running || !debug.files.hit || debug.files.hit.disk !== bus?.drive?.disk;
-    if (visible("files")) directory.refresh(bus, running);
+    if (visible("files")) directory.refresh(session, running);
+    button("iec-hit").hidden = running || !bus?.drive || !debug.iec.hit;
+    if (visible("iec")) serial.refresh(session, running);
     start.disabled = busy;
     at("start").hidden = running || (bus !== undefined && bus.clock !== 6) || !!error;
     start.textContent = files.ready ? "Start BASIC" : "Load ROMs…";

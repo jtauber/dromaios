@@ -1,5 +1,7 @@
 import { hex } from "./6502-disassembly.js";
 import type { C64Prompts, C64RunTarget, C64Stop, C64Target } from "./c64-debugger.js";
+import { describeIecStop } from "./c64-iec-stops.js";
+import { describeFileStop, type C64FileCondition } from "./c64-file-stops.js";
 import { firstProgram, firstProgramName } from "./c64-prg.js";
 import { c64Text, type C64Session } from "./c64-session.js";
 
@@ -11,12 +13,12 @@ interface Guides {
 }
 
 function input(stop?: C64Target) {
-  if (!stop || stop.kind === "record") return;
+  if (!stop || !("pc" in stop)) return;
   return stop.keys === " " ? "Space" : stop.keys?.replace("\n", " Return") ?? stop.input;
 }
 
 function diskHint(session: C64Session, stop?: C64Target) {
-  if (!stop || stop.kind === "record") return;
+  if (!stop || !("pc" in stop)) return;
   const disk = session.bus.drive?.disk;
   if (stop.disk) {
     if (!disk || firstProgramName(disk) !== stop.disk.first) {
@@ -61,6 +63,8 @@ export function createC64Walkthrough(panel: HTMLElement, { guide, tone, elite, u
   start(stop: C64Stop, text?: string): void;
   resume(stop: C64RunTarget): void;
   drive(): void;
+  iec(): void;
+  files(condition: C64FileCondition): void;
   browse(address: number): void;
   cancel(): void;
 }) {
@@ -101,8 +105,13 @@ export function createC64Walkthrough(panel: HTMLElement, { guide, tone, elite, u
     const stop = selected();
     at("guide-note").textContent = stop.note;
     run.textContent = input(stop) ? "Run with " + input(stop) : "Run to stop";
-    address.hidden = stop.kind === "record";
-    if (stop.kind === "record") {
+    address.hidden = !("pc" in stop);
+    if (stop.kind === "iec" || stop.kind === "file") {
+      pc.textContent = stop.kind === "iec" ? "IEC" : "Files";
+      pc.onclick = stop.kind === "iec" ? actions.iec : () => actions.files(stop.condition);
+      at("guide-kind").textContent = stop.kind === "iec" ? describeIecStop(stop.condition) : describeFileStop(stop.condition);
+      at("guide-value").textContent = "";
+    } else if (stop.kind === "record") {
       pc.textContent = "Drive 8";
       pc.onclick = actions.drive;
       at("guide-kind").textContent = `track ${stop.track} · sector ${stop.sector}`;
@@ -125,7 +134,7 @@ export function createC64Walkthrough(panel: HTMLElement, { guide, tone, elite, u
   // the normal typing queue, which survives a stop partway through a key.
   let release: (() => void) | undefined;
   function resume(stop: C64Target, port2?: number) {
-    if (stop.kind === "record") return actions.resume(stop);
+    if (!("pc" in stop)) return actions.resume(stop);
     const message = diskHint(actions.current(), stop);
     if (message) {
       at("guide-disk").hidden = false;

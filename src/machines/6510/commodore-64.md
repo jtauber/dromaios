@@ -341,8 +341,12 @@ indicated stop. The exported D64 can stay read-only.
 | Request a name | RAM:8FF6 | Poll 8BBE | 07 | 1 | The filename is VIC. The game has not loaded any cargo yet. |
 | Enter LOD | RAM:8C0D | X 000E | 56 | VIC Return | LOD calls KERNALSETUP with the three filename bytes at $000E. |
 | Call LOAD | KERNAL:FFD5 | X 00BA | 08 | — | X = 0 and Y = $CF override the PRG address. The transfer goes to a temporary buffer. |
+| Locate the food | 1541 | Read VIC +0019 | — | — | Open Files. Sector 17/0 has arrived in the drive. The byte at $041B is one tonne of food. |
+| Half the food byte | IEC | Receive VIC +0019 | 4 bits | — | Save a checkpoint. The drive has sent 1, 0, 0, 0. Open IEC to see the four rising clocks. |
+| Accept the food byte | IEC | Receive VIC +0019 | 01 | — | The C64 has acknowledged all eight bits. The KERNAL has yet to store the byte. |
 | Read the cargo | KERNAL:F51C | W CF17 | 01 | — | The food byte arrives at offset $17. The live hold at $04B0 is still empty. |
 | Return from LOAD | RAM:8C19 | X CF00 | 00 | — | Inspect $CF00–$CF4C. The end pointer in X and Y is $CF4D. |
+| Copy the food | RAM:8C4D | W 25CA | 01 | — | The backwards copy has reached the food byte. Inspect $25CA and compare the empty hold at $04B0. |
 | Copy the block | RAM:8C4D | W 25B3 | 00 | — | LOD copies backwards. The first byte copied was at $CF4C and this is the last. |
 | Restore the hold | RAM:88F5 | W 04B0 | 01 | — | DFAULT copies the saved cargo into the live commander. |
 | Restore the name | RAM:88F5 | W 0491 | 56 | — | VIC comes from the filename. The name was never part of the 77 bytes on disk. |
@@ -354,6 +358,57 @@ The file's first two bytes are `B3 25`. SAVE supplied them, and LOAD
 consumes them even though Elite supplies its own destination. Follow the
 [sector and memory comparison](../../../docs/machines/commodore-64.md#commander-check)
 to see how the same byte reaches three addresses.
+
+### Follow one tonne of food
+
+When does the food actually arrive? There are three different answers.
+The drive can already have the food byte in its own RAM. The computer
+can have accepted it on the cable. And Elite can still be showing an
+empty hold.
+
+Reload the commander you [saved at Lave](#saving-a-commander). In
+**Elite · Reload a commander**, use **Next stop** to reach **Call LOAD**.
+Save a checkpoint there to try different stops. Leave any separate file
+and IEC stops disabled for the first pass.
+
+1. At **Locate the food**, choose **Files**. The first payload byte
+   follows the two-byte PRG header. The food count at payload offset
+   `$17` is therefore file byte `$19`. The two link bytes at the front
+   of sector 17/0 put it at sector offset `$1B`, image offset `$1501B`.
+   Inspect **1541 $041B**. DOS will fetch the `$01` here at drive PC
+   `$D13F`. The **LOAD** link shows what the C64 still has at `$CF17`.
+2. Return to Walkthrough and advance to **Half the food byte**.
+   Open **IEC**. Read the diagram from left to right. At the first
+   four rising edges of CLK the samples are **1 0 0 0**. The low bit
+   comes first. Save a checkpoint called *Four bits*.
+3. At **Accept the food byte**, the remaining four samples are zero.
+   The C64 has pulled DATA low to acknowledge `$01`. Select **Bytes**
+   and find **8 → C64 VIC +$0019**. The old byte at `$CF17` is still
+   `$0A` in the reference run. Which instruction will change it?
+4. Continue through **Read the cargo**, **Return from LOAD**,
+   **Copy the food**, **Copy the block** and **Restore the hold**.
+   Use the address links to inspect each change.
+
+| Stop | Store at PC | LOAD buffer $CF17 | Saved block $25CA | Live hold $04B0 |
+| --- | --- | --- | --- | --- |
+| Accept the food byte | — | 0A | 00 | 00 |
+| Read the cargo | F51C | 01 | 00 | 00 |
+| Copy the food | 8C4D | 01 | 01 | 00 |
+| Restore the hold | 88F5 | 01 | 01 | 01 |
+
+For a second pass select the acknowledged byte and choose **Stop on this
+byte**. Reload the page, restore *Four bits* and choose **Run**.
+**Inspect IEC** shows the same acknowledgement and all eight samples.
+Try **Stop halfway** from the earlier **Call LOAD** checkpoint. To catch
+an individual transition, select a row in **Signals** and choose the
+corresponding edge stop. Stops are browser preferences, so they survive
+restores. Clear them in **IEC stops** to continue the walkthrough.
+
+The [serial bus](../6502/commodore-1541.md#reading-a-byte-on-the-cable)
+also carries the save in the other direction. At **Write VIC** look
+back through **Bytes** for **C64 → 8 VIC +$0019**. The command that
+selected channel 1 for saving differs from the one selecting channel
+0 for loading.
 
 ## Ultima IV in Drive 8
 

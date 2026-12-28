@@ -76,3 +76,17 @@
 .c64-files [aria-pressed=true] { color: #ffda7a; background: #413928; border-color: #b2894b; }
 .c64-files .lab-hint { margin: 6px 0; }
 .c64-files [data-event-rows] { margin-top: 6px; }
+
+.c64-iec { font: 12px/1.5 var(--mono); }
+.c64-iec button { font: inherit; padding: 2px 6px; }
+.c64-iec [aria-pressed=true] { color: #ffda7a; background: #413928; border-color: #b2894b; }
+.c64-iec [data-iec-levels] { color: #93dfcf; }
+.c64-iec [data-iec-scope] { display: block; width: 100%; background: #101c30; border: 1px solid #354760; margin: 6px 0; }
+.c64-iec [data-iec-rows] { position: relative; max-height: 12em; overflow-y: auto; margin: 6px 0; scrollbar-color: #435674 #18253b; }
+.c64-iec [data-iec-rows] button { display: block; text-align: left; width: 100%; white-space: pre; border: 0; border-radius: 0; }
+.c64-iec [data-iec-rows] button:not([aria-pressed=true], :hover) { background: transparent; }
+.c64-iec [data-iec-rows] button:hover { background: #294560; }
+.c64-iec label { display: inline-flex; gap: 2px; align-items: center; }
+.c64-iec summary { cursor: pointer; color: #b7d7ff; margin: 4px 0; }
+.c64-iec details { margin: 6px 0; }
+.c64-iec [data-iec-status]:empty { display: none; }

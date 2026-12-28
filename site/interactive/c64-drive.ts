@@ -61,7 +61,6 @@ export function createDrive8(panel: HTMLElement, { stops, write }: { stops: C64S
     } catch (cause) { error.textContent = (cause as Error).message; }
   };
   rom.onclick = actions.loadRom;
-  button("cable").onclick = () => actions.browse(0xdd00);
   memory.onclick = () => actions.browse(0x0801);
   boot.onclick = () => { actions.power().traceDisk("bootDisk"); actions.resume(); };
   directory.onclick = () => { actions.power().traceDisk("directory"); actions.resume(listed); };
