@@ -104,9 +104,13 @@ export function createC64Screen(root: HTMLElement, current: () => C64Session | u
   canvas.onblur = release;
   window.addEventListener("blur", release);
   canvas.onclick = event => {
+    const video = current()?.bus.video;
+    if (!video) return;
+    // Like the cell inspector, use the registers at the current beam position.
     const rect = canvas.getBoundingClientRect();
-    const x = Math.floor(((event.clientX - rect.left) * screenWidth / rect.width - 32) / 8);
-    const y = Math.floor(((event.clientY - rect.top) * screenHeight / rect.height - 35) / 8);
+    const left = 32 + video.scroll(), top = 32 + (video.inspect(0x11) & 7);
+    const x = Math.floor(((event.clientX - rect.left) * screenWidth / rect.width - left) / 8);
+    const y = Math.floor(((event.clientY - rect.top) * screenHeight / rect.height - top) / 8);
     if (x >= 0 && x < 40 && y >= 0 && y < 25) select(y * 40 + x);
   };
   return {

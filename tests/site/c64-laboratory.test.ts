@@ -321,6 +321,28 @@ test("a pre-SID laboratory checkpoint resumes with a silent chip and idle sprite
   assert.deepEqual(restored.snapshot(), saved);
 });
 
+test("a fixed-window checkpoint recovers the open line and pending graphics fetches", () => {
+  const { session, bus } = program(0x4c, 0, 0xc0);
+  bus.write(0xd011, 0x1b);
+  bus.write(0xd016, 8);
+  bus.write(0xd018, 0x12);
+  bus.write(0xd021, 6);
+  for (let i = 0; i < 1000; i++) {
+    bus.ram.write(0x400 + i, 0x20);
+    bus.write(0xd800 + i, 1);
+  }
+  for (let i = 0; i < 8; i++) bus.ram.write(0x900 + i, 0x81);
+  while (bus.clock < 110 * 63 + 25) session.step();
+  const saved = session.snapshot();
+  const old = JSON.parse(JSON.stringify(saved));
+  for (const field of ["vcbase", "rc", "graphics", "patterns", "csel", "vertical_open", "main_open", "side"]) {
+    delete old.board.hardware.video[field];
+  }
+  const restored = createC64Session(firmware, old);
+  for (let i = 0; i < 20; i++) { session.step(); restored.step(); }
+  assert.deepEqual(restored.snapshot(), session.snapshot());
+});
+
 test("BASIC plays the SID tone and restores every remaining sample after the oscillator PEEK", { skip: !media }, async () => {
   const storage = memoryStorage(), sockets = () => c64Firmware(() => storage), saves = () => c64Checkpoints(() => storage);
   const files = sockets();

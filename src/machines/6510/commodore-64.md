@@ -319,10 +319,22 @@ from the keyboard to the disk and back.
 Use the [two-disk 1541 edition](../../../docs/software/ultima-iv-c64.md).
 Keep Start read-only. In **Drive 8**, mount Start, choose **Unlimited**
 and **Boot disk**. The drive loads a BASIC program. When READY returns,
-type `RUN` and press Return. Allow a few seconds at the brown introductory
-screen, press Space and wait for **Start Game**. Leave every option at
-**No** and press Return. At the title, press Space for the menu. Pause
-and save a checkpoint here if you want to try different characters.
+type `RUN` and press Return.
+
+Watch the white lettering on the brown screen. Pause and set a
+breakpoint at `RAM:C20D`, just after the store to `$D016`. Each time
+you run to it, look at **scroll X** in **VIC-II**. It counts down to
+zero. When it wraps to seven, the text shifts one character in screen RAM.
+Click a letter to see its cell using the current scroll settings.
+A breakpoint at `RAM:C25D` catches the switch to 24 rows on line 250.
+Why is the picture still visible above the usual top edge? Follow
+[the two raster effects](../../../docs/software/ultima-iv-c64.md#the-brown-introduction)
+and try restoring a checkpoint halfway through the moving line.
+
+Remove the breakpoints, run, press Space and wait for **Start Game**.
+Leave every option at **No** and press Return. At the title, press Space
+for the menu. Pause and save a checkpoint here if you want to try
+different characters.
 
 1. Run and press `I`, type `DROMAIOS`, press Return and select `M`.
    Tap `A` to advance the story and choose A for all seven questions.

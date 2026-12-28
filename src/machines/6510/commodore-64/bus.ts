@@ -32,6 +32,7 @@ export class C64Bus implements ClockedByteConnection {
   readonly #machine: Hardware;
   readonly #videoData: () => number;
   readonly #irq: boolean[] = [];
+  readonly #shifter = new Uint8Array(16);
   readonly #owners = new Uint8Array(8);
   #nmi = false;
   #edge: number | null = null;
@@ -236,23 +237,27 @@ export class C64Bus implements ClockedByteConnection {
     const video = this.video, line = video.raster(), cycle = video.cycle();
     const slot = video.spriteSlot();
     if (slot !== 0xff) this.#fetchSprite(slot);
-    if (line < 16 || line >= 288 || cycle < 11 || cycle >= 59) return;
-    const start = (line - 16) * screenWidth + (cycle - 11) * 8;
-    const display = video.display();
-    if (display && cycle >= 14 && cycle < 54 && video.badLine()) {
+    if (cycle >= 14 && cycle < 54 && video.badLine()) {
       const column = cycle - 14, cell = video.cell(column);
       video.fetch(column, this.videoRead(video.screenBase() + cell), this.colour.read(cell));
     }
-    if (!display || cycle < 15 || cycle >= 55) {
+    if (cycle >= 15 && cycle < 55) {
+      const column = cycle - 15;
+      video.fetchPattern(column, this.videoRead(video.rowByte(column)));
+    }
+
+    // The first pattern reaches X = 24 two clocks after its fetch.
+    if (line < 16 || line >= 288 || cycle < 13 || cycle >= 61) return;
+    const start = (line - 16) * screenWidth + (cycle - 13) * 8;
+    const mask = video.visibleDots();
+    const sprites = video.displayedSprites();
+    if (!mask && !sprites) {
       this.pixels.fill(video.border(), start, start + 8);
       return;
     }
-    const column = cycle - 15, code = video.matrix(column);
-    const dots = this.videoRead(video.rowByte(column));
-    this.drawRow(this.pixels, start, dots, code, video.colour(column));
-    const sprites = video.displayedSprites();
-    if (sprites) this.#overlay(start, 24 + column * 8, dots, sprites);
-    const mask = video.visibleDots(column);
+    const column = cycle - 17;
+    const foreground = this.#graphics(start, column);
+    if (sprites) this.#overlay(start, 24 + column * 8, foreground, sprites);
     if (mask !== 0xff) {
       for (let bit = 0; bit < 8; bit++) {
         if (!(mask & (0x80 >> bit))) this.pixels[start + bit] = video.border();
@@ -260,27 +265,59 @@ export class C64Bus implements ClockedByteConnection {
     }
   }
 
+  // Return the foreground mask for sprite priority and collision detection.
+  #shape(target: Uint8Array, start: number, column: number) {
+    const video = this.video;
+    if (column < 0 || column >= 40) {
+      target.fill(video.background(), start, start + 8);
+      return 0;
+    }
+    const dots = video.dots(column), active = video.graphics();
+    this.drawRow(target, start, dots, active ? video.matrix(column) : 0, active ? video.colour(column) : 0);
+    if (!video.multicolourBitmap()) return dots;
+    const high = dots & 0xaa;
+    return high | (high >> 1);
+  }
+
+  #graphics(start: number, column: number) {
+    if (!this.video.verticalOpening()) {
+      this.pixels.fill(this.video.background(), start, start + 8);
+      return 0;
+    }
+    const delay = this.video.scroll();
+    if (!delay) return this.#shape(this.pixels, start, column);
+    const previous = this.#shape(this.#shifter, 0, column - 1);
+    const current = this.#shape(this.#shifter, 8, column);
+    for (let i = 0; i < 8; i++) this.pixels[start + i] = this.#shifter[8 - delay + i]!;
+    return (((previous << 8) | current) >> delay) & 0xff;
+  }
+
   // Lower sprite numbers win even if the foreground hides the winner.
   // Keep the other participants for collision detection, independent of colour.
   #overlay(start: number, x: number, dots: number, sprites: number) {
     const video = this.video, owners = this.#owners;
-    const multiBitmap = video.multicolourBitmap();
     owners.fill(0);
     let collisions = 0, covered = 0;
     for (let sprite = 0; sprite < 8; sprite++) {
       const mask = 1 << sprite;
       if (!(sprites & mask)) continue;
-      const left = video.spriteX(sprite) - x;
-      if (left >= 8 || left <= -48) continue;
+      const origin = video.spriteX(sprite);
+      // The widest sprite spans 48 of the PAL line's 504 dots.
+      if (origin >= 504) continue;
+      const left = (origin >= 504 - 48 ? origin - 504 : origin) - x;
+      if (left >= 8 || left + 48 + 7 <= 0) continue;
       const scale = video.inspect(0x1d) & mask ? 2 : 1;
       const multi = video.inspect(0x1c) & mask, behind = video.inspect(0x1b) & mask;
-      const row = video.spriteRow(sprite);
-      const end = Math.min(8, left + 24 * scale);
+      const row = video.spriteOutput(sprite);
+      const hold = video.spriteHold(sprite) - x;
+      if (left > hold) continue;
+      const right = left + 24 * scale;
+      const end = Math.min(8, right <= hold ? right : hold + 8);
       for (let dot = Math.max(left, 0); dot < end; dot++) {
-        const bit = 23 - Math.floor((dot - left) / scale);
+        const bit = 23 - Math.floor((Math.min(dot, hold) - left) / scale);
         const pair = multi ? (row >>> (bit & ~1)) & 3 : ((row >>> bit) & 1) << 1;
         if (!pair) continue;
-        const foreground = dots & (0x80 >> (multiBitmap ? dot & ~1 : dot));
+        const foreground = dots & (0x80 >> dot);
         if (foreground) covered |= mask;
         const earlier = owners[dot]!;
         if (earlier) collisions |= earlier | mask;

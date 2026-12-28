@@ -39,14 +39,46 @@ x64sc -default -model c64 -seed 1 -drive8type 1541 -drive8truedrive \
 ```
 
 At the first `$E5CD` keyboard wait type `LOAD"*",8,1`. The loader returns
-to the editor. RUN reaches `$080D` via SYS 2061. Use Space at the brown
-intro and wait for Start Game. The complete 384 × 272 raster at the
-options screen matches VICE. Read VICE's unscaled BMP bottom to top,
-high nibble first, one byte per colour index. SHA-256 is
+to the editor. RUN reaches `$080D` via SYS 2061.
+
+### The brown introduction
+
+The loader uses two independent effects. Trace stores to `$D011–$D018`.
+On line 250 the store at `$C25A` selects 24 rows (`$13`). The 24-row
+bottom comparison on line 247 has already passed. The VIC therefore
+[leaves the border open](../../src/components/devices/specifications/mos-6569.md#missing-a-border)
+through the frame boundary. Expanded sprites cover the sides above
+and below the normal picture. On line 49 the store at `$C1CA` restores
+25 rows (`$1B`).
+
+The text runs across lines 147–154. On line 147 the store at `$C20A`
+sets the low three bits of `$D016`. Reducing the delay by one moves
+the lettering a dot to the left. The store at `$C21B` restores `$C8`
+before the next row. After zero the program advances the text one
+character in the matrix at `$E1E0` and starts again at seven.
+
+To repeat the comparison, stop at `$C20A` with A = `$CF` and the
+little-endian pointer at `$C23E` equal to `$C45C`. Use `until $c1ca`
+to finish the frame and take an unscaled BMP. Alternate `until $c20a`
+and `until $c1ca` for eight more pictures. The last pointer is `$C45D`.
+Read each BMP bottom to top, high nibble first, one byte per colour
+index. All 940,032 indices agreed across the nine 384 × 272 rasters.
+The SHA-256 of their concatenation in time order is
+`a1f1c32dade2f2a5d7358a3583219646973b1c94d0203cd4cff02abc81a67461`.
+
+On the fourth frame Dromaios reaches `$C20F` at PAL clock 85,002,031,
+line 150, cycle 37. With a four-dot delay the beam is crossing the T
+and I of ULTIMA. The fetched patterns for T, I and M are `18 18 6B`.
+The T is screen code `$14` at `$E1F3`. Save a checkpoint here and run
+to `RAM:C1CA`. Reload the page, restore the checkpoint and run to the
+same breakpoint. Both runs stopped at clock 85,015,318 with identical
+complete snapshots, including the screen and Drive 8.
+
+### Start Game
+
+Press Space at the brown intro and wait for Start Game. The complete
+options screen still matches VICE with SHA-256
 `0b6ce72c6784699fa7c994f74bbb14bbe89a66bd84cfcb953ea5752c000a765a`.
-The earlier introductory scroller has a known display difference. VICE
-shows text crossing the middle stripe and graphics in the upper border.
-Dromaios clips those effects.
 
 Press Return, then Space at the title. Initiate a new game with I,
 DROMAIOS, Return, M and A for all the answers. In the VICE monitor, use

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { test } from "node:test";
 import type { Cpu6510 } from "../../../src/components/cpus/generated/6510-cpu.js";
 import { Mos6569 } from "../../../src/components/devices/generated/mos-6569.js";
@@ -283,7 +284,10 @@ test("a latched screen code survives a later store and a checkpoint between matr
   const restored = new C64Bus(firmware, bus.snapshot());
   const first = 35 * screenWidth + 32;
   for (const machine of [bus, restored]) {
-    machine.tick({ kind: "wait", address: 0xc000 });
+    advanceTo(machine, 51, 16);
+    assert.equal(machine.pixels[first], 0, "the fetched shape is still in flight");
+    machine.ram.write(4 * 8, 0);
+    advanceTo(machine, 51, 18);
     assert.equal(machine.peek(0xd021), 0xf6);
     assert.deepEqual(Array.from(machine.pixels.slice(first - 1, first + 8)), [14, 3, 6, 6, 6, 6, 6, 6, 3]);
   }
@@ -416,7 +420,7 @@ test("VIC-II bitmap colours come from the matrix and a raster split keeps the la
   bus.write(0xd800 + cell, 1);
   const restored = new C64Bus(firmware, bus.snapshot());
   for (const machine of [bus, restored]) {
-    while (machine.video.cycle() < 16) tick(machine);
+    advanceTo(machine, 186, 18);
     const next = first + screenWidth;
     assert.deepEqual([...machine.pixels.slice(next, next + 8)], [6, 9, 6, 6, 6, 6, 6, 6]);
   }
@@ -476,6 +480,159 @@ function advanceTo(bus: C64Bus, line: number, cycle: number) {
   for (let i = 0; i < remaining; i++) bus.tick({ kind: "wait", address: 0xc000 });
 }
 
+test("VICE PAL text rasters cover all eight fine scroll positions and the 38 × 24 window", () => {
+  // At the BASIC prompt in x64sc, SEI and loop on JMP $C001. Leave the
+  // KERNAL colours in place, set up these cells and wait two frames after
+  // each register pair. Hash all nine unscaled BMPs in display order.
+  const frames = createHash("sha256");
+  for (let phase = 0; phase <= 8; phase++) {
+    const bus = new C64Bus(firmware);
+    const narrow = phase === 8;
+    bus.write(0xd011, narrow ? 0x13 : 0x18 + phase);
+    bus.write(0xd016, narrow ? 0 : 8 + phase);
+    bus.write(0xd018, 0x12);
+    bus.write(0xd020, 14);
+    bus.write(0xd021, 6);
+    for (let cell = 0; cell < 1000; cell++) {
+      bus.ram.write(0x400 + cell, 0x20 + cell % 2);
+      bus.write(0xd800 + cell, cell % 2 ? 7 : 1);
+    }
+    const shapes = [0x81, 0x42, 0x24, 0x18, 0xff, 0x0f, 0xf0, 0xc3, 0xfe, 0xfd, 0xfb, 0xf7, 0xef, 0xdf, 0xbf, 0x7f];
+    shapes.forEach((value, i) => bus.ram.write(0x900 + i, value));
+    bus.ram.write(0x3fff, 0);
+    advanceTo(bus, 288, 0);
+    frames.update(bus.pixels);
+  }
+  assert.equal(frames.digest("hex"), "5c819dc19c53aec0497e960109eca2ffb837fd176aa25a8be0902384adb33698");
+});
+
+test("VICE restarts the same matrix row on an early bad line and idles before a late one", () => {
+  const bus = onLine51(0, []);
+  bus.write(0xd016, 8);
+  bus.write(0xd018, 0x12);
+  bus.write(0xd021, 6);
+  bus.ram.write(0x3fff, 0);
+  for (let row = 0; row < 2; row++) {
+    bus.ram.write(0x400 + 40 * row, 0x20 + row);
+    bus.write(0xd800 + 40 * row, 1);
+  }
+  for (let i = 0; i < 8; i++) {
+    bus.ram.write(0x900 + i, 0x80 >> i);
+    bus.ram.write(0x908 + i, (0xff << i) & 255);
+  }
+  advanceTo(bus, 55, 1);
+  bus.write(0xd011, 0x18); // fetch again on 56, three lines early
+  advanceTo(bus, 63, 2);
+  bus.write(0xd011, 0x1b); // delay the next row until 67
+  advanceTo(bus, 75, 0);
+  const shapes = Array.from({ length: 24 }, (_, i) => {
+    const start = (51 + i - 16) * screenWidth + 32;
+    return bus.pixels.subarray(start, start + 8).reduce((bits, colour) => 2 * bits + Number(colour === 1), 0);
+  });
+  assert.deepEqual(shapes, [
+    0x80, 0x40, 0x20, 0x10, 8,
+    0x80, 0x40, 0x20, 0x10, 8, 4, 2, 1,
+    0, 0, 0,
+    0xff, 0xfe, 0xfc, 0xf8, 0xf0, 0xe0, 0xc0, 0x80,
+  ]);
+});
+
+test("missing both bottom comparisons exposes idle fetches through the next frame", () => {
+  const bus = onLine51(14, []);
+  bus.write(0xd016, 8);
+  bus.write(0xd020, 2);
+  bus.write(0xd021, 6);
+  bus.ram.write(0x3fff, 0x81);
+  advanceTo(bus, 250, 15);
+  const closed = new C64Bus(firmware, bus.snapshot());
+  bus.write(0xd011, 0x13);
+  advanceTo(bus, 251, 18);
+  advanceTo(closed, 251, 18);
+  const first = (251 - 16) * screenWidth + 32;
+  assert.deepEqual([...closed.pixels.slice(first, first + 8)], Array(8).fill(2));
+  assert.deepEqual([...bus.pixels.slice(first, first + 8)], [0, 6, 6, 6, 6, 6, 6, 0]);
+  advanceTo(bus, 312, 0);
+  const restored = new C64Bus(firmware, bus.snapshot());
+  advanceTo(restored, 16, 18);
+  assert.deepEqual([...restored.pixels.slice(31, 40)], [2, 0, 6, 6, 6, 6, 6, 6, 0]);
+  advanceTo(restored, 247, 18);
+  assert.equal(restored.pixels[(247 - 16) * screenWidth + 32], 2, "24 rows now close normally");
+});
+
+test("VICE sees STA $D016 on line 52 cycle 56 miss both right edges", () => {
+  const bus = onLine51(0, [0x8d, 0x16, 0xd0]);
+  bus.write(0xd016, 8);
+  bus.write(0xd018, 0x12);
+  bus.write(0xd020, 14);
+  bus.write(0xd021, 6);
+  for (let i = 0; i < 40; i++) bus.ram.write(0x400 + i, 0x20);
+  for (let i = 0; i < 8; i++) bus.ram.write(0x900 + i, 0);
+  advanceTo(bus, 52, 52);
+  bus.cpu.stepTimed(); // too late for 335, too early for 344
+  assert.equal(bus.video.cycle(), 56);
+  advanceTo(bus, 53, 0);
+  const restored = new C64Bus(firmware, bus.snapshot());
+  advanceTo(restored, 55, 0);
+  function check(line: number, left: number, right: number) {
+    const start = (line - 16) * screenWidth;
+    const dots = new Uint8Array(screenWidth).fill(14).fill(6, left, right);
+    assert.deepEqual(restored.pixels.slice(start, start + screenWidth), dots);
+  }
+  check(51, 32, 352);
+  check(52, 32, 384);
+  check(53, 0, 343);
+  check(54, 39, 343);
+});
+
+test("VICE shows sprite 0 holding its last dot during DMA and wrapping at PAL X = 504", () => {
+  for (const [x, y] of [[344, 51], [500, 52]] as const) {
+    const bus = onLine51(0, [0xce, 0x16, 0xd0]); // DEC keeps writing after BA falls
+    bus.write(0xd016, 8);
+    bus.write(0xd018, 0x12);
+    bus.write(0xd021, 6);
+    bus.write(0xd000, x & 255);
+    bus.write(0xd001, y);
+    bus.write(0xd010, 1);
+    bus.write(0xd015, 1);
+    bus.write(0xd027, 1);
+    bus.ram.write(0x7f8, 0x30);
+    for (let i = 0; i < 6; i++) bus.ram.write(0xc00 + i, i < 3 ? 0xff : 0);
+    advanceTo(bus, 52, 50);
+    assert.equal(bus.cpu.stepTimed().clocks, 6);
+    advanceTo(bus, 52, 58);
+    const restored = new C64Bus(firmware, bus.snapshot());
+    advanceTo(restored, 54, 0);
+    const start = (y + 1 - 16) * screenWidth + (x === 344 ? 352 : 0);
+    const expected = new Uint8Array(32).fill(6);
+    if (x === 344) expected.fill(1, 0, 18); // dots 344–354, then 354 repeated seven times
+    else expected.fill(1, 4, 28);
+    assert.deepEqual(restored.pixels.slice(start, start + 32), expected);
+  }
+});
+
+test("fine scroll carries the previous pair's colour and priority under a stationary sprite", () => {
+  const bus = spriteBoard(1);
+  bus.write(0xd016, 0x1b); // multicolour, delayed three dots
+  bus.write(0xd01b, 1);
+  bus.write(0xd000, 32);
+  bus.ram.write(0xc00, 0xe0);
+  bus.ram.write(0x400, 0x45);
+  bus.ram.write(0x401, 0x67);
+  bus.ram.write(0x2001, 0b00_00_01_10);
+  bus.ram.write(0x2009, 0b01_10_00_00);
+  advanceTo(bus, 52, 18);
+  const restored = new C64Bus(firmware, bus.snapshot());
+  for (const board of [bus, restored]) {
+    board.ram.write(0x2001, 0);
+    board.ram.write(0x2009, 0);
+    advanceTo(board, 52, 19);
+    const start = 36 * screenWidth + 40;
+    assert.deepEqual([...board.pixels.slice(start, start + 8)], [1, 5, 5, 6, 6, 7, 7, 0]);
+    assert.equal(board.peek(0xd01f), 1);
+  }
+  assert.deepEqual(restored.snapshot(), bus.snapshot());
+});
+
 test("eight sprite requests join a bad line and span the line boundary with one continuous BA warning", () => {
   const bus = spriteBoard(0xff);
   for (let n = 0; n < 8; n++) bus.ram.write(0xc00 + n * 64, 0x80 >> n);
@@ -486,7 +643,7 @@ test("eight sprite requests join a bad line and span the line boundary with one 
     assert.equal(bus.video.spriteSlot(), c >= 57 && c < 73 ? c - 57 : 0xff);
     bus.tick({ kind: "wait", address: 0xc000 });
   }
-  advanceTo(bus, 52, 16);
+  advanceTo(bus, 52, 18);
   const x = 36 * screenWidth + 32;
   assert.deepEqual([...bus.pixels.slice(x, x + 8)], [1, 2, 3, 4, 5, 6, 7, 8]);
   assert.equal(bus.peek(0xd01e), 0);
@@ -535,7 +692,7 @@ test("sprite priority, multicolour pairs and collision IRQ latches are independe
   bus.ram.write(0x2001, 0b01_10_00_00);
   bus.ram.write(0xc00, 0b01_10_11_00);
   bus.ram.write(0xc40, 0xff);
-  advanceTo(bus, 52, 16);
+  advanceTo(bus, 52, 18);
   const x = 36 * screenWidth + 32;
   assert.deepEqual([...bus.pixels.slice(x, x + 8)], [5, 5, 4, 4, 7, 7, 2, 2]);
   assert.equal(bus.peek(0xd019) & 0x86, 0x86);

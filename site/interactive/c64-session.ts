@@ -95,6 +95,32 @@ export function c64Checkpoints(storage: () => StateStorage) {
     });
 }
 
+function restoreBus(roms: C64Firmware, board: C64Snapshot) {
+  // A standalone checkpoint still describes an empty cable, even if DOS was loaded later.
+  const firmware = board.drive ? roms : { ...roms, drive: undefined };
+  const video = board.hardware.video;
+  if (Object.hasOwn(video, "vcbase") || Object.hasOwn(video, "patterns")) return new C64Bus(firmware, board);
+
+  // The old fixed window stored no border or row history. Replay its
+  // stable settings up to the saved beam position, without clocking the CPU.
+  const vic = new Mos6569();
+  vic.write(0x11, video.enabled ? video.registers[0x11]! : 0);
+  vic.write(0x16, video.registers[0x16]!);
+  const elapsed = video.line * 63 + video.cycle;
+  if (!Number.isInteger(elapsed) || elapsed < 0 || elapsed >= 312 * 63) throw new RangeError("Invalid VIC-II raster.");
+  for (let i = 0; i < elapsed; i++) vic.tick();
+  const { vcbase, rc, graphics, patterns, csel, vertical_open, main_open } = vic.snapshot();
+  const side = [video.rows[0], video.rows[1]] as const;
+  const hardware = { ...board.hardware, video: { ...video, vcbase, rc, graphics, patterns, csel, vertical_open, main_open, side } };
+  const bus = new C64Bus(firmware, { ...board, hardware });
+  // Only legacy saves need to approximate in-flight fetches from current RAM.
+  const column = video.cycle - 15;
+  for (let i = Math.max(0, column - 3); i < Math.min(column, 40); i++) {
+    bus.video.fetchPattern(i, bus.videoRead(bus.video.rowByte(i)));
+  }
+  return bus;
+}
+
 const command = c64Text("PRINT 6*7\n");
 const returnScan = 4 * (command.length - 1);
 export type C64Session = ReturnType<typeof createC64Session>;
@@ -109,8 +135,7 @@ export function createC64Session(roms: C64Firmware, saved?: C64Checkpoint) {
     }
   }
   if (saved?.board.drive && !roms.drive) throw new Error("Load the 1541 DOS ROM to restore this checkpoint.");
-  // A standalone checkpoint still describes an empty cable, even if DOS was loaded later.
-  const bus = saved ? new C64Bus(saved.board.drive ? roms : { ...roms, drive: undefined }, saved.board) : C64Bus.powerOn(roms);
+  const bus = saved ? restoreBus(roms, saved.board) : C64Bus.powerOn(roms);
   if (diskStep(saved?.scan) && !bus.drive?.disk) throw new Error("Missing disk in the saved Drive 8 walkthrough.");
   const contacts = saved?.board.hardware.board;
   const keyboard = createKeyboardTransport<C64Key>(40_000, {

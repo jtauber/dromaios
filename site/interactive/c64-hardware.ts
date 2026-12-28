@@ -120,7 +120,9 @@ export function createC64Hardware(panel: (id: string) => HTMLElement, browse: (a
       `Line ${chip.raster()} · cycle ${chip.cycle()} · BA ${+chip.available()} · AEC ${+chip.addressEnabled()} · IRQ ${+chip.irq()}` +
       (chip.badLine() ? " · bad line" : "");
     vic.querySelector("[data-bases]")!.textContent = `Bank ${word(bank)} · screen ${word(screen)} · ${bitmap ? "bitmap" : "font"} ${word(base)}`;
-    vic.querySelector("[data-mode]")!.textContent = `${mode} · ${chip.fortyColumns() ? 40 : 38} columns`;
+    const control = chip.inspect(0x11);
+    vic.querySelector("[data-mode]")!.textContent =
+      `${mode} · ${chip.fortyColumns() ? 40 : 38} × ${control & 8 ? 25 : 24} · scroll X ${chip.scroll()} Y ${control & 7}`;
     vic.querySelector("[data-pen]")!.textContent = `Light pen ${byte(chip.read(0x13))} ${byte(chip.read(0x14))} · events ${byte(chip.read(0x19))} · mask ${byte(chip.read(0x1a))}`;
     vic.querySelector("[data-cell-label]")!.textContent = `Row ${Math.floor(cell / 40)}, col ${cell % 40}`;
     link(vic.querySelector("[data-cell-code]")!, screen + cell, word(screen + cell) + " = " + byte(code), "vic");

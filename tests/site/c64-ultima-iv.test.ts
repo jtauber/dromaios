@@ -39,13 +39,46 @@ test("C64 Ultima IV recruits Iolo, wins a battle and reloads a recovered Play di
     }
     assert.fail("Did not reach $" + pc.toString(16) + " by clock " + end);
   }
-  function boot() {
+  const saves = () => c64Checkpoints(() => storage);
+  async function intro() {
+    // Match x64sc by the loader's text pointer and fine scroll. Include
+    // the coarse character shift as the delay wraps from zero to seven.
+    advanceTo(84_940_000);
+    const frames = createHash("sha256");
+    for (const delay of [7, 6, 5, 4, 3, 2, 1, 0, 7]) {
+      until(0xc20a, 20_000);
+      const bus = session.bus;
+      assert.equal(bus.video.raster(), 147);
+      assert.equal(bus.cpu.snapshot().a, 0xc8 | delay);
+      if (delay === 4) {
+        assert.deepEqual([...ram(0xc23e, 2)], [0x5c, 0xc4]);
+        // The beam is halfway through the text. T, I and M are in flight.
+        advanceTo(85_002_031);
+        const vic = bus.video;
+        assert.deepEqual([vic.raster(), vic.cycle(), vic.scroll()], [150, 37, delay]);
+        assert.deepEqual([19, 20, 21].map(i => vic.dots(i)), [0x18, 0x18, 0x6b]);
+        await saves().save("Scrolling", session.snapshot());
+        until(0xc1ca, 20_000);
+        const expected = session.snapshot();
+        session = createC64Session(roms, await saves().restore("Scrolling"));
+        until(0xc1ca, 20_000);
+        assert.deepEqual(session.snapshot(), expected);
+      } else {
+        until(0xc1ca, 20_000);
+      }
+      frames.update(session.bus.pixels);
+    }
+    assert.deepEqual([...ram(0xc23e, 2)], [0x5d, 0xc4]);
+    assert.equal(frames.digest("hex"), "a1f1c32dade2f2a5d7358a3583219646973b1c94d0203cd4cff02abc81a67461");
+  }
+  async function boot({ checkIntro = false } = {}) {
     drive().mount(new D64(start, "Start"));
     session.traceDisk("bootDisk");
     until(0xffd5);
     until(0xe5cd, 80_000_000);
     type("RUN\n");
     until(0x080d);
+    if (checkIntro) await intro();
     // Keep input on the same PAL clocks on both boots, including the
     // opening scroll, the unmodified options screen and the animated title.
     advanceTo(85_179_278);
@@ -78,7 +111,7 @@ test("C64 Ultima IV recruits Iolo, wins a battle and reloads a recovered Play di
     }
   }
 
-  boot();
+  await boot({ checkIntro: true });
   type("I");
   advanceTo(113_609_289);
   type("DROMAIOS\n");
@@ -171,7 +204,6 @@ test("C64 Ultima IV recruits Iolo, wins a battle and reloads a recovered Play di
     if (session.bus.clock >= end) assert.fail("No write to S80");
     session.step();
   }
-  const saves = () => c64Checkpoints(() => storage);
   await saves().save("Halfway", session.snapshot());
   until(command);
   const result = session.snapshot(), original = drive().disk!.exportD64();
@@ -186,7 +218,7 @@ test("C64 Ultima IV recruits Iolo, wins a battle and reloads a recovered Play di
   assert.deepEqual(Uint8Array.of(...sector(5).subarray(4), ...sector(6).subarray(2), ...sector(7).subarray(2, 8)), party);
 
   session = createC64Session(roms);
-  boot();
+  await boot();
   type("J");
   until(0x40b5);
   insertPlay(image, false);
