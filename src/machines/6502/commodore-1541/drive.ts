@@ -151,10 +151,11 @@ export class Drive1541 {
     const { board, controller, cpu } = this.machine;
     const position = this.#position;
     this.#position = (position + 1) % board.revolution();
-    const level = disk.sample(this.track, position, board.density(controller.driveB()));
-    if (level === undefined) return false;
     const control = controller.inspect(12);
-    if (board.reading(control)) {
+    const reading = board.reading(control);
+    const level = disk.sample(this.track, position, board.density(controller.driveB()), reading ? "read" : "write");
+    if (level === undefined) return false;
+    if (reading) {
       const sync = this.channel && board.sync();
       board.receive(level, board.enabled(control));
       if (this.channel && ((!sync && board.sync()) || board.byteReady())) {

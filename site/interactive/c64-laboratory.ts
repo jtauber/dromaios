@@ -13,7 +13,7 @@ import { createTrackView } from "./c64-track-view.js";
 import type { TrackCondition } from "./c64-track.js";
 import { createC64Hardware } from "./c64-hardware.js";
 import { createC64Screen } from "./c64-screen.js";
-import { c64Checkpoints, c64Firmware, createC64Session, type C64Session } from "./c64-session.js";
+import { c64Checkpoints, c64Firmware, createC64Session, restartC64, type C64Session } from "./c64-session.js";
 import { createC64Walkthrough } from "./c64-walkthrough.js";
 import { c64Layout } from "./c64-workspace.js";
 import { create6502Inspectors } from "./6502-inspectors.js";
@@ -130,9 +130,7 @@ function mountC64(root: HTMLElement) {
     hardware.select(cell); workspace.show("video"); refresh("video");
   });
   function powerOn() {
-    const disk = session?.bus.drive?.disk;
-    const next = createC64Session(roms!);
-    if (disk) next.bus.drive!.mount(disk);
+    const next = restartC64(roms!, session);
     replace(next);
     return next;
   }
@@ -198,6 +196,8 @@ function mountC64(root: HTMLElement) {
     ultima: JSON.parse(at("ultima-guide").textContent!),
   }, {
     current: () => session!,
+    boot(stop) { powerOn().traceDisk("bootDisk"); resume(stop); },
+    sound() { workspace.show("sid"); refresh("sid"); },
     drive() { workspace.show("drive"); refresh("drive"); },
     iec: showIec,
     track: showTrack,

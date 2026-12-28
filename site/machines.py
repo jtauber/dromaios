@@ -95,7 +95,7 @@ def c64_disk(source):
     match = re.fullmatch(r"\| ([^|]+) \| (\d+) \| (\d+) \| (\d+) \| ([^|]+) \|", row)
     if not match:
         raise ValueError(f"Invalid drive stop: {row}")
-    return dict(stops=c64_walkthrough(source, "disk"), write=_c64_record(*match.groups()))
+    return dict(stops=c64_walkthrough(source, "disk"), write=dict(_c64_record(*match.groups()), returnPc="basic"))
 
 
 def _c64_cpu(label, pc, test, address, byte, note):
@@ -113,6 +113,8 @@ def _c64_input(stop, action, title):
         return
     if action == "Writable blank":
         stop["blank"] = True
+    elif action == "Hold J":
+        stop["input"] = "J"
     elif disk := re.fullmatch(r"(Mount|Writable) ([A-Z0-9][A-Z0-9 ]{0,15})", action):
         stop["disk"] = dict(first=disk[2], writable=disk[1] == "Writable")
     elif re.fullmatch(r"Read [A-Z0-9]{1,16}", action):
@@ -151,13 +153,23 @@ def _c64_software(source, title):
     recording = []
     header = f"| {title} stop | PC or drive | Test | Byte or bits | Input | What to look for |"
     for row in _chapter_table(source, header):
-        drive = re.fullmatch(r"\| ([^|]+) \| 1541 \| (\d+)/(\d+) \| (\d+) \| — \| ([^|]+) \|", row)
+        drive = re.fullmatch(r"\| ([^|]+) \| 1541 \| (\d+)/(\d+) \| (\d+) \| (—|Space) \| ([^|]+) \|", row)
         track = re.fullmatch(r"\| ([^|]+) \| GCR:(\d+)/(\d+) \| (Header|Data|Sector) \| ([^|]+) \| — \| ([^|]+) \|", row)
         transfer = _c64_transfer(row)
         unit = re.fullmatch(r"\| ([^|]+) \| 1541:([0-9A-F]{4}) \| ([RWX]) ([0-9A-F]{4}) "
                             r"\| ([0-9A-F]{2}) \| — \| ([^|]+) \|", row)
         accumulator = re.fullmatch(r"\| ([^|]+) \| RAM:([0-9A-F]{4}) \| A \| ([0-9A-F]{2}) \| — \| ([^|]+) \|", row)
-        if title in ("Loader", "Ordinary") and track:
+        boot = re.fullmatch(r"\| ([^|]+) \| GCR:(\d+)/(\d+) \| Sector \| Decoded \| Boot disk \| ([^|]+) \|", row)
+        sound = re.fullmatch(r"\| ([^|]+) \| SID \| Write \| — \| (—|[/@:;]) \| ([^|]+) \|", row)
+        if title == "Destiny" and boot:
+            label, t, s, note = boot.groups()
+            stop = dict(_c64_track(label, t, s, "Sector", "Decoded", note), boot=True)
+        elif title == "Destiny" and sound:
+            label, key, note = sound.groups()
+            stop = dict(label=label, kind="sid", note=note)
+            if key != "—":
+                stop["keys"] = key
+        elif title in ("Loader", "Ordinary") and track:
             stop = _c64_track(*track.groups())
         elif title in ("Loader", "Ordinary") and unit:
             label, pc, test, address, byte, note = unit.groups()
@@ -174,8 +186,14 @@ def _c64_software(source, title):
         elif drive:
             if title == "Turn":
                 raise ValueError("A turn prompt must be in RAM")
-            stop = _c64_record(*drive.groups())
-            recording.append(stop)
+            label, t, s, bits, action, note = drive.groups()
+            stop = _c64_record(label, t, s, bits, note)
+            if title == "Destiny" and action == "Space":
+                stop["keys"] = " "
+            elif action != "—":
+                raise ValueError(f"Unknown {title} recording input: {action}")
+            else:
+                recording.append(stop)
         else:
             match = re.fullmatch(r"\| ([^|]+) \| (RAM|KERNAL):([0-9A-F]{4}) \| (Poll|[RWX]) ([0-9A-F]{4}) "
                                  r"\| ([0-9A-F]{2}) \| ([^|]+) \| ([^|]+) \|", row)
@@ -199,13 +217,13 @@ def _c64_software(source, title):
         if any(s["label"] == stop["label"] for s in stops):
             raise ValueError(f"Duplicate {title} stop: {row}")
         stops.append(stop)
-    if recording or stops[0]["kind"] != "execute":
+    if recording or not stops or (stops[0]["kind"] != "execute" and not stops[0].get("boot")):
         raise ValueError(f"Incomplete {title} walkthrough")
     return stops
 
 
 def c64_walkthrough(source, group="print"):
-    if group in ("loader", "ordinary", "save", "reload", "begin", "turn", "party", "journey"):
+    if group in ("loader", "ordinary", "save", "reload", "begin", "turn", "party", "journey", "destiny"):
         return _c64_software(source, group.title())
     stops = []
     flight = group == "flight"

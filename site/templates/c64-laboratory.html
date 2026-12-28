@@ -100,7 +100,8 @@
       <a href="{{ calc_url(c64_url) }}#flying-from-lave" target="_blank" rel="noopener">Fly from Lave ↗</a> ·
       <a href="{{ calc_url(c64_url) }}#saving-a-commander" target="_blank" rel="noopener">Save a commander ↗</a> ·
       <a href="{{ calc_url(c64_url) }}#loading-a-commander-after-power-on" target="_blank" rel="noopener">Reload ↗</a> ·
-      <a href="{{ calc_url(c64_url) }}#ultima-iv-in-drive-8" target="_blank" rel="noopener">Ultima IV ↗</a>
+      <a href="{{ calc_url(c64_url) }}#ultima-iv-in-drive-8" target="_blank" rel="noopener">Ultima IV ↗</a> ·
+      <a href="{{ calc_url(c64_url) }}#ultima-v-in-drive-8" target="_blank" rel="noopener">Ultima V ↗</a>
     </section>
     <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="keyboard" data-panel-title="Keyboard" data-panel-live="true">
       <div class="c64-grid" data-keys></div>
@@ -261,6 +262,7 @@
         <input type="file" accept=".d64" hidden data-disk-file>
         <button type="button" data-drive-rom disabled>Load drive ROM…</button>
         <button type="button" data-mount disabled>Mount D64…</button>
+        <button type="button" data-exchange disabled title="Keep one disk beside Drive 8. Checkpoints include both disks.">Set aside</button>
         <button type="button" data-eject disabled>Eject</button>
         <button type="button" data-disk-copy disabled>Writable copy</button>
         <button type="button" data-disk-export disabled>Export D64</button>
@@ -294,7 +296,8 @@
         <p class="lab-hint" data-disk-hint></p>
         <a href="{{ calc_url(c64_url) }}#the-hobbit-in-drive-8" target="_blank" rel="noopener">The Hobbit ↗</a> ·
         <a href="{{ calc_url(c64_url) }}#elite-in-drive-8" target="_blank" rel="noopener">Elite ↗</a> ·
-        <a href="{{ calc_url(c64_url) }}#loading-a-commander-after-power-on" target="_blank" rel="noopener">Reload a commander ↗</a>
+        <a href="{{ calc_url(c64_url) }}#loading-a-commander-after-power-on" target="_blank" rel="noopener">Reload a commander ↗</a> ·
+        <a href="{{ calc_url(c64_url) }}#ultima-v-in-drive-8" target="_blank" rel="noopener">Ultima V ↗</a>
       </div>
       <p class="basic-message" data-disk-error role="status"></p>
     </section>
@@ -465,7 +468,7 @@
     </section>
     <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="states" data-panel-title="Checkpoints">
       {% include "checkpoint-controls.html" %}
-      <p class="lab-hint">Pause to save or restore the computer, raster, keyboard, walkthrough and Drive 8, including its disk. ROMs are stored separately.</p>
+      <p class="lab-hint">Pause to save or restore the computer, raster, keyboard, walkthrough and Drive 8, including the mounted disk and any disk set aside. ROMs are stored separately.</p>
     </section>
   </div>
 </main>

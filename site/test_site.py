@@ -666,6 +666,23 @@ class PublishingTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 c64_walkthrough(source.replace(old, new), "turn")
 
+    def test_c64_ultima_v_hardware_stops(self):
+        source = C64.read_text()
+        directory, one, quick, south, idle, move, save = c64_walkthrough(source, "destiny")
+        self.assertTrue(directory["boot"])
+        self.assertEqual(directory["condition"], dict(track=18, sector=1, kind="decoded"))
+        self.assertEqual((one["pc"], one["keys"]), (0x20C6, "1"))
+        self.assertEqual((quick["pc"], quick["input"], quick["address"], quick["value"]), (0x2109, "J", 0xC5, 0x22))
+        self.assertEqual((south["kind"], south["keys"], idle["kind"]), ("sid", "/", "sid"))
+        self.assertNotIn("keys", idle)
+        self.assertEqual((move["kind"], move["pc"], move["address"], move["value"]), ("write", 0x8558, 3, 16))
+        self.assertEqual((save["kind"], save["track"], save["sector"], save["bits"], save["keys"]),
+                         ("record", 17, 2, 1320, " "))
+        for old, new in [("17/2 | 1320 | Space", "17/2 | 0 | Space"), ("SID | Write | — | /", "SID | Write | — | X"),
+                         ("GCR:18/1 | Sector | Decoded | Boot disk", "GCR:18/19 | Sector | Decoded | Boot disk")]:
+            with self.assertRaises(ValueError):
+                c64_walkthrough(source.replace(old, new), "destiny")
+
     def test_c64_commander_walkthrough(self):
         source = C64.read_text()
         save = c64_walkthrough(source, "save")

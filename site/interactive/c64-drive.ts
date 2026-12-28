@@ -18,6 +18,7 @@ export function createDrive8(panel: HTMLElement, { stops, write }: { stops: C64S
   const button = (key: string) => at<HTMLButtonElement>(key);
   const rom = button("drive-rom"), file = at<HTMLInputElement>("disk-file");
   const mount = button("mount"), eject = button("eject"), error = at("disk-error");
+  const exchange = button("exchange");
   const boot = button("disk-boot"), fast = button("fast-boot");
   const directory = button("directory"), answer = button("answer"), finish = button("finish");
   const cancel = button("disk-cancel"), memory = button("disk-memory");
@@ -25,11 +26,14 @@ export function createDrive8(panel: HTMLElement, { stops, write }: { stops: C64S
   const listed = stops[0]!, halfway = stops[1]!, ran = stops[2]!, saved = stops[3]!;
   const targets = [...stops, write];
 
-  function change(disk: D64 | null) {
+  function change(disk: D64 | null | "exchange") {
     const session = actions.current()!;
-    if (session.bus.drive?.disk?.writable &&
-        !confirm("Replace the writable copy? Export the D64 or save a checkpoint first to keep its changes.")) return;
-    session.bus.drive!.mount(disk);
+    if (disk === "exchange") session.disks.exchange();
+    else {
+      if (session.bus.drive?.disk?.writable &&
+          !confirm("Replace the writable copy? Export the D64 or save a checkpoint first to keep its changes.")) return;
+      session.bus.drive!.mount(disk);
+    }
     if (targets.some(stop => stop.label === session.stop)) session.stop = "";
     error.textContent = "";
   }
@@ -49,6 +53,7 @@ export function createDrive8(panel: HTMLElement, { stops, write }: { stops: C64S
     }
   };
   eject.onclick = () => { change(null); actions.select(false); };
+  exchange.onclick = () => { change("exchange"); actions.select(false); };
   copy.onclick = () => {
     actions.current()!.bus.drive!.makeWritable();
     error.textContent = "";
@@ -96,8 +101,11 @@ export function createDrive8(panel: HTMLElement, { stops, write }: { stops: C64S
       ? session ? "This checkpoint was saved without a drive." : "Choose the three computer ROMs in Firmware."
       : "Choose dos1541-325302-01+901229-05.bin. Connecting Drive 8 powers on both machines.";
     at("drive-detail").hidden = !drive;
-    mount.disabled = locked || !drive || !!session?.guiding;
-    const disk = drive?.disk;
+    mount.disabled = locked || !drive || !!session?.guiding || !!drive.writtenBits;
+    const disk = drive?.disk, aside = session?.disks.aside;
+    exchange.disabled = mount.disabled || (!disk && !aside);
+    exchange.textContent = !aside ? "Set aside" : (disk ? "Swap with " : "Insert ") + aside.name +
+      (aside.writable ? " · writable copy" : "");
     eject.disabled = mount.disabled || !disk;
     copy.disabled = eject.disabled || !!disk?.writable;
     exportDisk.disabled = save.disabled = eject.disabled || !disk?.writable || !!drive?.writtenBits;
@@ -113,7 +121,7 @@ export function createDrive8(panel: HTMLElement, { stops, write }: { stops: C64S
     finish.textContent = saving ? "Finish SAVE" : "Finish and RUN";
     const reached = targets.find(stop => stop.label === session.stop);
     memory.hidden = !reached;
-    at("disk-hint").textContent = !drive.disk ? "Mount a 35-track D64. Checkpoints include the mounted disk."
+    at("disk-hint").textContent = !drive.disk ? "Mount a 35-track D64. Checkpoints include the mounted disk and any disk set aside."
       : running && session.diskStep ? "Typing through the keyboard matrix and waiting for BASIC…"
       : reached?.note ?? (disk?.writable ? "Export D64 keeps your changes. Save ANSWER restarts the computer and needs a blank disk."
         : 'Boot disk restarts and types LOAD"*",8,1. Pause to exchange disks. Trace ANSWER needs the sample disk.');

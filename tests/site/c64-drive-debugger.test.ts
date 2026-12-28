@@ -6,7 +6,7 @@ import { RomImage } from "../../src/machines/rom-image.js";
 import { instructionCatalogue6502 } from "../../site/6502-instruction-catalogue.js";
 import { createC64Debugger, inspectC64 } from "../../site/interactive/c64-debugger.js";
 import { driveSpace, type DriveStep } from "../../site/interactive/c64-drive-debugger.js";
-import { c64Checkpoints, c64Text, createC64Session, type C64Checkpoint } from "../../site/interactive/c64-session.js";
+import { c64Checkpoints, c64Text, createC64Session, restartC64, type C64Checkpoint } from "../../site/interactive/c64-session.js";
 import { memoryStorage } from "../helpers/browser-storage.js";
 import { firmware } from "../helpers/c64-firmware.js";
 import { D64, d64Size, trackByte, trackLayout } from "../../src/machines/6502/commodore-1541/disk.js";
@@ -42,6 +42,62 @@ async function pair(unit: number[], host = [0x4c, 0x00, 0xc0]) {
     restore(state: C64Checkpoint) { session = createC64Session(roms, state); debug.reset(); },
   };
 }
+
+test("Drive 8 keeps a writable disk beside the drive through exchanges, reload and power-on", async () => {
+  const { session, roms } = await pair([0x4c, 0, 0xc0]);
+  const drive = session.bus.drive!;
+  const player = new D64(new Uint8Array(d64Size).fill(0xff), "Player", true);
+  const program = new D64(new Uint8Array(d64Size).fill(0xaa), "Program");
+  assert.equal(session.snapshot().aside, undefined);
+  assert.throws(() => session.disks.exchange(), /Mount a disk/);
+  drive.mount(player);
+  session.step();
+  session.disks.exchange();
+  assert.equal(drive.disk, null);
+  assert.equal(session.disks.aside, player);
+  drive.mount(program);
+  const storage = memoryStorage();
+  await c64Checkpoints(() => storage).save("Disk prompt", session.snapshot());
+  const state = await c64Checkpoints(() => storage).restore("Disk prompt");
+  const restored = createC64Session(roms, state);
+  const cold = restartC64(roms, restored);
+  assert.equal(cold.bus.clock, 6);
+  assert.deepEqual(cold.bus.drive!.disk!.snapshot(), program.snapshot());
+  cold.step();
+  cold.disks.exchange();
+  assert.equal(cold.bus.drive!.changing, true);
+  assert.deepEqual(cold.bus.drive!.disk!.snapshot(), player.snapshot());
+  assert.deepEqual(cold.disks.aside!.snapshot(), program.snapshot());
+  cold.bus.drive!.mount(null);
+  cold.disks.exchange();
+  assert.deepEqual(cold.bus.drive!.disk!.snapshot(), program.snapshot());
+  assert.equal(cold.disks.aside, undefined);
+  assert.throws(() => createC64Session(roms, { ...state, aside: { ...player.snapshot(), bytes: [] } }), /Invalid saved D64/);
+  assert.throws(() => createC64Session(firmware, { ...createC64Session(firmware).snapshot(), aside: player.snapshot() }), /without Drive/);
+});
+
+test("a sector stop works outside a KERNAL SAVE and resumes with the gate open", async () => {
+  const p = await pair([0x4c, 0, 0xc0]);
+  const drive = p.session.bus.drive!;
+  drive.mount(new D64(new Uint8Array(d64Size), "Writable", true));
+  drive.write(0x1c00, 0x46); // T18, motor on
+  drive.write(0x1c02, 0x6f);
+  drive.write(0x1c03, 0xff);
+  drive.write(0x1c0c, 0xce); // open the write gate
+  drive.write(0x1c01, 0xff);
+  const stop = { kind: "record", label: "Save in progress", track: 18, sector: drive.disk!.sector(18, 4620)!, bits: 1320, note: "" } as const;
+  p.debug.start(stop);
+  while (!p.debug.beforeStep() && drive.clock < 5000) p.debug.step();
+  assert.equal(p.session.stop, stop.label);
+  assert.equal(drive.writtenBits, stop.bits);
+  assert.throws(() => p.session.disks.exchange(), /Finish the sector/);
+  const half = p.session.snapshot();
+  for (let i = 0; i < 10; i++) p.session.step();
+  const later = p.session.snapshot();
+  p.restore(half);
+  for (let i = 0; i < 10; i++) p.session.step();
+  assert.deepEqual(p.session.snapshot(), later);
+});
 
 test("the 1541 map waits for VIA2 reads, preserves a pending SO pulse across reload and starts fresh on exchange", async () => {
   // BVC *, CLV, LDA $1C01, JMP $C000. A second drive ignores the same pulses.

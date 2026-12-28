@@ -390,7 +390,29 @@ test("a C64 checkpoint between samples preserves the filter, all three oscillato
   };
   assert.notDeepEqual(output(0x2f), low);
   assert.notDeepEqual(output(0x4f), low);
-  assert.deepEqual(output(0x10), output(0x0f)); // Zero volume or no filter outputs.
+  assert.deepEqual(output(0x10), output(0x70)); // Volume zero mutes every filter output.
+  assert.notDeepEqual(output(0x0f), low); // With no filter outputs we hear only the volume bias.
+});
+
+test("6581 volume steps produce opposite pulses even with all three voices silent", () => {
+  const bus = atEntry();
+  load(bus, [0x4c, 0, 0xc0]);
+  function volume(board: C64Bus, value: number) {
+    const samples: number[] = [];
+    board.audio.sample = sample => samples.push(sample);
+    board.write(0xd418, value);
+    const end = board.clock + 80_000;
+    while (board.clock < end) board.step();
+    assert.ok(Math.abs(samples.at(-1)!) < 0.001);
+    return samples[0]!;
+  }
+  // PAL x64sc 3.11, reSID 6581 at 48 kHz, peaks as fractions of full scale.
+  assert.ok(Math.abs(volume(bus, 7) - 4983 / 32768) < 0.02);
+  const saved = bus.snapshot();
+  const falling = volume(bus, 0);
+  assert.ok(Math.abs(falling + 4975 / 32768) < 0.02);
+  assert.equal(volume(new C64Bus(firmware, saved), 0), falling);
+  assert.ok(Math.abs(volume(bus, 15) - 9558 / 32768) < 0.02);
 });
 
 test("VIC-II bitmap colours come from the matrix and a raster split keeps the latched row", () => {

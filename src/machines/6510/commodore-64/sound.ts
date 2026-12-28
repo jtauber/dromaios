@@ -15,6 +15,9 @@ export function cutoffHz(code: number) {
 }
 
 const gain = 1 / (3 * 2048 * 255);
+// Approximate the 6581's resting mixer level before the volume control.
+// A 0 → 15 step with silent voices peaks near 0.29 in VICE's reSID.
+const mixerBias = 0.30;
 const coupling = 1 - Math.exp(-2 * Math.PI * 16 / c64SampleRate);
 
 /** Two trapezoidal integrators share one resonant feedback loop. Only the
@@ -63,7 +66,7 @@ export class C64Sound {
 
     const mode = sid.mode();
     const mixed = direct + (mode & 16 ? low : 0) + (mode & 32 ? band : 0) + (mode & 64 ? high : 0);
-    const output = mixed * (mode & 15) / 15;
+    const output = (mixed + mixerBias) * (mode & 15) / 15;
     this.#dc += (output - this.#dc) * coupling;
     this.sample?.(Math.max(-1, Math.min(1, output - this.#dc)));
   }

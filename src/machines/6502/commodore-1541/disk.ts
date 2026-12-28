@@ -214,9 +214,11 @@ export class D64 {
   }
 
   /** Return the next bit only when a cell boundary passes the head this clock. */
-  sample(track: number, position: number, zone: number): boolean | undefined {
+  sample(track: number, position: number, zone: number, access: "read" | "write" = "read"): boolean | undefined {
     const layout = tracks[track - 1];
-    if (!layout || layout.zone !== zone) return;
+    // The read channel can recover a header one density step away.
+    // A replacement field must fit the original recording exactly.
+    if (!layout || Math.abs(layout.zone - zone) > (access === "read" ? 1 : 0)) return;
     const cells = layout.length * 8, turn = format.revolution();
     const cell = Math.floor(position * cells / turn);
     if (cell === Math.floor((position + 1) * cells / turn)) return;

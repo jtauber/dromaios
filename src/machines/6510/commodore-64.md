@@ -647,6 +647,89 @@ want to save further progress, choose **Writable copy** before using Q.
 | Saved disk ready | RAM:40B5 | Poll 40B5 | C5 | Mount SAVE GAME EDITOR | The disk has settled. The loader can now scan it. |
 | Rejoin the party | RAM:408F | X 001F | 02 | Space (60s) | Both characters are back. Compare $AA00–$ABFF with the party on disk. |
 
+## Ultima V in Drive 8
+
+One step south in Iolo’s hut makes a sound, changes a byte in zero
+page and moves a table up the screen. Saving takes longer. DOS updates
+the directory before it writes the party. Use **Walkthrough → Ultima V
+· Disks and sound** to stop on the sector that holds the new position.
+
+| Destiny stop | PC or drive | Test | Byte or bits | Input | What to look for |
+| --- | --- | --- | --- | --- | --- |
+| Read the Program directory | GCR:18/1 | Sector | Decoded | Boot disk | Restart both processors and read the first directory sector. Check for ULTIMA V in Files, then Run. |
+| Choose one drive | RAM:20C6 | X B000 | 01 | 1 | At the drive question, choose one drive. After the reset, $B000 holds that choice. Run normally to create a character, or choose Quick start for an existing party. |
+| Quick start | RAM:2109 | X 00C5 | 22 | Hold J | Hold J until the loader samples key number $22. Run to skip the introduction and go straight to the Britannia request. |
+| Step south in the hut | SID | Write | — | / | From (15,15), send one slash. The STA at $6BF7 writes $07 to $D418 before the party moves. |
+| Next sound register | SID | Write | — | — | Catch the next change of volume. Follow SID to see the low nibble alternate between 7 and 0. |
+| Move the party south | RAM:8558 | W 0003 | 10 | — | Continue from the sound. STX stores 16 in the live Y coordinate. Run to see the table scroll up 16 dots. |
+| Save in progress | 1541 | 17/2 | 1320 | Space | At the Britannia request, insert the writable copy and let the disk settle first. Space starts the save. Checkpoint here with the gate still open. |
+
+### Start a party
+
+1. Connect the 1541 and mount the Program side whose first file is
+   `ULTIMA V`. Select **Read the Program directory** and **Boot to stop**.
+   Run to the drive question. Use **Choose one drive**, then Run.
+   Unlimited speed helps. Press Space at the title and again during
+   the introduction to reach the menu.
+2. A used Britannia disk can have a party somewhere else. For this
+   experiment press `/` once and Return for **Create New Character**.
+   Enter `DROM`, Return, then `M`. Press Space to continue the story.
+   Choose A at each of the seven questions. Press Space at the end.
+3. At **Insert UNDERWORLD disk**, pause, mount Underworld and choose
+   **Writable copy**. Run for a moment, then press Space. At the request
+   for Britannia, export Underworld before replacing it. Repeat with
+   a writable copy of Britannia. Export Britannia when asked for Program.
+   Keep the two exports together. **Mount D64** changes disks in place.
+   **Boot disk** restarts both processors.
+4. Insert Program and continue to the menu. Choose **Journey Onward**
+   with Return. Mount the newly exported Britannia, choose **Writable
+   copy**, let the sensor settle and press Space. At **Dwelling**, pause
+   and use **Set aside** to keep Britannia. Mount Dwelling, resume and
+   press Space. Wait for the room and command prompt. Save a checkpoint
+   called **Inside the hut**. Both disks travel with it.
+
+On subsequent boots use **Quick start** immediately after **Choose
+one drive**. It holds J through the load. At `$2109` the loader is
+about to read `$C5`. Continue with Run. The game takes its own
+shortcut to Journey Onward.
+
+### Hear the step and watch the table
+
+Enable Sound at Normal speed. Choose **Step south in the hut** and
+**Run with /**. Stop at **Next sound register** to see the volume drop
+to zero. The game makes two bursts of eight volume writes. The
+[6581 mixer](../../components/devices/specifications/mos-6581.md)
+makes the pulses audible even with silent voices. The C64 plays
+effects here. The original game reserves music for the 128.
+
+Choose **Move the party south**. Compare `$0002–$0003` with
+`$BC00–$BC01`. The live pair is now `0F 10`, while the loaded copy
+still says `0F 0F`. Run to the prompt. The table to the party’s right
+has moved up one row. Restore **Inside the hut** and press `/` without
+stopping to hear the entire step. The other directions are `@` north,
+`:` west and `;` east.
+
+### Save and return
+
+Press Q, then Y at **Save game?**. At the Britannia prompt pause and
+**Swap with** the writable Britannia. Run until the disk change has
+finished and pause again, without answering the prompt. Choose **Save
+in progress** and **Run with Space**. The drive passes over directory
+and allocation updates on track 18. The stop follows **PRTY.DATA**
+on track 17, sector 2 in this edition. Save **Mid-write**.
+
+Run until **Done** and the request for Dwelling. Export Britannia now.
+Its sector starts with two link bytes, the PRG load address `00 BC`,
+then `0F 10`. Restore **Mid-write** and repeat. Both exports should be
+identical. Boot Program afresh, choose Journey Onward and supply the
+exported Britannia followed by Dwelling. The table should already be
+one row higher. Press `@` to walk back.
+
+See the [VICE comparison](../../../docs/software/ultima-v-c64.md)
+for disk identification, timings and the byte comparisons, and the
+[Commodore player card](https://c64sets.com/ultima5/u5_reference_card_c64.pdf)
+for the original keyboard and disk instructions.
+
 ## Follow PRINT 6*7
 
 In Walkthrough, **PRINT 6*7** starts from fresh power-on. Save any work

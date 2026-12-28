@@ -68,3 +68,13 @@ party on the exported disk with a fresh boot.
 | Apple II Plus | [Four disks](ultima-iv.md), including the [bridge encounter with Iolo](ultima-iv.md#win-one-encounter-with-both-characters). |
 | Commodore 64 | [Two-disk 1541 edition](ultima-iv-c64.md). Both Dromaios and VICE recovered all 512 party bytes from the same Play disk. |
 | IBM PC/XT | [PC Games edition on C](ultima-iv-xt.md). Dromaios and PCjs recruited Iolo, won a bridge fight and cold-booted the same 502-byte party save. |
+
+## Ultima V
+
+Take one step south in Iolo’s hut. Save and return to the same
+location from the exported disk.
+
+| Machine | Edition or next check |
+| --- | --- |
+| IBM PC/XT | [EGA on two floppies](../machines/pc-xt-ultima-v.md#one-ega-step-in-iolos-hut). Follow the table tile as the view scrolls, then [save and reload](../machines/pc-xt-ultima-v.md#from-the-hut-to-britannia). |
+| Commodore 64 | [One 1541 and a SID footstep](ultima-v-c64.md). Dromaios and VICE resumed at (15,16) from the same Britannia export after a mid-write restore. |

@@ -1,5 +1,6 @@
 import { Mos6569 } from "../../src/components/devices/generated/mos-6569.js";
 import { Mos6581 } from "../../src/components/devices/generated/mos-6581.js";
+import { D64, type D64Snapshot } from "../../src/machines/6502/commodore-1541/disk.js";
 import { C64Sound } from "../../src/machines/6510/commodore-64/sound.js";
 import { C64Bus, type C64Firmware, type C64Snapshot } from "../../src/machines/6510/commodore-64/bus.js";
 import { c64Keys, c64Switches, type C64Key } from "../../src/machines/6510/commodore-64/keyboard.js";
@@ -64,6 +65,7 @@ function diskStep(scan: unknown): scan is DiskStep {
 
 export interface C64Checkpoint {
   readonly board: C64Snapshot;
+  readonly aside?: D64Snapshot;
   readonly iec?: IecSnapshot;
   readonly track?: TrackSnapshot;
   readonly relocatedLoad?: true;
@@ -75,8 +77,8 @@ export interface C64Checkpoint {
 export function c64Checkpoints(storage: () => StateStorage) {
   return namedCheckpoints<C64Checkpoint>(storage, "dromaios:c64:checkpoint:1",
     state => compressCheckpoint(JSON.stringify(state)), async text => {
-      // In addition to RAM and the raster a mounted D64 can add 700 KiB of decimal bytes.
-      const limit = 1_800_000;
+      // Each D64 (mounted or set aside) can add 700 KiB of decimal bytes.
+      const limit = 2_500_000;
       const json = await expandCheckpoint(text, limit);
       if (json.length > limit) throw new RangeError("Commodore 64 checkpoint is too large.");
       const state: C64Checkpoint = JSON.parse(json);
@@ -130,9 +132,19 @@ const command = c64Text("PRINT 6*7\n");
 const returnScan = 4 * (command.length - 1);
 export type C64Session = ReturnType<typeof createC64Session>;
 
+/** A power cycle resets both processors but leaves the physical disks in place. */
+export function restartC64(roms: C64Firmware, previous?: C64Session) {
+  const next = createC64Session(roms);
+  const mounted = previous?.bus.drive?.disk;
+  if (mounted) next.bus.drive!.mount(mounted);
+  next.disks.aside = previous?.disks.aside;
+  return next;
+}
+
 export function createC64Session(roms: C64Firmware, saved?: C64Checkpoint) {
   if (saved !== undefined) {
-    checkMachineSnapshot(saved, ["board", "keyboard", "scan", "stop", ...(saved.iec === undefined ? [] : ["iec"]),
+    checkMachineSnapshot(saved, ["board", "keyboard", "scan", "stop", ...(saved.aside === undefined ? [] : ["aside"]),
+      ...(saved.iec === undefined ? [] : ["iec"]),
       ...(saved.track === undefined ? [] : ["track"]), ...(saved.relocatedLoad === true ? ["relocatedLoad"] : [])]);
     if (!saved.board || !saved.keyboard || typeof saved.stop !== "string" ||
         saved.scan !== null && saved.scan !== "boot" && saved.scan !== "typing" && !diskStep(saved.scan) &&
@@ -142,6 +154,20 @@ export function createC64Session(roms: C64Firmware, saved?: C64Checkpoint) {
   }
   if (saved?.board.drive && !roms.drive) throw new Error("Load the 1541 DOS ROM to restore this checkpoint.");
   const bus = saved ? restoreBus(roms, saved.board) : C64Bus.powerOn(roms);
+  if (saved?.aside !== undefined && !bus.drive) throw new Error("Cannot set a disk aside without Drive 8.");
+  // The spare belongs to the laboratory. Only the disk in the drive sees
+  // the head and the write-protect sensor.
+  const disks = {
+    aside: saved?.aside === undefined ? undefined : D64.restore(saved.aside),
+    exchange() {
+      const drive = bus.drive;
+      if (!drive || (!drive.disk && !disks.aside)) throw new Error("Mount a disk in Drive 8 first.");
+      if (drive.writtenBits) throw new Error("Finish the sector write before exchanging disks.");
+      const current = drive.disk;
+      drive.mount(disks.aside ?? null);
+      disks.aside = current ?? undefined;
+    },
+  };
   if (diskStep(saved?.scan) && !bus.drive?.disk) throw new Error("Missing disk in the saved Drive 8 walkthrough.");
   const iec = observeIec(bus, saved?.iec);
   const track = observeTrack(bus.drive, saved?.track);
@@ -215,7 +241,7 @@ export function createC64Session(roms: C64Firmware, saved?: C64Checkpoint) {
     return record;
   }
   return {
-    bus, keyboard, iec, track,
+    bus, keyboard, iec, track, disks,
     get relocatedLoad() { return relocatedLoad; },
     get stop() { return stop; },
     set stop(value: string) { stop = value; },
@@ -241,6 +267,7 @@ export function createC64Session(roms: C64Firmware, saved?: C64Checkpoint) {
     stepUntilDrive: advance,
     snapshot(): C64Checkpoint {
       return { board: bus.snapshot(), keyboard: keyboard.snapshot(), scan, stop,
+        ...(disks.aside && { aside: disks.aside.snapshot() }),
         ...(relocatedLoad && { relocatedLoad: true }), ...(iec && { iec: iec.snapshot() }),
         ...(track && bus.drive?.disk && { track: track.snapshot() }) };
     },

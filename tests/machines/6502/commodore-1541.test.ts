@@ -204,6 +204,19 @@ test("D64 sectors, sync marks and GCR checksums across all four densities", () =
   }
 });
 
+test("1541 can find track 12 after reset with the directory density selected", () => {
+  const disk = new D64(new Uint8Array(d64Size), "reset.d64", true);
+  let bits = "";
+  for (let position = 0; position < 200_000; position++) {
+    const level = disk.sample(12, position, 2);
+    assert.equal(level, disk.sample(12, position, 3));
+    assert.equal(disk.sample(12, position, 2, "write"), undefined);
+    assert.equal(disk.sample(12, position, 1), undefined);
+    if (level !== undefined) bits += +level;
+  }
+  assert.equal(bits.split("1".repeat(40) + "0101001001").length - 1, 21); // GCR $08 headers
+});
+
 test("1541 resumes a partly shifted GCR byte with the same SO edges, head, spindle and protected media", async () => {
   const rom = await program(0xb8, 0x4c, 0, 0xc0); // CLV, JMP $C000
   const drive = new Drive1541(rom);

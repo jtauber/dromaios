@@ -11,7 +11,7 @@ export type TrackCondition = D64Sector & (
 );
 export type TrackPoint = TrackCondition & { enabled: boolean };
 export type TrackEvent = TrackCondition & { clock: number; pc: number; value?: number };
-export type TrackTarget = { kind: "track"; label: string; note: string; condition: TrackCondition };
+export type TrackTarget = { kind: "track"; label: string; note: string; condition: TrackCondition; boot?: boolean };
 type Activity = D64Sector & { reads: number; writes: number; last: TrackEvent };
 type PartialRead = D64Sector & { bytes: number[] };
 export interface TrackSnapshot {

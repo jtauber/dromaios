@@ -27,7 +27,7 @@ export interface C64Stop {
   readonly file?: string;
   readonly disk?: { first: string; writable: boolean };
   readonly seconds?: number;
-  readonly input?: "Delete" | "K" | "Home" | "F1" | "Idle" | "Left + Fire" | null;
+  readonly input?: "Delete" | "K" | "J" | "Home" | "F1" | "Idle" | "Left + Fire" | null;
   readonly note: string;
 }
 
@@ -37,12 +37,14 @@ export interface C64WriteStop {
   readonly track: number;
   readonly sector: number;
   readonly bits: number;
-  readonly returnPc?: number;
+  readonly returnPc?: number | "basic";
+  readonly keys?: string;
   readonly note: string;
 }
 type TransferStop = { readonly label: string; readonly note: string } & (
   { readonly kind: "file"; readonly condition: C64FileCondition } |
-  { readonly kind: "iec"; readonly condition: IecCondition }
+  { readonly kind: "iec"; readonly condition: IecCondition } |
+  { readonly kind: "sid"; readonly keys?: string }
 );
 export type C64Target = C64Stop | C64WriteStop | TransferStop | DriveTarget | TrackTarget;
 export interface C64Prompts {
@@ -156,7 +158,7 @@ export function createC64Debugger(current: () => C64Session, catalogue: Instruct
         reached(target, `Drive 8 · track ${drive.track}, sector ${drive.sector} · ${drive.writtenBits} bits written`);
         return true;
       }
-      const returned = target.returnPc === undefined ? !current().diskStep
+      const returned = target.returnPc === "basic" ? !current().diskStep
         : !cpu.pendingInterrupt && cpu.pc === target.returnPc && bus.readSpace(cpu.pc) === "RAM";
       if (returned) {
         policy.pause(location(), "SAVE returned before this sector was written. Check the disk and DOS status.");
@@ -199,15 +201,19 @@ export function createC64Debugger(current: () => C64Session, catalogue: Instruct
       } else policy.observeBoundary();
     }
     const at = instruction && target && "pc" in target && target.pc === before.pc && inCode(target, bank) ? target : undefined;
-    if (!policy.stop && (at || reads.size || writes.size)) {
+    const sound = target?.kind === "sid" ? target : undefined;
+    if (!policy.stop && (at || sound || reads.size || writes.size)) {
       for (let i = 0; i < record.accesses.length; i++) {
         const { address, kind, value } = record.accesses[i]!;
         if (isC64Fetch(record, i)) continue;
+        const sid = sound && kind === "write" && address >= 0xd400 && address < 0xd800 &&
+          (address & 31) <= 0x18 && session.bus.readSpace(address) === "IO";
         const match = at?.kind === kind && at.address === address && at.value === value &&
           (address < 0xd000 || address >= 0xe000 || session.bus.readSpace(address) === "IO");
-        if (!match && !(kind === "read" ? reads : writes).has(address)) continue;
+        if (!sid && !match && !(kind === "read" ? reads : writes).has(address)) continue;
         const message = bank + ":" + hex(before.pc) + (kind === "read" ? " read $" : " wrote $") + hex(value, 2) + " at $" + hex(address);
-        if (match) reached(at, message);
+        if (sid) reached(sound, message);
+        else if (match) reached(at, message);
         else policy.watchpoint(location(), message);
         break;
       }

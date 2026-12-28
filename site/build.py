@@ -203,7 +203,7 @@ def build(base):
                          {"c64_url": MACHINES[C64], "title": "Commodore 64 laboratory",
                           "instructions": catalogue["instructions"], "guide": c64_walkthrough(c64_source),
                           "elite": {key: c64_walkthrough(c64_source, key) for key in ("loader", "ordinary", "flight", "save", "reload")},
-                          "ultima": {key: c64_walkthrough(c64_source, key) for key in ("begin", "turn", "party", "journey")},
+                          "ultima": {key: c64_walkthrough(c64_source, key) for key in ("begin", "turn", "party", "journey", "destiny")},
                           "tone": c64_tone(c64_source), "disk": c64_disk(c64_source)})
     spectrum_lab = machine_guide(SPECTRUM, "Zilog Z80", "Spectrum",
                                  "Explore the Spectrum keyboard and display, then run Sinclair BASIC in the laboratory.")

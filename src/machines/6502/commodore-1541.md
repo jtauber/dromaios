@@ -591,7 +591,14 @@ See [Save a program in Drive 8](../6510/commodore-64.md#save-a-program-in-drive-
 to stop on track 17 with seven bits of the current byte already shifted.
 
 Each bit is sampled at its angular position on the reconstructed track.
-At the wrong density or between recorded tracks the reader loses sync.
+Changing density drops sync. To find its position after a reset, DOS
+can select the directory density while the head is still on an outer
+track. For example, after loading Ultima V the drive reads a track 12
+header at density 2, then steps towards track 18. The D64 model lets
+the reader regain sync one density step either side of the recorded
+rate, using the track's own cell boundaries. This approximates clock
+recovery. A larger mismatch or a half-track yields no bits. Writing
+still requires the exact density.
 This model omits motor acceleration, analog noise, protection schemes
 and formatting. A checkpoint keeps the spindle angle, head position,
 partly shifted byte, bits already recorded, write permission and

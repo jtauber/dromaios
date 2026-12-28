@@ -26,6 +26,27 @@ function program(...bytes: number[]) {
   return { session, debug, bus: session.bus };
 }
 
+test("the SID stop follows visible register writes, including mirrors, and ignores RAM and read-only registers", () => {
+  const { session, debug, bus } = program(
+    0xa9, 0x2f, 0x85, 0x00,                   // drive the banking pins
+    0xa9, 0x30, 0x85, 0x01, 0x8d, 0x18, 0xd4, // RAM behind SID
+    0xa9, 0x37, 0x85, 0x01, 0xad, 0x1b, 0xd4, // read OSC3
+    0x8d, 0x1c, 0xd4,                         // write to read-only ENV3
+    0xa9, 0x0f, 0x8d, 0xf8, 0xd7,             // mirror of volume
+    0x8d, 0x18, 0xd4,                         // same byte again
+  );
+  const stop = { kind: "sid", label: "Next sound register", note: "" } as const;
+  for (const address of ["D7F8", "D418"]) {
+    debug.start(stop);
+    while (!debug.beforeStep() && bus.clock < 100) debug.step();
+    assert.equal(debug.stop?.kind, "event");
+    assert.ok(debug.stop?.detail?.includes("wrote $0F at $" + address), debug.stop?.detail);
+    assert.equal(session.stop, stop.label);
+    assert.equal(bus.sid.mode() & 15, 15);
+  }
+  assert.equal(bus.ram.read(0xd418), 0x30);
+});
+
 test("C64 checkpoints retain typed chords, the live switch matrix and the remaining clocks together", async () => {
   const { session } = program(0x4c, 0x00, 0xc0);
   assert.throws(() => c64Text("π"));
@@ -443,16 +464,19 @@ test("Drive 8 restores a SAVE mid-sector, exports the VICE image and cold-boots 
   const { debug, reach } = walkthrough(() => session);
   const blank = readFileSync(join(disks!, "blank.d64"));
   const original = new D64(blank, "blank.d64");
+  session.bus.drive!.mount(new D64(readFileSync(join(disks!, "answer.d64")), "reference.d64"));
+  session.disks.exchange();
   session.bus.drive!.mount(original);
   assert.throws(() => session.traceDisk("program"), /writable copy/);
   session.bus.drive!.makeWritable();
   session.traceDisk("program");
   debug.reset();
-  debug.start({ kind: "record", label: "Writing ANSWER", track: 17, sector: 0, bits: 1320, note: "" });
+  debug.start({ kind: "record", label: "Writing ANSWER", returnPc: "basic", track: 17, sector: 0, bits: 1320, note: "" });
   while (!debug.beforeStep() && session.bus.clock < 6_400_000) debug.step();
   assert.equal(session.stop, "Writing ANSWER");
   assert.equal(session.bus.clock, 6_351_027);
   const half = session.snapshot(), drive = half.board.drive!;
+  assert.throws(() => session.disks.exchange(), /Finish the sector/);
   assert.equal(drive.cpu.pc, 0xf5c1);
   assert.equal(drive.recording?.length, 1320);
   assert.equal(drive.board.bits, 0);
@@ -482,6 +506,10 @@ test("Drive 8 restores a SAVE mid-sector, exports the VICE image and cold-boots 
   debug.reset();
   assert.deepEqual(finish(), uninterrupted);
   assert.ok(blank.equals(original.exportD64()));
+  session.disks.exchange();
+  assert.equal(session.bus.drive!.disk!.name, "reference.d64");
+  session.disks.exchange();
+  assert.equal(session.bus.drive!.disk!.writable, true);
   const bytes = session.bus.drive!.disk!.exportD64();
   assert.equal(bytes[0x16602], 0x82); // Closed PRG
   assert.ok(readFileSync(join(disks!, "answer.d64")).equals(bytes));

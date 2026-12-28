@@ -10,15 +10,20 @@ interface Guides {
   guide: C64Stop[];
   tone: { text: string; stops: C64Stop[] };
   elite: { loader: C64Target[]; ordinary: C64Target[]; flight: C64Stop[]; save: C64Target[]; reload: C64Target[] };
-  ultima: { begin: C64Stop[]; turn: C64Stop[]; party: C64Target[]; journey: C64Stop[] };
+  ultima: { begin: C64Stop[]; turn: C64Stop[]; party: C64Target[]; journey: C64Stop[]; destiny: C64Target[] };
 }
 
 function input(stop?: C64Target) {
+  if (stop?.kind === "sid" || stop?.kind === "record") return stop.keys === " " ? "Space" : stop.keys;
   if (!stop || !("pc" in stop)) return;
   return stop.keys === " " ? "Space" : stop.keys?.replace("\n", " Return") ?? stop.input;
 }
 
 function diskHint(session: C64Session, stop?: C64Target) {
+  if (stop?.kind === "track" && stop.boot && !session.bus.drive?.disk) return "Mount a D64 in Drive 8 before booting.";
+  if (stop?.kind === "record" && stop.keys && !session.bus.drive?.disk?.writable) {
+    return "Mount the save disk and choose Writable copy before continuing.";
+  }
   if (!stop || !("pc" in stop)) return;
   const disk = session.bus.drive?.disk;
   if (stop.disk) {
@@ -62,6 +67,8 @@ export function c64Turn({ bus, keyboard }: C64Session, keys: string, stops: C64S
 export function createC64Walkthrough(panel: HTMLElement, { guide, tone, elite, ultima }: Guides, actions: {
   current(): C64Session;
   start(stop: C64Stop, text?: string): void;
+  boot(stop: C64Target): void;
+  sound(): void;
   resume(stop: C64RunTarget): void;
   drive(): void;
   driveCode(address: number): void;
@@ -104,15 +111,24 @@ export function createC64Walkthrough(panel: HTMLElement, { guide, tone, elite, u
   group("Ultima IV · Take a turn", turn);
   group("Ultima IV · Save the party", party);
   group("Ultima IV · Journey onward", journey);
+  group("Ultima V · Disks and sound", ultima.destiny);
   const turns = panel.querySelectorAll<HTMLButtonElement>("[data-turn]");
   for (const button of turns) button.onclick = () => actions.resume(c64Turn(actions.current(), button.dataset.turn!, turn));
   function select(label: string) {
     choice.value = stops.some(stop => stop.label === label) ? label : print[0]!.label;
     const stop = selected();
+    const boot = stop.kind === "track" && stop.boot;
     at("guide-note").textContent = stop.note;
-    run.textContent = input(stop) ? "Run with " + input(stop) : "Run to stop";
+    run.textContent = boot ? "Boot to stop" : input(stop) ? "Run with " + input(stop) : "Run to stop";
+    run.title = boot ? "Restart both processors and boot the mounted disk."
+      : "Continue from the current state. Use PRINT 6*7 or SID tone to start typing from power-on.";
     address.hidden = stop.kind !== "drive" && (!("pc" in stop) || !!stop.accumulator);
-    if (stop.kind === "iec" || stop.kind === "file") {
+    if (stop.kind === "sid") {
+      pc.textContent = "SID";
+      pc.onclick = actions.sound;
+      at("guide-kind").textContent = "next register write";
+      at("guide-value").textContent = "";
+    } else if (stop.kind === "iec" || stop.kind === "file") {
       pc.textContent = stop.kind === "iec" ? "IEC" : "Files";
       pc.onclick = stop.kind === "iec" ? actions.iec : () => actions.files(stop.condition);
       at("guide-kind").textContent = stop.kind === "iec" ? describeIecStop(stop.condition) : describeFileStop(stop.condition);
@@ -153,17 +169,18 @@ export function createC64Walkthrough(panel: HTMLElement, { guide, tone, elite, u
   // the normal typing queue, which survives a stop partway through a key.
   let release: (() => void) | undefined;
   function resume(stop: C64Target, port2?: number) {
-    if (!("pc" in stop)) return actions.resume(stop);
     const message = diskHint(actions.current(), stop);
     if (message) {
       at("guide-disk").hidden = false;
       at("guide-disk").textContent = message;
       return;
     }
+    if (stop.kind === "track" && stop.boot) return actions.boot(stop);
+    if ("keys" in stop && stop.keys) actions.current().keyboard.send(c64Text(stop.keys));
+    if (!("pc" in stop)) return actions.resume(stop);
     const { bus, keyboard } = actions.current();
     const key = stop.input;
-    if (stop.keys) keyboard.send(c64Text(stop.keys));
-    else if (port2 !== undefined || key === "Left + Fire" || key === "Idle") {
+    if (port2 !== undefined || key === "Left + Fire" || key === "Idle") {
       bus.setJoysticks(0, port2 ?? (key === "Idle" ? 0 : 20));
       release = () => bus.setJoysticks(0, 0);
     } else if (key) {
@@ -210,9 +227,9 @@ export function createC64Walkthrough(panel: HTMLElement, { guide, tone, elite, u
       cancel.hidden = !session?.guiding;
       cancel.disabled = !runnable;
       choice.disabled = running;
-      run.title = "Continue from the current state. Use PRINT 6*7 or SID tone to start typing from power-on.";
       address.disabled = pc.disabled = !session;
       hint.textContent = running && target ? "Running to " + target.label + "…"
+        : ultima.destiny.some(s => s.label === reached) ? reached
         : prompt ? prompt.label
         : index >= 0 ? `Stop ${index + 1} of ${trace.length} · ${reached}` + (following ? " → " + following.label : " · Complete")
         : "Save work before starting. For audio, choose Normal and turn on Sound in Execution.";
