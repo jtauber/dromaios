@@ -51,6 +51,10 @@
       <p data-machine-status class="basic-readout" role="status">Preparing hardware…</p>
       {{ clock_measurements() }}
       <p data-debugger-status class="basic-message" role="status"></p>
+      <div class="basic-controls" data-file-hit hidden>
+        <button type="button" data-file-inspect>Inspect file byte</button>
+        <button type="button" data-file-instruction>Show instruction</button>
+      </div>
       <p data-machine-message class="basic-message" role="status"></p>
     </section>
     <section class="lab-tool lab-tool-registers" data-workspace-panel="registers" data-panel-live="true" data-panel-title="Registers" data-panel-heading="MOS 6502"><div class="lab-panel-body"><div data-machine-inspect>Preparing the processor…</div></div></section>
@@ -381,6 +385,27 @@
       </details>
       <section data-dos-inspector>
         <h2>Disk inspector</h2>
+        <details data-file-stops>
+          <summary>File stops<span data-event-count></span></summary>
+          <div data-event-rows></div>
+          <form data-file-form>
+            <label>File <input data-file-name placeholder="ANSWER or /BRITANNIA/PRTY.DATA" autocomplete="off" required></label>
+            <label>Offset $ <input data-file-offset value="00" maxlength="6" pattern="[0-9A-Fa-f]{1,6}" required></label>
+            <div class="basic-controls">
+              <select data-file-direction aria-label="File event">
+                <option value="read">Read into RAM</option>
+                <option value="write">Write to disk</option>
+                <option value="field">Verified data field</option>
+              </select>
+              <button type="submit">Add stop</button>
+            </div>
+          </form>
+          <p data-event-status class="lab-hint" role="status"></p>
+          <p class="lab-hint" data-file-warning hidden>Turn on Record transfers in Disk II activity to catch field stops.</p>
+          <p class="lab-hint">Enter a DOS 3.3 name or full ProDOS path. Count the hex offset from the start of the file, including any DOS header. Stops follow the name across disk swaps and restores.</p>
+          <p class="lab-hint">Read stops when DOS or Ultima V returns the sector. Write stops when the drive commits it. Field catches the checksum, even if the driver is scanning for another sector.</p>
+          <p><a href="{{ calc_url(apple2_url ~ '#stopping-on-a-file-byte') }}" target="_blank" rel="noopener">Follow a file byte ↗</a></p>
+        </details>
         <label>File or trace <select data-dos-source aria-label="File or trace"></select></label>
         <p data-prodos-summary class="lab-hint" hidden></p>
         <label data-prodos-block-control hidden>Block <input data-prodos-block type="number" min="0" max="279" step="1" value="2" required></label>
@@ -390,6 +415,11 @@
         <button type="button" data-dos-clear>Clear write trace</button>
         <p data-dos-detail class="lab-hint"></p>
         <p data-dos-byte class="basic-readout" hidden></p>
+        <div data-file-actions hidden>
+          <button type="button" data-file-read>Stop on read</button>
+          <button type="button" data-file-write>Stop on write</button>
+          <button type="button" data-file-field>Stop on field</button>
+        </div>
         <button type="button" data-prodos-file hidden></button>
         <button type="button" data-prodos-entry hidden>Directory entry</button>
         <button type="button" data-prodos-target hidden></button>

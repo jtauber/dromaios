@@ -1,13 +1,14 @@
 import type { Apple2DiskII } from "../../src/components/devices/apple2-disk-ii.js";
-import { dos33LogicalSectors, type Dos33SectorWrite } from "../../src/components/devices/dos33-disk.js";
-import { dos33Catalogue, dos33FileByteLookup, dos33FileSectors, sectorLabel, vtoc } from "./dos33-catalogue.js";
-import { createDos33ReadTrace } from "./dos33-reads.js";
+import { dos33LogicalSectors } from "../../src/components/devices/dos33-disk.js";
+import { type dos33Catalogue, type dos33FileByteLookup, dos33FileSectors, sectorLabel, vtoc } from "./dos33-catalogue.js";
+import { createApple2DiskTrace } from "./apple2-disk-trace.js";
+import { apple2Directory, apple2FileAt } from "./apple2-file-stops.js";
+import { createApple2FileStopsView } from "./apple2-file-stops-view.js";
 import { hex } from "./apple2-explorer.js";
 import { createApple2DiskTrackInspector } from "./apple2-disk-track.js";
 import { createDiskSectorDump } from "./apple2-disk-bytes.js";
-import { ultima5WriteBuffer } from "./apple2-disk-buffers.js";
 import type { createApple2Session } from "./apple2-session.js";
-import { prodosCatalogue, prodosFileLocation, prodosSector, type ProdosCatalogue, type ProdosFile } from "./prodos-catalogue.js";
+import { prodosFileLocation, prodosSector, type ProdosCatalogue, type ProdosFile } from "./prodos-catalogue.js";
 import { fileKey, prodosRows, prodosSelection, prodosSummary } from "./apple2-prodos.js";
 
 /** File rows browse the committed image. Trace rows keep the bytes at the time of transfer. */
@@ -32,11 +33,11 @@ export function createApple2DiskInspector(root: HTMLElement, browseMemory: (addr
   const detail = panel.querySelector<HTMLElement>("[data-dos-detail]")!;
   const selection = panel.querySelector<HTMLElement>("[data-dos-byte]")!;
   const dump = createDiskSectorDump(panel.querySelector<HTMLElement>("[data-dos-dump]")!, showSelection);
-  let medium: ReturnType<Apple2DiskII["inspectMedium"]> = null, detach: (() => void) | undefined;
+  let medium: ReturnType<Apple2DiskII["inspectMedium"]> = null;
   let image: readonly number[] | null = null, catalogue: ReturnType<typeof dos33Catalogue> | undefined, notice = "";
-  const trace = createDos33ReadTrace();
-  let readNumber = 0, writeNumber = 0, sequence = 0, followLatest = true;
-  const writes: { number: number; write: Dos33SectorWrite; buffer?: number }[] = [];
+  const trace = createApple2DiskTrace(), { rwts, writes } = trace;
+  const fileStops = createApple2FileStopsView(panel, trace, root.querySelector<HTMLInputElement>("[data-disk-record]")!);
+  let readNumber = 0, writeNumber = 0, followLatest = true;
   const clear = panel.querySelector<HTMLButtonElement>("[data-dos-clear]")!;
   const memory = panel.querySelector<HTMLButtonElement>("[data-dos-memory]")!;
   const matchingRead = panel.querySelector<HTMLButtonElement>("[data-dos-matching-read]")!;
@@ -53,14 +54,21 @@ export function createApple2DiskInspector(root: HTMLElement, browseMemory: (addr
     matchingRead.hidden = matchingWrite.hidden = openFile.hidden = target.hidden = true;
     fileOffset.setCustomValidity("");
     fileOffset.value = "";
+    fileStops.select();
     if (!row || !image) return;
     activity.textContent = `T${row.index >> 4} P${dos33LogicalSectors.indexOf(row.index % 16)} activity`;
     activity.onclick = () => showActivity(row.index);
     const location = row.index * 256 + offset, byte = row.bytes?.[offset] ?? image[location]!;
     const parts = [`Byte $${hex(byte, 2)}`, `${sectorLabel(row.index)} offset $${hex(offset, 2)}`, `image offset $${hex(location, 5)}`];
+    const hit = trace.hit;
+    if (hit?.pending && source.value === "writes" && row.key === String(hit.number) && offset === hit.byte) {
+      parts.push(`${hit.point.name} file offset $${hex(hit.point.offset, 2)} · T/S link pending in RAM`);
+      fileStops.select(hit.point);
+    } else fileStops.select(apple2FileAt(image, row.index, offset));
     for (const match of fileBytes?.(row.index, offset) ?? []) {
       parts.push(`${match.name} file offset $${hex(match.fileOffset, 2)}`);
       if (match.payloadOffset !== undefined) parts.push(`payload offset $${hex(match.payloadOffset, 2)}`);
+      if (match.padding) parts.push("outside the declared length");
     }
     if (volume) {
       const current = prodosSelection(volume, image, row.index, offset);
@@ -85,7 +93,7 @@ export function createApple2DiskInspector(root: HTMLElement, browseMemory: (addr
         + (memory.disabled ? " (unmapped)" : "");
     }
     if (source.value !== "reads") {
-      const read = trace.reads.filter(read => read.track * 16 + read.sector === row.index).at(-1);
+      const read = rwts.reads.filter(read => read.track * 16 + read.sector === row.index).at(-1);
       if (read) {
         matchingRead.hidden = false;
         matchingRead.value = String(read.number);
@@ -126,12 +134,12 @@ export function createApple2DiskInspector(root: HTMLElement, browseMemory: (addr
     fileOffset.closest("label")!.hidden = !file || file.kind > 3;
     if (image && source.value === "writes") {
       detail.textContent = "No completed writes in this trace.";
-      rows = writes.map(({ number, write, buffer }) => ({ key: String(number), index: write.track * 16 + write.sector,
+      rows = writes.map(({ number, write, buffer, driver }) => ({ key: String(number), index: write.track * 16 + write.sector,
         label: `Write #${number}` + (buffer === undefined ? "" : ` ← $${hex(buffer)}`), buffer,
-        detail: "Captured when this data field was committed." + (buffer === undefined ? "" : ` Ultima V wrote from $${hex(buffer)}–$${hex(buffer + 255)}.`), bytes: write.bytes }));
+        detail: "Captured when this data field was committed." + (buffer === undefined ? "" : ` ${driver} wrote from $${hex(buffer)}–$${hex(buffer + 255)}.`), bytes: write.bytes }));
     } else if (image && source.value === "reads") {
       detail.textContent = "No recognized sector reads in this trace.";
-      rows = trace.reads.map(({ number, track, sector, buffer, bytes, driver }) => ({
+      rows = rwts.reads.map(({ number, track, sector, buffer, bytes, driver }) => ({
         key: String(number), index: track * 16 + sector, label: `Read #${number} → $${hex(buffer)}`, buffer, bytes,
         detail: `${driver ?? "RWTS"} returned these 256 bytes in ${buffer >= 0xd000 ? "LC bank 1" : "RAM"} $${hex(buffer)}–$${hex(buffer + 255)}.`,
       }));
@@ -163,16 +171,9 @@ export function createApple2DiskInspector(root: HTMLElement, browseMemory: (addr
   }
   function showImage(): void {
     const selection = source.value, selectedSector = sector.value;
-    catalogue = volume = undefined; notice = "No disk mounted.";
-    if (image) {
-      try {
-        volume = prodosCatalogue(image);
-        if (!volume) catalogue = dos33Catalogue(image);
-        notice = "";
-      }
-      catch (error) { notice = (error as Error).message; }
-    }
-    fileBytes = image && catalogue ? dos33FileByteLookup(image, catalogue.files) : undefined;
+    const directory = image && apple2Directory(image);
+    catalogue = directory?.catalogue; volume = directory?.volume; fileBytes = directory?.lookup;
+    notice = directory ? directory.notice ?? "" : "No disk mounted.";
     source.replaceChildren(new Option(volume ? `ProDOS ${volume.path} · Volume and directory` : "Volume and catalogue", "volume"),
       ...(volume ? [new Option("ProDOS blocks", "blocks")] : []),
       new Option("Track sectors", "track"), new Option("Sector write trace", "writes"),
@@ -237,8 +238,8 @@ export function createApple2DiskInspector(root: HTMLElement, browseMemory: (addr
   };
   sector.onchange = () => { followLatest = sector.selectedIndex === rows.length - 1; showBytes(); };
   clear.onclick = () => {
-    if (source.value === "reads") { trace.clear(); readNumber = 0; }
-    else { writes.length = 0; sequence = writeNumber = 0; }
+    if (source.value === "reads") { rwts.clear(); readNumber = 0; }
+    else { trace.clearWrites(); writeNumber = 0; }
     followLatest = true; showSource();
   };
   memory.onclick = () => {
@@ -246,7 +247,7 @@ export function createApple2DiskInspector(root: HTMLElement, browseMemory: (addr
     if (address !== undefined) browseMemory(address + dump.offset);
   };
   matchingRead.onclick = () => {
-    if (!trace.reads.some(read => String(read.number) === matchingRead.value)) { showSelection(); return; }
+    if (!rwts.reads.some(read => String(read.number) === matchingRead.value)) { showSelection(); return; }
     source.value = "reads"; followLatest = false;
     showSource(matchingRead.value);
   };
@@ -258,6 +259,18 @@ export function createApple2DiskInspector(root: HTMLElement, browseMemory: (addr
   showImage();
   return {
     trace, browseImage,
+    inspectHit(): void {
+      const hit = trace.hit;
+      if (!hit) return;
+      const read = hit.point.direction === "read";
+      if (hit.number === undefined || !(read ? rwts.reads : writes).some(item => item.number === hit.number)) {
+        browseImage(hit.index * 256 + hit.byte);
+        return;
+      }
+      source.value = read ? "reads" : "writes";
+      followLatest = false; dump.select(hit.byte); showSource(String(hit.number));
+      selection.scrollIntoView({ block: "center" });
+    },
     browseSector(cylinder: number, logical: number): void {
       source.value = "track"; track.value = String(cylinder); trackNumber = cylinder;
       showSource(String(logical));
@@ -267,17 +280,13 @@ export function createApple2DiskInspector(root: HTMLElement, browseMemory: (addr
     refresh(controller: Apple2DiskII, update: boolean): void {
       const current = controller.inspectMedium();
       if (current !== medium) {
-        detach?.(); medium = current; trace.interrupt(); trace.clear(); readNumber = 0; writes.length = 0; sequence = writeNumber = 0; followLatest = true; image = null;
+        medium = current; trace.connect(machine()); readNumber = writeNumber = 0; followLatest = true; image = null;
         source.value = "volume"; sector.selectedIndex = -1; dump.reset();
-        detach = medium?.observeWrites(write => {
-          writes.push({ number: ++sequence, write, buffer: ultima5WriteBuffer(machine(), write) });
-          if (writes.length > 64) writes.shift();
-        });
         showImage();
       }
       if (!update || !medium || !panel.getClientRects().length) return;
       const committed = medium.snapshot();
-      const number = trace.reads.at(-1)?.number ?? 0;
+      const number = rwts.reads.at(-1)?.number ?? 0, sequence = trace.writeNumber;
       if (image !== committed) { image = committed; showImage(); }
       else if ((number !== readNumber && source.value === "reads") || (sequence !== writeNumber && source.value === "writes")) showSource(sector.value);
       else if (number !== readNumber || sequence !== writeNumber || !memory.hidden) showSelection();

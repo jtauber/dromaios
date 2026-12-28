@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { prodosCatalogue, prodosFileLocation, prodosPosition, prodosSector } from "../../site/interactive/prodos-catalogue.js";
 import { prodosRows, prodosSelection } from "../../site/interactive/apple2-prodos.js";
+import { apple2FileAt } from "../../site/interactive/apple2-file-stops.js";
 
 function example() {
   const image = new Array<number>(143360).fill(0);
@@ -40,6 +41,16 @@ test("all 280 ProDOS blocks translate both ways in a DOS-order image", () => {
     const { block, offset } = prodosPosition(i, 255);
     assert.equal(prodosSector(block, offset >> 8), i);
   }
+});
+
+test("ProDOS file stops include the volume, subdirectory and logical offset, excluding indexes and padding", () => {
+  const { image } = example();
+  const at = (block: number, offset: number) => apple2FileAt(image, prodosSector(block, offset >> 8), offset & 255);
+  assert.deepEqual(at(28, 47), { name: "/DISK/ONE", offset: 47 });
+  assert.equal(at(28, 48), undefined);
+  assert.equal(at(30, 0), undefined);
+  assert.deepEqual(at(279, 511), { name: "/DISK/TWO", offset: 1023 });
+  assert.deepEqual(at(14, 0), { name: "/DISK/SUB/THREE", offset: 0x20200 });
 });
 
 test("seedlings expose only the logical bytes, even though a full block is committed", () => {

@@ -1138,6 +1138,63 @@ DOS-order disks. It does not import block-order `.po` images or decode
 extended files. See [Beneath Apple ProDOS, chapter 4](https://mirrors.apple2.org.za/Apple%20II%20Documentation%20Project/Books/Beneath%20Apple%20ProDOS.pdf#page=26)
 for the directory layout.
 
+### Stopping on a file byte
+
+In **Disk**, select a byte in a file's data sector and choose a stop.
+Or open **File stops** to enter a DOS 3.3 filename or a full ProDOS path
+before the disk is mounted or the file exists. Offsets are hexadecimal
+and count from the start of the file, including the two-byte BASIC or
+four-byte binary header on DOS 3.3. A stop covers the transfer of the
+sector containing that byte. Another transfer of the same value still
+counts. A later CPU read from an already loaded buffer does not.
+
+| Stop | Instruction boundary |
+| --- | --- |
+| Read | A successful DOS RWTS return or Ultima V sector read has delivered the buffer to RAM. |
+| Write | The card has accepted the complete encoded data field and committed the sector to the writable copy. |
+| Field | The lab has verified the address and data checksum from bytes the CPU consumed. Keep **Record transfers** on. A driver scanning for another sector can pass this test without returning the data to a caller. |
+
+**Execution** identifies the instruction that just ran and the next PC.
+Choose **Show instruction** or **Inspect file byte**. For a recognized
+buffer, compare the captured byte with **Browse live RAM**. The disk
+image cannot tell us a custom driver's RAM address. Field stops show
+the sector, without assuming any buffer.
+
+Stops persist in the browser independently of saved machine states.
+Use the checkboxes to disable them or × to remove them. A disk exchange
+clears transfer history and resolves names on the new disk. A DOS name
+applies to any disk containing that name. A ProDOS path includes the
+volume. Holes, bytes past the declared length and ambiguous names do
+not identify a file byte. Restoring a checkpoint clears the transfer
+history. A field stop needs a complete address and data field observed
+since the restore. A read or write can still stop at the end of a
+transfer that was in progress.
+
+Try these experiments with one stop enabled at a time.
+
+* **DOS 3.3.** Boot a writable System Master. Enter `NEW` and
+  `10 PRINT 6*7`. Arm a write on `ANSWER` offset `06`, then enter
+  `SAVE ANSWER`. The fourth sector commit catches the PRINT token
+  `$BA` from `$9606` at T12 S5, image `$0C506`. At this point the on-disk
+  list still has no data pointer. The file manager's dirty first list
+  at `$9700` already names T12 S5 at `+$0C`. The inspector checks it
+  against the catalogue and active request and labels the link pending.
+  Continue to the prompt, arm a read at the same offset, then enter
+  `NEW` and `LOAD ANSWER`. RWTS returns at `$B093`. Continue and enter
+  `RUN` to see `42`.
+* **Mystery House.** Arm a field and a read on `BLOCK1` offset `72`
+  before [requesting the picture data](../../../docs/software/mystery-house.md#trace-block1-from-a-cold-boot).
+  Save a checkpoint at the field stop. Run to the read, restore and
+  repeat. The RTS at `$B7BE` returns `$DC` at `$98C5`. After a restore
+  inside the DOS file manager's read, the lab checks the caller,
+  active I/O block and all 256 returned bytes against the mounted sector.
+* **Ultima V.** Arm a write on `/BRITANNIA/PRTY.DATA` offset `03`.
+  Follow [the save walkthrough](../../../docs/software/ultima-v-apple2.md#from-zero-page-to-the-exported-image).
+  The stop survives Dwelling and the return to Britannia. From the
+  in-flight checkpoint, Run catches `$D8B1` committing `$10` from `$0003`.
+  Continue through **Finish the party block** and **Finish the save**
+  at `$92E7` before exporting. The game also writes the lists and roster.
+
 ### Following Disk II activity
 
 The Disk panel's **Disk II activity** view connects the stored track to

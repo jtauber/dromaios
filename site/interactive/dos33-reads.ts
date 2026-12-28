@@ -2,6 +2,7 @@ import type { Cpu6502StepRecord } from "../../src/components/cpus/generated/6502
 import type { Apple2MemoryChange } from "./apple2-inspection.js";
 import type { createApple2Session } from "./apple2-session.js";
 import { ultima5SectorRead } from "./apple2-disk-buffers.js";
+import type { Dos33SectorWrite } from "../../src/components/devices/dos33-disk.js";
 
 type Machine = ReturnType<typeof createApple2Session>["machine"];
 type Sector = { readonly track: number; readonly sector: number; readonly buffer: number };
@@ -32,16 +33,42 @@ export function hasDos33Rwts({ ram }: Machine): boolean {
     && installedWrapper.every((byte, i) => ram.read(installedEntry + i) === byte);
 }
 
-function readRequest(machine: Machine, entry: number, io: number): Sector | undefined {
+function request(machine: Machine, entry: number, io: number, command = 1): Sector | undefined {
   const { ram } = machine;
   if (!machine.disk.inspectMedium()) return;
   if (entry === bootEntry) {
     if (io !== 0x37e8 || !bootWrapper.every((byte, i) => ram.read(entry + i) === byte)) return;
   } else if ((entry !== installedEntry && entry !== 0x03d9) || !hasDos33Rwts(machine)) return;
   if (io + 12 >= 0xc000 || ram.read(io) !== 1 || ram.read(io + 1) !== 0x60
-    || ram.read(io + 2) !== 1 || ram.read(io + 12) !== 1) return;
+    || ram.read(io + 2) !== 1 || ram.read(io + 12) !== command) return;
   const track = ram.read(io + 4), sector = ram.read(io + 5), buffer = ram.read(io + 8) + 256 * ram.read(io + 9);
   if (track < 35 && sector < 16 && buffer + 256 <= 0xc000) return { track, sector, buffer };
+}
+
+// The DOS file manager calls RWTS at $B090. Both disks use the same I/O
+// block but different data buffers. A checkpoint may be inside the driver.
+function fileManagerRequest(machine: Machine, command: number) {
+  const { ram } = machine;
+  if (ram.read(0x48) !== 0xe8 || ram.read(0x49) !== 0xb7 ||
+      ram.read(0xb090) !== 0x20 || ram.read(0xb091) !== 0xb5 || ram.read(0xb092) !== 0xb7) return;
+  return request(machine, installedEntry, 0xb7e8, command);
+}
+
+export function dos33WriteBuffer(machine: Machine, write: Dos33SectorWrite): number | undefined {
+  // The card commits on the read of Q7L by LDA $C08E,X at $B8B1.
+  if (machine.cpu.snapshot().pc !== 0xb8b4 || machine.ram.read(0xb8b1) !== 0xbd
+      || machine.ram.read(0xb8b2) !== 0x8e || machine.ram.read(0xb8b3) !== 0xc0) return;
+  const active = fileManagerRequest(machine, 2);
+  if (active && active.track === write.track && active.sector === write.sector) return active.buffer;
+}
+
+function restoredRead(machine: Machine, record: Cpu6502StepRecord) {
+  if (record.after.pc !== 0xb093 || record.after.flags.c || record.instruction.bytes[0] !== 0x60) return;
+  const active = fileManagerRequest(machine, 1);
+  if (!active) return;
+  const image = machine.disk.inspectMedium()!.snapshot(), start = (active.track * 16 + active.sector) * 256;
+  for (let i = 0; i < 256; i++) if (image[start + i] !== machine.ram.read(active.buffer + i)) return;
+  return active;
 }
 
 function sameRead(actual: Sector | undefined, expected: Sector): boolean {
@@ -54,11 +81,12 @@ export function createDos33ReadTrace() {
   let latest: DosRead | undefined, last: Cpu6502StepRecord | undefined, sequence = 0;
   let lastMachine: Machine | undefined, lastWrites: readonly Apple2MemoryChange[] | undefined;
   const reads: DosRead[] = [];
+  let recovering = false;
   return {
     get reads(): readonly DosRead[] { return reads; },
     clear(): void { reads.length = 0; sequence = 0; },
-    interrupt(): void { pending = latest = last = lastMachine = lastWrites = undefined; },
-    observe(machine: Machine, record: Cpu6502StepRecord, writes?: readonly Apple2MemoryChange[]): void {
+    interrupt(restored = false): void { pending = latest = last = lastMachine = lastWrites = undefined; recovering = restored; },
+    observe(machine: Machine, record: Cpu6502StepRecord, writes?: readonly Apple2MemoryChange[]): DosRead | undefined {
       latest = undefined; last = record; lastMachine = machine; lastWrites = writes;
       const { pc, sp } = record.before, { ram } = machine;
       if (pc === 0xd3c9 && record.after.pc === 0xd3da && !record.before.flags.c) {
@@ -66,22 +94,32 @@ export function createDos33ReadTrace() {
         if (!read) return;
         reads.push({ ...read, number: ++sequence });
       } else if (pc === bootEntry || pc === installedEntry) {
-        pending = undefined;
-        const request = readRequest(machine, pc, record.before.a * 256 + record.before.y);
-        if (!request) return;
+        pending = undefined; recovering = false;
+        const active = request(machine, pc, record.before.a * 256 + record.before.y);
+        if (!active) return;
         const stacked = (offset: number) => ram.read(0x100 + ((sp + offset) & 0xff));
         const caller = (stacked(1) + 256 * stacked(2) + 1) & 0xffff;
         if (pc === bootEntry && caller !== 0x379c) return;
-        pending = { ...request, entry: pc, stack: sp, caller };
-      } else if (pending && (pc === pending.entry + 9 || pc === pending.entry + 12)) {
-        const { track, sector, buffer, entry, stack, caller } = pending;
-        pending = undefined;
-        if (pc !== entry + 9 || record.instruction.bytes[0] !== 0x60 || record.after.flags.c
-          || sp !== stack || record.after.pc !== caller) return;
-        latest = { track, sector, buffer, number: ++sequence, bytes: Array.from({ length: 256 }, (_, i) => ram.read(buffer + i)) };
+        pending = { ...active, entry: pc, stack: sp, caller };
+        return;
+      } else {
+        let completed: Sector | undefined;
+        if (pending && (pc === pending.entry + 9 || pc === pending.entry + 12)) {
+          const { track, sector, buffer, entry, stack, caller } = pending;
+          pending = undefined;
+          if (pc !== entry + 9 || record.instruction.bytes[0] !== 0x60 || record.after.flags.c
+            || sp !== stack || record.after.pc !== caller) return;
+          completed = { track, sector, buffer };
+        } else if (recovering && (pc === installedEntry + 9 || pc === installedEntry + 12)) {
+          recovering = false;
+          if (pc === installedEntry + 9) completed = restoredRead(machine, record);
+        }
+        if (!completed) return;
+        latest = { ...completed, number: ++sequence, bytes: Array.from({ length: 256 }, (_, i) => ram.read(completed.buffer + i)) };
         reads.push(latest);
       }
       if (reads.length > 64) reads.shift();
+      return reads.at(-1);
     },
     /** A stop describes the boundary just reached, even when several reads share one return PC. */
     matches(expect: LoadObservation): boolean {
@@ -90,7 +128,7 @@ export function createDos33ReadTrace() {
         const { source, target } = expect.call ?? { source: 0x3799, target: bootEntry };
         if (!lastMachine || last?.before.pc !== source || last.instruction.bytes[0] !== 0x20 || last.after.pc !== target) return false;
         const io = last.after.a * 256 + last.after.y;
-        return io === expect.requestAt && sameRead(readRequest(lastMachine, target, io), expect.read);
+        return io === expect.requestAt && sameRead(request(lastMachine, target, io), expect.read);
       }
       if ("bootSectors" in expect) {
         if (!lastMachine || last?.before.pc !== expect.afterInstruction) return false;

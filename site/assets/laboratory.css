@@ -39,6 +39,16 @@
 [data-dos-track], [data-prodos-block], [data-prodos-offset] { width: 6em; }
 [data-dos-inspector] select { min-width: 0; }
 [data-prodos-summary], [data-dos-byte] { overflow-wrap: anywhere; }
+[data-file-stops] { margin: 8px 0 12px; }
+[data-file-stops] summary { cursor: pointer; color: var(--accent); }
+[data-file-stops] input { min-width: 0; }
+[data-file-stops] [data-event-rows] { max-height: 12em; overflow-y: auto; overflow-wrap: anywhere; }
+[data-file-stops] .lab-breakpoint-row label { margin: 0; }
+[data-file-stops] [data-file-form] label { align-items: center; }
+[data-file-stops] [data-file-offset] { width: 6em; }
+[data-file-stops] [data-file-warning] { color: #ffd18a; }
+[data-file-actions] { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 6px; }
+.laboratory-page [data-file-actions] button { font-size: 11px; }
 [data-disk-activity] { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 8px; }
 [data-disk-activity] summary { cursor: pointer; color: var(--accent); margin-bottom: 8px; }
 .laboratory-page .disk-record { display: flex; align-items: center; gap: 5px; }

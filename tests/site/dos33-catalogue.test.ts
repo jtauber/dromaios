@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { dos33Catalogue, dos33FileByteLookup, dos33FileSectors } from "../../site/interactive/dos33-catalogue.js";
+import { apple2FileAt } from "../../site/interactive/apple2-file-stops.js";
 
 function example() {
   const bytes = new Array<number>(143360).fill(0);
@@ -15,6 +16,21 @@ function example() {
   put(0x03e05, 122, 0); put(0x03e0c, 4, 2); put(0xc500, 12, 0);
   return bytes;
 }
+
+test("DOS file stops include the length word and exclude padding, ambiguous names and invalid lists", () => {
+  const image = example();
+  assert.deepEqual(apple2FileAt(image, 197, 0), { name: "ANSWER", offset: 0, pending: false });
+  assert.equal(apple2FileAt(image, 197, 13)?.offset, 13);
+  assert.equal(apple2FileAt(image, 197, 14), undefined);
+  assert.equal(apple2FileAt(image, 74, 0), undefined);
+  const duplicate = image.slice();
+  duplicate.copyWithin(0x810b + 35, 0x810b, 0x810b + 35);
+  duplicate[0x810b + 35] = 5;
+  assert.equal(apple2FileAt(duplicate, 197, 6), undefined);
+  const loop = image.slice();
+  loop.splice(0xc601, 2, 12, 6);
+  assert.equal(apple2FileAt(loop, 197, 6), undefined);
+});
 
 test("the VTOC, catalogue and chained lists preserve logical file numbers across holes", () => {
   const image = example(), before = [...image], volume = dos33Catalogue(image);
@@ -54,12 +70,12 @@ test("sector bytes retain logical file positions across holes and payload offset
   image[entry + 2] = 4; // Binary, with 512 payload bytes and a hole at file sector 1.
   image.splice(0xc500, 4, 0, 0x44, 0, 2);
   const file = dos33Catalogue(image).files[0]!, lookup = dos33FileByteLookup(image, [file]);
-  const at = (fileOffset: number, payloadOffset?: number) => [{ name: "ANSWER", fileOffset, payloadOffset }];
+  const at = (fileOffset: number, payloadOffset?: number, padding = false) => [{ name: "ANSWER", fileOffset, payloadOffset, padding }];
   assert.deepEqual(lookup(197, 3), at(3));
   assert.deepEqual(lookup(197, 4), at(4, 0));
   assert.deepEqual(lookup(197, 0x72), at(0x72, 0x6e));
   assert.deepEqual(lookup(74, 3), at(0x203, 0x1ff));
-  assert.deepEqual(lookup(74, 4), at(0x204));
+  assert.deepEqual(lookup(74, 4), at(0x204, undefined, true));
   assert.deepEqual(lookup(198, 0x72), []); // The T/S list has no file-byte offset.
 
   const basic = dos33FileByteLookup(image, [{ ...file, type: "A" }]); // Two-byte length prefix.

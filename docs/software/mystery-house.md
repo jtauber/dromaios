@@ -87,7 +87,11 @@ searched its five cache slots, found them empty, and chose buffer 0 at
 `$7D00`. At `$7330` its DOS command is ready to print. The `A$7D00`
 in the command overrides the binary file’s header address, `$4400`.
 
-Continue to **Copy the doorway bytes**. In **Disk → DOS disk inspector**,
+To catch the transfer itself, add a [file read stop](../../src/machines/6502/apple2.md#stopping-on-a-file-byte)
+on `BLOCK1` offset `72` and press **Run**. The RTS at `$B7BE` returns to
+`$B093`. **Inspect file byte** selects `$DC` in the captured sector.
+
+Continue to **Copy the doorway bytes**. In **Disk → Disk inspector**,
 select `BLOCK1` and **File sector 0 · T34 S0**. In the row beginning
 at `22070`, select the third byte, `DC`. The inspector shows file offset
 `$72`, payload offset `$6E`, and image offset `$22072`. Choose **Show DOS

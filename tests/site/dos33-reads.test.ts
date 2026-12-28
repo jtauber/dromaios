@@ -82,6 +82,34 @@ test("DOS reads require an observed request and successful matching return, and 
   trace.clear(); assert.equal(trace.reads.length, 0);
 });
 
+test("a restored file manager read requires the exact caller, I/O block and all 256 bytes, once", () => {
+  const { machine } = createApple2Session(), trace = createDos33ReadTrace();
+  machine.disk.insert(new Dos33Disk(new Uint8Array(Dos33Disk.size)));
+  const put = (at: number, ...bytes: number[]) => bytes.forEach((b, i) => machine.ram.write(at + i, b));
+  put(0x03d9, 0x4c, 0xb5, 0xb7);
+  put(0xb7b5, 0x08, 0x78, 0x20, 0x00, 0xbd, 0xb0, 0x03, 0x28, 0x18, 0x60, 0x28, 0x38, 0x60);
+  put(0xb090, 0x20, 0xb5, 0xb7);
+  put(0x48, 0xe8, 0xb7);
+  put(0xb7e8, 1, 0x60, 1, 0, 12, 5, 0, 0, 0, 0x96, 0, 0, 1);
+  put(0x1fe, 0x92, 0xb0);
+  const state = machine.cpu.snapshot();
+  function finish(restored = true) {
+    if (restored) trace.interrupt(true);
+    machine.cpu = new Cpu6502(machine.memory, { ...state, pc: 0xb7be, sp: 0xfd, flags: { ...state.flags, c: false } });
+    return trace.observe(machine, machine.cpu.step());
+  }
+  assert.equal(finish(false), undefined);
+  for (const address of [0x1fe, 0xb090, 0x48, 0xb7f4, 0x96ff]) {
+    const original = machine.ram.read(address);
+    put(address, original ^ 1);
+    assert.equal(finish(), undefined);
+    put(address, original);
+  }
+  assert.equal(finish()?.buffer, 0x9600);
+  assert.equal(finish(false), undefined);
+  assert.equal(trace.reads.length, 1);
+});
+
 test("the loader request is visible on JSR and only a successful return records a read", () => {
   const { machine } = createApple2Session(), trace = createDos33ReadTrace();
   machine.disk.insert(new Dos33Disk(new Uint8Array(Dos33Disk.size)));

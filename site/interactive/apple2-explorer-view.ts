@@ -13,7 +13,7 @@ import type { createApple2Session } from "./apple2-session.js";
 import { formatApple2Trace, hex, parseApple2Address, romRoutine } from "./apple2-explorer.js";
 import type { Apple2TraceEntry, InstructionCatalogue } from "./apple2-explorer.js";
 import { createApple2Walkthrough } from "./apple2-walkthrough.js";
-import type { createDos33ReadTrace } from "./dos33-reads.js";
+import { describeFileHit, type Apple2DiskTrace } from "./apple2-disk-trace.js";
 import type { RomGuide } from "./rom-guide.js";
 import { createApple2Disassembly } from "./apple2-disassembly-view.js";
 import { createApple2History } from "./apple2-history-view.js";
@@ -38,7 +38,7 @@ export function createApple2Explorer(root: HTMLElement, machine: () => Machine |
   readonly browse: (tool: InspectorTool, address: number, from?: InspectorTool) => void;
   readonly browseDiskSector: (track: number, sector: number) => void;
   readonly browseDiskByte: (address: number) => void;
-}, latestInstruction: () => Cpu6502StepRecord | undefined, reads?: ReturnType<typeof createDos33ReadTrace>) {
+}, latestInstruction: () => Cpu6502StepRecord | undefined, disk?: Apple2DiskTrace) {
   const element = <T extends HTMLElement>(name: string) => root.querySelector<T>(`[data-${name}]`)!;
   const catalogue = JSON.parse(element("rom-catalogue").textContent!) as RomGuide & {
     readonly instructions: InstructionCatalogue;
@@ -61,7 +61,7 @@ export function createApple2Explorer(root: HTMLElement, machine: () => Machine |
   const disassembly = createApple2Disassembly(root, catalogue, address => { debuggerState.runTo(location(), address); run(); },
     (tool, address) => navigation.browse(tool, address, "code"), { address: navigation.memoryAddress, browse: navigation.browseMemory }, breakpoints);
   const reference = createApple2RomReference(root, catalogue, (tool, address) => navigation.browse(tool, address, "rom"));
-  const walkthrough = createApple2Walkthrough(root, catalogue, machine, reads, {
+  const walkthrough = createApple2Walkthrough(root, catalogue, machine, disk?.rwts, {
     runTo: (address, space, when, limit = 10_000_000, key) => {
       // BLOAD and BRUN each take about six million instructions on the selected disk.
       debuggerState.runTo(location(), parseApple2Address(address), space, when ? { when, limit } : {});
@@ -80,7 +80,7 @@ export function createApple2Explorer(root: HTMLElement, machine: () => Machine |
   }
   const devices = createApple2DeviceHistoryView(root, catalogue.hardware, catalogue.instructions, browseCode,
     address => navigation.browse("memory", address));
-  const diskActivity = createApple2DiskActivityView(root, catalogue.instructions, browseCode, navigation.browseDiskSector);
+  const diskActivity = createApple2DiskActivityView(root, catalogue.instructions, browseCode, navigation.browseDiskSector, disk?.verified);
   const watchHistory = createApple2WatchHistory(catalogue.instructions);
   const stopPanel = optional("access-stops");
   const accessStops = createApple2AccessStops();
@@ -124,7 +124,7 @@ export function createApple2Explorer(root: HTMLElement, machine: () => Machine |
     get canStepOut() { return debuggerState.canStepOut; },
     get stop() { return debuggerState.stop; },
     showDiskActivity(index: number): void { diskActivity?.pin(index); },
-    reset(): void { reads?.interrupt(); debuggerState.reset(); devices?.reset(); diskActivity?.clear(); watchHistory.reset(); },
+    reset(): void { disk?.interrupt(); debuggerState.reset(); devices?.reset(); diskActivity?.clear(); watchHistory.reset(); },
     captureDiskStep(before: DebugLocation, step: () => Cpu6502StepRecord): Cpu6502StepRecord {
       return diskActivity ? diskActivity.capture(before, step) : step();
     },
@@ -139,11 +139,15 @@ export function createApple2Explorer(root: HTMLElement, machine: () => Machine |
     pause(detail?: string): void { debuggerState.pause(location(), detail); },
     fail(detail: string): void { debuggerState.fail(location(), detail); },
     observe(record: Cpu6502StepRecord, before: DebugLocation, watches: readonly MemoryWatch[], changes: readonly Apple2MemoryChange[], writes: readonly Apple2MemoryChange[]): void {
-      if (reads) reads.observe(machine()!, record, writes);
+      const file = disk?.observe(machine()!, record, writes);
       devices?.observe(record, before, machine()!.clock.ticks);
       const transfers = watchHistory.observe(record, before, watches, writes);
       const after = apple2DebugLocation(machine()!, record.after.pc);
       debuggerState.observe(apple2DebugStep(record, before, after, catalogue.instructions));
+      if (file) {
+        debuggerState.event(after, describeFileHit(file, catalogue.instructions));
+        return;
+      }
       const access = accessStops.match(before, transfers);
       if (access) {
         const routine = romRoutine(before.address, before.space === "rom", catalogue.routines);

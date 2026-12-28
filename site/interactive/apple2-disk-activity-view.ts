@@ -5,9 +5,11 @@ import { dos33HeadWindow, inspectDos33Track } from "./dos33-track.js";
 import { disassemble6502, hex } from "./apple2-explorer.js";
 import type { InstructionCatalogue } from "./apple2-explorer.js";
 import type { DebugLocation } from "./instruction-debugger.js";
+import type { Dos33ObservedField } from "./dos33-stream.js";
 
 export function createApple2DiskActivityView(root: HTMLElement, instructions: InstructionCatalogue,
-  browseCode: (location: DebugLocation) => string | undefined, browseSector: (track: number, sector: number) => void) {
+  browseCode: (location: DebugLocation) => string | undefined, browseSector: (track: number, sector: number) => void,
+  verified?: (field: Dos33ObservedField) => void) {
   const panel = root.querySelector<HTMLDetailsElement>("[data-disk-activity]");
   if (!panel) return undefined;
   const element = <T extends HTMLElement>(name: string) => panel.querySelector<T>(`[data-disk-${name}]`)!;
@@ -15,7 +17,7 @@ export function createApple2DiskActivityView(root: HTMLElement, instructions: In
   const history = element<HTMLDetailsElement>("byte-history"), body = element<HTMLTableSectionElement>("byte-rows");
   const status = element<HTMLElement>("byte-status"), latest = element<HTMLElement>("last-data");
   const record = element<HTMLInputElement>("record"), older = element<HTMLButtonElement>("older"), newer = element<HTMLButtonElement>("newer");
-  const activity = createApple2DiskActivity();
+  const activity = createApple2DiskActivity(512, verified);
   const mapTrack = element<HTMLElement>("map-track"), follow = element<HTMLButtonElement>("follow-head");
   let pinned: number | undefined;
   let controller: Apple2DiskII | undefined, end: number | undefined;

@@ -13,7 +13,7 @@ export interface DiskIIByteEvent extends DiskIITransfer {
 }
 
 /** Bounded instruction-linked transfers; sector totals last until Clear or a new mount. */
-export function createApple2DiskActivity(capacity = 512) {
+export function createApple2DiskActivity(capacity = 512, verified?: (field: Dos33ObservedField) => void) {
   if (!Number.isSafeInteger(capacity) || capacity < 1) throw new RangeError("Disk history capacity must be positive.");
   let controller: Apple2DiskII | undefined, medium: ReturnType<Apple2DiskII["inspectMedium"]> = null;
   let detach: (() => void) | undefined, recording = true, capturing = false, pending: DiskIITransfer[] | undefined;
@@ -71,7 +71,7 @@ export function createApple2DiskActivity(capacity = 512) {
             if (field?.valid && field.sector !== undefined) {
               const index = field.track * 16 + field.physicalSector;
               if (field.kind === "address") addresses[index]!++;
-              else { data[index]!++; latestData = event; }
+              else { data[index]!++; latestData = event; verified?.(field); }
             }
           }
           pending = undefined;

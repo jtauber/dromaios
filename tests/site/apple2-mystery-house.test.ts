@@ -15,6 +15,7 @@ import { apple2HiresFrame } from "../../site/interactive/apple2-screen.js";
 import { encodeApple2SavedState, prepareApple2SavedState } from "../../site/interactive/apple2-saved-state.js";
 import { dos33BinaryHeader, dos33Catalogue, dos33FileSectors } from "../../site/interactive/dos33-catalogue.js";
 import { createDos33ReadTrace } from "../../site/interactive/dos33-reads.js";
+import { createApple2DiskTrace } from "../../site/interactive/apple2-disk-trace.js";
 import type { Cpu6502StepRecord } from "../../src/components/cpus/generated/6502-cpu.js";
 
 interface Identity { readonly bytes: number; readonly sha256: string }
@@ -152,10 +153,17 @@ test("Mystery House opens, replays a checkpoint, and restores a game from an exp
     assert.deepEqual(header, { address: 0x4400, length: 874 });
     assert.deepEqual(sector.slice(0x72, 0x76), [220, 43, 220, 113]);
 
-    const trace = createDos33ReadTrace(), transfer = { track: 34, sector: 0, buffer: 0x9853 };
+    const files = createApple2DiskTrace(), transfer = { track: 34, sector: 0, buffer: 0x9853 };
+    files.connect(session.machine);
+    files.setPoints([{ name: "BLOCK1", offset: 0x72, direction: "read", enabled: true }]);
+    const trace = files.rwts, hits: number[][] = [];
+    let midway: ReturnType<typeof session.snapshot> | undefined;
     const milestones: string[] = [], copied: number[][] = [];
     enterGame(step => {
-      trace.observe(session.machine, step);
+      const hit = files.observe(session.machine, step);
+      if (hit) hits.push([step.before.pc, step.after.pc, hit.index, hit.address!, hit.value]);
+      if (step.before.pc === 0xb8dc && !midway && milestones.at(-1) === "request"
+          && session.machine.ram.read(0xb7ec) === 34 && session.machine.ram.read(0xb7ed) === 0) midway = session.snapshot();
       if (step.after.pc === requestBlock.after.pc && softwareCheckpointMatches(session.machine, requestBlock, step, instructions)) {
         assert.equal(String.fromCharCode(...bytes(0x7333, 22).map(b => b & 0x7f)), "\x04BLOAD BLOCK1 ,A$7D00\r");
         milestones.push("request");
@@ -179,6 +187,15 @@ test("Mystery House opens, replays a checkpoint, and restores a game from an exp
       }
     });
     assert.deepEqual(milestones, ["request", "sector", "copy"]);
+    assert.deepEqual(hits, [[0xb7be, 0xb093, first, 0x98c5, 0xdc]]);
+    assert.ok(midway);
+    const replay = createApple2Session(rom.image);
+    replay.restore(midway);
+    files.connect(replay.machine, true);
+    for (let i = 0; i < 100_000 && !files.hit; i++) files.observe(replay.machine, replay.step());
+    const hit = files.hit;
+    assert.ok(hit);
+    assert.deepEqual([hit.record.before.pc, hit.record.after.pc, hit.index, hit.address, hit.value], hits[0]);
     assert.deepEqual(copied, [220, 43, 220, 113].flatMap((b, i) => [[0xbee8, 0x98c5 + i, b], [0xbeea, 0x7d6e + i, b]]));
     const payload = data.flatMap(s => image.slice(s.index * 256, (s.index + 1) * 256)).slice(4, 4 + header.length);
     assert.deepEqual([...bytes(0x7d00, header.length)], payload);

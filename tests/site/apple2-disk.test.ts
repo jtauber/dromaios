@@ -18,6 +18,7 @@ import { createApple2Session, apple2Input } from "../../site/interactive/apple2-
 import { createDos33ReadTrace } from "../../site/interactive/dos33-reads.js";
 import { inspectDos33Track } from "../../site/interactive/dos33-track.js";
 import { createApple2DiskActivity } from "../../site/interactive/apple2-disk-activity.js";
+import { createApple2DiskTrace } from "../../site/interactive/apple2-disk-trace.js";
 import type { LoadObservation } from "../../site/interactive/dos33-reads.js";
 import type { Cpu6502StepRecord } from "../../src/components/cpus/generated/6502-cpu.js";
 import { encodeApple2SavedState, prepareApple2SavedState } from "../../site/interactive/apple2-saved-state.js";
@@ -107,10 +108,14 @@ function dosTerminal(session: ReturnType<typeof createApple2Session>, step: () =
 
 /** The disk-sector bytes and observed CPU writes independently account for the BASIC text. */
 function traceAnswer(dos: ReturnType<typeof dosTerminal>, image: Uint8Array, completed: boolean): void {
-  const trace = createDos33ReadTrace(), copies: number[][] = [], listing: number[] = [];
+  const files = createApple2DiskTrace(), copies: number[][] = [], listing: number[] = [], hits: number[][] = [];
+  const trace = files.rwts;
+  files.connect(dos.machine);
+  files.setPoints([{ name: "ANSWER", offset: 6, direction: "read", enabled: true }]);
   dos.command("NEW");
   dos.command("LOAD ANSWER", undefined, record => {
-    trace.observe(dos.machine, record);
+    const hit = files.observe(dos.machine, record);
+    if (hit) hits.push([record.before.pc, record.after.pc, hit.index, hit.address!, hit.value]);
     for (const a of record.accesses) {
       if (a.kind === "write" && a.address >= 0x0801 && a.address <= 0x080c && record.before.pc === 0xaca3) {
         copies.push([a.address, a.value]);
@@ -123,6 +128,7 @@ function traceAnswer(dos: ReturnType<typeof dosTerminal>, image: Uint8Array, com
     }
   });
   const expected = [[17, 0, 0xb3bb], ...[15, 14, 13, 12].map(s => [17, s, 0xb4bb]), [12, 6, 0x9700]];
+  assert.deepEqual(hits, completed ? [[0xb7be, 0xb093, 0xc5, 0x9606, 0xba]] : []);
   if (completed) expected.push([12, 5, 0x9600]);
   assert.deepEqual(trace.reads.map(r => [r.track, r.sector, r.buffer]), expected);
   for (const r of trace.reads) {
@@ -718,17 +724,36 @@ test("native Disk II boots DOS, runs BASIC, and distinguishes protected and writ
     command("NEW"); command("10 PRINT 6*7");
     const writes: Dos33SectorWrite[] = [];
     const detach = working.disk.observeWrites(write => writes.push(write));
+    const files = createApple2DiskTrace();
+    files.setPoints([{ name: "ANSWER", offset: 6, direction: "write", enabled: true }]);
+    files.connect(machine);
     session.send(apple2Input("SAVE ANSWER\n"));
-    // Stop partway through the fifth field, before DOS commits the pointer to the program sector.
-    let midway: ReturnType<typeof session.snapshot> | undefined;
+    // The fourth field writes the program. Only the fifth links it to the file on disk.
+    let data: ReturnType<typeof session.snapshot> | undefined, midway: typeof data;
+    const hits: number[][] = [];
     for (let i = 0; i < 15_000_000; i++) {
       const record = session.step();
       assert.equal(record.outcome, "executed");
-      if (writes.length === 4 && record.accesses.some(a => a.address === 0xc0ec)
+      const hit = files.observe(machine, record);
+      if (hit) {
+        assert.ok(hit.pending);
+        hits.push([writes.length, record.before.pc, record.after.pc, hit.index, hit.address!, hit.value]);
+      }
+      if ((writes.length === 3 || writes.length === 4) && record.accesses.some(a => a.address === 0xc0ec)
         && machine.disk.inspect().q7 && machine.disk.snapshot().shifted?.length === 100) {
+        if (writes.length === 3) { data = session.snapshot(); continue; }
         midway = session.snapshot(); break;
       }
     }
+    assert.deepEqual(hits, [[4, 0xb8b1, 0xb8b4, 0xc5, 0x9606, 0xba]]);
+    assert.ok(data);
+    const replay = createApple2Session(rom.image);
+    replay.restore(data);
+    files.connect(replay.machine, true);
+    for (let i = 0; i < 100_000 && !files.hit; i++) files.observe(replay.machine, replay.step());
+    const hit = files.hit;
+    assert.ok(hit?.pending);
+    assert.deepEqual([hit.record.before.pc, hit.record.after.pc, hit.index, hit.address, hit.value], hits[0]!.slice(1));
     assert.ok(midway, "DOS must reach the middle of its fifth sector write");
     terminal.waitForInput(20_000_000);
     detach();

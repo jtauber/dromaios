@@ -98,9 +98,16 @@ The second half of the block follows in image sector 6, one sector
 
 ## From zero page to the exported image
 
-Follow **Live coordinates** and **Party Y** at this stop. Compare them
-again at **Finish the party block** (`$9280`), when both sectors have
-committed. The four bytes in Memory are `0F 10 0F 10` throughout.
+At `$D87E`, follow **Live coordinates** and **Party Y** to compare zero
+page with the file on disk. With **Party Y** selected, choose
+[**Stop on write**](../../src/machines/6502/apple2.md#stopping-on-a-file-byte).
+Press **Run**. The `LDA $C08E,X` at `$D8B1` switches the drive out of
+write mode, committing the first sector. **Inspect file byte** selects
+`$10` at offset `$03`. The second sector of block 28 is still to come.
+
+In Walkthrough, run to **Finish the party block** (`$9280`), when both
+sectors have committed. Compare the same two locations again. The four
+bytes in Memory are `0F 10 0F 10` throughout.
 
 | Zero page | PRTY.DATA offset | Image offset | In flight | Committed |
 | --- | --- | --- | --- | --- |
@@ -114,10 +121,11 @@ field. **Browse live RAM** follows the driver’s buffer back to `$0003`.
 Select offset `$46` in the sector dump. This byte made the trip too,
 but lies beyond the 48-byte file. It is the scratch counter discussed below.
 
-Run to **Done** at `$92E7` before exporting. The game also writes the lists and
+Run to **Finish the save** at `$92E7` before exporting. The game also writes the lists and
 roster. **Roster** now links to the writes from `$1000` through `$13FF`.
 Use **Export disk image**, restore **Britannia in progress** and
-repeat the last two stops. Both exports should be identical. You can
+press **Run** to catch `$D8B1` again. Finish the save and compare the
+two exports. They should be identical. You can
 reinsert Dwelling and continue the live session.
 
 ## Cold boot the export

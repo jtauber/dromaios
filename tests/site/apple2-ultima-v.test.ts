@@ -7,7 +7,7 @@ import { romImages } from "../../src/machines/generated/6502/apple2.js";
 import { Apple2DiskSet } from "../../site/interactive/apple2-disk-set.js";
 import { ultima5WriteBuffer } from "../../site/interactive/apple2-disk-buffers.js";
 import { softwareDiskLocation } from "../../site/interactive/apple2-software-walkthrough.js";
-import { createDos33ReadTrace } from "../../site/interactive/dos33-reads.js";
+import { createApple2DiskTrace } from "../../site/interactive/apple2-disk-trace.js";
 import { prodosCatalogue, prodosFileLocation } from "../../site/interactive/prodos-catalogue.js";
 import { readApple2Disk, readApple2Rom, type Apple2Media } from "../../site/interactive/apple2-media.js";
 import { apple2WalkthroughInput, createApple2Session } from "../../site/interactive/apple2-session.js";
@@ -90,17 +90,27 @@ test("Ultima V walks south in Iolo’s hut, resumes a Disk II write and cold-boo
   const initialized = britannia.disk.exportImage();
   assert.equal(hash(initialized), guide.initialized);
 
+  const files = createApple2DiskTrace();
+  const party = { name: "/BRITANNIA/PRTY.DATA", offset: 3, enabled: true };
+  files.setPoints([{ ...party, direction: "read" }, { ...party, direction: "write" }]);
+  function traceStep(tour: typeof hut, index: number) {
+    const hits: number[][] = [];
+    runSoftwareStep({ ...session, step() {
+      const step = session.step();
+      const hit = files.observe(session.machine, step);
+      if (hit) hits.push([step.before.pc, step.after.pc, hit.index, hit.byte, hit.address!, hit.value]);
+      return step;
+    } }, tour, tour.steps[index]!);
+    return hits;
+  }
   function journey(disk: typeof britannia, y: number) {
     session = fresh();
     title();
     runSoftwareStep(session, boot, boot.steps[2]!);
     session.swapDisk(disk.disk);
-    const trace = createDos33ReadTrace();
-    runSoftwareStep({ ...session, step() {
-      const step = session.step();
-      trace.observe(session.machine, step);
-      return step;
-    } }, hut, hut.steps[0]!);
+    files.connect(session.machine);
+    const trace = files.rwts;
+    assert.deepEqual(traceStep(hut, 0), [[0xd3c9, 0xd3da, 55, 3, 0xd603, y]]);
     const location = (name: string, offset: number) => softwareDiskLocation(session.machine, "/BRITANNIA/" + name, offset);
     assert.deepEqual(location("PRTY.DATA", 3), { block: 28, sector: 55, image: 0x3703, byte: 3 });
     assert.equal(location("PRTY.DATA", 48), undefined);
@@ -112,8 +122,10 @@ test("Ultima V walks south in Iolo’s hut, resumes a Disk II write and cold-boo
     assert.deepEqual(captured(53).bytes, [...bytes(0x1000, 256)]);
     if (y === 15) assert.equal(captured(0x4d).bytes[0], 0x1c);
     session.swapDisk(dwelling.disk);
+    files.connect(session.machine);
+    assert.deepEqual(trace.reads, []);
     assert.equal(location("PRTY.DATA", 3), undefined);
-    runSoftwareStep(session, hut, hut.steps[1]!);
+    assert.deepEqual(traceStep(hut, 1), []);
     assert.deepEqual([...bytes(0, 4)], [15, y, 15, y]);
     assert.deepEqual(bytes(0xbc00, 4), bytes(0, 4));
     assert.equal(String.fromCharCode(...bytes(0x1000, 4).map(byte => byte & 0x7f)), "DROM");
@@ -161,6 +173,7 @@ test("Ultima V walks south in Iolo’s hut, resumes a Disk II write and cold-boo
   const runSave = (index: number) => runSoftwareStep(session, save, save.steps[index]!);
   runSave(0); runSave(1);
   session.swapDisk(britannia.disk);
+  files.connect(session.machine);
   runSave(2);
   const pending = session.machine.disk.snapshot();
   assert.ok(pending.writable && pending.motor && pending.q7);
@@ -179,7 +192,7 @@ test("Ultima V walks south in Iolo’s hut, resumes a Disk II write and cold-boo
       buffers.push(ultima5WriteBuffer(session.machine, w));
     });
     assert.equal(disk.exportImage()[0x3703], 15);
-    runSave(3);
+    assert.deepEqual(traceStep(save, 3), [[0xd8b1, 0xd8b4, 55, 3, 3, 16]]);
     assert.deepEqual(writes, [[3, 7], [3, 6]]);
     assert.deepEqual(disk.exportImage().slice(0x3700, 0x3704), bytes(0, 4));
     assert.equal(hash(disk.exportImage().slice(0x3700, 0x3730)), reference.party);
@@ -193,6 +206,7 @@ test("Ultima V walks south in Iolo’s hut, resumes a Disk II write and cold-boo
   const uninterrupted = finish(), end = session.snapshot();
   const restored = await prepareApple2SavedState(JSON.parse(JSON.stringify(checkpoint)), rom.image, media);
   session = restored.session;
+  files.connect(session.machine, true);
   assert.deepEqual(session.machine.disk.snapshot(), pending);
   const exported = finish();
   assert.deepEqual(session.snapshot(), end);

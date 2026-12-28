@@ -90,6 +90,18 @@ export function mountApple2(root: HTMLElement, showPanel: (id: string) => void =
     showPanel(location.tool); refreshPanels([location.tool, "rom", "code"]);
   });
   const browseMemory = (address: number) => navigation.browse("memory", address);
+  const fileHit = root.querySelector<HTMLElement>("[data-file-hit]");
+  if (fileHit && diskInspector) {
+    element<HTMLButtonElement>("file-inspect").onclick = () => {
+      showPanel("disk");
+      diskInspector.refresh(session.machine.disk, true);
+      diskInspector.inspectHit();
+    };
+    element<HTMLButtonElement>("file-instruction").onclick = () => {
+      const hit = diskInspector.trace.hit;
+      if (hit) navigation.browse("code", hit.record.before.pc);
+    };
+  }
   const basicStep = root.querySelector<HTMLButtonElement>("[data-applesoft-step]");
   const basicBreakpoints = createApplesoftBreakpoints(() => session.machine);
   const basicHistory = basicStep && createApplesoftHistory(basicBreakpoints.listing);
@@ -229,6 +241,7 @@ export function mountApple2(root: HTMLElement, showPanel: (id: string) => void =
       diskAction = session.machine.disk.inspect().installed ? "swap" : "boot";
       if (diskNotice) diskNotice.textContent = "";
       explorer.reset(); resetExecutionHistory();
+      diskInspector?.trace.connect(session.machine, true);
       if (keyboard) keyboard.value = "";
       message.textContent = `Restored “${saved.name}”. Paused; CPU clocks restored, instruction count restarted.`;
     }),
@@ -306,6 +319,7 @@ export function mountApple2(root: HTMLElement, showPanel: (id: string) => void =
       button.setAttribute("aria-pressed", String(button.dataset.diskAction === diskAction));
     }
     diskInspector?.refresh(session.machine.disk, shouldUpdate("disk"));
+    if (fileHit) fileHit.hidden = execution.running || !diskInspector?.trace.hit;
     if (exportDisk) exportDisk.disabled = selecting || !drive.loaded || drive.motor;
     eject.disabled = !available || !drive.loaded;
     status.textContent = `${!session.hasFirmware ? "Hardware ready · no ROM installed" : execution.running ? "Running" : "Paused"} · ${execution.steps.toLocaleString()} instructions · ${session.machine.clock.ticks.toLocaleString()} CPU clocks`;
