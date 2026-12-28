@@ -10,6 +10,9 @@ For a machine-language program, start with [Three blocks for two digits](#three-
 The program needs just 15 bytes of code. Where it keeps its two digits
 makes ProDOS change the way it stores the file.
 
+To write at a particular position, try [Random access with ProDOS](prodos-random-access.md).
+The 6502 calls ProDOS directly to edit two blocks and leave a gap in a file.
+
 ## Start BASIC.SYSTEM
 
 Use the 20 KiB Plus ROM container with the slot-6 bootstrap. In **Disk**

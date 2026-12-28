@@ -5,23 +5,25 @@ import { prodosFileLocation, type ProdosCatalogue, type ProdosFile } from "./pro
 type Machine = ReturnType<typeof createApple2Session>["machine"];
 
 /**
- * ProDOS 2.4.3, reference 1. The open file control block in Language Card
- * bank 1 can be ahead of the directory. Corroborate it with the OPEN we
- * observed and the actual directory slot before using any pending pointers.
+ * The ProDOS 2.4.3 open file table in Language Card bank 1 can be ahead
+ * of the directory. Check each 32-byte record against the observed OPEN
+ * and its directory slot before using the live mark or pending pointers.
  */
 export function prodosOpenFile(machine: Machine, volume: ProdosCatalogue, open: OpenFile) {
-  if (open.ref !== 1 || open.buffer + 1024 > 0xc000) return;
+  if (open.ref < 1 || open.ref > 8 || open.buffer + 1024 > 0xc000) return;
   const matches = volume.files.filter(file => file.path === open.path);
   const file = matches[0];
   if (!file || matches.length !== 1 || file.warning || file.kind > 2) return;
-  const byte = (offset: number) => machine.bank1.read(0x800 + offset);
+  const record = 0xd800 + (open.ref - 1) * 32;
+  const byte = (offset: number) => machine.bank1.read(record - 0xd000 + offset);
   const word = (offset: number) => byte(offset) | byte(offset + 1) << 8;
   const triple = (offset: number) => word(offset) | byte(offset + 2) << 16;
   if (byte(0) !== open.ref || byte(1) !== 0x60 || word(4) !== file.entryBlock ||
       4 + (byte(6) - 1) * 39 !== file.entryOffset) return;
   const kind = byte(7), key = word(12), data = word(16), mark = triple(18), eof = triple(21);
   if (!key || key >= volume.total || mark > eof || eof > 256 * 512) return;
-  if (kind === 1 && file.kind === 1 && key === file.key) return { file, key, data, mark, eof, blocks: [key] };
+  const state = { file, record, key, data, mark, eof };
+  if (kind === 1 && file.kind === 1 && key === file.key) return { ...state, index: undefined, blocks: [key] };
 
   // During promotion the original seedling becomes pointer zero. The low
   // and high pointer bytes are in separate pages in the OPEN buffer.
@@ -40,7 +42,7 @@ export function prodosOpenFile(machine: Machine, volume: ProdosCatalogue, open: 
     seen.add(block);
   }
   if (file.kind === 1 ? blocks[0] !== file.key || volume.owners.has(key) : key !== file.key) return;
-  return { file, key, data, mark, eof, index, blocks };
+  return { ...state, index, blocks };
 }
 
 type LiveFile = NonNullable<ReturnType<typeof prodosOpenFile>>;
@@ -56,7 +58,7 @@ export function pendingProdosByte(machine: Machine, volume: ProdosCatalogue, ope
 /** Split a transfer at file block boundaries, never at caller page boundaries. */
 export function prodosTransferRanges(call: MliCall, file?: ProdosFile, live?: LiveFile) {
   const { count, actual, buffer } = mliFields(call);
-  const rows: { offset: number; address: number; length: number; block?: number; pending?: boolean;
+  const rows: { offset: number; address: number; length: number; block?: number; pending?: boolean; sparse?: boolean;
     index?: number; indexRam?: number }[] = [];
   if (!count || buffer === undefined || call.result?.error || !call.path) return rows;
   // READ can ask for more bytes than exist (for example the SYS launcher).
@@ -73,7 +75,9 @@ export function prodosTransferRanges(call: MliCall, file?: ProdosFile, live?: Li
     } else {
       const block = live && offset < live.eof && live.blocks[number];
       if (block) rows.push({ offset, address, length, block, pending: true, indexRam: live?.index });
-      else rows.push({ offset, address, length });
+      else if (file && !file.warning && file.kind === 2 && offset < file.size) {
+        rows.push({ offset, address, length, sparse: true, index: file.key });
+      } else rows.push({ offset, address, length });
     }
     offset += length;
   }

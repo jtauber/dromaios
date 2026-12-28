@@ -48,7 +48,7 @@ export function createApple2MliView(root: HTMLElement, mli: Apple2Mli, machine: 
     if (live) {
       lines.push(`Open file · ${live.index ? "Sapling" : "Seedling"} · key ${live.key} · mark $${hex(live.mark, 4)} · EOF ${live.eof}`);
       if (current.language.ramRead() && !current.language.bank2()) {
-        button(links, "File record $D800", () => browse("memory", 0xd800));
+        button(links, `File record $${hex(live.record)}`, () => browse("memory", live.record));
       }
       if (live.index !== undefined) button(links, `Index $${hex(live.index)}`, () => browse("memory", live.index!));
     }
@@ -63,6 +63,8 @@ export function createApple2MliView(root: HTMLElement, mli: Apple2Mli, machine: 
       if (block !== undefined) {
         const disk = prodosImageByte(block, offset);
         button(row, `Block ${block}${range.pending ? " (pending)" : ""}`, () => browseDisk(disk));
+      } else if (range.sparse) row.append("Sparse · zero fill");
+      if (index !== undefined || indexRam !== undefined) {
         const pointer = Math.floor(offset / 512);
         for (const half of [0, 256]) {
           const label = half ? "High" : "Low";
@@ -104,14 +106,22 @@ export function createApple2MliView(root: HTMLElement, mli: Apple2Mli, machine: 
     if (block !== undefined) lines.push(`Unit $${hex(input[1]!, 2)} · block ${block}`);
     if (!input.length) lines.push("Parameter list outside main RAM.");
     if (command === 0xc0 && input.length) lines.push(`Type $${hex(input[4]!, 2)} · aux $${hex(input[5]! | input[6]! << 8)}`);
-    if (position !== undefined) lines.push(`${command >= 0xd0 ? "EOF" : "Mark"} ${position}`);
+    if (position !== undefined) {
+      const target = `$${hex(position, 4)} (${position})`;
+      if (command === 0xce) {
+        const status = !result ? "requested" : result.error ? "rejected, mark unchanged" : "accepted";
+        lines.push(`Mark $${hex(mark, 4)} → ${target} · ${status}`);
+      } else lines.push(`${command >= 0xd0 ? "EOF" : "Mark"} ${target}`);
+    }
     if (count !== undefined) {
       lines.push(`Requested ${count}${actual === undefined ? "" : ` · transferred ${actual}`}`);
       if (path) lines.push(`File offset $${hex(mark, 2)}${actual ? `–$${hex(mark + actual - 1, 2)}` : ""}`);
+      if (path && actual !== undefined) lines.push(`Mark $${hex(mark, 4)} → $${hex(mark + actual, 4)}`);
+      if (actual !== undefined && actual < count) lines.push(`Short transfer · ${count - actual} bytes left in request`);
       const sample = command === 0xcb ? call.sample : result?.sample;
       if (sample?.length) lines.push(`$${hex(buffer!)}  ${dump(sample)}`);
     }
-    const offset = count === undefined ? 0 : mark;
+    const offset = command === 0xce || command === 0xcf ? position ?? mark : count === undefined ? 0 : mark;
     if (path && softwareDiskLocation(machine(), path, offset)) {
       button(links, `Disk +$${hex(offset, 2)}`, () => {
         const disk = softwareDiskLocation(machine(), path, offset);
@@ -135,8 +145,10 @@ export function createApple2MliView(root: HTMLElement, mli: Apple2Mli, machine: 
       ticks = now;
       revision = mli.revision;
       files.replaceChildren();
-      for (const file of mli.files) button(files,
-        `#${file.ref} ${file.path} · MLI mark ${file.mark} · $${hex(file.buffer)}`, () => browse("memory", file.buffer));
+      for (const file of mli.files) {
+        button(files, `#${file.ref} ${file.path} · MLI mark $${hex(file.mark, 4)} · buffer $${hex(file.buffer)}`,
+          () => browse("memory", file.buffer));
+      }
       if (!files.childElementCount) files.textContent = "None observed.";
       const calls = mli.active ? [mli.active, ...mli.history] : [...mli.history];
       if (changed) {

@@ -4,7 +4,8 @@ import { disassemble6502, hex, type InstructionCatalogue } from "./6502-disassem
 import type { createApple2Session } from "./apple2-session.js";
 import type { Apple2MemoryChange } from "./apple2-inspection.js";
 import { createApple2Mli, mliFields, type MliCall } from "./apple2-mli.js";
-import { prodosFileLocation, prodosPosition } from "./prodos-catalogue.js";
+import { prodosFileLocation, prodosPosition, prodosSparsePointer } from "./prodos-catalogue.js";
+import { prodosOpenFile } from "./apple2-prodos-transfer.js";
 import { prodosWriteBuffer, ultima5WriteBuffer } from "./apple2-disk-buffers.js";
 import { apple2Directory, apple2FileAt, describeFileStop, type Apple2FilePoint } from "./apple2-file-stops.js";
 import { sectorLabel } from "./dos33-catalogue.js";
@@ -14,28 +15,30 @@ import type { Dos33ObservedField } from "./dos33-stream.js";
 type Machine = ReturnType<typeof createApple2Session>["machine"];
 type Write = { number: number; write: Dos33SectorWrite; buffer?: number; driver?: string };
 type Transfer = Dos33SectorWrite & { number?: number; buffer?: number; driver?: string };
-export interface Apple2FileHit {
+export type Apple2FileHit = {
   readonly point: Apple2FilePoint;
-  readonly index: number;
-  readonly byte: number;
   readonly value: number;
   readonly address?: number;
   readonly pending: boolean;
   readonly number?: number;
   readonly record: Cpu6502StepRecord;
   readonly driver?: string;
-}
+} & ({ readonly index: number; readonly byte: number; readonly sparsePointer?: undefined }
+  | { readonly index?: undefined; readonly byte?: undefined; readonly sparsePointer: number });
 
 export function describeFileHit(hit: Apple2FileHit, instructions: InstructionCatalogue) {
   const { point, index, byte, value, address, record, driver } = hit;
   const pc = record.before.pc;
   const parts = [`${describeFileStop(point)} = $${hex(value, 2)}`,
-    `$${hex(pc)} ${disassemble6502(pc, record.instruction.bytes, instructions)} → $${hex(record.after.pc)}`,
-    `${sectorLabel(index)} P${dos33LogicalSectors.indexOf(index & 15)} +$${hex(byte, 2)}`,
-    `image $${hex(index * 256 + byte, 5)}`];
-  if (driver === "ProDOS") {
-    const { block, offset } = prodosPosition(index, byte);
-    parts[3] = `block ${block} · .po $${hex(block * 512 + offset, 5)} · DOS order $${hex(index * 256 + byte, 5)}`;
+    `$${hex(pc)} ${disassemble6502(pc, record.instruction.bytes, instructions)} → $${hex(record.after.pc)}`];
+  if (index === undefined) parts.push("Sparse · zero supplied by ProDOS · no data sector");
+  else {
+    parts.push(`${sectorLabel(index)} P${dos33LogicalSectors.indexOf(index & 15)} +$${hex(byte, 2)}`);
+    const image = hex(index * 256 + byte, 5);
+    if (driver === "ProDOS") {
+      const { block, offset } = prodosPosition(index, byte);
+      parts.push(`block ${block} · .po $${hex(block * 512 + offset, 5)} · DOS order $${image}`);
+    } else parts.push(`image $${image}`);
   }
   if (address !== undefined) parts.push(`${driver ?? "DOS"} ${address >= 0xd000 ? "LC bank 1" : "RAM"} $${hex(address)}`);
   if (hit.pending) parts.push(driver === "ProDOS" ? "Directory EOF pending" : "T/S link pending in RAM");
@@ -75,18 +78,27 @@ export function createApple2DiskTrace() {
   // only the returned range, never the unused tail of the caller's buffer.
   function delivered(machine: Machine, record: Cpu6502StepRecord, call: MliCall): Apple2FileHit | undefined {
     if (!medium || !points.length || call.command !== 0xca || !call.result || call.result.error) return;
-    const { actual, buffer } = mliFields(call);
+    const { actual, buffer, ref } = mliFields(call);
     if (!actual || buffer === undefined) return;
     for (const point of points) {
       if (!point.enabled || point.direction !== "read" || point.name !== call.path) continue;
       const delta = point.offset - call.mark;
       if (delta < 0 || delta >= actual || buffer + delta >= 0xc000) continue;
-      const image = medium.snapshot(), file = apple2Directory(image).volume?.files.find(item => item.path === point.name);
-      const location = file && prodosFileLocation(file, point.offset);
-      if (!location || apple2FileAt(image, location.sector, location.byte)?.name !== point.name) continue;
-      const address = buffer + delta;
-      return { point, index: location.sector, byte: location.byte, value: machine.ram.read(address),
-        record, pending: false, driver: "ProDOS", address };
+      const image = medium.snapshot(), volume = apple2Directory(image).volume;
+      const matches = volume?.files.filter(item => item.path === point.name);
+      if (!volume || matches?.length !== 1) continue;
+      const file = matches[0]!, location = prodosFileLocation(file, point.offset);
+      const address = buffer + delta, value = machine.ram.read(address);
+      const delivered = { point, value, record, pending: false, driver: "ProDOS", address };
+      if (location && apple2FileAt(image, location.sector, location.byte)?.name === point.name) {
+        return { ...delivered, index: location.sector, byte: location.byte };
+      }
+      const sparsePointer = prodosSparsePointer(file, point.offset);
+      if (sparsePointer === undefined || value !== 0) continue;
+      // An unflushed allocation may already have filled a directory hole.
+      const open = Array.from(mli.files).find(item => item.ref === ref);
+      const live = open && prodosOpenFile(machine, volume, open);
+      if (live?.blocks[Math.floor(point.offset / 512)] === 0) return { ...delivered, sparsePointer };
     }
   }
   return {

@@ -10,8 +10,10 @@ MYSTERY_HOUSE = SOFTWARE / "mystery-house.md"
 ELITE = SOFTWARE / "elite-apple2.md"
 ULTIMA_V = SOFTWARE / "ultima-v-apple2.md"
 PRODOS = SOFTWARE / "prodos-apple2.md"
+RANDOM_ACCESS = SOFTWARE / "prodos-random-access.md"
 APPLE2_GUIDES = {
     PRODOS: "Boot BASIC.SYSTEM, save ANSWER and trace a 1,025-byte binary through BSAVE, BLOAD and BRUN.",
+    RANDOM_ACCESS: "Call ProDOS from the 6502, keep two files open and follow a four-byte edit across two disk blocks.",
     MYSTERY_HOUSE: "Boot Mystery House and follow its first commands from the yard into the hall.",
     ELITE: "Launch from Lave, trace the speaker and save a commander on a writable Disk II image.",
     ULTIMA_V: "Walk south in Iolo’s hut, hear the footstep and catch a Britannia sector halfway through a save.",
@@ -24,6 +26,24 @@ def software_walkthroughs(*sources):
     if len({tour["id"] for tour in tours}) != len(tours):
         raise ValueError("Software walkthrough IDs must be unique across guides.")
     return tours
+
+
+def _monitor_input(source):
+    """Type the listing through the Monitor. Starting the program remains a separate step."""
+    listings = re.findall(r"^```monitor\n(.*?)^```$", source, re.M | re.S)
+    if len(listings) != 1:
+        raise ValueError("A Monitor step needs exactly one Monitor listing.")
+    commands = []
+    for line in listings[0].splitlines():
+        command = line.partition(";")[0].strip()
+        if not command:
+            continue
+        if not re.fullmatch(r"[0-9A-F]{4}(?::[0-9A-F]{2}(?: [0-9A-F]{2}){0,10}|<[0-9A-F]{4}\.[0-9A-F]{4}M)", command):
+            raise ValueError(f"Expected a Monitor deposit or move: {command}")
+        commands.append(command + "\n")
+    if not commands or sum(map(len, commands)) > 4096:
+        raise ValueError("The Monitor listing must fit in the keyboard queue.")
+    return commands
 
 
 def _guide_walkthroughs(source):
@@ -80,7 +100,7 @@ def _guide_walkthroughs(source):
         steps = []
         for step in tour["steps"]:
             required = {"title", "stop", "prepare", "observe", "when", "inspect", "limit"}
-            if not isinstance(step, dict) or not required <= set(step) <= required | {"after", "pixel", "key", "shifted"}:
+            if not isinstance(step, dict) or not required <= set(step) <= required | {"after", "pixel", "key", "shifted", "monitor"}:
                 raise ValueError("Invalid software checkpoint fields.")
             if not all(text(step[key]) for key in ("title", "prepare", "observe")):
                 raise ValueError("Software checkpoints need preparation and observations.")
@@ -102,7 +122,11 @@ def _guide_walkthroughs(source):
                                                    or (space == "lc-bank1" and 0xd000 <= address < 0xe000)
                                                    or (space == "lc-upper" and 0xe000 <= address <= 0xffff)):
                     raise ValueError("Software inspections must name main RAM, Language Card bank 1 or upper RAM.")
-            if "key" in step:
+            if "monitor" in step:
+                if step["monitor"] is not True or "key" in step:
+                    raise ValueError("A Monitor step sends only the listing.")
+                step["key"] = _monitor_input(source)
+            elif "key" in step:
                 keys = step["key"]
                 if isinstance(keys, str):
                     keys = [keys]

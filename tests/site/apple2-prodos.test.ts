@@ -58,6 +58,8 @@ test("MLI pairs inline calls with the right RTI, tracks short transfers and igno
   enter(0xca, [4, 1, 0, 9, 10, 0, 0, 0]);
   const saved = mli.snapshot()!;
   assert.throws(() => checkMliState({ ...saved, files: [{ ...saved.files[0]!, mark: -1 }] }));
+  assert.throws(() => checkMliState({ ...saved, files: [...saved.files, ...saved.files] }));
+  assert.throws(() => checkMliState({ ...saved, files: [{ ...saved.files[0]!, ref: 0 }] }));
   put(0x406, [2, 0]); put(0x900, [42, 43, 44]);
   assert.deepEqual(finish()!.result?.sample, [42, 43]);
   assert.match(mli.reason!, /return.*READ.*\/A\/B/);
@@ -89,7 +91,7 @@ test("MLI pairs inline calls with the right RTI, tracks short transfers and igno
 const romPath = process.env.APPLE2_ROM, image = process.env.APPLE2_PRODOS;
 const native = { skip: !romPath || !image ? "Set APPLE2_ROM and APPLE2_PRODOS to the local Plus ROM and ProDOS 2.4.3 .po" : false };
 
-async function laboratory() {
+async function laboratory(experiment: SoftwareGuide = guide) {
   assert.ok(romPath && image);
   const rom = await readApple2Rom(file(romPath), romImages.firmware, media);
   const bootstrap = rom.bootstrap;
@@ -109,7 +111,7 @@ async function laboratory() {
   }
   let session = follow(createApple2Session(rom.image, { bootstrap, image: disk }));
   const run = (name: string, start = 0, end?: number) => {
-    const tour = softwareTour(guide, "prodos-" + name);
+    const tour = softwareTour(name === "boot" ? guide : experiment, "prodos-" + name);
     for (const step of tour.steps.slice(start, end)) runSoftwareStep(session, tour, step);
   };
   async function restore(saved: Awaited<ReturnType<typeof encodeApple2SavedState>>) {
@@ -258,4 +260,102 @@ test("BSAVE promotes a seedling during WRITE, then BLOAD and BRUN recover all th
   assert.deepEqual([pc, a], [0x6009, 0xb2]);
   run("brun", 7);
   assert.deepEqual(lab.session.snapshot().hardware.ram.slice(0x780, 0x782), [0xb4, 0xb2]);
+});
+
+test("direct MLI calls resume a split overwrite, seek past a sparse gap and reload both files", native, async () => {
+  const random: SoftwareGuide & ExportHashes & { payload: string } = record("docs/software/prodos-random-access.md");
+  const lab = await laboratory(random);
+  const { trace, hits, run } = lab, { mli } = trace;
+  const path = "/PRODOS.2.4.3/RANDOM.DATA", side = "/PRODOS.2.4.3/SIDE";
+  const expected = new Uint8Array(2049);
+  for (let i = 0; i < 1024; i++) expected[i] = i % 2 ? 0x55 : 0xaa;
+  expected.set([65, 66, 67, 68], 510);
+  expected[2048] = 33;
+  assert.equal(hash(expected), random.payload);
+  const marks = () => [...mli.files].map(f => [f.ref, f.path, f.mark]);
+  const memory = (start: number, length: number) => Uint8Array.from({ length }, (_, i) => lab.session.machine.ram.read(start + i));
+  const stop = (offset: number, direction: "read" | "write", name = path) => ({ name, offset, direction, enabled: true });
+
+  run("random", 0, 7);
+  assert.deepEqual(marks(), [[1, side, 2], [2, path, 514]]);
+  assert.deepEqual(mli.history[0]?.result?.sample, [0xaa, 0x55, 0xaa, 0x55]);
+  trace.setPoints([stop(510, "write"), stop(512, "write"), stop(2048, "write"), stop(1024, "read"), stop(0, "write", side)]);
+  run("random", 7, 9);
+  assert.equal(trace.writes.length, 33);
+  assert.equal(hits.length, 0);
+  const saved = await encodeApple2SavedState({ machine: "apple2-plus", name: "Mid-edit", savedAt: new Date().toISOString(),
+    diskName: "ProDOS.po", flash: false, state: lab.session.snapshot(), mli: mli.snapshot() });
+  assert.equal(saved.state.hardware.disk.shifted?.length, 100);
+
+  function finish() {
+    const { machine } = lab.session;
+    const directory = () => prodosCatalogue(machine.disk.inspectMedium()!.snapshot())!;
+    const volume = directory(), open = [...mli.files];
+    assert.deepEqual(marks(), [[1, side, 2], [2, path, 510]]);
+    assert.equal(mli.flushing(0x8000), undefined);
+    assert.equal(mli.flushing(0x8400)?.ref, 2);
+    const live = open.map(f => prodosOpenFile(machine, volume, f)!);
+    assert.deepEqual(live.map(f => [f.record, f.key, f.mark, f.eof]), [[0xd800, 254, 2, 2], [0xd820, 256, 510, 1024]]);
+    const write = mli.active!;
+    assert.deepEqual([write.pc, write.command, write.sample], [0x40a2, 0xcb, [65, 66, 67, 68]]);
+    assert.deepEqual(prodosTransferRanges(write, live[1]!.file, live[1]).map(r => [r.block, r.address, r.length]),
+      [[255, 0x6902, 2], [257, 0x6904, 2]]);
+    run("random", 9, 12);
+    assert.deepEqual(marks(), [[1, side, 2], [2, path, 514]]);
+    const partial = exportApple2Disk("Partial.po", machine.disk.exportImage());
+    assert.deepEqual([...partial.slice(0x1fffe, 0x20000)], [65, 66]);
+    assert.deepEqual([...partial.slice(0x20200, 0x20202)], [0xaa, 0x55]);
+    assert.deepEqual([...memory(0x8400, 2)], [67, 68]);
+    run("random", 12);
+    assert.deepEqual(hits.splice(0).map(h => [h.point.offset, h.address, h.value, h.record.after.pc]),
+      [[510, 0x85fe, 65, 0xd5e2], [512, 0x8400, 67, 0xd5e2]]);
+    run("sparse", 0, 1);
+    const rejected = mli.history[0]!;
+    assert.deepEqual([rejected.command, mliFields(rejected).position, rejected.result?.error], [0xce, 2048, 0x4d]);
+    assert.deepEqual(marks(), [[1, side, 2], [2, path, 514]]);
+    run("sparse", 1, 4);
+    assert.deepEqual(marks(), [[1, side, 2], [2, path, 2048]]);
+    assert.equal(mli.history[0]?.result?.error, 0);
+    run("sparse", 4, 6);
+    assert.equal(directory().files.find(f => f.path === path)?.size, 1024);
+    assert.equal(mli.flushing(0x8400)?.eof, 2049);
+    run("sparse", 6, 8);
+    const [tail, hole] = hits.splice(0);
+    assert.deepEqual([tail?.address, tail?.value, tail?.pending], [0x8400, 33, true]);
+    assert.deepEqual([hole?.address, hole?.value, hole?.index, hole?.sparsePointer], [0x7204, 0, undefined, 0x20002]);
+    const read = mli.history[0]!, binary = directory().files.find(f => f.path === path)!;
+    assert.deepEqual([binary.key, binary.used, binary.size], [256, 4, 2049]);
+    assert.deepEqual([read.mark, mliFields(read).count, mliFields(read).actual], [508, 1552, 1541]);
+    assert.deepEqual(prodosTransferRanges(read, binary).map(r => [r.address, r.length, r.sparse ? "hole" : r.block]), [
+      [0x7000, 4, 255], [0x7004, 512, 257], [0x7204, 512, "hole"], [0x7404, 512, "hole"], [0x7604, 1, 258],
+    ]);
+    assert.deepEqual(memory(0x7000, 1541), expected.slice(508));
+    assert.deepEqual(memory(0x7605, 11), new Uint8Array(11).fill(0xee));
+    run("sparse", 8, 9);
+    assert.deepEqual(marks(), [[1, side, 2]]);
+    run("sparse", 9);
+    assert.deepEqual(marks(), []);
+    assert.deepEqual(hits.splice(0).map(h => [h.point.name, h.address, h.value]), [[side, 0x8000, 79]]);
+    const sectors = machine.disk.exportImage(), bytes = exportApple2Disk("Random.po", sectors);
+    assert.equal(hash(sectors), random.apple2js);
+    assert.equal(hash(bytes), random.saved);
+    assert.deepEqual([...bytes.slice(0x20000, 0x20005)], [255, 1, 0, 0, 2]);
+    assert.deepEqual([...bytes.slice(0x20100, 0x20105)], [0, 1, 0, 0, 1]);
+    return bytes;
+  }
+
+  const bytes = finish(), completed = lab.session.snapshot();
+  assert.equal(trace.writes.length, 60);
+  await lab.restore(saved);
+  assert.deepEqual(finish(), bytes);
+  assert.equal(trace.writes.length, 27);
+  assert.deepEqual(lab.session.snapshot(), completed);
+  await lab.coldBoot(bytes);
+  run("reread", 0, 4);
+  assert.deepEqual(memory(0x6000, 2050), new Uint8Array(2050).fill(0xee));
+  run("reread", 4);
+  assert.deepEqual(memory(0x6000, 2049), expected);
+  assert.equal(lab.session.machine.ram.read(0x6801), 0xee);
+  assert.deepEqual([...memory(0x6900, 2)], [79, 75]);
+  assert.deepEqual(hits.map(h => [h.address, h.value, h.sparsePointer]), [[0x6400, 0, 0x20002]]);
 });

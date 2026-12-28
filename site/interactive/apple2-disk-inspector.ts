@@ -8,7 +8,7 @@ import { hex } from "./apple2-explorer.js";
 import { createApple2DiskTrackInspector } from "./apple2-disk-track.js";
 import { createDiskSectorDump } from "./apple2-disk-bytes.js";
 import type { createApple2Session } from "./apple2-session.js";
-import { prodosPosition, prodosFileLocation, prodosSector, type ProdosCatalogue, type ProdosFile } from "./prodos-catalogue.js";
+import { prodosPosition, prodosFileLocation, prodosSector, prodosSparsePointer, type ProdosCatalogue, type ProdosFile } from "./prodos-catalogue.js";
 import { fileKey, prodosRows, prodosSelection, prodosSummary } from "./apple2-prodos.js";
 
 /** File rows browse the committed image. Trace rows keep the bytes at the time of transfer. */
@@ -216,6 +216,13 @@ export function createApple2DiskInspector(root: HTMLElement, browseMemory: (addr
     const offset = parseInt(fileOffset.value, 16), location = prodosFileLocation(file, offset);
     if (location) { dump.select(location.byte); showSource(String(location.sector)); }
     else {
+      const pointer = prodosSparsePointer(file, offset);
+      if (pointer !== undefined) {
+        browseImage(pointer);
+        fileOffset.value = hex(offset, 2);
+        fileStops.select({ name: file.path, offset });
+        return;
+      }
       fileOffset.setCustomValidity(offset >= file.size ? "Offset is beyond the end of the file." : "No allocated block at this offset.");
       fileOffset.reportValidity();
     }
@@ -264,6 +271,10 @@ export function createApple2DiskInspector(root: HTMLElement, browseMemory: (addr
     inspectHit(): void {
       const hit = trace.hit;
       if (!hit) return;
+      if (hit.sparsePointer !== undefined) {
+        browseImage(hit.sparsePointer);
+        return;
+      }
       const read = hit.point.direction === "read";
       if (hit.number === undefined || !(read ? rwts.reads : writes).some(item => item.number === hit.number)) {
         browseImage(hit.index * 256 + hit.byte);

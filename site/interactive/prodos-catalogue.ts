@@ -50,6 +50,13 @@ export function prodosFileLocation(file: ProdosFile, offset: number) {
   return { block: data.block, sector, byte, image: sector * 256 + byte };
 }
 
+/** A sapling hole has a zero pointer to inspect, but no data sector. */
+export function prodosSparsePointer(file: ProdosFile, offset: number) {
+  if (file.kind !== 2 || file.warning || !Number.isInteger(offset) || offset < 0 ||
+      offset >= file.size || prodosFileLocation(file, offset)) return;
+  return prodosImageByte(file.key, Math.floor(offset / 512));
+}
+
 /** Decode the committed 140 KiB image without consulting DOS 3.3's VTOC or the guest. */
 export function prodosCatalogue(image: Bytes) {
   if (image.length !== 280 * 512) return undefined;

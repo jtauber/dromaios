@@ -6,9 +6,18 @@ import { apple2WalkthroughInput, type createApple2Session } from "../../site/int
 import { softwareCheckpointMatches, softwareWalkthroughAvailable, type SoftwareCheckpoint, type SoftwareWalkthrough } from "../../site/interactive/apple2-software-walkthrough.js";
 
 export function record(path: string) {
-  const match = readFileSync(path, "utf8").match(/^```json\n([\s\S]*?)^```$/m);
+  const source = readFileSync(path, "utf8");
+  const match = source.match(/^```json\n([\s\S]*?)^```$/m);
   assert.ok(match, path);
-  return JSON.parse(match[1]!);
+  const data = JSON.parse(match[1]!);
+  const listing = source.match(/^```monitor\n([\s\S]*?)^```$/m);
+  if (listing) {
+    const commands = listing[1]!.split("\n").map(line => line.split(";")[0]!.trim()).filter(Boolean);
+    for (const tour of data.walkthroughs) {
+      for (const step of tour.steps) if (step.monitor) step.key = commands.map(line => line + "\n");
+    }
+  }
+  return data;
 }
 
 export function file(name: string, bytes = new Uint8Array(readFileSync(name))) {

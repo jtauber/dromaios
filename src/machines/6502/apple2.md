@@ -1115,8 +1115,9 @@ the key block.
 | Tree | The master index points to index blocks. Each covers 128 KiB of file offsets, including any holes. |
 
 Enter a hexadecimal **File offset** and press Enter to locate its block,
-sector and image byte. A missing pointer can represent zeros with no
-physical location. The inspector reports unallocated offsets, a sector's
+sector and image byte. In a sapling hole the inspector selects the zero
+pointer in the index. The file has no data sector there.
+The inspector reports unallocated offsets, a sector's
 unused tail beyond EOF and inconsistent allocation counts separately.
 In **ProDOS blocks**, the volume bitmap reports one bit per block, high
 bit first, with a set bit meaning free. Some captures omit unused or
@@ -1162,18 +1163,25 @@ return count are captured. The allocation links follow the current
 disk and open file, so you can reselect WRITE after CLOSE to see what
 changed.
 
+In [Random access with ProDOS](../../../docs/software/prodos-random-access.md)
+the 6502 calls the MLI directly. Watch reference 2 seek across a block
+boundary while reference 1 keeps its place. Each open file has its own
+mark and buffer. The mark advances by the count actually returned. A
+failed seek leaves it unchanged. FLUSH writes buffered changes and keeps
+the reference open. CLOSE releases it.
+
 Inspection covers main RAM parameter lists and buffers. It relies on calls
 seen since insertion or restored with the checkpoint. Exchanging disks
 clears these associations. Private sector drivers need their own evidence
 for RAM links. For ProDOS 2.4.3 writes, the inspector checks the slot-6
 driver in Language Card bank 1, the block request at `$42–$47` and all
 256 source bytes against the committed data. Only then does it link
-a main RAM buffer. During seedling promotion the lab also recognizes
-reference 1's open file record at `$D800` in bank 1 on this version of
-ProDOS. It checks the unit, directory slot and key before following
-the buffered index. It omits pending pointers if the allocation is
-ambiguous. The live mark can advance during WRITE while the MLI mark
-still reflects the last completed call.
+a main RAM buffer. The lab inspects 32-byte open file records within
+the `$D800` page in bank 1. The walkthroughs exercise records 1 and 2 at
+`$D800` and `$D820`. It checks the reference, unit, directory slot and
+key before following the buffered index. It omits pending pointers if
+the allocation is ambiguous. The live mark can advance during WRITE
+while the MLI mark still reflects the last completed call.
 
 ### Stopping on a file byte
 
@@ -1200,7 +1208,10 @@ Stops persist in the browser independently of saved machine states.
 Use the checkboxes to disable them or × to remove them. A disk exchange
 clears transfer history and resolves names on the new disk. A DOS name
 applies to any disk containing that name. A ProDOS path includes the
-volume. Holes and ambiguous names do not identify a file byte. A write
+volume. Ambiguous names cannot trigger a stop. A sparse sapling read
+can stop at the MLI return when the directory and live index agree on
+a hole and RAM receives zero. **Inspect zero pointer** shows the index
+entry. The hole itself has no sector for a write or field stop. A write
 beyond the on-disk EOF can match while WRITE, CLOSE or FLUSH commits a known
 open file. The inspector requires its I/O buffer, pending length and
 block ownership to agree and labels the directory EOF pending.

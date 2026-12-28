@@ -340,7 +340,8 @@
     <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="mli" data-panel-live="true" data-panel-title="MLI">
       <h2>ProDOS Machine Language Interface</h2>
       <p class="lab-hint">Calls through $BF00, newest first. Select a call to inspect the captured parameters and follow the live addresses.
-        <a href="{{ calc_url('software/prodos-apple2/#three-blocks-for-two-digits') }}" target="_blank" rel="noopener">Trace a three-block binary ↗</a></p>
+        <a href="{{ calc_url('software/prodos-apple2/#three-blocks-for-two-digits') }}" target="_blank" rel="noopener">Trace a three-block binary ↗</a>
+        <a href="{{ calc_url('software/prodos-random-access/') }}" target="_blank" rel="noopener">Edit across two blocks ↗</a></p>
       <details data-mli-stops>
         <summary>MLI stops<span data-event-count></span></summary>
         <div data-event-rows></div>
@@ -466,7 +467,7 @@
           <p><a href="{{ calc_url(apple2_url ~ '#inspecting-the-encoded-track') }}" target="_blank" rel="noopener">From encoded sector to RAM ↗</a></p>
         </details>
         <p class="lab-hint">Track, sector and block numbers are decimal. Select a byte or move with the arrow keys. File offsets use the mounted directory. Trace rows keep the last 64 transfers of each kind on this mount. Memory shows the live buffer, which may have changed.</p>
-        <p data-prodos-help class="lab-hint" hidden>ProDOS pairs two sectors per block. S is the DOS-order sector and P is the physical sector. Select an entry or index pointer to follow it. Change a file offset in hex and press Enter. RAM links follow recognized ProDOS writes and Ultima V transfers. Open MLI to see file calls and their buffers. <a href="{{ calc_url(apple2_url ~ '#inspecting-prodos-files') }}" target="_blank" rel="noopener">Follow a file ↗</a></p>
+      <p data-prodos-help class="lab-hint" hidden>ProDOS pairs two sectors per block. S is the DOS-order sector and P is the physical sector. Select an entry or index pointer to follow it. Change a file offset in hex and press Enter. A sapling hole selects its zero pointer. RAM links follow recognized ProDOS writes and Ultima V transfers. Open MLI to see file calls and their buffers. <a href="{{ calc_url(apple2_url ~ '#inspecting-prodos-files') }}" target="_blank" rel="noopener">Follow a file ↗</a></p>
         <p><a href="{{ calc_url(apple2_url ~ '#following-the-sector-writes') }}" target="_blank" rel="noopener">Follow SAVE ANSWER ↗</a> · <a href="{{ calc_url(apple2_url ~ '#following-load-answer') }}" target="_blank" rel="noopener">Follow LOAD ANSWER ↗</a></p>
       </section>
     </section>

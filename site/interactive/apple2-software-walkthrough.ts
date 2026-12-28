@@ -18,6 +18,7 @@ export interface SoftwareCheckpoint extends RomCheckpoint {
   readonly inspect: readonly SoftwareInspection[];
   readonly limit: number;
   readonly key?: string | readonly string[];
+  readonly monitor?: boolean;
   readonly shifted?: number;
   readonly after?: { readonly pc: number; readonly access: { readonly kind: "read" | "write"; readonly address: number; readonly value: number } };
   readonly pixel?: readonly [x: number, y: number];

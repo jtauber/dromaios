@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { prodosCatalogue, prodosFileLocation, prodosPosition, prodosSector } from "../../site/interactive/prodos-catalogue.js";
+import { prodosCatalogue, prodosFileLocation, prodosPosition, prodosSector, prodosSparsePointer } from "../../site/interactive/prodos-catalogue.js";
 import { prodosRows, prodosSelection } from "../../site/interactive/apple2-prodos.js";
 import { apple2FileAt } from "../../site/interactive/apple2-file-stops.js";
 import { createApple2Session } from "../../site/interactive/apple2-session.js";
@@ -59,6 +59,34 @@ test("pending sapling pointers must agree with the open file, directory slot and
     assert.equal(prodosOpenFile(machine, volume, open), undefined);
     assert.equal(hit(), undefined);
   }
+});
+
+test("a zero pointer is distinct from a pending allocation, an unused pointer and a damaged index", () => {
+  const { machine } = createApple2Session(), { image, put } = example();
+  put(2, 238 + 21, 0, 6, 0);
+  const volume = prodosCatalogue(image)!;
+  const file = volume.files.find(item => item.path === "/DISK/TWO")!;
+  const open = { ref: 2, buffer: 0x8400, mark: 1024, eof: 1536, path: file.path };
+  const input = [4, 2, 0, 0x70, 0, 2, 0, 0];
+  const call = { pc: 0x200, sp: 0xff, command: 0xca, params: 0x400, input, path: file.path, mark: open.mark, sample: [] };
+  assert.equal(prodosSparsePointer(file, 1024), prodosSector(30, 0) * 256 + 2);
+  assert.equal(prodosSparsePointer(file, 1023), undefined);
+  assert.equal(prodosSparsePointer(file, 1536), undefined);
+  assert.equal(prodosSparsePointer({ ...file, warning: "Broken index" }, 1024), undefined);
+  assert.equal(prodosTransferRanges(call, file)[0]?.sparse, true);
+  // The open second reference has filled the hole. Its index is still in RAM.
+  [2, 0x60, 2, 0, 2, 0, 7, 2, 0, 0, 0, 0, 30, 0, 30, 0, 31, 0, 0, 4, 0, 0, 6, 0]
+    .forEach((byte, i) => machine.bank1.write(0x820 + i, byte));
+  machine.ram.write(0x8600, 29);
+  machine.ram.write(0x8601, 23);
+  machine.ram.write(0x8701, 1);
+  machine.ram.write(0x8602, 31);
+  const live = prodosOpenFile(machine, volume, open);
+  assert.equal(live?.record, 0xd820);
+  assert.equal(prodosOpenFile(machine, volume, { ...open, ref: 1 }), undefined);
+  assert.deepEqual(prodosTransferRanges(call, file, live), [
+    { offset: 1024, address: 0x7000, length: 512, block: 31, pending: true, indexRam: 0x8600 },
+  ]);
 });
 
 test("MLI ranges split an unaligned short read at the file boundary and exclude the unused buffer", () => {

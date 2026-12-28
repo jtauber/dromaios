@@ -83,6 +83,7 @@ export function createApple2Walkthrough(root: HTMLElement, guide: RomGuide & { i
     runLabel(step) {
       if (!softwareStep(step) || !step.key) return undefined;
       const keys = typeof step.key === "string" ? [step.key] : step.key;
+      if (step.monitor) return `Enter ${keys.length} Monitor lines`;
       return `Run with ${keys.map(key => keyNames[key] ?? key.replace("\n", " ↵")).join(" ")}`;
     },
     runTo(address, step) {

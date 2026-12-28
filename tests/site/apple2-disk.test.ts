@@ -115,7 +115,10 @@ function traceAnswer(dos: ReturnType<typeof dosTerminal>, image: Uint8Array, com
   dos.command("NEW");
   dos.command("LOAD ANSWER", undefined, record => {
     const hit = files.observe(dos.machine, record);
-    if (hit) hits.push([record.before.pc, record.after.pc, hit.index, hit.address!, hit.value]);
+    if (hit) {
+      assert.ok(hit.index !== undefined);
+      hits.push([record.before.pc, record.after.pc, hit.index, hit.address!, hit.value]);
+    }
     for (const a of record.accesses) {
       if (a.kind === "write" && a.address >= 0x0801 && a.address <= 0x080c && record.before.pc === 0xaca3) {
         copies.push([a.address, a.value]);
@@ -736,7 +739,7 @@ test("native Disk II boots DOS, runs BASIC, and distinguishes protected and writ
       assert.equal(record.outcome, "executed");
       const hit = files.observe(machine, record);
       if (hit) {
-        assert.ok(hit.pending);
+        assert.ok(hit.pending && hit.index !== undefined);
         hits.push([writes.length, record.before.pc, record.after.pc, hit.index, hit.address!, hit.value]);
       }
       if ((writes.length === 3 || writes.length === 4) && record.accesses.some(a => a.address === 0xc0ec)

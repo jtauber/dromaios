@@ -161,7 +161,10 @@ test("Mystery House opens, replays a checkpoint, and restores a game from an exp
     const milestones: string[] = [], copied: number[][] = [];
     enterGame(step => {
       const hit = files.observe(session.machine, step);
-      if (hit) hits.push([step.before.pc, step.after.pc, hit.index, hit.address!, hit.value]);
+      if (hit) {
+        assert.ok(hit.index !== undefined);
+        hits.push([step.before.pc, step.after.pc, hit.index, hit.address!, hit.value]);
+      }
       if (step.before.pc === 0xb8dc && !midway && milestones.at(-1) === "request"
           && session.machine.ram.read(0xb7ec) === 34 && session.machine.ram.read(0xb7ed) === 0) midway = session.snapshot();
       if (step.after.pc === requestBlock.after.pc && softwareCheckpointMatches(session.machine, requestBlock, step, instructions)) {

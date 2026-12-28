@@ -207,6 +207,9 @@ traces the Machine Language Interface and recovers a checkpoint inside CLOSE.
 The [binary walkthrough](../software/prodos-apple2.md#three-blocks-for-two-digits)
 resumes WRITE as a seedling becomes a sapling, then checks BLOAD and BRUN.
 Both exported disks match Apple2js in sector order and boot in both emulators.
+The [direct MLI program](../software/prodos-random-access.md) keeps two files
+open, changes four bytes across a block boundary and reads through a sparse
+gap. Its mid-write replay and its Apple2js run produce identical disk images.
 
 The [speaker contract](../../src/machines/6502/apple2.md#speaker-sound) samples
 the chapter-defined output latch at instruction-end CPU clocks. Independent

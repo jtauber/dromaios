@@ -98,7 +98,10 @@ test("Ultima V walks south in Iolo’s hut, resumes a Disk II write and cold-boo
     runSoftwareStep({ ...session, step() {
       const step = session.step();
       const hit = files.observe(session.machine, step);
-      if (hit) hits.push([step.before.pc, step.after.pc, hit.index, hit.byte, hit.address!, hit.value]);
+      if (hit) {
+        assert.ok(hit.index !== undefined);
+        hits.push([step.before.pc, step.after.pc, hit.index, hit.byte, hit.address!, hit.value]);
+      }
       return step;
     } }, tour, tour.steps[index]!);
     return hits;

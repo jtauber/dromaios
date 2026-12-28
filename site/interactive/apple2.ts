@@ -332,7 +332,11 @@ export function mountApple2(root: HTMLElement, showPanel: (id: string) => void =
     diskInspector?.refresh(session.machine.disk, shouldUpdate("disk"));
     if (shouldUpdate("mli")) mliView?.refresh(!execution.running);
     if (fileMemory) fileMemory.hidden = diskInspector?.trace.hit?.address === undefined;
-    if (fileHit) fileHit.hidden = execution.running || !diskInspector?.trace.hit;
+    if (fileHit) {
+      const hit = diskInspector?.trace.hit;
+      fileHit.hidden = execution.running || !hit;
+      if (!fileHit.hidden) element("file-inspect").textContent = hit?.sparsePointer === undefined ? "Inspect file byte" : "Inspect zero pointer";
+    }
     if (exportDisk) exportDisk.disabled = selecting || !drive.loaded || drive.motor;
     eject.disabled = !available || !drive.loaded;
     status.textContent = `${!session.hasFirmware ? "Hardware ready · no ROM installed" : execution.running ? "Running" : "Paused"} · ${execution.steps.toLocaleString()} instructions · ${session.machine.clock.ticks.toLocaleString()} CPU clocks`;

@@ -20,7 +20,7 @@ export const mliServices: Readonly<Record<number, readonly [name: string, size: 
 };
 const errors: Record<number, string> = {
   0x27: "I/O error", 0x2b: "Write protected", 0x44: "Path not found", 0x45: "Volume not found",
-  0x46: "File not found", 0x47: "Duplicate filename", 0x48: "Disk full", 0x4c: "End of file",
+  0x46: "File not found", 0x47: "Duplicate filename", 0x48: "Disk full", 0x4c: "End of file", 0x4d: "Position out of range",
 };
 const word = (bytes: Bytes, i: number) => bytes[i]! | bytes[i + 1]! << 8;
 const position = (bytes: Bytes) => word(bytes, 2) | bytes[4]! << 16;
@@ -66,8 +66,9 @@ export function checkMliState(state: MliState) {
   const bytes = (value: Bytes, length: number) => Array.isArray(value) && value.length <= length && value.every(b => valid(b, 255));
   const call = state?.active;
   if (!state || !path(state.prefix) || !Array.isArray(state.files) || state.files.length > 255 ||
-    !state.files.every(f => f && valid(f.ref, 255) && path(f.path) && valid(f.buffer, 65535) &&
+    !state.files.every(f => f && f.ref !== 0 && valid(f.ref, 255) && path(f.path) && valid(f.buffer, 65535) &&
       valid(f.mark, 0xffffff) && (f.eof === undefined || valid(f.eof, 0xffffff))) ||
+    new Set(state.files.map(f => f.ref)).size !== state.files.length ||
     call !== undefined && (!call || !valid(call.pc, 0xbffa) || !valid(call.sp, 255) || !valid(call.command, 255) ||
       !valid(call.params, 65535) || !path(call.path) || !valid(call.mark, 0xffffff) || !bytes(call.input, 18) ||
       call.input.length !== 0 && call.input.length !== (mliServices[call.command]?.[1] ?? 1) ||
@@ -78,7 +79,8 @@ export function mliDescription(call: MliCall, showStatus = true) {
   const { command, path, result } = call;
   const status = !result ? "call" : !result.error ? "OK" : `$${hex(result.error, 2)} ${errors[result.error] ?? "error"}`;
   const label = `${mliServices[command]?.[0] ?? "MLI"} $${hex(command, 2)}`;
-  return [label, path, showStatus && status].filter(Boolean).join(" · ");
+  const { ref } = mliFields(call);
+  return [label, ref ? `#${ref}` : "", path, showStatus && status].filter(Boolean).join(" · ");
 }
 
 // Decode only fields belonging to the command. The inline pointer, parameter
@@ -177,7 +179,9 @@ export function createApple2Mli() {
       // A WRITE that crosses a block boundary can flush the previous block.
       if (!active || ![0xcb, 0xcc, 0xcd].includes(active.command)) return;
       const { ref } = mliFields(active);
-      return Array.from(files.values()).find(f => (!ref || f.ref === ref) && f.buffer === buffer);
+      if (ref === undefined || (!ref && active.command === 0xcb)) return;
+      const matches = Array.from(files.values()).filter(f => (!ref || f.ref === ref) && f.buffer === buffer);
+      return matches.length === 1 ? matches[0] : undefined;
     },
     snapshot(): MliState | undefined {
       if (active || files.size || prefix) return { active, files: Array.from(files.values(), f => ({ ...f })), prefix };
