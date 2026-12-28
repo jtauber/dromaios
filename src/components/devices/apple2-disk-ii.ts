@@ -224,7 +224,10 @@ export class Apple2DiskII implements MemoryConnection {
 
   #readByte(): number {
     const state = this.#state;
-    if ((!state.motor && !this.#motorOffClocks) || state.drive !== 1 || !this.#media) return 0;
+    if (!state.motor && !this.#motorOffClocks) return 0;
+    // A disconnected drive gives a steady high input. Nothing rotates or transfers.
+    if (state.drive === 2) return 0xff;
+    if (!this.#media) return 0;
     const value = state.latch;
     if (value & 0x80) {
       const length = this.#media.trackLength(Math.floor(state.halfTrack / 2));

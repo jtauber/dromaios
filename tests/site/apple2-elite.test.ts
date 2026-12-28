@@ -5,47 +5,26 @@ import { test } from "node:test";
 import { romImages } from "../../src/machines/generated/6502/apple2.js";
 import { readApple2Rom, readApple2Disk } from "../../site/interactive/apple2-media.js";
 import type { Apple2Media } from "../../site/interactive/apple2-media.js";
-import { createApple2Session, apple2Input } from "../../site/interactive/apple2-session.js";
-import { softwareCheckpointMatches, softwareWalkthroughAvailable, type SoftwareCheckpoint, type SoftwareWalkthrough } from "../../site/interactive/apple2-software-walkthrough.js";
-import { families } from "../../src/components/cpus/semantics/generated/6502.js";
-import { instructionCatalogue6502 } from "../../site/6502-instruction-catalogue.js";
+import { createApple2Session } from "../../site/interactive/apple2-session.js";
+import { softwareWalkthroughAvailable, type SoftwareCheckpoint, type SoftwareWalkthrough } from "../../site/interactive/apple2-software-walkthrough.js";
+import { file, record, runSoftwareStep, softwareTour, type SoftwareGuide } from "./apple2-software-session.js";
 import { encodeApple2SavedState, prepareApple2SavedState } from "../../site/interactive/apple2-saved-state.js";
 import { apple2TextFrame, apple2HiresFrame } from "../../site/interactive/apple2-screen.js";
 import { createSpeakerSamples } from "../../site/interactive/speaker-samples.js";
 import { dos33Catalogue, dos33FileSectors } from "../../site/interactive/dos33-catalogue.js";
 
-function record(path: string) {
-  const match = readFileSync(path, "utf8").match(/^```json\n([\s\S]*?)^```$/m);
-  assert.ok(match, path);
-  return JSON.parse(match[1]!);
-}
-type Signature = SoftwareWalkthrough["requires"][number];
 interface FlightPass {
   clocks: number; display: string;
   edges?: number; transitions?: string; samples?: number; audio?: string;
 }
 const media: Apple2Media = record("src/machines/6502/apple2.md");
-const guide: {
+const guide: SoftwareGuide & {
   disk: { bytes: number; sha256: string };
   savedSha256: string;
   flight: Record<string, FlightPass>;
-  stops: Record<string, Signature>;
-  walkthroughs: { id: string; title: string; setup: string; requires: string[]; steps: (Omit<SoftwareCheckpoint, "bytes" | "address"> & { stop: string })[] }[];
 } = record("docs/software/elite-apple2.md");
-const signature = (key: string) => guide.stops[key.slice("stops.".length)]!;
-function tour(id: string): SoftwareWalkthrough {
-  const route = guide.walkthroughs.find(t => t.id === "elite-" + id)!;
-  return { ...route, requires: route.requires.map(signature), steps: route.steps.map(step => {
-    const target = signature(step.stop);
-    assert.ok("address" in target);
-    return { ...step, address: target.address.toString(16), bytes: target.bytes };
-  }) };
-}
-
+const tour = (id: string) => softwareTour(guide, "elite-" + id);
 const hash = (data: Uint8Array | string) => createHash("sha256").update(data).digest("hex");
-function file(name: string, bytes = new Uint8Array(readFileSync(name))) {
-  return { name, size: bytes.length, async arrayBuffer() { return bytes.buffer; } };
-}
 const romPath = process.env.APPLE2_ROM, diskPath = process.env.APPLE2_ELITE;
 
 test("Elite flies from Lave, saves VIC through Disk II and cold-loads the export", {
@@ -59,7 +38,6 @@ test("Elite flies from Lave, saves VIC through Disk II and cold-loads the export
   assert.equal(original.length, guide.disk.bytes);
   assert.equal(hash(original), guide.disk.sha256);
   let session = createApple2Session(rom.image, { bootstrap: rom.bootstrap, image: disk.disk });
-  const instructions = instructionCatalogue6502(Object.values(families).flat());
   const bytes = (at: number, length: number) => Uint8Array.from({ length }, (_, i) => session.machine.ram.read(at + i));
   const screen = () => apple2TextFrame(session.machine.ram, session.machine.video, false)
     .map(row => row.map(c => c.character).join("")).join("\n");
@@ -69,26 +47,8 @@ test("Elite flies from Lave, saves VIC through Disk II and cold-loads the export
     session = (await prepareApple2SavedState(JSON.parse(JSON.stringify(checkpoint)), rom.image, media)).session;
   }
 
-  // Follow the same conditions, keyboard queue and completed accesses as the lab.
-  function run(route: SoftwareWalkthrough, step: SoftwareCheckpoint, speaker?: (pc: number) => void) {
-    const { machine } = session;
-    assert.ok(softwareWalkthroughAvailable(machine, route), route.id);
-    const target = step.after?.pc ?? parseInt(step.address, 16);
-    if (machine.cpu.snapshot().pc === target) {
-      assert.equal(softwareCheckpointMatches(machine, step), false, `Already at ${step.title} before running`);
-    }
-    if (step.key) session.send(apple2Input(step.key));
-    for (let i = 0; i < step.limit; i++) {
-      const result = session.step();
-      if (result.outcome !== "executed") assert.fail(step.title);
-      if (speaker && result.accesses.some(a => a.address === 0xc030)) speaker(result.before.pc);
-      if (result.after.pc === target && softwareCheckpointMatches(machine, step, result, instructions)) {
-        assert.equal(session.pendingInput, 0);
-        return;
-      }
-    }
-    assert.fail(`Missed ${step.title} at $${step.address}`);
-  }
+  const run = (route: SoftwareWalkthrough, step: SoftwareCheckpoint, speaker?: (pc: number) => void) =>
+    runSoftwareStep(session, route, step, speaker);
   const boot = tour("boot"), flight = tour("flight"), trade = tour("save"), reload = tour("reload");
   assert.ok(!softwareWalkthroughAvailable(session.machine, flight));
   run(boot, boot.steps[0]!);

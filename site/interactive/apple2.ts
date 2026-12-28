@@ -6,7 +6,7 @@ import { createExecutionController } from "./execution-controller.js";
 import { createExecutionSpeedControls } from "./execution-speed-controls.js";
 import { createMachineSound } from "./machine-sound-view.js";
 import { createExecutionIntervalView } from "./execution-interval-view.js";
-import { createApple2Session, apple2ControlKey, apple2ScreenKey, apple2Input } from "./apple2-session.js";
+import { createApple2Session, apple2ControlKey, apple2ScreenKey, apple2Input, apple2WalkthroughInput } from "./apple2-session.js";
 import { createApple2ScreenInspector } from "./apple2-screen-inspector-view.js";
 import { createApple2Screen } from "./apple2-screen-view.js";
 import { createApple2GamePortView } from "./apple2-game-port-view.js";
@@ -161,7 +161,7 @@ export function mountApple2(root: HTMLElement, showPanel: (id: string) => void =
         message.textContent = "Keyboard input is already queued. Run it before sending a walkthrough key.";
         return;
       }
-      session.send(apple2Input(key));
+      session.send(apple2WalkthroughInput(key));
     }
     message.textContent = "";
     execution.run();
@@ -219,6 +219,8 @@ export function mountApple2(root: HTMLElement, showPanel: (id: string) => void =
     restore: saved => withSavedState(saved, prepared => {
       session = prepared.session; diskName = prepared.diskName; flash = prepared.flash; nextFlash = 0;
       diskSet = prepared.diskSet;
+      // The next insertion should continue the restored program, even after a page reload.
+      diskAction = session.machine.disk.inspect().installed ? "swap" : "boot";
       if (diskNotice) diskNotice.textContent = "";
       explorer.reset(); resetExecutionHistory();
       if (keyboard) keyboard.value = "";

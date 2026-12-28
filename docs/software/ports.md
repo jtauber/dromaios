@@ -78,3 +78,4 @@ location from the exported disk.
 | --- | --- |
 | IBM PC/XT | [EGA on two floppies](../machines/pc-xt-ultima-v.md#one-ega-step-in-iolos-hut). Follow the table tile as the view scrolls, then [save and reload](../machines/pc-xt-ultima-v.md#from-the-hut-to-britannia). |
 | Commodore 64 | [One 1541 and a SID footstep](ultima-v-c64.md). Dromaios and VICE resumed at (15,16) from the same Britannia export after a mid-write restore. |
+| Apple II Plus | [One Disk II and the built-in speaker](ultima-v-apple2.md). Apple2js matched the hut graphics, all 16 speaker transitions and the 48-byte party record. Both machines cold-booted the export at (15,16). |

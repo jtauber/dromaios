@@ -2,11 +2,14 @@ import type { RomCheckpoint, RomWalkthrough } from "./rom-guide.js";
 import type { Cpu6502StepRecord } from "../../src/components/cpus/generated/6502-cpu.js";
 import type { InstructionCatalogue } from "./apple2-explorer.js";
 import type { createApple2Session } from "./apple2-session.js";
+import { apple2DebugLocation } from "./apple2-debugger.js";
+import { apple2StorageReader } from "./apple2-inspection.js";
 
 type Machine = ReturnType<typeof createApple2Session>["machine"];
 export interface SoftwareBytes { readonly address: number; readonly bytes: readonly number[] }
 export interface SoftwareInspection { readonly label: string; readonly address: number; readonly space: "ram" | "lc-upper" }
 export interface SoftwareCheckpoint extends RomCheckpoint {
+  readonly space?: "lc-bank1" | "lc-bank2" | "lc-upper";
   readonly bytes: readonly number[];
   readonly when: readonly SoftwareBytes[];
   readonly inspect: readonly SoftwareInspection[];
@@ -37,7 +40,12 @@ function matchesBytes(machine: Machine, check: SoftwareBytes): boolean {
 export function softwareCheckpointMatches(machine: Machine | undefined, step: SoftwareCheckpoint,
   record?: Cpu6502StepRecord, instructions?: InstructionCatalogue): boolean {
   const pc = parseInt(step.address, 16);
-  if (!machine || !matchesBytes(machine, { address: pc, bytes: step.bytes }) || !step.when.every(check => matchesBytes(machine, check))) return false;
+  if (!machine || !step.when.every(check => matchesBytes(machine, check))) return false;
+  if (step.space) {
+    if (apple2DebugLocation(machine, pc).space !== step.space) return false;
+    const read = apple2StorageReader(machine);
+    if (!step.bytes.every((byte, i) => read(pc + i) === byte)) return false;
+  } else if (!matchesBytes(machine, { address: pc, bytes: step.bytes })) return false;
   if (!step.after) return true;
   if (record?.outcome !== "executed" || record.before.pc !== pc || record.after.pc !== step.after.pc) return false;
   const expected = step.after.access, roles = instructions?.[record.instruction.bytes[0]!]?.accesses;

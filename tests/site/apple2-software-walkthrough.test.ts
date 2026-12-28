@@ -5,7 +5,7 @@ import { Dos33Disk } from "../../src/components/devices/dos33-disk.js";
 import { Cpu6502 } from "../../src/components/cpus/generated/6502-cpu.js";
 import { families } from "../../src/components/cpus/semantics/generated/6502.js";
 import { instructionCatalogue6502 } from "../../site/6502-instruction-catalogue.js";
-import { createApple2Session } from "../../site/interactive/apple2-session.js";
+import { apple2WalkthroughInput, createApple2Session } from "../../site/interactive/apple2-session.js";
 import { softwareCheckpointMatches, softwareInspectionAvailable, softwareWalkthroughAvailable } from "../../site/interactive/apple2-software-walkthrough.js";
 import type { SoftwareCheckpoint, SoftwareWalkthrough } from "../../site/interactive/apple2-software-walkthrough.js";
 
@@ -13,6 +13,28 @@ const record = JSON.parse(readFileSync("docs/software/ultima-iv.md", "utf8").mat
 const step: SoftwareCheckpoint = { title: "Combat command", address: "71D7", bytes: record.combat.stops.command.bytes,
   prepare: "Wait for combat.", observe: "Combat mode.", when: [{ address: 11, bytes: [128] }], inspect: [], limit: 1000 };
 const tour: SoftwareWalkthrough = { id: "test", title: "Loaded game", setup: "", requires: [record.stops.command, record.save.start], steps: [step] };
+
+test("software keys distinguish Down from Return and let the guest acknowledge disk prompts", () => {
+  assert.deepEqual(apple2WalkthroughInput("ArrowDown"), [10]);
+  assert.deepEqual(apple2WalkthroughInput("\n"), [13]);
+  assert.deepEqual(apple2WalkthroughInput("Escape"), [27]);
+});
+
+test("software stops in the Language Card require the selected bank even with identical bytes", () => {
+  const { machine } = createApple2Session();
+  const field: SoftwareCheckpoint = { ...step, address: "D87E", bytes: [0x59], space: "lc-bank1", when: [] };
+  machine.bank1.write(0x87e, 0x59);
+  machine.bank2.write(0x87e, 0x59);
+  assert.equal(softwareCheckpointMatches(machine, field), false);
+  machine.language.read(0);
+  assert.equal(softwareCheckpointMatches(machine, field), false);
+  machine.language.read(8);
+  const before = machine.snapshot();
+  assert.equal(softwareCheckpointMatches(machine, field), true);
+  assert.deepEqual(machine.snapshot(), before);
+  machine.bank1.write(0x87e, 0);
+  assert.equal(softwareCheckpointMatches(machine, field), false);
+});
 
 test("software stops require loaded instructions and matching mode, without operating guest hardware", () => {
   const { machine } = createApple2Session();

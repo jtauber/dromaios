@@ -8,10 +8,13 @@ SOFTWARE = Path(__file__).resolve().parent.parent / "docs/software"
 ULTIMA_IV = SOFTWARE / "ultima-iv.md"
 MYSTERY_HOUSE = SOFTWARE / "mystery-house.md"
 ELITE = SOFTWARE / "elite-apple2.md"
+ULTIMA_V = SOFTWARE / "ultima-v-apple2.md"
 APPLE2_GUIDES = {
     MYSTERY_HOUSE: "Boot Mystery House and follow its first commands from the yard into the hall.",
     ELITE: "Launch from Lave, trace the speaker and save a commander on a writable Disk II image.",
+    ULTIMA_V: "Walk south in Iolo’s hut, hear the footstep and catch a Britannia sector halfway through a save.",
 }
+LANGUAGE_CARD = {"lc-bank1": (0xd000, 0xe000), "lc-bank2": (0xd000, 0xe000), "lc-upper": (0xe000, 0x10000)}
 
 
 def software_walkthroughs(*sources):
@@ -30,16 +33,23 @@ def _guide_walkthroughs(source):
     def text(value):
         return isinstance(value, str) and bool(value.strip())
 
-    def check_bytes(check, *, allow_disk=False):
-        if allow_disk and isinstance(check, dict) and "diskOffset" in check:
-            field, limit = "diskOffset", 35 * 16 * 256
+    def check_bytes(check, *, disk=False, code=False):
+        if not isinstance(check, dict):
+            raise ValueError("A software condition needs a location and bytes.")
+        if disk and set(check) == {"diskOffset", "bytes"}:
+            field, start, limit = "diskOffset", 0, 35 * 16 * 256
+        elif code and set(check) == {"address", "bytes", "space"}:
+            if not isinstance(check["space"], str) or check["space"] not in LANGUAGE_CARD:
+                raise ValueError("Unknown Language Card space.")
+            field = "address"
+            start, limit = LANGUAGE_CARD[check["space"]]
+        elif set(check) == {"address", "bytes"}:
+            field, start, limit = "address", 0, 0xc000
         else:
-            field, limit = "address", 0xc000
-        if not isinstance(check, dict) or set(check) != {field, "bytes"}:
             raise ValueError("A software condition needs a location and bytes.")
         address, values = check[field], check["bytes"]
         if (type(address) is not int or not isinstance(values, list) or not values
-                or not 0 <= address < address + len(values) <= limit
+                or not start <= address < address + len(values) <= limit
                 or any(type(byte) is not int or not 0 <= byte <= 255 for byte in values)):
             raise ValueError("Invalid software condition range or bytes.")
         return check
@@ -52,7 +62,7 @@ def _guide_walkthroughs(source):
             if not isinstance(value, dict) or part not in value:
                 raise ValueError(f"Missing software stop: {name}.")
             value = value[part]
-        return check_bytes(value, allow_disk=allow_disk)
+        return check_bytes(value, disk=allow_disk, code=not allow_disk)
 
     tours = record.get("walkthroughs")
     if not isinstance(tours, list) or not tours:
@@ -83,8 +93,9 @@ def _guide_walkthroughs(source):
                 if type(address) is not int or not ((space == "ram" and 0 <= address < 0xc000)
                                                    or (space == "lc-upper" and 0xe000 <= address <= 0xffff)):
                     raise ValueError("Software inspections must name main or upper Language Card RAM.")
-            if "key" in step and (not isinstance(step["key"], str) or not re.fullmatch(r"[ -~\n]", step["key"])):
-                raise ValueError("A software step can send one printable ASCII key or Return.")
+            if "key" in step and (not isinstance(step["key"], str)
+                                  or not re.fullmatch(r"[ -~\n]|Escape|Arrow(?:Up|Down|Left|Right)", step["key"])):
+                raise ValueError("A software step can send one printable ASCII key, Return, Escape or an arrow.")
             if "after" in step:
                 after = step["after"]
                 if (not isinstance(after, dict) or set(after) != {"pc", "access"}
@@ -102,8 +113,10 @@ def _guide_walkthroughs(source):
                         or not 0 <= pixel[0] < 280 or not 0 <= pixel[1] < 192):
                     raise ValueError("An Apple II raster dot must be inside the 280 × 192 display.")
             resolved = stop(step["stop"])
+            if "space" in resolved and "after" in step:
+                raise ValueError("Observed accesses require a main RAM instruction.")
             steps.append({key: value for key, value in step.items() if key != "stop"} | {
-                "address": f"{resolved['address']:04X}", "bytes": resolved["bytes"],
+                **resolved, "address": f"{resolved['address']:04X}",
                 "when": [check_bytes(check) for check in step["when"]],
             })
         result.append({**tour, "requires": [stop(name, allow_disk=True) for name in tour["requires"]], "steps": steps})

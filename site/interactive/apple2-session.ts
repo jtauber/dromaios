@@ -70,6 +70,12 @@ export function apple2Input(text: string): number[] {
   return terminalInput(text).map(byte => byte >= 0x61 && byte <= 0x7a ? byte - 32 : byte);
 }
 
+/** A named key uses the keyboard mapping. A pasted newline still means Return. */
+export function apple2WalkthroughInput(key: string): number[] {
+  const control = apple2ControlKey({ key, ctrlKey: false, metaKey: false, altKey: false, isComposing: false });
+  return control === undefined ? apple2Input(key) : [control];
+}
+
 export function apple2ControlKey(event: {
   readonly key: string; readonly ctrlKey: boolean; readonly metaKey: boolean;
   readonly altKey: boolean; readonly isComposing: boolean;

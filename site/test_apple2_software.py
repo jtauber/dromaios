@@ -3,13 +3,21 @@ import json
 import re
 import unittest
 
-from apple2_software import ELITE, MYSTERY_HOUSE, ULTIMA_IV, software_walkthroughs
+from apple2_software import ELITE, MYSTERY_HOUSE, ULTIMA_IV, ULTIMA_V, software_walkthroughs
 
 
 class SoftwareWalkthroughTests(unittest.TestCase):
     def setUp(self):
         self.source = ULTIMA_IV.read_text()
         self.record = json.loads(re.search(r"^```json\n(.*?)^```$", self.source, re.M | re.S)[1])
+
+    def test_ultima_v_uses_real_keys_and_language_card_stops(self):
+        boot, hut, save = software_walkthroughs(ULTIMA_V.read_text())
+        self.assertIn("diskOffset", boot["requires"][0])
+        self.assertEqual([step["key"] for step in hut["steps"] if "key" in step], ["Escape", "Escape", "ArrowDown"])
+        self.assertEqual([(step["address"], step["space"]) for tour in (hut, save)
+                          for step in tour["steps"] if "space" in step],
+                         [("F504", "lc-upper"), ("D87E", "lc-bank1")])
 
     def test_elite_boot_uses_disk_bytes_before_code_is_in_ram(self):
         boot, flight, save, reload = software_walkthroughs(ELITE.read_text())
@@ -80,6 +88,10 @@ class SoftwareWalkthroughTests(unittest.TestCase):
     def test_bad_references_unbounded_runs_and_device_inspections_are_rejected(self):
         changes = [
             lambda r: r["walkthroughs"][0]["steps"][0].update(key="AB"),
+            lambda r: r["walkthroughs"][0]["steps"][0].update(key="Arrow"),
+            lambda r: r["stops"]["command"].update(space="lc-upper", address=0xd000),
+            lambda r: r["stops"]["command"].update(space="lc-bank1", address=0xdfff, bytes=[1, 2]),
+            lambda r: r["stops"]["command"].update(space="rom", address=0xe000),
             lambda r: r["walkthroughs"][0]["steps"][0].update(key=13),
             lambda r: r["walkthroughs"][0]["steps"][0].update(when=[{"diskOffset": 0, "bytes": [0]}]),
             lambda r: r["walkthroughs"].append(copy.deepcopy(r["walkthroughs"][0])),

@@ -21,7 +21,10 @@ type LoadTour = Omit<RomWalkthrough, "steps"> & {
     | { name: string; type: "I"; entry: number; length: number };
 });
 const loadStep = (step: RomCheckpoint): step is LoadCheckpoint => "expect" in step;
-const keyNames: Readonly<Record<string, string>> = { " ": "Space", "\n": "Return", ",": "Comma" };
+const keyNames: Readonly<Record<string, string>> = {
+  " ": "Space", "\n": "Return", ",": "Comma",
+  ArrowUp: "Up", ArrowDown: "Down", ArrowLeft: "Left", ArrowRight: "Right",
+};
 const softwareStep = (step: RomCheckpoint): step is SoftwareCheckpoint => "when" in step;
 const softwareTour = (tour: RomWalkthrough): tour is SoftwareWalkthrough => "requires" in tour;
 const space = (step: LoadCheckpoint) => step.space ?? (parseInt(step.address, 16) < 0xc000 ? "ram" : "rom");
@@ -85,7 +88,7 @@ export function createApple2Walkthrough(root: HTMLElement, guide: RomGuide & { i
         // A reusable command stop must consume the queued key before stopping there again.
         const target = step.after ? hex(step.after.pc) : address;
         let atStart = machine()?.cpu.snapshot().pc === parseInt(target, 16);
-        actions.runTo(target, "ram", () => {
+        actions.runTo(target, step.space ?? "ram", () => {
           if (atStart) { atStart = false; return false; }
           return matchesSoftware(step);
         }, step.limit, step.key);
@@ -117,7 +120,7 @@ export function createApple2Walkthrough(root: HTMLElement, guide: RomGuide & { i
       if (softwareStep(step)) {
         if (!available || !location) return "Load the game described in the walkthrough setup.";
         if (running) return `Running to ${step.title} at $${step.address}.`;
-        if (location.space === "ram" && location.address === (step.after?.pc ?? parseInt(step.address, 16)) && matchesSoftware(step)) {
+        if (location.space === (step.space ?? "ram") && location.address === (step.after?.pc ?? parseInt(step.address, 16)) && matchesSoftware(step)) {
           if (step.after) return `At checkpoint · ${step.title} ($${step.address}). PC is now $${hex(location.address)}.`;
           return `At checkpoint · ${step.title} ($${step.address}). Compare the observations below.`;
         }

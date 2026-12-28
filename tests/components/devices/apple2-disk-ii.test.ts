@@ -40,13 +40,28 @@ test("Disk II rotates circular bytes only with motor, drive 1 and media, indepen
   assert.equal(disk.inspect().position, 1);
   assert.equal(disk.read(0), 0xff); // Even addresses sample the latch without advancing this profile.
   assert.equal(disk.read(1), 0); // Odd addresses leave the bus undriven (modeled as zero).
-  disk.read(11); assert.equal(disk.read(12), 0);
+  disk.read(11); assert.equal(disk.read(12), 0xff);
   disk.read(3); assert.equal(disk.inspect().halfTrack, 0, "Absent drive 2 does not move drive 1");
   assert.equal(disk.inspect().position, 1);
   disk.read(10); assert.equal(readByte(disk), 0xff);
   disk.read(8); assert.equal(disk.read(12), media.read(0, 1)); assert.equal(disk.inspect().position, 2);
   disk.read(9); disk.eject(); assert.equal(disk.read(12), 0);
   assert.equal(disk.inspect().position, 0);
+});
+
+test("a drive probe distinguishes a disconnected second drive from a spinning disk", () => {
+  const disk = card();
+  disk.read(11);
+  assert.equal(disk.read(12), 0);
+  disk.read(9);
+  const probe = () => Array.from({ length: 255 }, () => {
+    disk.advanceCpuClocks(16);
+    return disk.read(12);
+  });
+  assert.ok(probe().every(value => value === 0xff));
+  assert.equal(disk.inspect().position, 0);
+  disk.read(10);
+  assert.ok(probe().some(value => value !== 0xff));
 });
 
 test("transfer observers report only actual stream advances and preserve emulation and snapshot state", () => {

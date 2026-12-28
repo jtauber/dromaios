@@ -174,6 +174,8 @@ a failed or cancelled selection preserves the current machine and existing set.
 Files with the same name are separate entries, distinguished by their list numbers.
 
 Choose a disk and **Insert selected**, using **Fresh boot** or **Swap disk** above.
+Restoring a checkpoint with the controller installed selects **Swap disk**
+so the next insertion preserves the restored program.
 **Eject disk** leaves it in the set. **Make writable copy** adds a separate writable
 copy of the selected disk's current bytes, preserving the original; insert that
 copy when ready to edit it. Swapping back to it retains all accepted sector writes.
@@ -556,8 +558,9 @@ The software guide owns the versioned labels and walkthrough; these do not
 change the machine's wiring or firmware execution.
 
 For game startup and play, follow [Elite](../../../docs/software/elite-apple2.md),
-[Mystery House](../../../docs/software/mystery-house.md)
-or [Ultima IV](../../../docs/software/ultima-iv.md). Their guides identify the
+[Mystery House](../../../docs/software/mystery-house.md),
+[Ultima IV](../../../docs/software/ultima-iv.md)
+or [Ultima V](../../../docs/software/ultima-v-apple2.md). Their guides identify the
 selected images and accepted paths through the same machine and laboratory.
 
 Use **Load ROM…** to choose the matching local file, then **Run**. The file
@@ -1682,8 +1685,11 @@ the drive is empty. The motor switch still gates stepping and writing, and
 switching off discards a partial write. We omit mechanical acceleration and
 coasting. At expiry the latch clears and the disk stops at its current phase.
 
-Reading a stopped or absent disk returns 00. Absent drive 2 cannot borrow
-drive 1's stream or move its head. Selecting a drive clears the latch and
+An empty drive 1 or a stopped controller returns 00. With the motor enabled,
+the disconnected drive 2 reads as a steady FF at $C0EC. This is a byte-level
+approximation. A drive probe can distinguish that constant from the changing
+values of a rotating disk in drive 1. Sampling the unused connector never
+produces a transfer or moves drive 1's head. Selecting a drive clears the latch and
 preserves rotation phase. Fresh power-on and media replacement start at
 zero position and phase.
 
