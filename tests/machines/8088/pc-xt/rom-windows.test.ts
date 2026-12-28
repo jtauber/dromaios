@@ -7,6 +7,7 @@ import { create8088PcXtEgaFixed as create, romImages } from "../../../../src/mac
 import { RomImage } from "../../../../src/machines/rom-image.js";
 import { renderEgaGraphicsFrame } from "../../../../src/machines/8088/pc-xt/video.js";
 import { matchesXtDosObservation, type XtDosObservation } from "../../../../site/interactive/xt-dos-observation.js";
+import { fat12Locate, inspectFat12Partition, readFat12File } from "../../../../site/interactive/fat12.js";
 import { matchesXtEvent } from "../../../../site/interactive/xt-event-stops.js";
 import { sendXtMouse } from "../../../../site/interactive/xt-serial.js";
 import { xtSoftwareSteps } from "../../../helpers/xt-software-guide.js";
@@ -136,6 +137,10 @@ test("Windows 2.0: install on C, move and size windows, save in Write and double
   assert.equal(disk.readUInt32LE(0x33e840 + 28), 640);
   assert.equal(disk.readUInt16LE(0x390400), 0xbe31);
   assert.equal(disk.toString("ascii", 0x390480, 0x39048e), "Hello Dromaios");
+  const volume = inspectFat12Partition(disk, 1), last = fat12Locate(volume, 0x39048d)!;
+  assert.equal(last.entry.path, "\\WINDOWS\\XT.WRI");
+  assert.equal(last.fileOffset, 141);
+  assert.deepEqual(Buffer.from(readFat12File(disk, volume, last.entry)), disk.subarray(0x390400, 0x390680));
   const cold = boot(disk);
   stop(cold, 8);
   sendXtMouse(cold.io, -87, -22, "double");

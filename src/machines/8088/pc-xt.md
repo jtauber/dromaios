@@ -582,8 +582,11 @@ The selected MS-DOS 3.30 `COMMAND.COM` redirects its output by changing its
 **job file table** directly, rather than calling `45` or `46`. That table maps
 process handles to system-file-table entries. The inspector therefore also
 checks the chapter's `handleTable` profile against declared RAM at DOS call
-and return boundaries. The INT 21h vector must have offset `1460`, and both
-code guards must match in its segment. Our trace of `AH=51` on the selected
+and return boundaries. Normally INT 21h points to offset `1460`. Windows 2.0
+installs its own handler. When that offset changes, the inspector accepts the
+kernel segment only if both absolute disk vectors still agree on it, with
+INT 25h at `15DC` and INT 26h at `161F`. Both code guards must match in the
+identified segment in either case. Our trace of `AH=51` on the selected
 DOS image reads the current PSP from offset `02DE` in that segment. The PSP
 starts with `CD 20`, stores the table count at `0032`, and its far pointer at
 `0034`. The acceptance test checks this layout against the original DOS image;
@@ -676,7 +679,7 @@ The [original-DOS acceptance](../../../tests/site/xt-hello-com.test.ts) checks:
 #### Following file bytes into RAM
 
 After an observed read or write, choose **Follow file bytes** in Instruction.
-**DMA / diskette → Files** opens that call's captured connection:
+**DMA / disks → Files** opens that call's captured connection:
 
 - **Program buffer** links the completed range at the caller's original
   `DS:DX` to Memory. Segment and physical-address wrapping split the links.
@@ -690,9 +693,10 @@ After an observed read or write, choose **Follow file bytes** in Instruction.
 
 The connection captures the on-disk allocation at the return, not when the
 view is opened. Later seeks, overwrites, or disk exchanges cannot rewrite that
-observation. **Refresh files** or choosing a root entry returns to the current
-disk inspector. Memory links always open current RAM. Clearing DOS calls,
-resetting, or restoring a checkpoint discards these captured connections.
+observation. **Browse current** returns to the selected file and includes
+transfers observed after the call, such as a flush during close. Memory links
+always open current RAM. Clearing DOS calls, resetting, or restoring a
+checkpoint discards these captured connections.
 Clearing Activity or exchanging media disables old command links rather than
 reusing their command numbers for another history.
 
@@ -700,12 +704,14 @@ The guarded SFT identity adds the local drive, first cluster (`000B`),
 directory sector (`001D`), slot within that sector (`001F`), and padded short
 name (`0020`). These fields follow the same
 [DOS 3.1–3.3 table](https://fd.lod.bz/rbil/interrup/dos_kernel/2152.html)
-and are checked against the mounted disk's root entry. Only local Drive A root
-files with matching directory location, name and first cluster are linked;
-the inspector does not guess a basename, current directory, or drive from the
-path used at open time. A restored call can therefore recover allocation
-links from DOS RAM even though its opening-name history is gone. Inconsistent
-FAT copies, incomplete chains, or ranges beyond the on-disk size leave
+and identify a slot anywhere in the short-name directory tree. For drive
+number 0 (A) the DOS sector is relative to the image. For drive number 2
+(C) add the start of the DOS partition first. The inspector then checks the
+11 name bytes and first cluster at that precise slot. Two files with the
+same name in different folders can have separate histories. After a restore,
+a new call can recover allocation links from DOS RAM even though the history
+of opening the file is gone. Inconsistent FAT copies, incomplete chains, or
+ranges beyond the on-disk size leave
 allocation unavailable. DOS may still hold updated metadata in its buffers.
 
 A successful read need not access the disk. With uninterrupted recording,
@@ -1026,7 +1032,7 @@ image for the adventure to format. **Saving erases tracks on that disk.**
    picture comes from that disk. Check for the hills, then press Space,
    advance any `MORE` prompt and try `INVENTORY` again.
 
-In **DMA / diskette** look for three pairs of commands. Each **Format Track**
+In **DMA / disks** look for three pairs of commands. Each **Format Track**
 asks channel 2 for 36 bytes describing nine sectors. The controller supplies
 the fill byte. The following **Write Data** transfers the game's own bytes
 from RAM. The first pair records the slot on the back of cylinder zero.
@@ -1247,11 +1253,14 @@ bus or port accesses.
 
 ### DMA and diskette inspection
 
-**DMA / diskette**, initially beside Drive A, opens with **Activity**: a bounded
-history of the most recent 64 controller commands, independent of Port trace.
-Each command shows its name, parameters, issuing CS:IP, observed byte count and
-decoded result. Read and write commands group contiguous DMA grants by disk
-sector, showing C/H/R, raw image offset, RAM range and terminal count. RAM and
+**DMA / disks**, initially beside the drives, opens with **Activity**. It
+keeps the most recent 64 diskette commands and fixed disk transfers in order,
+independently of Port trace. For A it follows the command from the issuing
+CS:IP to its result. For C it starts at the first observed channel 3 disk
+byte, shows the six adapter command bytes and excludes internal buffer tests.
+Both group contiguous DMA grants by disk sector, showing the raw image offset,
+RAM range and terminal count. Drive A numbers sector IDs from 1. The fixed
+adapter numbers sectors from 0, with 17 per track and four heads. RAM and
 code links open the corresponding inspectors. A DMA address wrap splits the RAM
 spans even within a single sector. Each command retains at most 128 spans;
 discarded commands and spans are counted explicitly.
@@ -1275,9 +1284,10 @@ access also ends continuity. The board observer snapshots only controller
 data/control accesses while enabled; status polling does not allocate history
 or consume device state.
 
-The **Registers** view shows channel 2's current and
-base address/count, page register, mode, mask, request and terminal-count latch.
-RAM links open Memory. The controller view shows command phase, C/H/R/N,
+The **Registers** view shows current and base addresses and counts, page,
+mode, mask, request and terminal count for channel 2 and, on fixed disk
+boards, channel 3. Follow the next RAM address into Memory. The adapter shows
+IRQ5 and the current sector and byte during DMA. The diskette view shows command phase, C/H/R/N,
 physical cylinder, byte position and delay, motor, IRQ6 and unread result bytes.
 These are detached observations: displaying them does not read the status port
 (which would clear DMA terminal counts), drain a result or copy the disk image.
@@ -1320,13 +1330,20 @@ with zero write DMA bytes, decoded ST1 write protection and unchanged media.
 
 ### Files, allocation chains and RAM
 
-**DMA / diskette → Files** connects the mounted disk's root directory to its
-allocation and recorded transfers. Pause the XT and choose a root entry. The
-view shows its attributes, length, cluster chain, directory-entry location,
-packed entries in each FAT copy and allocated data ranges. Clicking a range
-filters Activity; clicking a recorded transfer selects its command. The RAM
-links navigate to the observed source or destination, clipped to the actual
-file bytes. **Show all activity** removes the filter without losing history.
+Pause the XT and open **DMA / disks → Files**. Choose a drive and, on C,
+a primary partition. **Folder** jumps to any directory. You can also select
+a directory under **Entry** and choose **Open folder**. Each entry shows its
+attributes, length, cluster chain, directory slot, packed links in each FAT
+copy and allocated data ranges.
+
+Enter a hexadecimal file offset and choose **Show bytes** to follow up to
+16 bytes across sectors or fragmented clusters. **Whole file** restores the
+full chain. Select a DOS call to open Instruction, its byte range for the
+allocation captured at return or a RAM address for Memory. Recorded transfers
+link to the controller's RAM buffer and filter Activity by drive and image
+offset. **Show all activity** removes the filter. From a sector span choose
+**Locate in Files** to find its last observed byte in the current allocation.
+At a DMA walkthrough stop this same action follows the exact stopped byte.
 
 The BPB describes the reserved sectors, FAT copies, fixed root directory and
 cluster size. FAT12 packs two cluster links into three bytes; a link can cross
@@ -1337,21 +1354,23 @@ The decoder follows Microsoft's [FAT on-disk format specification, version
 1.03](https://www.pcjs.org/documents/papers/microsoft/MS_FAT_OVERVIEW_103-2000-12-06.pdf),
 particularly the BPB, FAT12 entry and short directory-entry descriptions.
 
-This first inspector accepts whole 360 KiB FAT12 images with a DOS BPB, 512-byte
-sectors and one or two FAT copies. It lists short root names, including hidden
-and system files, volume labels and subdirectory allocations. It does not walk
-subdirectories, recover deleted entries or decode long names. Non-ASCII name
+The inspector accepts whole 360 KiB FAT12 diskettes and type 01 primary
+partitions with a DOS BPB, 512-byte sectors and one or two FAT copies. It
+checks MBR bounds and overlap before reading a partition. Directory walks
+follow every cluster in order, skip the parent and self entries and stop at
+cross-links. Hidden files, system files and volume labels remain visible.
+Extended partitions, deleted entries and long names are outside this model. Non-ASCII name
 bytes remain visible as hexadecimal escapes. Unsupported images produce an
 explanation; inspection does not prevent their use by the emulated controller.
 Invalid chains stop at free, reserved, bad, out-of-range or repeated clusters.
 Size mismatches, shared clusters and disagreeing FAT copies are reported;
 when copies disagree, displayed chains use FAT 1 explicitly.
 
-Allocation is read from a stable image while paused. The board exposes its
-existing immutable media snapshot; later guest writes use a private copy.
-This neither reads a controller port nor changes emulated time. Parsing is
-cached until that image changes; Run holds the previous inspection, and
-**Refresh files** re-reads it while paused. Media exchange, reset and checkpoint
+The inspector reads a diskette snapshot or a read-only view of the fixed
+image. The latter avoids copying 10 MiB on each DOS return. A committed
+sector invalidates parsed metadata. An unfinished sector remains in the
+adapter buffer until its last byte arrives. Inspection leaves controller
+ports and emulated time untouched. Media exchange, reset and checkpoint
 restore invalidate the view. No filesystem editing is performed by this tool.
 
 A file's current allocation can overlap an older transfer without having owned
@@ -1364,6 +1383,8 @@ or FAT updates; these are diagnostic observations, not a repaired filesystem.
 
 The [decoder checks](../../../tests/site/xt-fat12.test.ts) include fragmented
 chains, FAT-sector crossings, corrupt images and exact RAM overlap clipping.
+The [fixed disk checks](../../../tests/site/xt-fixed-files.test.ts) exercise
+a fragmented folder, duplicate names, partition bounds and a DMA page wrap.
 The [DOS acceptance](../../../tests/site/xt-disk-activity-dos.test.ts) also
 requires `TYPE README.TXT` to link its 58 file bytes to the observed DMA buffer.
 On a writable copy, `ECHO HELLO>SAVE.TXT` creates a seven-byte file in the next
@@ -1580,7 +1601,7 @@ a return instruction before establishing a working RAM stack.
     ],
     "errors": {"0001": "Invalid function", "0002": "File not found", "0003": "Path not found", "0004": "Too many open files", "0005": "Access denied", "0006": "Invalid handle", "000C": "Invalid access mode"},
     "forgetHandles": {"interrupts": ["20", "27"], "functions": ["00", "26", "31", "4B", "4C", "50", "55", "5A", "5B", "67", "6C"]},
-    "handleTable": {"name": "MS-DOS 3.30 local handle table", "entry": "1460", "guards": [{"offset": "1460", "bytes": "2E 3A 26 FF 0D 77 DC 80 FC 51 74 A1"}, {"offset": "140D", "bytes": "2E 8B 1E DE 02 CF"}], "currentPsp": "02DE", "count": "0032", "pointer": "0034", "systemFiles": {"pointer": "002A", "entrySize": "0035", "information": "0005", "position": "0015", "firstCluster": "000B", "directorySector": "001D", "directoryIndex": "001F", "name": "0020"}}
+    "handleTable": {"name": "MS-DOS 3.30 local handle table", "entry": "1460", "diskRead": "15DC", "diskWrite": "161F", "guards": [{"offset": "1460", "bytes": "2E 3A 26 FF 0D 77 DC 80 FC 51 74 A1"}, {"offset": "140D", "bytes": "2E 8B 1E DE 02 CF"}], "currentPsp": "02DE", "count": "0032", "pointer": "0034", "systemFiles": {"pointer": "002A", "entrySize": "0035", "information": "0005", "position": "0015", "firstCluster": "000B", "directorySector": "001D", "directoryIndex": "001F", "name": "0020"}}
   },
   "sha256": "2798f8a9a7dcab651ede40373d35269ad573b75acf811115c263e034ef80a1f2",
   "io": {

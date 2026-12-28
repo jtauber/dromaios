@@ -159,6 +159,16 @@ exporting C. Reload the page, restore the checkpoint and finish the save
 again. Finally mount the exported disk and start a fresh XT to read it.
 This last boot uses no RAM or controller state from the checkpoint.
 
+At **Read the final s**, choose **Locate in Files**. The byte belongs to
+`C:\WINDOWS\XT.WRI` at file offset `$8D`. Enter `80` under **File offset**
+to see the whole line in the file. Continue to **Read the reopened page**.
+Compare the two DOS reads starting at offset zero. The first takes 128 bytes
+from a sector delivered to DOS by channel 3. The next delivers 142 bytes,
+including the text, without another disk transfer. The two program buffers
+and the DMA buffer have different addresses. During the original save, Write
+used a temporary filename. The final directory entry can appear after the
+data transfer.
+
 ```json
 {
   "id": "windows-write",

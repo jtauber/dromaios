@@ -45,7 +45,7 @@ test("connections use guarded directory identity, not basenames, and keep captur
   f.activity.dispose();
 });
 
-test("changed media, wrong drives, subdirectories, mismatched names, and stale allocation do not acquire links", () => {
+test("changed media, wrong drives, invalid slots, mismatched names, and stale allocation do not acquire links", () => {
   for (const disk of [{ drive: 1 }, { directory: 6144 }, { name: "OTHER   TXT" }, { firstCluster: 3 }]) {
     const f = fixture(), call = { ...f.call, file: { ...f.call.file!, disk: { ...f.call.file!.disk!, ...disk } } };
     f.links.observe(call); const link = f.finish({ result: { ax: 40, dx: 8, carry: false, file: { ...call.file, offset: 1040 } } })!;

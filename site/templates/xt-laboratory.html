@@ -131,7 +131,7 @@
       <p class="lab-hint" data-pic-cpu></p>
       <details><summary>Requests and service</summary><p class="lab-hint">Pending requests survive masking. The highlighted row is the controller’s selected request; CPU IF and recognition delays still govern acceptance. Acknowledge moves a request into service. The BIOS clears the keyboard receiver through port 61, then sends EOI to port 20; IRET separately restores CPU state.</p></details>
     </section>
-    <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="dma" data-panel-title="DMA / diskette" data-panel-live="true">
+    <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="dma" data-panel-title="DMA / disks" data-panel-live="true">
       <div class="basic-controls" role="group" aria-label="Disk inspection view">
         <button type="button" data-disk-inspection="activity" aria-pressed="true">Activity</button>
         <button type="button" data-disk-inspection="files" aria-pressed="false">Files</button>
@@ -141,16 +141,36 @@
         <div class="basic-controls"><span class="lab-hint" data-disk-filter></span><button type="button" data-disk-filter-clear hidden>Show all activity</button></div>
         <div class="basic-controls"><label><input type="checkbox" data-disk-recording checked> Record disk activity</label><button type="button" data-disk-clear>Clear activity</button></div>
         <p class="lab-hint" data-disk-activity-status></p><div data-disk-operations></div>
-        <details><summary>Reading sector activity</summary><p class="lab-hint">Newest commands first. Byte spans link to RAM; image offsets use the mounted 360 KiB geometry. TC ends DMA; the controller result and IRQ6 entry are separate observations. A normal result may name the next sector ID. Continued entries begin after recording starts or a checkpoint is restored, so their byte totals cover only the observed suffix. Reset, restore and media exchange clear this history. Live affects drawing; Record controls capture independently of Port trace.</p></details>
+        <details><summary>Reading sector activity</summary><p class="lab-hint">Newest transfers first. Drive A uses DMA 2 and one-based sector IDs. Drive C uses DMA 3 and zero-based adapter sectors. LBA counts from the beginning of the image. TC ends DMA. Drive A also records the controller result and IRQ6 entry. A normal result may name the next sector ID. Continued entries begin after recording starts or a checkpoint is restored, so their byte totals cover only the observed suffix. Reset, restore and media exchange clear this history. Live affects drawing; Record controls capture independently of Port trace.</p></details>
       </div>
       <div data-disk-files hidden>
-        <div class="basic-controls"><label>Root entry <select data-disk-file-choice aria-label="FAT12 root entry"></select></label><button type="button" data-disk-files-refresh>Refresh files</button></div>
+        <div class="basic-controls">
+          <label{% if not fixed %} hidden{% endif %}>Drive <select data-disk-drive><option>A</option>{% if fixed %}<option>C</option>{% endif %}</select></label>
+          <label data-disk-partition-label hidden>Partition <select data-disk-partition></select></label>
+          <button type="button" data-disk-files-refresh>Refresh files</button>
+        </div>
         <p class="lab-hint" data-disk-files-status></p><p class="basic-message" data-disk-files-warnings></p>
+        <div class="basic-controls" data-disk-browser>
+          <label>Folder <select data-disk-directory></select></label>
+          <label>Entry <select data-disk-file-choice></select></label>
+          <button type="button" data-disk-open hidden>Open folder</button>
+        </div>
+        <form class="basic-controls" data-disk-byte hidden>
+          <label>File offset $<input data-disk-offset type="text" size="6" maxlength="6" pattern="[a-fA-F0-9]{1,6}" required></label>
+          <button type="submit">Show bytes</button><button type="button" data-disk-entire>Whole file</button>
+        </form>
         <div data-disk-file-detail></div>
         <h2 data-disk-file-transfers-title>Recorded transfers</h2><div data-disk-file-transfers></div>
-        <details><summary>Reading file allocation</summary><p class="lab-hint">Read-only, paused inspection of this mounted 360 KiB FAT12 disk. Sector numbers start at zero. Short root names, volume labels and subdirectory allocations are shown; subdirectory contents and long names are not decoded. Non-ASCII name bytes appear as hex escapes. Invalid chains and mismatching FAT copies are reported.</p><p class="lab-hint">File ranges exclude trailing slack from RAM links. FAT entries share packed bytes with their neighbours. Links match this snapshot's allocation against retained activity; they do not prove past file ownership or that RAM still contains those bytes. DOS may cache reads. A mid-write snapshot may contain incomplete filesystem updates.</p></details>
+        <details><summary>Reading file allocation</summary><p class="lab-hint">Pause to browse DOS short names and folders on A or a primary FAT12 partition on C. File offsets start at zero. Image offsets include the partition. Show bytes follows up to 16 bytes across sectors and fragmented clusters.</p><p class="lab-hint">Recorded transfers match the current allocation, excluding slack. DOS may cache reads or delay writes until close. Select a DOS call for the range observed at return. Memory always opens current RAM. During a save the last sector or directory change may still be pending.</p></details>
       </div>
       <div data-disk-registers hidden>
+      <div data-fixed-registers hidden>
+        <h2>8237A channel 3 · Drive C</h2>
+        <p class="basic-readout" data-fixed-dma-address></p>
+        <p class="basic-readout" data-fixed-dma-count></p>
+        <p class="lab-hint" data-fixed-dma-signals></p>
+        <p class="basic-readout" data-fixed-command></p>
+      </div>
       <h2>8237A channel 2</h2>
       <p class="basic-readout" data-dma-address></p>
       <p class="basic-readout" data-dma-count></p>

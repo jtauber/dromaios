@@ -2,6 +2,7 @@ import type { DosFileLink } from "./xt-dos-file-links.js";
 import type { Fat12Region } from "./fat12.js";
 import { dosOffsetText } from "./xt-dos-explanation.js";
 import { xtHex as hex } from "./8088-disassembly.js";
+import { xtDiskSectorLabel } from "./xt-disk-file-transfers.js";
 import { memoryLink } from "./memory-link.js";
 
 export function showDosFileLink(output: HTMLElement, link: DosFileLink, sameHistory: boolean,
@@ -13,7 +14,8 @@ export function showDosFileLink(output: HTMLElement, link: DosFileLink, sameHist
   }
   function activityButton(text: string, regions: readonly Fat12Region[], operations: number | readonly number[]) {
     const b = document.createElement("button"); b.type = "button"; b.className = "lab-memory-link"; b.textContent = text;
-    b.disabled = !sameHistory; b.onclick = () => browseActivity(regions, label, operations); return b;
+    b.disabled = !sameHistory || (typeof operations !== "number" && operations.length === 0);
+    b.onclick = () => browseActivity(regions, label, operations); return b;
   }
   paragraph(`${label} · ${call.filename ?? entry?.name ?? "filename unknown"}`, "basic-readout");
   paragraph(`File bytes ${dosOffsetText(range.offset)} through ${dosOffsetText(range.offset + range.length - 1)} · ${range.length} bytes.`);
@@ -26,11 +28,11 @@ export function showDosFileLink(output: HTMLElement, link: DosFileLink, sameHist
   paragraph("FAT12 allocation", "basic-readout");
   if (link.note) paragraph(link.note, "basic-message");
   if (link.regions.length) {
-    paragraph(`Root entry ${entry!.name} · ${entry!.size} bytes · chain ${entry!.clusters.join(" → ")}`);
+    paragraph(`${link.drive}:${entry!.path} · ${entry!.size} bytes · chain ${entry!.clusters.join(" → ")}`);
     for (const region of link.regions) {
       const sector = region.offset / 512 | 0;
       paragraph(`File +${region.fileOffset} · ${region.length} bytes · cluster ${region.cluster} · image +$${hex(region.offset, 5)} · `)
-        .append(activityButton(`Sector ${sector} (C${Math.floor(sector / 18)} H${Math.floor(sector / 9) % 2} R${sector % 9 + 1})`, [region],
+        .append(activityButton(xtDiskSectorLabel(region.drive, sector), [region],
           link.transfers.map(t => t.operation)));
     }
   }
@@ -42,12 +44,15 @@ export function showDosFileLink(output: HTMLElement, link: DosFileLink, sameHist
   else paragraph(`${link.dmaBytes} disk DMA bytes observed during the call. Links below cover only matching file bytes in the call's direction; other bytes can be metadata, read-ahead, or buffered writes.`);
   for (const transfer of link.transfers) {
     paragraph(`File +${transfer.fileOffset} · ${transfer.bytes} bytes · `).append(
-      activityButton(`Command #${transfer.operation}`, [{ kind: "data", label, offset: transfer.offset, length: transfer.bytes }], transfer.operation),
-      ` · DMA ${transfer.direction === "disk-to-memory" ? "→" : "←"} RAM `,
+      activityButton(`Command #${transfer.operation}`, [{ drive: transfer.drive, kind: "data", label, offset: transfer.offset, length: transfer.bytes }], transfer.operation),
+      ` · DMA ${transfer.drive === "C" ? 3 : 2} ${transfer.direction === "disk-to-memory" ? "→" : "←"} RAM `,
       memoryLink(transfer.address, browseMemory, `$${hex(transfer.address, 5)}`), "–",
       memoryLink(transfer.address + transfer.bytes - 1, browseMemory, `$${hex(transfer.address + transfer.bytes - 1, 5)}`));
   }
-  if (link.dmaBytes && !link.transfers.length) paragraph("No recorded DMA span maps to this captured file range.");
+  if (link.dmaBytes && !link.transfers.length) paragraph("No recorded DMA span in the requested direction maps to this file range.");
+  if (entry && sameHistory && call.service.buffer!.direction === "input" && !link.transfers.length) {
+    paragraph("DOS can flush a write during close. Browse the current file to see later transfers.");
+  }
   if (!sameHistory) paragraph("Activity history was cleared or the media changed; historical sector navigation is disabled.");
   paragraph("A DMA buffer may belong to DOS, while the program buffer is DS:DX. Matching file offsets do not prove the CPU copy between them.");
 }

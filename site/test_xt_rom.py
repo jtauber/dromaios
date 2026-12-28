@@ -148,6 +148,8 @@ class XtRomTests(unittest.TestCase):
                        lambda r: r["dos"]["services"][0]["handles"].update(source=True),
                        lambda r: r["dos"]["forgetHandles"]["functions"].append("4B"),
                        lambda r: r["dos"]["handleTable"].update(entry="-1"),
+                       lambda r: r["dos"]["handleTable"].update(diskRead="FFFFF"),
+                       lambda r: r["dos"]["handleTable"].pop("diskWrite"),
                        lambda r: r["dos"]["handleTable"].update(guards=[]),
                        lambda r: r["dos"]["handleTable"]["systemFiles"].update(entrySize="0000"),
                        lambda r: r["dos"]["handleTable"]["systemFiles"].update(position="0033"),

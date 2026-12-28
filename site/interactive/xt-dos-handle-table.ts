@@ -5,6 +5,8 @@ import { physical8088 } from "./8088-disassembly.js";
 export interface DosHandleTableProfile {
   readonly name: string;
   readonly entry: string;
+  readonly diskRead: string;
+  readonly diskWrite: string;
   readonly guards: readonly { readonly offset: string; readonly bytes: string }[];
   readonly currentPsp: string;
   readonly count: string;
@@ -23,8 +25,12 @@ export function dosHandleTable(profile: DosHandleTableProfile, read: (address: n
     const low = read(physical8088(segment, offset)), high = read(physical8088(segment, offset + 1));
     return low === undefined || high === undefined ? undefined : low | high << 8;
   };
-  const kernel = word(0, 0x86);
-  if (kernel === undefined || word(0, 0x84) !== parseInt(profile.entry, 16)) return;
+  // Windows hooks INT 21h. Accept the original absolute disk vectors only as a pair,
+  // and still require both DOS code signatures in the segment they identify.
+  const vector = (number: number, entry: string) => word(0, number * 4) === parseInt(entry, 16) ? word(0, number * 4 + 2) : undefined;
+  const disk = vector(0x25, profile.diskRead);
+  const kernel = vector(0x21, profile.entry) ?? (disk === vector(0x26, profile.diskWrite) ? disk : undefined);
+  if (kernel === undefined) return;
   for (const guard of profile.guards) {
     const offset = parseInt(guard.offset, 16), bytes = guard.bytes.split(" ").map(value => parseInt(value, 16));
     if (!bytes.every((value, i) => read(physical8088(kernel, offset + i)) === value)) return;

@@ -468,6 +468,7 @@ export class XtFixedIo extends XtBoardIo {
     this.updateWiring();
   }
   exportFixedDisk(): Uint8Array | null { return this.#drive.export(); }
+  inspectFixedDisk() { return this.#drive.inspect(); }
   fixedDiskState() {
     const { controller, page } = this.#drive;
     return { page, controller: controller.snapshot(), status: controller.status(), irq: controller.irq(), dreq: controller.dreq() };

@@ -161,8 +161,17 @@ other library entry with the edited export.
 
 **Port trace** distinguishes DMA3 controller-buffer traffic during POST
 from disk offsets. A **DMA channel 3** event stop at physical `07C00`
-can catch the first byte of either boot sector. **DMA / diskette** and
-its FAT12 file view still describe A alone.
+can catch the first byte of either boot sector. Open
+[**DMA / disks → Files**](pc-xt.md#files-allocation-chains-and-ram) and select
+C. On the DOS disk above, partition 1 starts at LBA 17. Its boot sector
+locates FATs at LBAs 18 and 26, the root at 34 and the first data cluster at
+66. Select `CHECK.TXT` and compare the program buffer with the recorded
+channel 3 transfers.
+
+The partition chooser lists occupied primary slots. DOS links use a unique
+active FAT12 primary, or the sole DOS primary when none is active. When the
+choice is ambiguous you can still inspect an individual FAT12 partition.
+All image offsets and LBAs count from the master boot record.
 
 The laboratory adds these port names and the IRQ5 source to the
 [system board’s guide](pc-xt.md#using-the-laboratory) whenever the adapter is fitted.

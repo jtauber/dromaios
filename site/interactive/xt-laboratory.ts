@@ -99,7 +99,8 @@ function mount(root: HTMLElement): void {
     condition => act(() => { debugView.addEventStop(condition); workspace.show("debugger"); }), browseMemory);
   const diskActivity = createXtDiskActivity(() => session.machine.io);
   const diskActivityView = createXtDiskActivityView(root, diskActivity, browseMemory,
-    location => { showCode.browse(location); workspace.show("code"); }, () => refresh("dma"));
+    location => { showCode.browse(location); workspace.show("code"); },
+    (drive, offset) => { diskFiles.locate(drive, offset); diskMode("files"); }, () => refresh("dma"));
   const dmaView = createXtDmaView(root, browseMemory);
   function diskMode(mode: string): void {
     for (const button of root.querySelectorAll<HTMLButtonElement>("[data-disk-inspection]")) button.setAttribute("aria-pressed", String(button.dataset.diskInspection === mode));
@@ -107,12 +108,13 @@ function mount(root: HTMLElement): void {
     refresh("dma");
   }
   for (const button of root.querySelectorAll<HTMLButtonElement>("[data-disk-inspection]")) button.onclick = () => diskMode(button.dataset.diskInspection!);
-  const diskFiles = createXtDiskFilesView(root, diskActivity, browseMemory,
-    (regions, label, operation) => { diskActivityView.filter(regions, label, operation); diskMode("activity"); }, () => refresh("dma"));
   const showInstruction = createXtInstructionView(instruction, browseMemory);
   const readStorage = (address: number) => readXtStorage(session.machine, catalogue.storage, address);
   const dosFileLinks = createXtDosFileLinks(() => session.machine.io, diskActivity);
   const dosCalls = createXtDosCalls(guide.dos, readStorage, dosFileLinks.observe);
+  const diskFiles = createXtDiskFilesView(root, diskActivity, dosCalls, dosFileLinks, browseMemory,
+    call => { workspace.show("instruction"); showDos.select(call); refresh("instruction"); },
+    (regions, label, operation) => { diskActivityView.filter(regions, label, operation); diskMode("activity"); }, () => refresh("dma"));
   const debug = createXtDebugger(() => session.machine, undefined, dosCalls, catalogue.cpu);
   const pixelInspector = ega ? createXtEgaPixelInspector(screen.closest<HTMLElement>("[data-workspace-panel]")!, debug, catalogue.cpu,
     (x, y) => act(() => { debug.runUntilPixelChanges(x, y); execution.run(); screen.focus(); }),
@@ -233,7 +235,10 @@ function mount(root: HTMLElement): void {
         { label: "Files · " + file, show: () => { workspace.show("dma"); diskMode("files"); diskFiles.select(file, fileRange); } },
       ] : [];
       if (event?.kind === "dma" && event.disk) {
-        return [{ label: "Inspect transferred byte", available: () => transferAddress(event) !== undefined,
+        const offset = event.disk.offset;
+        return [{ label: "Locate in Files", show: () => {
+          workspace.show("dma"); diskFiles.locate(event.channel === 3 ? "C" : "A", offset); diskMode("files");
+        } }, { label: "Inspect transferred byte", available: () => transferAddress(event) !== undefined,
           show: () => { const at = transferAddress(event); if (at !== undefined) browseMemory(at); } }];
       } else if (event?.kind === "access") {
         tools.push({ label: "Inspect memory", show: () => browseMemory(event.address) });
@@ -242,7 +247,7 @@ function mount(root: HTMLElement): void {
           { label: "Instruction", show: () => workspace.show("instruction") });
       } else if (address) {
         tools.push({ label: "Inspect sector buffer", show: () => browseMemory(parseInt(address, 16)) },
-          { label: "DMA / diskette", show: () => workspace.show("dma") }, { label: "Port trace", show: () => workspace.show("ports") });
+          { label: "DMA / disks", show: () => workspace.show("dma") }, { label: "Port trace", show: () => workspace.show("ports") });
       } else if (expect && "party" in expect) {
         tools.push({ label: "Inspect party bytes", show: () => browseMemory(ultimaPartyLocation) });
       }
@@ -330,7 +335,7 @@ function mount(root: HTMLElement): void {
       if (instruction.getClientRects().length && (requested === "instruction" || updates.shouldUpdate("instruction", running))) {
         const preview = previewXtInstruction(session, catalogue);
         showInstruction(preview);
-        showDos(preview.record && dosCalls.preview(preview.record), debug.dosHit);
+        showDos.refresh(preview.record && dosCalls.preview(preview.record), debug.dosHit);
       }
       if (memoryPanel.getClientRects().length && (requested === "memory" || updates.shouldUpdate("memory", running))) {
         memory.refresh(address => readXtStorage(session.machine, catalogue.storage, address), cpu.pc, {
@@ -345,7 +350,7 @@ function mount(root: HTMLElement): void {
         ["pic", () => ioView.refreshPic(session.machine.io.interruptState(), cpu)],
         ["serial", serial.inspect],
         ["dma", () => {
-          if (!at("disk-registers").hidden) dmaView.refresh(session.machine.io.disketteState());
+          if (!at("disk-registers").hidden) dmaView.refresh(session.machine.io);
           diskActivityView.refresh(); diskFiles.refresh(session.machine.io, running);
         }]] as const) {
         if (root.querySelector<HTMLElement>(`[data-workspace-panel="${id}"]`)!.getClientRects().length

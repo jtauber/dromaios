@@ -98,10 +98,16 @@ fields. The party count is still to come. The final ten bytes lie beyond
 the file.
 
 1. At **Halfway through the sector** use **Inspect transferred byte**.
-   The address is in the DOS buffer. Save a laboratory checkpoint here.
+   **Locate in Files** opens `C:\ULTIMA4\PARTY.SAV` at file offset `$FF`.
+   Follow the DOS write to its program buffer at `$24CC4`. DOS read the old
+   sector during the write call and flushed it during close. The channel 3
+   write at this stop comes from `$0B53F` in the buffer starting at `$0B440`.
+   Save a laboratory checkpoint here.
 2. Run to **Back in Britannia**, letting DOS finish the directory and
    MONSTERS.SAV writes too. Export C. Reload the page, restore the named
    checkpoint and finish again. Both 10,653,696-byte exports should agree.
+   In **Whole file**, the replay records only the last 246 file bytes from
+   RAM `$0B540`. Enter offset `1D8` to check the party size in the export.
 3. Mount the export, choose **Fresh power-on**, then J. Stop at **Read the
    party**. DOS service 3Fh has just returned `AX = 01F6`. This is the
    point to compare all 502 bytes with the file. The game soon changes

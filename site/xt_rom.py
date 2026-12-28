@@ -217,8 +217,9 @@ def _dos_services(record):
                    or len(values) != len(set(values)) for values in forget.values())):
         raise ValueError("DOS handle invalidation needs distinct interrupt and function bytes.")
     profile = record["handleTable"]
-    if (not isinstance(profile, dict) or set(profile) != {"name", "entry", "guards", "currentPsp", "count", "pointer", "systemFiles"}
-            or not text(profile["name"]) or not all(hex_value(profile[k], 4) for k in ("entry", "currentPsp", "count", "pointer"))
+    offsets = {"entry", "diskRead", "diskWrite", "currentPsp", "count", "pointer"}
+    if (not isinstance(profile, dict) or set(profile) != offsets | {"name", "guards", "systemFiles"}
+            or not text(profile["name"]) or not all(hex_value(profile[k], 4) for k in offsets)
             or not isinstance(profile["guards"], list) or not profile["guards"]):
         raise ValueError("DOS handle tables need a named kernel profile, code guards and word-sized offsets.")
     for guard in profile["guards"]:

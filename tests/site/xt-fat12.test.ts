@@ -92,7 +92,7 @@ test("unsupported or corrupt BPBs are rejected before any FAT or directory walk"
 });
 
 function operation(overrides: Partial<XtDiskOperation> = {}): XtDiskOperation {
-  return { id: 7, command: 0xe6, parameters: [0, 0, 1, 4, 2, 9, 42, 255], continued: false, started: 0, updated: 1,
+  return { drive: "A", id: 7, command: 0xe6, parameters: [0, 0, 1, 4, 2, 9, 42, 255], continued: false, started: 0, updated: 1,
     state: "complete", sectors: [], omittedSectors: 0, bytes: 512, result: [0, 0, 0, 0, 1, 5, 2], consumed: 7, irq6: true, ...overrides };
 }
 

@@ -8,6 +8,12 @@ const tracks = 306 * 4;
 export const xtFixedDiskSize = tracks * trackSize;
 export { tracks as xtFixedDiskTracks, trackSize as xtFixedDiskTrackSize, sectorSize as xtFixedDiskSectorSize };
 
+export interface XtFixedDiskView {
+  readonly length: number;
+  at(index: number): number | undefined;
+  slice(start: number, end: number): Uint8Array;
+}
+
 export interface XtFixedDiskSnapshot {
   readonly controller: IbmXtFixedDiskSnapshot;
   readonly page: number;
@@ -27,6 +33,7 @@ export class XtFixedDisk {
   page: number;
   readonly #buffer: Uint8Array;
   #image: Uint8Array | null = null;
+  #view?: XtFixedDiskView;
 
   constructor(state?: XtFixedDiskSnapshot) {
     this.controller = new IbmXtFixedDisk(state?.controller);
@@ -60,12 +67,20 @@ export class XtFixedDisk {
     if (bytes !== null && (!(bytes instanceof Uint8Array) || bytes.length !== xtFixedDiskSize)) {
       throw new RangeError(`XT fixed disk requires a raw ${xtFixedDiskSize}-byte image.`);
     }
+    this.#view = undefined;
     this.#image = bytes && new Uint8Array(bytes);
     this.#buffer.fill(0);
     this.controller.attach(bytes !== null);
   }
 
   export(): Uint8Array | null { return this.#image?.slice() ?? null; }
+
+  /** Live read-only access. Reacquire after a step. Each committed sector invalidates cached interpretations. */
+  inspect(): XtFixedDiskView | null {
+    const image = this.#image;
+    if (!image) return null;
+    return this.#view ??= Object.freeze({ length: image.length, at: image.at.bind(image), slice: image.slice.bind(image) });
+  }
 
   reset(): void {
     this.controller.reset();
@@ -85,6 +100,7 @@ export class XtFixedDisk {
     const index = offset % sectorSize;
     this.#buffer[index] = byte;
     if (index === sectorSize - 1 && !this.controller.bufferOnly()) {
+      this.#view = undefined;
       this.#image!.set(this.#buffer, offset - index);
     }
   }

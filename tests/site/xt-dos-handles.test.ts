@@ -215,3 +215,19 @@ test("restoration clears captured names and calls; the next call reads its resto
   const unsupported = fixture(); unsupported.string("README.TXT"); unsupported.call(0x3d, 5);
   assert.equal(unsupported.call(0x3f).file, undefined, "No position is guessed for an unrecognized DOS kernel");
 });
+
+test("after Windows hooks INT 21h both absolute disk vectors must still identify the guarded DOS kernel", () => {
+  const f = fixture(true, true);
+  const table = () => dosHandleTable(catalogue.handleTable, address => f.ram.read(address));
+  const original = table();
+  assert.ok(original);
+  f.put(0x84, [0xff, 0x29, 0x9d, 0x0e]);
+  f.put(0x94, [0xdc, 0x15, 0, 4]);
+  assert.equal(table(), undefined);
+  f.put(0x98, [0x1f, 0x16, 0, 5]);
+  assert.equal(table(), undefined);
+  f.put(0x9a, [0, 4]);
+  assert.deepEqual(table(), original);
+  f.put(0x5460, [0]);
+  assert.equal(table(), undefined);
+});

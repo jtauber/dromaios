@@ -30,7 +30,7 @@ export function createXtDosServicesView(panel: HTMLElement, catalogue: DosServic
   }
   choice.onchange = () => { selected = choice.value ? Number(choice.value) : undefined; showObserved(); };
   at<HTMLButtonElement>("clear").onclick = () => { calls.reset(); selected = undefined; changed(); };
-  return (request?: DosRequest, hit?: DosCall): void => {
+  function refresh(request?: DosRequest, hit?: DosCall): void {
     if (hit && hit !== previousHit) { selected = hit.id; revision = -1; }
     previousHit = hit;
     at("handles").textContent = "Known handles · " + (calls.handles().map(entry => `${entry.handle} → ${JSON.stringify(entry.filename)}${entry.position === undefined ? "" : " @ " + dosOffsetText(entry.position)}`).join(" · ") || "none observed");
@@ -46,5 +46,13 @@ export function createXtDosServicesView(panel: HTMLElement, catalogue: DosServic
       choice.value = selected === undefined ? "" : String(selected); choice.disabled = !entries.length;
       showObserved();
     }
+  }
+  return {
+    refresh,
+    select(call: DosCall): void {
+      selected = call.id; revision = -1;
+      detail.closest("details")!.open = true;
+      choice.scrollIntoView({ block: "nearest" });
+    },
   };
 }

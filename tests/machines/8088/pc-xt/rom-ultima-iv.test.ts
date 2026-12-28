@@ -6,6 +6,7 @@ import { romImages } from "../../../../src/machines/generated/8088/pc-xt-ega-fix
 import { RomImage } from "../../../../src/machines/rom-image.js";
 import { renderEgaGraphicsFrame } from "../../../../src/machines/8088/pc-xt/video.js";
 import { matchesXtDosObservation, type XtDosObservation } from "../../../../site/interactive/xt-dos-observation.js";
+import { fat12Locate, inspectFat12Partition, readFat12File } from "../../../../site/interactive/fat12.js";
 import { matchesXtEvent } from "../../../../site/interactive/xt-event-stops.js";
 import { createXtEgaFixedSession } from "../../../../site/interactive/xt-session.js";
 import { xtSoftwareSteps } from "../../../helpers/xt-software-guide.js";
@@ -207,6 +208,10 @@ test("Ultima IV: recruit Iolo, win the bridge fight and recover a half-written D
   assert.equal(image.readUInt32LE(entry + 28), partySize);
   assert.equal((66 + 8 * (image.readUInt16LE(entry + 26) - 2)) * 512, sector);
   assert.deepEqual(image.subarray(sector, sector + partySize), partyBytes);
+  const volume = inspectFat12Partition(image, 1), half = fat12Locate(volume, sector + 255)!;
+  assert.equal(half.entry.path, "\\ULTIMA4\\PARTY.SAV");
+  assert.equal(half.fileOffset, 255);
+  assert.deepEqual(Buffer.from(readFat12File(image, volume, half.entry)), partyBytes);
   assert.equal(sha256(partyBytes), "3c101ea75aff92ac6a60e9a1f7f0a7a70cb6ddf8918d4612e8a8a0313e6d3242");
   const fresh = boot(exported).machine;
   title(fresh);

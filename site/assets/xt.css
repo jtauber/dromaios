@@ -37,6 +37,12 @@
 .xt-event-fields:not([hidden]) { display: flex; flex-wrap: wrap; gap: 5px; }
 .xt-event-fields input { width: 8ch; }
 [data-io-entries] .lab-device-event > button { margin-top: 5px; padding: 3px 6px; font-size: 11px; }
+.xt-laboratory [data-disk-files] .basic-controls { align-items: end; margin: 6px 0; }
+.xt-laboratory [data-disk-files] label { min-width: 0; display: flex; align-items: center; gap: 4px; }
+.xt-laboratory [data-disk-files] :is(input, select) { padding: 3px 4px; }
+.xt-laboratory [data-disk-files] .basic-readout { overflow-wrap: anywhere; }
+.xt-laboratory .basic-controls [data-disk-inspection][aria-pressed=false] { background: #101c30; color: var(--ink); }
+.xt-laboratory .basic-controls [data-disk-inspection][aria-pressed=true] { background: #304e73; color: #eff6ff; }
 [data-disk-activity] .basic-controls label { display: inline-flex; align-items: center; gap: 6px; }
 .xt-laboratory [data-dos-next], .xt-laboratory [data-dos-detail] { margin: .6rem 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 
