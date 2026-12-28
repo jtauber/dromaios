@@ -87,6 +87,12 @@ def _guide_walkthroughs(source):
             if not isinstance(step["when"], list) or not isinstance(step["inspect"], list) or not step["inspect"]:
                 raise ValueError("Software checkpoints need conditions and inspection links.")
             for link in step["inspect"]:
+                if isinstance(link, dict) and link.get("space") == "prodos":
+                    if (set(link) != {"label", "address", "space", "file"} or not text(link["label"])
+                            or not text(link["file"]) or not re.fullmatch(r"/[A-Z][A-Z0-9.]{0,14}(/[A-Z][A-Z0-9.]{0,14})+", link["file"])
+                            or type(link["address"]) is not int or not 0 <= link["address"] < 0xffffff):
+                        raise ValueError("Invalid ProDOS file link.")
+                    continue
                 if not isinstance(link, dict) or set(link) != {"label", "address", "space"} or not text(link["label"]):
                     raise ValueError("Invalid software inspection link.")
                 address, space = link["address"], link["space"]

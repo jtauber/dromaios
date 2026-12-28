@@ -64,6 +64,29 @@ test("the head window wraps, marks the next byte and distinguishes stored field 
   }
 });
 
+test("a checked address through DE can identify a data field without claiming the driver read AA", () => {
+  function run(header: number[]) {
+    const read = reader();
+    const events = read.bytes(header);
+    data.forEach((value, i) => {
+      const field = read.byte(value, { position: 120 + i, distance: i ? 1 : 21 - header.length });
+      if (field) events.push(field);
+    });
+    return events;
+  }
+  const short = address.slice(0, 12);
+  const fields = run(short);
+  assert.equal(fields.length, 1);
+  assert.equal(fields[0]!.kind, "data");
+  assert.equal(fields[0]!.shortAddress, true);
+  assert.equal(fields[0]!.valid, true);
+  assert.equal(fields[0]!.sector, 6);
+  assert.deepEqual(run(short.slice(0, 11)), []);
+  assert.deepEqual(run([...short.slice(0, 11), 0xff]), []);
+  assert.deepEqual(run([...short.slice(0, 10), 0xee, 0xde]), []);
+  assert.equal(run([...short, 0xff]).some(field => field.valid), false);
+});
+
 test("clocked reads can miss gap bytes and repeat a ready byte, but cannot miss field bytes or borrow an earlier revolution", () => {
   function run(mode: "gap" | "repeat" | "missing-data" | "revolution") {
     const stream = createDos33StreamInspector(); let number = 0, previous = 1196;

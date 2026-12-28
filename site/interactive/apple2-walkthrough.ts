@@ -8,7 +8,7 @@ import { hasDos33Rwts } from "./dos33-reads.js";
 import type { createDos33ReadTrace, LoadObservation } from "./dos33-reads.js";
 import type { Cpu6502StepRecord } from "../../src/components/cpus/generated/6502-cpu.js";
 import { hex, type InstructionCatalogue } from "./apple2-explorer.js";
-import { softwareWalkthroughAvailable, softwareCheckpointMatches, softwareInspectionAvailable } from "./apple2-software-walkthrough.js";
+import { softwareWalkthroughAvailable, softwareCheckpointMatches, softwareInspectionAvailable, softwareDiskLocation } from "./apple2-software-walkthrough.js";
 import type { SoftwareCheckpoint, SoftwareWalkthrough } from "./apple2-software-walkthrough.js";
 
 type Machine = ReturnType<typeof createApple2Session>["machine"];
@@ -56,6 +56,7 @@ export function createApple2Walkthrough(root: HTMLElement, guide: RomGuide & { i
   trace: ReturnType<typeof createDos33ReadTrace> | undefined, actions: {
     runTo(address: string, space: string, when?: () => boolean, limit?: number, key?: string): void;
     browse(tool: "code" | "memory" | "rom", address: number): void;
+    browseDiskByte(address: number): void;
     inspectPixel(x: number, y: number): void;
     latestInstruction(): Cpu6502StepRecord | undefined;
   }) {
@@ -101,9 +102,13 @@ export function createApple2Walkthrough(root: HTMLElement, guide: RomGuide & { i
     inspect(step) {
       if (softwareStep(step)) {
         const links = step.inspect.map(link => ({
-          label: `${link.label} · $${hex(link.address)}`,
+          label: link.space === "prodos" ? `${link.label} · ${link.file} +$${hex(link.address, 2)}` : `${link.label} · $${hex(link.address)}`,
           available: () => softwareInspectionAvailable(machine(), link),
-          show: () => actions.browse("memory", link.address),
+          show() {
+            if (link.space !== "prodos") return actions.browse("memory", link.address);
+            const location = softwareDiskLocation(machine(), link.file, link.address);
+            if (location) actions.browseDiskByte(location.image);
+          },
         }));
         if (!step.pixel) return links;
         const [x, y] = step.pixel;

@@ -1090,6 +1090,54 @@ track is captured, the inspector asks you to enable Live rather than mixing
 versions. Pause or Step refreshes the view, as with the other inspectors.
 Eject, fresh power-on, and checkpoint restore discard the old snapshots.
 
+### Inspecting ProDOS files
+
+The Disk inspector reads the committed disk image without operating the
+drive. A DOS-order image can hold either a DOS 3.3 catalogue or a ProDOS
+directory. The order describes how the host file stores sectors. ProDOS
+numbers **blocks** of 512 bytes, each made of two 256-byte sectors.
+On each track, pair the even physical sector IDs first (`0,2` through
+`12,14`), then the odd IDs (`1,3` through `13,15`). Translate each ID
+separately to find its sector in a DOS-order image.
+
+Open **Disk → File or trace** on a ProDOS disk. The root directory starts
+at block 2. Follow its linked blocks or select a file by its full path,
+including any subdirectories. **Directory entry** selects the first of
+39 bytes describing the file. The storage type determines how to read
+the key block.
+
+| Storage | Where to find a file byte |
+| --- | --- |
+| Seedling | The key block contains the data. |
+| Sapling | The key block indexes up to 256 data blocks. Pointer `i` combines byte `i` with the high byte at `i + 256`. Select either byte to follow the pointer. |
+| Tree | The master index points to index blocks. Each covers 128 KiB of file offsets, including any holes. |
+
+Enter a hexadecimal **File offset** and press Enter to locate its block,
+sector and image byte. A missing pointer can represent zeros with no
+physical location. The inspector reports unallocated offsets, a sector's
+unused tail beyond EOF and inconsistent allocation counts separately.
+In **ProDOS blocks**, the volume bitmap reports one bit per block, high
+bit first, with a set bit meaning free. Some captures omit unused or
+unvisited sectors, so the bitmap and index blocks may be incomplete.
+
+**Activity** pins the sector map to that track and marks the physical
+sector. **Follow head** releases the map. The drive head keeps moving
+independently. The read and write links select the latest recognized
+transfer of this sector on this mount, preserving the byte offset.
+Memory shows the live address. A BIN file's auxiliary type alone cannot
+establish that the game used that address.
+
+[Ultima V's save](../../../docs/software/ultima-v-apple2.md#from-zero-page-to-the-exported-image)
+uses its own sector driver. The laboratory recognizes its call in
+Language Card bank 1, captures successful reads at the branch at `$D3C9`
+and checks its request at `$D5EA` against the physical sector on write
+commit. This works even when a checkpoint starts partway through a write.
+Other ProDOS software still has raw sector activity and committed writes.
+The file view is read-only and covers these storage types on 140 KiB
+DOS-order disks. It does not import block-order `.po` images or decode
+extended files. See [Beneath Apple ProDOS, chapter 4](https://mirrors.apple2.org.za/Apple%20II%20Documentation%20Project/Books/Beneath%20Apple%20ProDOS.pdf#page=26)
+for the directory layout.
+
 ### Following Disk II activity
 
 The Disk panel's **Disk II activity** view connects the stored track to
@@ -1112,6 +1160,12 @@ transfers; they do not peek at unread bytes. DOS checks only the first two
 address-epilogue bytes, and the data count is established at the checksum,
 before any data epilogue is read. The stored-track inspector separately
 checks the complete canonical field, including `DE AA EB`.
+
+Ultima V stops reading the address after `DE`. The decoder uses the
+observed track, sector, checksum and `DE` to identify the following data
+field when the drive rotates past `AA`. This can add to **D** without
+adding to **A**. A sampled but incorrect `AA`, a missing checksum or
+a missing `DE` invalidates the association.
 
 Repeated samples of the same ready byte remain in the history but enter the
 field decoder only once. Rotation distance lets the decoder cross unread gap

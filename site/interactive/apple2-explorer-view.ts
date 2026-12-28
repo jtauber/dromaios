@@ -37,6 +37,7 @@ export function createApple2Explorer(root: HTMLElement, machine: () => Machine |
   readonly inspectPixel: (x: number, y: number) => void;
   readonly browse: (tool: InspectorTool, address: number, from?: InspectorTool) => void;
   readonly browseDiskSector: (track: number, sector: number) => void;
+  readonly browseDiskByte: (address: number) => void;
 }, latestInstruction: () => Cpu6502StepRecord | undefined, reads?: ReturnType<typeof createDos33ReadTrace>) {
   const element = <T extends HTMLElement>(name: string) => root.querySelector<T>(`[data-${name}]`)!;
   const catalogue = JSON.parse(element("rom-catalogue").textContent!) as RomGuide & {
@@ -67,6 +68,7 @@ export function createApple2Explorer(root: HTMLElement, machine: () => Machine |
       run(key);
     },
     browse: navigation.browse,
+    browseDiskByte: navigation.browseDiskByte,
     inspectPixel: navigation.inspectPixel, latestInstruction,
   });
   const history = createApple2History(root, catalogue);
@@ -121,6 +123,7 @@ export function createApple2Explorer(root: HTMLElement, machine: () => Machine |
     controls: (id: string) => id === "code" ? disassembly?.controls : undefined,
     get canStepOut() { return debuggerState.canStepOut; },
     get stop() { return debuggerState.stop; },
+    showDiskActivity(index: number): void { diskActivity?.pin(index); },
     reset(): void { reads?.interrupt(); debuggerState.reset(); devices?.reset(); diskActivity?.clear(); watchHistory.reset(); },
     captureDiskStep(before: DebugLocation, step: () => Cpu6502StepRecord): Cpu6502StepRecord {
       return diskActivity ? diskActivity.capture(before, step) : step();

@@ -16,17 +16,20 @@ export function createApple2DiskActivityView(root: HTMLElement, instructions: In
   const status = element<HTMLElement>("byte-status"), latest = element<HTMLElement>("last-data");
   const record = element<HTMLInputElement>("record"), older = element<HTMLButtonElement>("older"), newer = element<HTMLButtonElement>("newer");
   const activity = createApple2DiskActivity();
+  const mapTrack = element<HTMLElement>("map-track"), follow = element<HTMLButtonElement>("follow-head");
+  let pinned: number | undefined;
   let controller: Apple2DiskII | undefined, end: number | undefined;
   function sample() {
     if (!controller) return undefined;
     const state = controller.inspect(), medium = controller.inspectMedium();
     return { state, medium, image: medium?.snapshot(), events: activity.entries(), count: activity.count,
-      sectors: activity.sectors(Math.floor(state.halfTrack / 2)), latest: activity.latestData };
+      sectors: activity.sectors(pinned === undefined ? Math.floor(state.halfTrack / 2) : pinned >> 4), latest: activity.latestData };
   }
   let displayed: ReturnType<typeof sample>;
   let stored: { image: readonly number[]; track: number; bytes: readonly number[]; fields: ReturnType<typeof inspectDos33Track> } | undefined;
   function renderHead(): void {
-    head.replaceChildren(); map.replaceChildren(); latest.textContent = "";
+    head.replaceChildren(); map.replaceChildren(); latest.textContent = mapTrack.textContent = "";
+    follow.hidden = pinned === undefined;
     if (!displayed) return;
     const { state, medium, image, sectors } = displayed, track = Math.floor(state.halfTrack / 2);
     if (!state.installed || !medium || !image || state.drive !== 1) {
@@ -54,17 +57,21 @@ export function createApple2DiskActivityView(root: HTMLElement, instructions: In
       }
       head.append(row);
     }
+    const cylinder = pinned === undefined ? track : pinned >> 4;
+    mapTrack.textContent = `Track ${cylinder} · ${pinned === undefined ? "following head" : "pinned"}`;
     for (const sector of sectors) {
       const button = document.createElement("button"), logical = dos33LogicalSectors[sector.physicalSector]!;
       button.type = "button"; button.dataset.diskSector = String(sector.physicalSector);
       button.className = sector.data ? "disk-sector-data" : sector.addresses ? "disk-sector-found" : "";
       button.textContent = `P${sector.physicalSector} → DOS${logical}\nA ${sector.addresses} · D ${sector.data}`;
-      button.title = `Track ${track}, physical sector ${sector.physicalSector}, DOS sector ${logical}: ${sector.addresses} verified addresses, ${sector.data} verified data fields. Browse stored sector.`;
-      button.onclick = () => browseSector(track, logical); map.append(button);
+      if (pinned === cylinder * 16 + logical) button.setAttribute("aria-current", "true");
+      button.title = `Track ${cylinder}, physical sector ${sector.physicalSector}, DOS sector ${logical}: ${sector.addresses} verified addresses, ${sector.data} verified data fields. Browse stored sector.`;
+      button.onclick = () => browseSector(cylinder, logical); map.append(button);
     }
     const completed = displayed.latest, field = completed?.field;
     latest.textContent = field ? `Last verified data: T${field.track} P${field.physicalSector} → DOS ${field.sector}`
-      + ` · bytes #${field.first}–${field.last} · checksum at PC $${hex(completed!.caller.address)}.` : "No complete data field verified yet.";
+      + ` · bytes #${field.first}–${field.last} · checksum at PC $${hex(completed!.caller.address)}.`
+      + (field.shortAddress ? " Address read through DE only." : "") : "No complete data field verified yet.";
   }
   function renderHistory(): void {
     if (!displayed) return;
@@ -92,12 +99,14 @@ export function createApple2DiskActivityView(root: HTMLElement, instructions: In
       }
       row.append(caller);
       const annotation = document.createElement("td");
-      annotation.textContent = field ? `${field.kind} ${field.valid ? "✓" : "invalid"} · P${field.physicalSector} → D${field.sector ?? "?"}` : "";
+        annotation.textContent = field ? `${field.kind} ${field.valid ? "✓" : "invalid"} · P${field.physicalSector} → D${field.sector ?? "?"}`
+          + (field.shortAddress ? " · address through DE" : "") : "";
       row.append(annotation); body.append(row);
     }
   }
   const render = (): void => { if (panel.open) { renderHead(); renderHistory(); } };
   panel.ontoggle = render; history.ontoggle = renderHistory;
+  follow.onclick = () => { pinned = undefined; displayed = sample(); renderHead(); };
   record.onchange = () => { activity.record(record.checked); renderHistory(); };
   element<HTMLButtonElement>("activity-clear").onclick = () => { activity.clear(); end = undefined; displayed = sample(); render(); };
   older.onclick = () => { end = (end ?? displayed?.events.at(-1)?.number ?? 0) - 64; renderHistory(); };
@@ -105,11 +114,15 @@ export function createApple2DiskActivityView(root: HTMLElement, instructions: In
   element<HTMLButtonElement>("latest").onclick = () => { end = undefined; renderHistory(); };
   return {
     capture: activity.capture,
-    clear(): void { activity.clear(); end = undefined; displayed = undefined; stored = undefined; },
+    pin(index: number): void {
+      pinned = index; displayed = sample(); panel.open = true; renderHead();
+      map.scrollIntoView({ block: "nearest" });
+    },
+    clear(): void { activity.clear(); pinned = end = undefined; displayed = undefined; stored = undefined; },
     refresh(selected: Apple2DiskII, update: boolean): void {
       controller = selected;
       const changed = activity.connect(selected);
-      if (changed) { end = undefined; stored = undefined; }
+      if (changed) { pinned = end = undefined; stored = undefined; }
       if (update || changed) displayed = sample();
       if ((update || changed) && panel.getClientRects().length) render();
     },

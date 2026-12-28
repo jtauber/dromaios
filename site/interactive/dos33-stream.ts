@@ -11,6 +11,7 @@ export interface Dos33ObservedField {
   readonly first: number;
   readonly last: number;
   readonly valid: boolean;
+  readonly shortAddress?: boolean;
   readonly bytes?: readonly number[];
 }
 
@@ -30,7 +31,19 @@ export function createDos33StreamInspector() {
         || byte.length !== previous.length || distance >= byte.length
         || byte.position !== (previous.position + distance) % previous.length)) interrupt();
       if (previous && distance === 0 && byte.value === previous.value) return; // The same ready window was sampled twice.
-      if (previous && distance !== 1) { field = undefined; prefix.length = 0; }
+      if (previous && distance !== 1) {
+        // Ultima V reads the checksum and DE, then skips AA EB. Keep the
+        // sector identity for data decoding without counting a full address.
+        if (field?.kind === "address" && field.bytes.length === 12) {
+          const decoded = inspectDos33Address(field.bytes), sector = dos33LogicalSectors[decoded.physicalSector];
+          if (decoded.throughDE && decoded.track === byte.track && sector !== undefined) {
+            address = { kind: "address", track: byte.track, physicalSector: decoded.physicalSector, sector,
+              first: field.first, last: previous.number, valid: false, shortAddress: true };
+            sinceAddress = 0;
+          }
+        }
+        field = undefined; prefix.length = 0;
+      }
       previous = byte;
       // A later sector cannot borrow an old address if its own address field was missed.
       if (address && (sinceAddress += distance) > dos33SectorSpan) address = undefined;

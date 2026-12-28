@@ -4,10 +4,12 @@ import type { InstructionCatalogue } from "./apple2-explorer.js";
 import type { createApple2Session } from "./apple2-session.js";
 import { apple2DebugLocation } from "./apple2-debugger.js";
 import { apple2StorageReader } from "./apple2-inspection.js";
+import { prodosCatalogue, prodosFileLocation, type ProdosCatalogue } from "./prodos-catalogue.js";
 
 type Machine = ReturnType<typeof createApple2Session>["machine"];
 export interface SoftwareBytes { readonly address: number; readonly bytes: readonly number[] }
-export interface SoftwareInspection { readonly label: string; readonly address: number; readonly space: "ram" | "lc-upper" }
+export type SoftwareInspection = { readonly label: string; readonly address: number } &
+  ({ readonly space: "ram" | "lc-upper" } | { readonly space: "prodos"; readonly file: string });
 export interface SoftwareCheckpoint extends RomCheckpoint {
   readonly space?: "lc-bank1" | "lc-bank2" | "lc-upper";
   readonly bytes: readonly number[];
@@ -53,7 +55,21 @@ export function softwareCheckpointMatches(machine: Machine | undefined, step: So
     && access.address === expected.address && access.value === expected.value);
 }
 
-/** Memory links follow the visible bank without operating a guest soft switch. */
+// Resolve by path against the current immutable snapshot. The user can exchange
+// disks between selecting a step and following its links.
+const directories = new WeakMap<readonly number[], ProdosCatalogue | null>();
+export function softwareDiskLocation(machine: Machine | undefined, path: string, offset: number) {
+  const image = machine?.disk.inspectMedium()?.snapshot();
+  if (!image) return undefined;
+  if (!directories.has(image)) {
+    try { directories.set(image, prodosCatalogue(image) ?? null); }
+    catch { directories.set(image, null); }
+  }
+  const file = directories.get(image)?.files.find(item => item.path === path);
+  return file && prodosFileLocation(file, offset);
+}
+
 export function softwareInspectionAvailable(machine: Machine | undefined, inspection: SoftwareInspection): boolean {
+  if (inspection.space === "prodos") return !!softwareDiskLocation(machine, inspection.file, inspection.address);
   return !!machine && (inspection.space === "ram" || machine.language.ramRead());
 }

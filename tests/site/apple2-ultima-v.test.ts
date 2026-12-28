@@ -5,6 +5,10 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { romImages } from "../../src/machines/generated/6502/apple2.js";
 import { Apple2DiskSet } from "../../site/interactive/apple2-disk-set.js";
+import { ultima5WriteBuffer } from "../../site/interactive/apple2-disk-buffers.js";
+import { softwareDiskLocation } from "../../site/interactive/apple2-software-walkthrough.js";
+import { createDos33ReadTrace } from "../../site/interactive/dos33-reads.js";
+import { prodosCatalogue, prodosFileLocation } from "../../site/interactive/prodos-catalogue.js";
 import { readApple2Disk, readApple2Rom, type Apple2Media } from "../../site/interactive/apple2-media.js";
 import { apple2WalkthroughInput, createApple2Session } from "../../site/interactive/apple2-session.js";
 import { encodeApple2SavedState, prepareApple2SavedState } from "../../site/interactive/apple2-saved-state.js";
@@ -91,8 +95,24 @@ test("Ultima V walks south in Iolo’s hut, resumes a Disk II write and cold-boo
     title();
     runSoftwareStep(session, boot, boot.steps[2]!);
     session.swapDisk(disk.disk);
-    runSoftwareStep(session, hut, hut.steps[0]!);
+    const trace = createDos33ReadTrace();
+    runSoftwareStep({ ...session, step() {
+      const step = session.step();
+      trace.observe(session.machine, step);
+      return step;
+    } }, hut, hut.steps[0]!);
+    const location = (name: string, offset: number) => softwareDiskLocation(session.machine, "/BRITANNIA/" + name, offset);
+    assert.deepEqual(location("PRTY.DATA", 3), { block: 28, sector: 55, image: 0x3703, byte: 3 });
+    assert.equal(location("PRTY.DATA", 48), undefined);
+    assert.equal(location("TLIST", 0x60)?.image, 0x4d60);
+    const captured = (sector: number) => trace.reads.find(read => read.track * 16 + read.sector === sector)!;
+    assert.equal(captured(55).buffer, 0xd600);
+    assert.deepEqual(captured(55).bytes.slice(0, 4), [15, y, 15, y]);
+    assert.equal(captured(53).buffer, 0x1000);
+    assert.deepEqual(captured(53).bytes, [...bytes(0x1000, 256)]);
+    if (y === 15) assert.equal(captured(0x4d).bytes[0], 0x1c);
     session.swapDisk(dwelling.disk);
+    assert.equal(location("PRTY.DATA", 3), undefined);
     runSoftwareStep(session, hut, hut.steps[1]!);
     assert.deepEqual([...bytes(0, 4)], [15, y, 15, y]);
     assert.deepEqual(bytes(0xbc00, 4), bytes(0, 4));
@@ -153,13 +173,20 @@ test("Ultima V walks south in Iolo’s hut, resumes a Disk II write and cold-boo
   });
   function finish() {
     const writes: number[][] = [], disk = session.machine.disk;
-    const detach = disk.inspectMedium()!.observeWrites(w => writes.push([w.track, w.sector]));
+    const buffers: (number | undefined)[] = [];
+    const detach = disk.inspectMedium()!.observeWrites(w => {
+      writes.push([w.track, w.sector]);
+      buffers.push(ultima5WriteBuffer(session.machine, w));
+    });
+    assert.equal(disk.exportImage()[0x3703], 15);
     runSave(3);
     assert.deepEqual(writes, [[3, 7], [3, 6]]);
+    assert.deepEqual(disk.exportImage().slice(0x3700, 0x3704), bytes(0, 4));
     assert.equal(hash(disk.exportImage().slice(0x3700, 0x3730)), reference.party);
     runSave(4);
     detach();
     assert.deepEqual(writes.slice(2), [[4, 0], [4, 14], [4, 11], [4, 10], [3, 5], [3, 4], [3, 1], [3, 15]]);
+    assert.deepEqual(buffers, [0, 0x100, 0xe00, 0xf00, 0xe00, 0xf00, 0x1000, 0x1100, 0x1200, 0x1300]);
     assert.equal(disk.inspect().motor, false);
     return disk.exportImage();
   }
@@ -171,6 +198,13 @@ test("Ultima V walks south in Iolo’s hut, resumes a Disk II write and cold-boo
   assert.deepEqual(session.snapshot(), end);
   assert.deepEqual(exported, uninterrupted);
   assert.equal(hash(exported), guide.saved);
+  const volume = prodosCatalogue(exported)!;
+  assert.equal(volume.path, "/BRITANNIA");
+  assert.equal(volume.files.length, 20);
+  const roster = volume.files.find(file => file.path === "/BRITANNIA/ROSTER")!;
+  assert.deepEqual(roster.blocks.map(item => item.block), [30, 29, 31]);
+  const fromDisk = Uint8Array.from({ length: roster.size }, (_, i) => exported[prodosFileLocation(roster, i)!.image]!);
+  assert.deepEqual(fromDisk, bytes(0x1000, 1024));
   // Apple2js differs only at the guest's scratch byte outside the 48-byte file.
   assert.equal(exported[0x3746], 0x84);
   const comparison = exported.slice();

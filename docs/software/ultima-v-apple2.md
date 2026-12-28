@@ -43,6 +43,13 @@ for the motor to stop before exchanging disks.
 | Ultima V · Iolo’s hut | Insert the initialized Britannia as a writable copy. Run with Escape. At `$1675`, swap to Dwelling read-only. Run with Escape again. |
 | Ultima V · Save to Britannia | After the southward step, run with Q and Y. At the request for Britannia, reinsert the same writable disk from the set. |
 
+Before swapping to Dwelling at **Load the party**, follow **Party Y**
+to the Disk inspector. The ProDOS directory names `/BRITANNIA/PRTY.DATA`.
+Select **Show Ultima V read** to see the captured sector at `$D600`.
+By the time the game requests Dwelling, Language Card bank 2 is visible.
+The capture survives, but the live bank 1 link is unavailable.
+**Loaded coordinates** opens the copy the game kept at `$BC00`.
+
 At the command prompt (`$826F`), save a laboratory checkpoint called
 **Iolo’s hut**. The first four bytes of zero page are `0F 0F 0F 0F`.
 The copy at `$BC00` still holds the coordinates loaded from disk.
@@ -50,7 +57,13 @@ The copy at `$BC00` still holds the coordinates loaded from disk.
 Why keep the same writable disk? Before the game even asks for Dwelling,
 it clears four bytes in Britannia’s `TLIST` at image offsets `$4D00`,
 `$4D20`, `$4D40` and `$4D60`. Both emulators made identical changes.
-Selecting the original file again would discard them.
+Selecting the original file again would discard them. Follow **Temporary
+list** to block 33. At file offset `$00` compare the earlier read with
+the write from `$0E00`. **Roster** follows a different layout. Its key
+block 30 holds an index. Select the low bytes `1D 1F` and their matching
+high bytes in the second sector to see how its two data blocks, 29 and
+31, give the file 1,024 bytes. The first read into `$1000` spells the
+character’s name with the high bits masked off.
 
 ## One step south
 
@@ -83,9 +96,27 @@ sector is number 7. Its offset is `(3 × 16 + 7) × 256 = $3700`.
 The second half of the block follows in image sector 6, one sector
 **earlier** in the file.
 
-Continue to `$9280`. The two sectors of block 28 have committed. Run to
-**Done** at `$92E7` before exporting. The game also writes the lists and
-roster. Use **Export disk image**, restore **Britannia in progress** and
+## From zero page to the exported image
+
+Follow **Live coordinates** and **Party Y** at this stop. Compare them
+again at **Finish the party block** (`$9280`), when both sectors have
+committed. The four bytes in Memory are `0F 10 0F 10` throughout.
+
+| Zero page | PRTY.DATA offset | Image offset | In flight | Committed |
+| --- | --- | --- | --- | --- |
+| `$0000` | `$00` | `$3700` | `0F` | `0F` |
+| `$0001` | `$01` | `$3701` | `0F` | `10` |
+| `$0002` | `$02` | `$3702` | `0F` | `0F` |
+| `$0003` | `$03` | `$3703` | `0F` | `10` |
+
+With offset `$03` selected, **Show write** takes you to the captured
+field. **Browse live RAM** follows the driver’s buffer back to `$0003`.
+Select offset `$46` in the sector dump. This byte made the trip too,
+but lies beyond the 48-byte file. It is the scratch counter discussed below.
+
+Run to **Done** at `$92E7` before exporting. The game also writes the lists and
+roster. **Roster** now links to the writes from `$1000` through `$13FF`.
+Use **Export disk image**, restore **Britannia in progress** and
 repeat the last two stops. Both exports should be identical. You can
 reinsert Dwelling and continue the live session.
 
@@ -252,6 +283,9 @@ Addresses in the record are decimal.
           "inspect": [
             { "label": "Live coordinates", "address": 0, "space": "ram" },
             { "label": "Loaded coordinates", "address": 48128, "space": "ram" },
+            { "label": "Party Y", "file": "/BRITANNIA/PRTY.DATA", "address": 3, "space": "prodos" },
+            { "label": "Temporary list", "file": "/BRITANNIA/TLIST", "address": 0, "space": "prodos" },
+            { "label": "Roster", "file": "/BRITANNIA/ROSTER", "address": 0, "space": "prodos" },
             { "label": "Volume pointer", "address": 5668, "space": "ram" }
           ],
           "limit": 4000000,
@@ -366,6 +400,7 @@ Addresses in the record are decimal.
           "observe": "Save a checkpoint now. Bank 1 is writing track 3, physical sector 1. The source starts at $0000. The image still has the old party.",
           "inspect": [
             { "label": "Block request", "address": 112, "space": "ram" },
+            { "label": "Party Y", "file": "/BRITANNIA/PRTY.DATA", "address": 3, "space": "prodos" },
             { "label": "Live coordinates", "address": 0, "space": "ram" },
             { "label": "Scratch byte", "address": 70, "space": "ram" }
           ],
@@ -382,6 +417,7 @@ Addresses in the record are decimal.
           "observe": "Track 3 image sectors 7 and 6 have committed. The lists and roster still need to be written.",
           "inspect": [
             { "label": "PRTY.DATA name", "address": 37490, "space": "ram" },
+            { "label": "Party Y", "file": "/BRITANNIA/PRTY.DATA", "address": 3, "space": "prodos" },
             { "label": "Live coordinates", "address": 0, "space": "ram" }
           ],
           "limit": 80000,
@@ -394,6 +430,8 @@ Addresses in the record are decimal.
           "observe": "Export Britannia now. Restore the in-flight checkpoint and repeat the last two stops for a second export.",
           "inspect": [
             { "label": "Live coordinates", "address": 0, "space": "ram" },
+            { "label": "Party Y", "file": "/BRITANNIA/PRTY.DATA", "address": 3, "space": "prodos" },
+            { "label": "Roster", "file": "/BRITANNIA/ROSTER", "address": 0, "space": "prodos" },
             { "label": "Roster name", "address": 37583, "space": "ram" }
           ],
           "limit": 5000000,

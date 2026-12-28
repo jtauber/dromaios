@@ -37,6 +37,7 @@ export function createDiskSectorDump(dump: HTMLElement, changed: () => void) {
   };
   return {
     get offset() { return offset; },
+    select,
     reset() { select(0); },
     show(bytes: readonly number[] | undefined, base: number, digits: number): void {
       dump.hidden = !bytes;

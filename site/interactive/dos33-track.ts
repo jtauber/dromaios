@@ -16,10 +16,11 @@ export interface Dos33EncodedSector {
 export function inspectDos33Address(bytes: readonly number[]) {
   const decode = (offset: number) => ((bytes[offset]! << 1) | 1) & bytes[offset + 1]!;
   const volume = decode(3), track = decode(5), physicalSector = decode(7), checksum = decode(9);
-  const valid = bytes.length === 13 && bytes[0] === 0xd5 && bytes[1] === 0xaa && bytes[2] === 0x96
+  const throughDE = bytes.length >= 12 && bytes[0] === 0xd5 && bytes[1] === 0xaa && bytes[2] === 0x96
     && bytes.slice(3, 11).every(byte => (byte & 0xaa) === 0xaa)
-    && (volume ^ track ^ physicalSector) === checksum && bytes[11] === 0xde && bytes[12] === 0xaa;
-  return { volume, track, physicalSector, checksum, valid };
+    && (volume ^ track ^ physicalSector) === checksum && bytes[11] === 0xde;
+  const valid = bytes.length === 13 && throughDE && bytes[12] === 0xaa;
+  return { volume, track, physicalSector, checksum, throughDE, valid };
 }
 
 /** Inspect the model's complete byte stream, not flux or arbitrary circular disk captures. */

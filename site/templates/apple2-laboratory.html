@@ -366,8 +366,9 @@
         <p data-disk-head-status class="lab-hint"></p>
         <div data-disk-head class="disk-head" aria-label="Stored bytes around the next stream position"></div>
         <p class="lab-hint"><span class="disk-byte-address">Address</span> · <span class="disk-byte-data">Data</span> · <span class="disk-byte-checksum">Checksum</span> · outlined byte = next stream position. Rotation follows CPU clocks, even between disk reads. This window shows stored bytes; it does not read the disk.</p>
+        <div class="basic-controls"><span data-disk-map-track></span><button type="button" data-disk-follow-head hidden>Follow head</button></div>
         <div data-disk-sector-map class="disk-sector-map" aria-label="Observed sector activity"></div>
-        <p class="lab-hint">P = physical sector; DOS = image sector. Counts: A = address verified through DE AA; D = all 342 data values and their checksum consumed and verified. A data check can happen while DOS searches for another sector; the DOS read trace below identifies returned RAM buffers. Select a cell to browse its stored sector.</p>
+        <p class="lab-hint">P is the physical sector and DOS is the image sector. A counts addresses verified through DE AA. D counts all 342 data values and their checksum consumed and verified. Ultima V skips AA, so a data field can count without a full address. The read trace below identifies returned buffers. Select a cell to browse its stored sector.</p>
         <p data-disk-last-data class="lab-hint"></p>
         <details data-disk-byte-history>
           <summary>Instruction-linked byte history</summary>
@@ -379,14 +380,22 @@
         <p><a href="{{ calc_url(apple2_url ~ '#following-disk-ii-activity') }}" target="_blank" rel="noopener">Follow the head, bytes, and sector checks ↗</a></p>
       </details>
       <section data-dos-inspector>
-        <h2>DOS disk inspector</h2>
+        <h2>Disk inspector</h2>
         <label>File or trace <select data-dos-source aria-label="File or trace"></select></label>
+        <p data-prodos-summary class="lab-hint" hidden></p>
+        <label data-prodos-block-control hidden>Block <input data-prodos-block type="number" min="0" max="279" step="1" value="2" required></label>
+        <label data-prodos-offset-control hidden>File offset $ <input data-prodos-offset type="text" inputmode="text" size="7" maxlength="6" pattern="[0-9a-fA-F]{1,6}" required></label>
         <label data-dos-track-control hidden>Track <input data-dos-track aria-label="Track" type="number" min="0" max="34" step="1" value="0" required></label>
         <label>Sector <select data-dos-sector aria-label="Sector" size="4"></select></label>
         <button type="button" data-dos-clear>Clear write trace</button>
         <p data-dos-detail class="lab-hint"></p>
         <p data-dos-byte class="basic-readout" hidden></p>
+        <button type="button" data-prodos-file hidden></button>
+        <button type="button" data-prodos-entry hidden>Directory entry</button>
+        <button type="button" data-prodos-target hidden></button>
+        <button type="button" data-dos-activity hidden></button>
         <button type="button" data-dos-matching-read hidden></button>
+        <button type="button" data-dos-matching-write hidden></button>
         <button type="button" data-dos-memory hidden>Browse live RAM</button>
         <pre data-dos-dump class="basic-readout" role="group" aria-label="Sector bytes" hidden></pre>
         <details data-dos-encoded hidden>
@@ -399,7 +408,8 @@
           <p class="lab-hint">Offsets here are bytes into the stored encoded track. This is the mounted medium’s canonical stream, not a recording of bytes consumed by the CPU or a physical disk’s flux. A trace row retains its decoded transfer; its encoded view may reflect later writes.</p>
           <p><a href="{{ calc_url(apple2_url ~ '#inspecting-the-encoded-track') }}" target="_blank" rel="noopener">From encoded sector to RAM ↗</a></p>
         </details>
-        <p class="lab-hint">Track and sector numbers are decimal. Select a hex byte or move with the arrow keys. File offsets use the mounted catalogue. File and write rows show image offsets. DOS read rows show captured RAM addresses and link to live Memory. Each trace keeps the last 64 transfers of its kind from this mount.</p>
+        <p class="lab-hint">Track, sector and block numbers are decimal. Select a byte or move with the arrow keys. File offsets use the mounted directory. Trace rows keep the last 64 transfers of each kind on this mount. Memory shows the live buffer, which may have changed.</p>
+        <p data-prodos-help class="lab-hint" hidden>ProDOS pairs two sectors per block. S is the image sector and P is the physical sector. Select an entry or index pointer to follow it. Change a file offset in hex and press Enter. RAM links come from observed transfers in Ultima V. <a href="{{ calc_url(apple2_url ~ '#inspecting-prodos-files') }}" target="_blank" rel="noopener">Follow a file ↗</a></p>
         <p><a href="{{ calc_url(apple2_url ~ '#following-the-sector-writes') }}" target="_blank" rel="noopener">Follow SAVE ANSWER ↗</a> · <a href="{{ calc_url(apple2_url ~ '#following-load-answer') }}" target="_blank" rel="noopener">Follow LOAD ANSWER ↗</a></p>
       </section>
     </section>

@@ -1,10 +1,11 @@
 import type { Cpu6502StepRecord } from "../../src/components/cpus/generated/6502-cpu.js";
 import type { Apple2MemoryChange } from "./apple2-inspection.js";
 import type { createApple2Session } from "./apple2-session.js";
+import { ultima5SectorRead } from "./apple2-disk-buffers.js";
 
 type Machine = ReturnType<typeof createApple2Session>["machine"];
 type Sector = { readonly track: number; readonly sector: number; readonly buffer: number };
-export type DosRead = Sector & { readonly number: number; readonly bytes: readonly number[] };
+export type DosRead = Sector & { readonly number: number; readonly bytes: readonly number[]; readonly driver?: string };
 type Jump = {
   readonly jumpFrom: number;
   readonly indirect?: number;
@@ -47,7 +48,7 @@ function sameRead(actual: Sector | undefined, expected: Sector): boolean {
   return actual?.track === expected.track && actual.sector === expected.sector && actual.buffer === expected.buffer;
 }
 
-/** Observe DOS's completed reads into main RAM without touching the Disk II switches. */
+/** Observe completed sector reads without touching the Disk II switches. */
 export function createDos33ReadTrace() {
   let pending: (Sector & { entry: number; stack: number; caller: number }) | undefined;
   let latest: DosRead | undefined, last: Cpu6502StepRecord | undefined, sequence = 0;
@@ -60,7 +61,11 @@ export function createDos33ReadTrace() {
     observe(machine: Machine, record: Cpu6502StepRecord, writes?: readonly Apple2MemoryChange[]): void {
       latest = undefined; last = record; lastMachine = machine; lastWrites = writes;
       const { pc, sp } = record.before, { ram } = machine;
-      if (pc === bootEntry || pc === installedEntry) {
+      if (pc === 0xd3c9 && record.after.pc === 0xd3da && !record.before.flags.c) {
+        const read = ultima5SectorRead(machine);
+        if (!read) return;
+        reads.push({ ...read, number: ++sequence });
+      } else if (pc === bootEntry || pc === installedEntry) {
         pending = undefined;
         const request = readRequest(machine, pc, record.before.a * 256 + record.before.y);
         if (!request) return;
@@ -75,8 +80,8 @@ export function createDos33ReadTrace() {
           || sp !== stack || record.after.pc !== caller) return;
         latest = { track, sector, buffer, number: ++sequence, bytes: Array.from({ length: 256 }, (_, i) => ram.read(buffer + i)) };
         reads.push(latest);
-        if (reads.length > 64) reads.shift();
       }
+      if (reads.length > 64) reads.shift();
     },
     /** A stop describes the boundary just reached, even when several reads share one return PC. */
     matches(expect: LoadObservation): boolean {

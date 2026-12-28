@@ -4,6 +4,44 @@ import { createApple2ChangeLog } from "../../site/interactive/apple2-change-log.
 import { createApple2Session } from "../../site/interactive/apple2-session.js";
 import { createDos33ReadTrace } from "../../site/interactive/dos33-reads.js";
 import { Dos33Disk } from "../../src/components/devices/dos33-disk.js";
+import { Cpu6502 } from "../../src/components/cpus/generated/6502-cpu.js";
+import { ultima5WriteBuffer } from "../../site/interactive/apple2-disk-buffers.js";
+
+test("the Ultima V sector trace checks the visible driver, successful return, operation and physical sector", () => {
+  const { machine } = createApple2Session(), trace = createDos33ReadTrace();
+  machine.disk.insert(new Dos33Disk(new Uint8Array(Dos33Disk.size)));
+  const put = (at: number, ...bytes: number[]) => bytes.forEach((value, i) => machine.bank1.write(at + i, value));
+  put(0x3c3, 0x8d, 0xf3, 0xd5, 0x20, 0x98, 0xd5, 0x90, 0x0f);
+  put(0x5ea, 1, 0x60, 1, 0, 3, 1, 0, 0, 0, 0xd6, 0, 0, 1);
+  put(0x603, 15);
+  const visit = (pc: number, carry = false) => {
+    const state = machine.cpu.snapshot();
+    machine.cpu = new Cpu6502(machine.memory, { ...state, pc, flags: { ...state.flags, c: carry } });
+  };
+  machine.language.read(8);
+  visit(0xd3c9, true);
+  trace.observe(machine, machine.cpu.step());
+  assert.equal(trace.reads.length, 0);
+  visit(0xd3c9);
+  trace.observe(machine, machine.cpu.step());
+  put(0x603, 0);
+  const captured = trace.reads[0]!;
+  assert.equal(captured.driver, "Ultima V");
+  assert.deepEqual([captured.track, captured.sector, captured.buffer, captured.bytes[3]], [3, 7, 0xd600, 15]);
+  // The guest is now writing a whole sector from zero page.
+  const write = { track: 3, sector: 7, bytes: captured.bytes };
+  visit(0xd8b4);
+  assert.equal(ultima5WriteBuffer(machine, write), undefined);
+  put(0x5f3, 0);
+  put(0x5f6, 2);
+  assert.equal(ultima5WriteBuffer(machine, write), 0);
+  assert.equal(ultima5WriteBuffer(machine, { ...write, sector: 1 }), undefined);
+  machine.language.read(0);
+  assert.equal(ultima5WriteBuffer(machine, write), undefined);
+  machine.language.read(8);
+  put(0x3c6, 0);
+  assert.equal(ultima5WriteBuffer(machine, write), undefined);
+});
 
 test("DOS reads require an observed request and successful matching return, and retain the buffer at that boundary", () => {
   const { machine } = createApple2Session(), trace = createDos33ReadTrace();

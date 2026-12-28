@@ -14,6 +14,8 @@ class SoftwareWalkthroughTests(unittest.TestCase):
     def test_ultima_v_uses_real_keys_and_language_card_stops(self):
         boot, hut, save = software_walkthroughs(ULTIMA_V.read_text())
         self.assertIn("diskOffset", boot["requires"][0])
+        self.assertEqual([(link["file"], link["address"]) for step in save["steps"] for link in step["inspect"]
+                          if link["space"] == "prodos"], [("/BRITANNIA/PRTY.DATA", 3)] * 3 + [("/BRITANNIA/ROSTER", 0)])
         self.assertEqual([step["key"] for step in hut["steps"] if "key" in step], ["Escape", "Escape", "ArrowDown"])
         self.assertEqual([(step["address"], step["space"]) for tour in (hut, save)
                           for step in tour["steps"] if "space" in step],
@@ -94,6 +96,8 @@ class SoftwareWalkthroughTests(unittest.TestCase):
             lambda r: r["stops"]["command"].update(space="rom", address=0xe000),
             lambda r: r["walkthroughs"][0]["steps"][0].update(key=13),
             lambda r: r["walkthroughs"][0]["steps"][0].update(when=[{"diskOffset": 0, "bytes": [0]}]),
+            lambda r: r["walkthroughs"][0]["steps"][0]["inspect"][0].update(space="prodos", file="ROSTER"),
+            lambda r: r["walkthroughs"][0]["steps"][0]["inspect"][0].update(space="prodos", file="/DISK/FILE", address=-1),
             lambda r: r["walkthroughs"].append(copy.deepcopy(r["walkthroughs"][0])),
             lambda r: r["walkthroughs"][0].update(requires=[]),
             lambda r: r["walkthroughs"][0]["steps"][0].update(stop="stops.missing"),
