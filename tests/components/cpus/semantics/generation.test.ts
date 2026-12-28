@@ -126,7 +126,7 @@ test("generation rejects definitions from a different CPU", () => {
 test("6502 families generate exactly the migrated encodings, including opposite-index transfers and omitted store modes", () => {
   // Explicit opcode expectations are independent of the authored bit-pattern expansion.
   const expected = {
-    0x00: "BRK", 0x40: "RTI", 0x08: "PHP", 0x28: "PLP", 0xea: "NOP",
+    0x00: "BRK", 0x40: "RTI", 0x08: "PHP", 0x28: "PLP", 0xea: "NOP", 0xc2: "NOP #byte",
     0x18: "CLC", 0x38: "SEC", 0x58: "CLI", 0x78: "SEI", 0xb8: "CLV", 0xd8: "CLD", 0xf8: "SED",
     0x61: "ADC (zero page,X)", 0x65: "ADC zero page", 0x69: "ADC #byte", 0x6d: "ADC absolute",
     0x71: "ADC (zero page),Y", 0x75: "ADC zero page,X", 0x79: "ADC absolute,Y", 0x7d: "ADC absolute,X",

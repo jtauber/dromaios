@@ -49,9 +49,21 @@ const branches: readonly [number, keyof Cpu6502Flags, boolean][] = [
   [0x90, "c", false], [0xb0, "c", true], [0xd0, "z", false], [0xf0, "z", true],
 ];
 
-test("all 151 documented 6502 forms have independent base clocks and identical untimed effects", () => {
+test("the ProDOS processor probe skips one byte without changing Z, including across address wrap", () => {
+  for (const z of [true, false]) {
+    const { cpu } = fixture([0xc2, 0x02, 0xf0, 0x04], { pc: 0xffff, flags: { ...flags(), z } });
+    const before = cpu.snapshot(), step = cpu.stepTimed();
+    assert.equal(step.clocks, 2);
+    assert.deepEqual(step.accesses, [{ kind: "read", address: 0xffff, value: 0xc2 }, { kind: "read", address: 0, value: 2 }]);
+    assert.deepEqual(step.after, { ...before, pc: 1 });
+    assert.equal(cpu.stepTimed().after.pc, z ? 7 : 3);
+  }
+});
+
+test("the 151 documented 6502 forms and skip-byte have independent clocks and identical untimed effects", () => {
   assert.equal(baseClocks.filter(Boolean).length, 151);
-  for (const [opcode, expected] of baseClocks.entries()) {
+  for (const [opcode, documented] of baseClocks.entries()) {
+    const expected = opcode === 0xc2 ? 2 : documented;
     const initialFlags = flags(), branch = branches.find(([byte]) => byte === opcode);
     if (branch) initialFlags[branch[1]] = !branch[2];
     const timed = fixture([opcode, 0x40, 0x30], { flags: initialFlags });

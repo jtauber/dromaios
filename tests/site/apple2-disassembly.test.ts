@@ -18,7 +18,7 @@ const entries = Object.values(families).flat(), instructions = instructionCatalo
 const labels: readonly MemoryLabel[] = JSON.parse(readFileSync("docs/software/apple2p-rom.md", "utf8").match(/```json\n([\s\S]*?)```/)![1]!).labels;
 
 test("chapter-derived 6502 lengths match actual fetches for every documented opcode", () => {
-  assert.equal(Object.keys(instructions).length, 151);
+  assert.equal(Object.keys(instructions).length, 151 + 1);
   for (const [opcode, length] of [[0xea, 1], [0x0a, 1], [0x60, 1], [0xa9, 2], [0xb1, 2], [0x00, 2],
     [0xd0, 2], [0xad, 3], [0x6c, 3], [0x20, 3]] as const) assert.equal(instructions[opcode]?.length, length);
   for (const [opcode] of entries) for (const setFlags of [false, true]) {

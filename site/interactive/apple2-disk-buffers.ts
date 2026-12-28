@@ -1,4 +1,5 @@
 import { dos33LogicalSectors, type Dos33SectorWrite } from "../../src/components/devices/dos33-disk.js";
+import { prodosPosition } from "./prodos-catalogue.js";
 import type { createApple2Session } from "./apple2-session.js";
 
 type Machine = ReturnType<typeof createApple2Session>["machine"];
@@ -32,4 +33,17 @@ export function ultima5WriteBuffer(machine: Machine, write: Dos33SectorWrite): n
   if (machine.cpu.snapshot().pc !== 0xd8b4) return undefined;
   const active = request(machine, 2);
   if (active?.track === write.track && active.sector === write.sector) return active.buffer;
+}
+
+// ProDOS 2.4.3's slot-6 driver ends each data field with LDA $C08E,X.
+// At that boundary $44 points to the current half of the 512-byte buffer.
+export function prodosWriteBuffer(machine: Machine, write: Dos33SectorWrite): number | undefined {
+  const { ram, language, bank1 } = machine;
+  if (machine.cpu.snapshot().pc !== 0xd5e2 || !language.ramRead() || language.bank2()
+      || ![0xbd, 0x8e, 0xc0].every((byte, i) => bank1.read(0x5df + i) === byte)
+      || ram.read(0x42) !== 2 || ram.read(0x43) !== 0x60) return;
+  const { block } = prodosPosition(write.track * 16 + write.sector, 0);
+  const buffer = ram.read(0x44) + 256 * ram.read(0x45);
+  if (block === ram.read(0x46) + 256 * ram.read(0x47) && buffer <= 0xbf00
+    && write.bytes.every((byte, i) => ram.read(buffer + i) === byte)) return buffer;
 }

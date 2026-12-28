@@ -48,7 +48,7 @@ test("all documented forms agree with the 6502 on effects and cost, with one tra
       assert.deepEqual(result.accesses.filter(a => a.kind === "write"), base.accesses.filter(a => a.kind === "write"), tag);
       count++;
     }
-    assert.equal(count, 151);
+    assert.equal(count, 151 + 1); // Documented instructions plus NMOS NOP #byte.
   }
 });
 

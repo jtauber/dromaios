@@ -93,7 +93,7 @@ test("preview distinguishes unsupported opcodes and unavailable instruction byte
   assert.ok(missingOffset.effects.every(line => !line.includes("taken") && !line.startsWith("PC")));
 });
 
-test("explanations identify real operand accesses for all 151 instructions, including late JSR fetches", () => {
+test("explanations identify real operand accesses for every instruction, including late JSR fetches", () => {
   for (const [opcode, info] of Object.entries(instructions)) {
     assert.ok(info);
     const ram = new Uint8Array(0x10000); ram.set([Number(opcode), 0xff, 0x12], 0x200);

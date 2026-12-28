@@ -126,7 +126,7 @@ test("twenty documented interrupt/control forms and two external entry helpers a
     [instructionsZ80, ["243", "251", "60742", "60758", "60766", "60741", "60749"], ["DI", "EI", "IM 0", "IM 1", "IM 2", "RETN", "RETI"]],
   ];
   for (const [definitions, keys, names] of inventories) assert.deepEqual(keys.map(k => definitions[k]!.name), names);
-  assert.equal(Object.keys(instructions6502).length, 151);
+  assert.equal(Object.keys(instructions6502).length, 151 + 1); // Documented forms and NOP #byte.
   assert.equal(Object.keys(instructions8080).length, 244 + 7); // Documented forms and NOP aliases.
   assert.equal(Object.keys(instructionsZ80).length, 698 + 92); // Documented forms and index-byte operations.
   assert.equal("pullFrame" in m6809, false, "RTI replaces the old partial-return helper");

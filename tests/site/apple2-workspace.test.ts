@@ -6,6 +6,16 @@ import type { WorkspaceLayout } from "../../site/interactive/workspace/layout.js
 import { decodeWorkspaceState, encodeWorkspaceState } from "../../site/interactive/workspace/state.js";
 
 const ids = ["screen", "execution", "rom", "code"];
+test("MLI joins Disk without reopening Game or changing the selected tool", () => {
+  const tools = ["disk", "game", "code", "mli"];
+  const layout: WorkspaceLayout = { root: { kind: "tabs", id: "tools", panels: ["code", "disk"], active: "code", collapsed: true } };
+  const storage = preferences();
+  storage.setItem("dromaios:workspace:apple2:13", encodeWorkspaceState(layout));
+  migrateApple2Workspace(storage, tools);
+  const next = decodeWorkspaceState(storage.getItem(apple2WorkspaceKey)!, tools);
+  assert.deepEqual(next.root, { ...layout.root, panels: ["code", "disk", "mli"] });
+});
+
 test("the Game port joins System once without reopening previously hidden tools", () => {
   const tools = ["system", "game", "code", "applesoft-events"];
   const layout: WorkspaceLayout = { root: { kind: "tabs", id: "tools", panels: ["code", "system"], active: "code", collapsed: true } };

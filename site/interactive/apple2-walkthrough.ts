@@ -54,7 +54,7 @@ function matchesDisk(image: readonly number[], tour: LoadTour): boolean {
 
 export function createApple2Walkthrough(root: HTMLElement, guide: RomGuide & { instructions: InstructionCatalogue }, machine: () => Machine | undefined,
   trace: ReturnType<typeof createDos33ReadTrace> | undefined, actions: {
-    runTo(address: string, space: string, when?: () => boolean, limit?: number, key?: string): void;
+    runTo(address: string, space: string, when?: () => boolean, limit?: number, key?: string | readonly string[]): void;
     browse(tool: "code" | "memory" | "rom", address: number): void;
     browseDiskByte(address: number): void;
     inspectPixel(x: number, y: number): void;
@@ -82,7 +82,8 @@ export function createApple2Walkthrough(root: HTMLElement, guide: RomGuide & { i
     },
     runLabel(step) {
       if (!softwareStep(step) || !step.key) return undefined;
-      return `Run with ${keyNames[step.key] ?? step.key}`;
+      const keys = typeof step.key === "string" ? [step.key] : step.key;
+      return `Run with ${keys.map(key => keyNames[key] ?? key.replace("\n", " ↵")).join(" ")}`;
     },
     runTo(address, step) {
       if (softwareStep(step)) {
@@ -123,7 +124,7 @@ export function createApple2Walkthrough(root: HTMLElement, guide: RomGuide & { i
     },
     position(step, location: DebugLocation | undefined, available, running) {
       if (softwareStep(step)) {
-        if (!available || !location) return "Load the game described in the walkthrough setup.";
+        if (!available || !location) return "Load the disk described in the walkthrough setup.";
         if (running) return `Running to ${step.title} at $${step.address}.`;
         if (location.space === (step.space ?? "ram") && location.address === (step.after?.pc ?? parseInt(step.address, 16)) && matchesSoftware(step)) {
           if (step.after) return `At checkpoint · ${step.title} ($${step.address}). PC is now $${hex(location.address)}.`;

@@ -10,9 +10,10 @@ import { createApple2Session, apple2ControlKey, apple2ScreenKey, apple2Input, ap
 import { createApple2ScreenInspector } from "./apple2-screen-inspector-view.js";
 import { createApple2Screen } from "./apple2-screen-view.js";
 import { createApple2GamePortView } from "./apple2-game-port-view.js";
-import { readApple2Disk } from "./apple2-media.js";
+import { apple2DiskExtension, exportApple2Disk, readApple2Disk } from "./apple2-media.js";
 import type { Apple2RomFile, Apple2DiskMode } from "./apple2-media.js";
 import { downloadDiskImage } from "./disk-download.js";
+import { createApple2MliView } from "./apple2-mli-view.js";
 import { createApple2DiskInspector } from "./apple2-disk-inspector.js";
 import { apple2RomStorage } from "./apple2-rom-storage.js";
 import { createApple2Inspection } from "./apple2-inspection-view.js";
@@ -90,6 +91,13 @@ export function mountApple2(root: HTMLElement, showPanel: (id: string) => void =
     showPanel(location.tool); refreshPanels([location.tool, "rom", "code"]);
   });
   const browseMemory = (address: number) => navigation.browse("memory", address);
+  const mliView = diskInspector && createApple2MliView(root, diskInspector.trace.mli, () => session.machine,
+    navigation.browse, browseDiskByte);
+  const fileMemory = root.querySelector<HTMLButtonElement>("[data-file-memory]");
+  if (fileMemory) fileMemory.onclick = () => {
+    const address = diskInspector?.trace.hit?.address;
+    if (address !== undefined) browseMemory(address);
+  };
   const fileHit = root.querySelector<HTMLElement>("[data-file-hit]");
   if (fileHit && diskInspector) {
     element<HTMLButtonElement>("file-inspect").onclick = () => {
@@ -182,11 +190,7 @@ export function mountApple2(root: HTMLElement, showPanel: (id: string) => void =
     memoryAddress: () => inspection.memoryAddress, browseMemory: address => inspection.browseMemory(address), browse: navigation.browse,
     inspectPixel,
     browseDiskSector: (track, sector) => diskInspector?.browseSector(track, sector),
-    browseDiskByte(address) {
-      showPanel("disk");
-      diskInspector?.refresh(session.machine.disk, true);
-      diskInspector?.browseImage(address);
-    },
+    browseDiskByte,
   }, () => execution.records.at(-1)?.record, diskInspector?.trace);
   const screenInspector = createApple2ScreenInspector(root, () => session.machine, {
     memory: address => navigation.browse("memory", address),
@@ -214,13 +218,13 @@ export function mountApple2(root: HTMLElement, showPanel: (id: string) => void =
     copy: entry => action(() => {
       diskSet.checkCapacity(1);
       const disk = new Dos33Disk(entry.disk.exportImage(), { writable: true });
-      const name = entry.name.replace(/\.(?:dsk|do)$/i, "") + "-copy.dsk";
+      const name = entry.name.replace(/\.(?:dsk|do|po)$/i, "") + "-copy" + apple2DiskExtension(entry.name);
       diskSet.add([{ name, disk }]); diskSetView!.select(disk);
       if (diskNotice) diskNotice.textContent = `Added ${name}. Insert selected to use the writable copy.`;
       refresh();
     }),
     export: entry => action(() => {
-      const name = downloadDiskImage(entry.name, ".dsk", entry.disk.exportImage());
+      const name = downloadDiskImage(entry.name, apple2DiskExtension(entry.name), exportApple2Disk(entry.name, entry.disk.exportImage()));
       if (diskNotice) diskNotice.textContent = `Exported ${name}.`;
     }),
     remove: entry => action(() => {
@@ -232,7 +236,7 @@ export function mountApple2(root: HTMLElement, showPanel: (id: string) => void =
   const savedStates = createApple2SavedStateView(root, {
     capture() {
       requirePaused();
-      return { state: session.snapshot(), diskName, flash, diskSet: diskSet.snapshot(session.machine.disk.medium) };
+      return { state: session.snapshot(), diskName, flash, mli: diskInspector?.trace.mli.snapshot(), diskSet: diskSet.snapshot(session.machine.disk.medium) };
     },
     restore: saved => withSavedState(saved, prepared => {
       session = prepared.session; diskName = prepared.diskName; flash = prepared.flash; nextFlash = 0;
@@ -242,6 +246,7 @@ export function mountApple2(root: HTMLElement, showPanel: (id: string) => void =
       if (diskNotice) diskNotice.textContent = "";
       explorer.reset(); resetExecutionHistory();
       diskInspector?.trace.connect(session.machine, true);
+      if ("mli" in saved) diskInspector?.trace.mli.reset(saved.mli);
       if (keyboard) keyboard.value = "";
       message.textContent = `Restored “${saved.name}”. Paused; CPU clocks restored, instruction count restarted.`;
     }),
@@ -292,6 +297,12 @@ export function mountApple2(root: HTMLElement, showPanel: (id: string) => void =
     }
   }
 
+  function browseDiskByte(address: number) {
+    showPanel("disk");
+    diskInspector?.refresh(session.machine.disk, true);
+    diskInspector?.browseImage(address);
+  }
+
   function refresh(): void {
     basicBreakpoints.reconnect();
     const available = session.hasFirmware && !selecting;
@@ -319,6 +330,8 @@ export function mountApple2(root: HTMLElement, showPanel: (id: string) => void =
       button.setAttribute("aria-pressed", String(button.dataset.diskAction === diskAction));
     }
     diskInspector?.refresh(session.machine.disk, shouldUpdate("disk"));
+    if (shouldUpdate("mli")) mliView?.refresh();
+    if (fileMemory) fileMemory.hidden = diskInspector?.trace.hit?.address === undefined;
     if (fileHit) fileHit.hidden = execution.running || !diskInspector?.trace.hit;
     if (exportDisk) exportDisk.disabled = selecting || !drive.loaded || drive.motor;
     eject.disabled = !available || !drive.loaded;
@@ -440,7 +453,7 @@ export function mountApple2(root: HTMLElement, showPanel: (id: string) => void =
     }, loaded => {
       if (!diskSetView) diskSet = new Apple2DiskSet();
       diskSet.add([loaded]); insertDisk(loaded, restart);
-      if (diskNotice) diskNotice.textContent = loaded.systemMaster ? "Verified DOS 3.3 System Master." : "Local DOS-order image.";
+      if (diskNotice) diskNotice.textContent = loaded.systemMaster ? "Verified DOS 3.3 System Master." : apple2DiskExtension(loaded.name) === ".po" ? "Local ProDOS block-order image." : "Local DOS-order image.";
     }, diskNotice, restart);
   });
   diskSetView?.file.addEventListener("change", () => {
@@ -456,7 +469,7 @@ export function mountApple2(root: HTMLElement, showPanel: (id: string) => void =
   });
   exportDisk?.addEventListener("click", () => action(() => {
     if (!diskName || selecting || session.machine.disk.inspect().motor) return;
-    const name = downloadDiskImage(diskName, ".dsk", session.machine.disk.exportImage());
+    const name = downloadDiskImage(diskName, apple2DiskExtension(diskName), exportApple2Disk(diskName, session.machine.disk.exportImage()));
     if (diskNotice) diskNotice.textContent = `Exported ${name}.`;
   }));
   eject.addEventListener("click", () => action(() => {

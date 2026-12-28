@@ -31,7 +31,7 @@ import type { InspectorTool } from "./inspector-history.js";
 
 type Machine = ReturnType<typeof createApple2Session>["machine"];
 
-export function createApple2Explorer(root: HTMLElement, machine: () => Machine | undefined, run: (key?: string) => void, shouldUpdate: (id: string) => boolean, navigation: {
+export function createApple2Explorer(root: HTMLElement, machine: () => Machine | undefined, run: (key?: string | readonly string[]) => void, shouldUpdate: (id: string) => boolean, navigation: {
   readonly memoryAddress: () => number;
   readonly browseMemory: (address: number) => void;
   readonly inspectPixel: (x: number, y: number) => void;
@@ -143,11 +143,20 @@ export function createApple2Explorer(root: HTMLElement, machine: () => Machine |
       devices?.observe(record, before, machine()!.clock.ticks);
       const transfers = watchHistory.observe(record, before, watches, writes);
       const after = apple2DebugLocation(machine()!, record.after.pc);
-      debuggerState.observe(apple2DebugStep(record, before, after, catalogue.instructions));
+      const step = apple2DebugStep(record, before, after, catalogue.instructions);
+      // The MLI skips three inline bytes and synthesizes an RTI, although
+      // callers use JSR. Match this particular return to the call frame.
+      const mli = disk?.mli;
+      if (mli?.event && !mli.event.result) {
+        debuggerState.observe({ ...step, returnAddress: before.address + 6 });
+      } else if (mli?.event?.result) {
+        debuggerState.observe({ ...step, flow: "return" });
+      } else debuggerState.observe(step);
       if (file) {
         debuggerState.event(after, describeFileHit(file, catalogue.instructions));
         return;
       }
+      if (mli?.reason) { debuggerState.event(after, mli.reason); return; }
       const access = accessStops.match(before, transfers);
       if (access) {
         const routine = romRoutine(before.address, before.space === "rom", catalogue.routines);

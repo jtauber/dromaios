@@ -4,19 +4,21 @@ import type { InstructionCatalogue } from "./apple2-explorer.js";
 import type { createApple2Session } from "./apple2-session.js";
 import { apple2DebugLocation } from "./apple2-debugger.js";
 import { apple2StorageReader } from "./apple2-inspection.js";
-import { prodosCatalogue, prodosFileLocation, type ProdosCatalogue } from "./prodos-catalogue.js";
+import { apple2Directory } from "./apple2-file-stops.js";
+import { prodosFileLocation } from "./prodos-catalogue.js";
 
 type Machine = ReturnType<typeof createApple2Session>["machine"];
 export interface SoftwareBytes { readonly address: number; readonly bytes: readonly number[] }
 export type SoftwareInspection = { readonly label: string; readonly address: number } &
   ({ readonly space: "ram" | "lc-upper" } | { readonly space: "prodos"; readonly file: string });
 export interface SoftwareCheckpoint extends RomCheckpoint {
-  readonly space?: "lc-bank1" | "lc-bank2" | "lc-upper";
+  readonly space?: "rom" | "lc-bank1" | "lc-bank2" | "lc-upper";
   readonly bytes: readonly number[];
   readonly when: readonly SoftwareBytes[];
   readonly inspect: readonly SoftwareInspection[];
   readonly limit: number;
-  readonly key?: string;
+  readonly key?: string | readonly string[];
+  readonly shifted?: number;
   readonly after?: { readonly pc: number; readonly access: { readonly kind: "read" | "write"; readonly address: number; readonly value: number } };
   readonly pixel?: readonly [x: number, y: number];
 }
@@ -48,6 +50,7 @@ export function softwareCheckpointMatches(machine: Machine | undefined, step: So
     const read = apple2StorageReader(machine);
     if (!step.bytes.every((byte, i) => read(pc + i) === byte)) return false;
   } else if (!matchesBytes(machine, { address: pc, bytes: step.bytes })) return false;
+  if (step.shifted && machine.disk.snapshot().shifted?.length !== step.shifted) return false;
   if (!step.after) return true;
   if (record?.outcome !== "executed" || record.before.pc !== pc || record.after.pc !== step.after.pc) return false;
   const expected = step.after.access, roles = instructions?.[record.instruction.bytes[0]!]?.accesses;
@@ -57,15 +60,10 @@ export function softwareCheckpointMatches(machine: Machine | undefined, step: So
 
 // Resolve by path against the current immutable snapshot. The user can exchange
 // disks between selecting a step and following its links.
-const directories = new WeakMap<readonly number[], ProdosCatalogue | null>();
 export function softwareDiskLocation(machine: Machine | undefined, path: string, offset: number) {
   const image = machine?.disk.inspectMedium()?.snapshot();
   if (!image) return undefined;
-  if (!directories.has(image)) {
-    try { directories.set(image, prodosCatalogue(image) ?? null); }
-    catch { directories.set(image, null); }
-  }
-  const file = directories.get(image)?.files.find(item => item.path === path);
+  const file = apple2Directory(image).volume?.files.find(item => item.path === path);
   return file && prodosFileLocation(file, offset);
 }
 

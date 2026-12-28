@@ -3,13 +3,21 @@ import json
 import re
 import unittest
 
-from apple2_software import ELITE, MYSTERY_HOUSE, ULTIMA_IV, ULTIMA_V, software_walkthroughs
+from apple2_software import ELITE, MYSTERY_HOUSE, PRODOS, ULTIMA_IV, ULTIMA_V, software_walkthroughs
 
 
 class SoftwareWalkthroughTests(unittest.TestCase):
     def setUp(self):
         self.source = ULTIMA_IV.read_text()
         self.record = json.loads(re.search(r"^```json\n(.*?)^```$", self.source, re.M | re.S)[1])
+
+    def test_prodos_uses_the_launcher_and_native_disk_driver(self):
+        boot, save, load = software_walkthroughs(PRODOS.read_text())
+        self.assertEqual(boot["steps"][2]["key"], ["ArrowDown"] * 3 + ["\n"])
+        self.assertEqual(boot["steps"][-1]["space"], "rom")
+        self.assertEqual([(s["address"], s["space"], s["shifted"]) for s in save["steps"] if "shifted" in s],
+                         [("D564", "lc-bank1", 100)])
+        self.assertEqual([s["key"] for s in load["steps"] if "key" in s], ["LOAD ANSWER\n", "RUN\n"])
 
     def test_ultima_v_uses_real_keys_and_language_card_stops(self):
         boot, hut, save = software_walkthroughs(ULTIMA_V.read_text())
@@ -90,6 +98,9 @@ class SoftwareWalkthroughTests(unittest.TestCase):
     def test_bad_references_unbounded_runs_and_device_inspections_are_rejected(self):
         changes = [
             lambda r: r["walkthroughs"][0]["steps"][0].update(key="AB"),
+            lambda r: r["walkthroughs"][0]["steps"][0].update(key=["ArrowDown", "RUN\n"]),
+            lambda r: r["walkthroughs"][0]["steps"][0].update(key="RUN\nNEW\n"),
+            lambda r: r["walkthroughs"][0]["steps"][0].update(shifted=0),
             lambda r: r["walkthroughs"][0]["steps"][0].update(key="Arrow"),
             lambda r: r["stops"]["command"].update(space="lc-upper", address=0xd000),
             lambda r: r["stops"]["command"].update(space="lc-bank1", address=0xdfff, bytes=[1, 2]),

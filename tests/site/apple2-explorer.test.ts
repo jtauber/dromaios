@@ -65,8 +65,9 @@ test("ROM location distinguishes exact and nearby entries, unmapped ROM, and unr
 });
 
 test("6502 disassembly uses chapter names and captured operands for all addressing forms", () => {
-  assert.equal(Object.keys(instructions).length, 151);
+  assert.equal(Object.keys(instructions).length, 151 + 1);
   const examples: [number[], string][] = [
+    [[0xc2, 0x02], "NOP #$02"],
     [[0xa9, 0x41], "LDA #$41"], [[0xa5, 0x28], "LDA $28"], [[0xb5, 0x28], "LDA $28,X"],
     [[0xb6, 0x28], "LDX $28,Y"], [[0xad, 0x10, 0xc0], "LDA $C010"],
     [[0xbd, 0x00, 0x02], "LDA $0200,X"], [[0xb9, 0x00, 0x02], "LDA $0200,Y"],

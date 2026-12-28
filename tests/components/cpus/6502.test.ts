@@ -1545,6 +1545,7 @@ test("every unimplemented 6502 opcode reads once and preserves state on repeated
       ]),
   ]);
   assert.equal(implemented.size, 151); // All documented opcode forms.
+  implemented.add(0xc2); // NMOS skip-byte used by the ProDOS launcher.
   for (let opcode = 0; opcode < 256; opcode++) {
     if (implemented.has(opcode)) continue;
     ram.write(0xffff, opcode);

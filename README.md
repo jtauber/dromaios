@@ -120,7 +120,8 @@ a program by hand or follow *Kill the Bit* from the switches to the 8080
 and back to the data lights. The earlier introductory lessons retain their
 teaching devices.
 
-The [Apple II Plus](docs/machines/apple2.md) runs Applesoft BASIC and DOS 3.3.
+The [Apple II Plus](docs/machines/apple2.md) runs Applesoft BASIC, DOS 3.3 and
+[ProDOS with BASIC.SYSTEM](docs/software/prodos-apple2.md).
 Its laboratory supports writable disk copies, paddle and button input, and
 [subroutine timing](docs/software/apple2p-rom.md#profiling-applesoft-subroutines). The
 [TRS-80 Color Computer](src/machines/6809/coco.md) has a clocked 32 or 64 KiB

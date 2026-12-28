@@ -385,7 +385,7 @@ south and the reloaded party to the DOS calls and RAM bytes behind them.
 Introduce further abstractions through concrete requirements.
 
 The [Apple II Plus](docs/machines/apple2.md) already has ROM BASIC, graphics,
-Language Card banking, DOS 3.3, and a laboratory. Native DOS can
+Language Card banking, DOS 3.3, [ProDOS](docs/software/prodos-apple2.md) and a laboratory. Native DOS can
 [save an Applesoft program and run it after a fresh boot from the exported disk](src/machines/6502/apple2.md#saving-answer-across-a-fresh-boot).
 The laboratory’s drive controls run the same session with writable copies,
 downloaded disks, and checkpoints that retain disk edits. CPU clocks now drive

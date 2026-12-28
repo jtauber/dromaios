@@ -8,9 +8,9 @@ the upper 12 KiB of the address space.
 This is the first native composition in the [Apple II Plus plan](../../../docs/machines/apple2.md):
 48 KiB of main RAM, caller-supplied firmware, the keyboard latch, and text and
 graphics displays, plus a 16 KiB Language Card and an optional slot-6 Disk II.
-It runs BASIC and boots the selected DOS 3.3 System Master. The laboratory
-mounts local DOS-order images read-only or as writable copies. DOS can save an
-Applesoft program and load it after a fresh boot from the exported disk.
+It runs BASIC and boots DOS 3.3 and [ProDOS 2.4.3](#following-prodos-calls).
+Both systems can save an Applesoft program to a writable disk copy and
+load it after a fresh boot from the exported disk.
 The main reference is the pinned [dromaios-apple2 implementation][reference];
 Apple's [Reference Manual][manual] supplies the hardware background.
 
@@ -145,8 +145,10 @@ Disk boot also extracts the 256-byte P5 bootstrap at container offsets
 this container; a bare 12 KiB motherboard image still supports ROM-only use.
 The classroom verifies the size and whole-file digest of the reference's
 `disks/dos33-master.dsk`. The laboratory also accepts other 143,360-byte
-DOS-order images, including its own exports. It identifies the verified
-System Master when the bytes match the declared digest. The host calls
+images in DOS sector order (`.dsk` or `.do`) or ProDOS block order (`.po`).
+The extension selects the order. The laboratory converts block order at
+the file boundary and exports in the original order, using `.dsk` for
+both DOS extensions. It identifies the verified System Master by digest. The host calls
 `disk.install(bootstrap)` and `disk.insert(new Dos33Disk(bytes))` for protected
 media. Passing `{ writable: true }` to the disk constructor creates a writable
 copy. `disk.exportImage()` returns an independent DOS-order byte image of the
@@ -186,7 +188,7 @@ for an ejected disk and removes its in-memory copy; export edits first.
 The set belongs to the current laboratory session. Reset, fresh power-on, disk
 boot, and ROM replacement retain it. To retain it across page reloads, save a
 named state; restoring that state replaces the whole set, including which disk
-is mounted. Export individual .dsk files for use outside the laboratory.
+is mounted. Export individual `.dsk` or `.po` files for use outside the laboratory.
 
 ## Construction, reset, and restoration
 
@@ -1132,11 +1134,33 @@ uses its own sector driver. The laboratory recognizes its call in
 Language Card bank 1, captures successful reads at the branch at `$D3C9`
 and checks its request at `$D5EA` against the physical sector on write
 commit. This works even when a checkpoint starts partway through a write.
-Other ProDOS software still has raw sector activity and committed writes.
-The file view is read-only and covers these storage types on 140 KiB
-DOS-order disks. It does not import block-order `.po` images or decode
-extended files. See [Beneath Apple ProDOS, chapter 4](https://mirrors.apple2.org.za/Apple%20II%20Documentation%20Project/Books/Beneath%20Apple%20ProDOS.pdf#page=26)
+The file view is read-only. It reports both DOS-order and `.po` offsets
+on 140 KiB ProDOS disks. Extended files are outside this model. See [Beneath Apple ProDOS, chapter 4](https://mirrors.apple2.org.za/Apple%20II%20Documentation%20Project/Books/Beneath%20Apple%20ProDOS.pdf#page=26)
 for the directory layout.
+
+### Following ProDOS calls
+
+[Save the same ANSWER program under ProDOS](../../../docs/software/prodos-apple2.md)
+to see the difference between returning from a file call and writing a sector.
+The **MLI** panel follows `JSR $BF00` from main RAM, reads the command byte
+and little-endian parameter pointer after it, and pairs the call with
+the `RTI` back to the caller's original stack depth. **Step over** accounts
+for all six bytes. The 6502 runs the interface, file manager and disk driver.
+
+**MLI stops** can pause at entry, return or error. Narrow a stop to a
+service and a filename or absolute path. **Stop on this call** copies
+the selected service and observed name. The panel follows file references
+from OPEN through CLOSE and records the mark for each transfer. Read and
+write counts belong to the caller. The Disk panel measures sector commits,
+including directory and bitmap updates.
+
+Inspection covers main RAM parameter lists and buffers. It relies on calls
+seen since insertion or restored with the checkpoint. Exchanging disks
+clears these associations. Private sector drivers need their own evidence
+for RAM links. For ProDOS 2.4.3 writes, the inspector checks the slot-6
+driver in Language Card bank 1, the block request at `$42–$47` and all
+256 source bytes against the committed data. Only then does it link
+a main RAM buffer.
 
 ### Stopping on a file byte
 
@@ -1144,19 +1168,18 @@ In **Disk**, select a byte in a file's data sector and choose a stop.
 Or open **File stops** to enter a DOS 3.3 filename or a full ProDOS path
 before the disk is mounted or the file exists. Offsets are hexadecimal
 and count from the start of the file, including the two-byte BASIC or
-four-byte binary header on DOS 3.3. A stop covers the transfer of the
-sector containing that byte. Another transfer of the same value still
+four-byte binary header on DOS 3.3. A stop covers a transfer containing that byte. Another transfer of the same value still
 counts. A later CPU read from an already loaded buffer does not.
 
 | Stop | Instruction boundary |
 | --- | --- |
-| Read | A successful DOS RWTS return or Ultima V sector read has delivered the buffer to RAM. |
+| Read | DOS RWTS or Ultima V has returned the sector, or ProDOS READ has delivered the requested byte to main RAM, including on a cache hit. |
 | Write | The card has accepted the complete encoded data field and committed the sector to the writable copy. |
 | Field | The lab has verified the address and data checksum from bytes the CPU consumed. Keep **Record transfers** on. A driver scanning for another sector can pass this test without returning the data to a caller. |
 
 **Execution** identifies the instruction that just ran and the next PC.
 Choose **Show instruction** or **Inspect file byte**. For a recognized
-buffer, compare the captured byte with **Browse live RAM**. The disk
+buffer, use **Show buffer byte** to compare the capture with live RAM. The disk
 image cannot tell us a custom driver's RAM address. Field stops show
 the sector, without assuming any buffer.
 
@@ -1164,8 +1187,10 @@ Stops persist in the browser independently of saved machine states.
 Use the checkboxes to disable them or × to remove them. A disk exchange
 clears transfer history and resolves names on the new disk. A DOS name
 applies to any disk containing that name. A ProDOS path includes the
-volume. Holes, bytes past the declared length and ambiguous names do
-not identify a file byte. Restoring a checkpoint clears the transfer
+volume. Holes and ambiguous names do not identify a file byte. A write
+beyond the on-disk EOF can match while CLOSE or FLUSH commits a known
+open file. The inspector requires its I/O buffer, pending length and
+block ownership to agree and labels the directory EOF pending. Restoring a checkpoint clears the transfer
 history. A field stop needs a complete address and data field observed
 since the restore. A read or write can still stop at the end of a
 transfer that was in progress.
@@ -1182,6 +1207,10 @@ Try these experiments with one stop enabled at a time.
   Continue to the prompt, arm a read at the same offset, then enter
   `NEW` and `LOAD ANSWER`. RWTS returns at `$B093`. Continue and enter
   `RUN` to see `42`.
+* **ProDOS.** In [the BASIC.SYSTEM tour](../../../docs/software/prodos-apple2.md#interrupt-a-write),
+  arm a write on `/PRODOS.2.4.3/ANSWER` offset `04`. CLOSE commits `$BA`
+  from `$9604` at T31 S3. After a fresh boot a read stop on the same
+  byte follows it to `$0805` at the return to `$BE88`.
 * **Mystery House.** Arm a field and a read on `BLOCK1` offset `72`
   before [requesting the picture data](../../../docs/software/mystery-house.md#trace-block1-from-a-cold-boot).
   Save a checkpoint at the field stop. Run to the read, restore and

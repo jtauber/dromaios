@@ -85,7 +85,7 @@ export function apple2Directory(image: Image): Directory {
 }
 
 /** Resolve against the image at this transfer, never a sector remembered from a previous mount. */
-export function apple2FileAt(image: Image, index: number, byte: number, write?: { machine: Machine; buffer: number }):
+export function apple2FileAt(image: Image, index: number, byte: number, write?: { machine: Machine; buffer: number; flushing?: { path: string; eof?: number } }):
     (Apple2FileByte & { pending?: boolean }) | undefined {
   if (!Number.isInteger(index) || index < 0 || index >= 560 || !Number.isInteger(byte) || byte < 0 || byte > 255) return;
   const disk = apple2Directory(image);
@@ -94,8 +94,14 @@ export function apple2FileAt(image: Image, index: number, byte: number, write?: 
     const owner = disk.volume.owners.get(block);
     if (!owner || owner.file.warning || owner.allocation.role !== "Data") return;
     const at = owner.allocation.offset + offset;
-    if (at >= owner.file.size || disk.volume.files.filter(item => item.path === owner.file.path).length !== 1) return;
-    return fileByte(owner.file.path, at);
+    const { path, size } = owner.file;
+    if (disk.volume.files.filter(item => item.path === path).length !== 1) return;
+    if (at < size) return fileByte(path, at);
+    // CLOSE can write a seedling before its directory EOF. Require the
+    // observed reference, block owner, source buffer and logical length.
+    const flushing = write?.flushing;
+    if (flushing?.path === path && at < (flushing.eof ?? 0)) return { name: path, offset: at, pending: true };
+    return;
   }
   if (!disk.catalogue || !disk.lookup) return;
   const { files } = disk.catalogue, matches = disk.lookup(index, byte);

@@ -296,7 +296,7 @@ class PublishingTests(unittest.TestCase):
 
     def test_rom_walkthrough_owns_versioned_stops_and_uses_cpu_instruction_names(self):
         catalogue = explorer_catalogue()
-        self.assertEqual(len(catalogue["instructions"]), 151)
+        self.assertEqual(len(catalogue["instructions"]), 151 + 1)  # Documented forms and NMOS skip-byte.
         layouts = {opcode: {key: value for key, value in info.items() if key in ("name", "length", "controlFlow", "branchCondition")}
                    for opcode, info in catalogue["instructions"].items()}
         self.assertIn("D ← 0", catalogue["instructions"]["216"]["calculations"])

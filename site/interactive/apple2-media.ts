@@ -1,5 +1,6 @@
 import { Dos33Disk } from "../../src/components/devices/dos33-disk.js";
 import type { RomIdentity } from "../../src/machines/rom-image.js";
+import { prodosSector } from "./prodos-catalogue.js";
 import { readRomFile, sha256 } from "./rom-file.js";
 import type { RomContainer, RomFile } from "./rom-file.js";
 
@@ -31,12 +32,33 @@ export async function readApple2Rom(file: LocalFile, expected: RomIdentity, medi
   return { ...rom, bootstrap: Object.freeze(Array.from(bootstrap)) };
 }
 
-/** The classroom verifies the System Master. The lab also mounts local DOS-order images. */
+/** The classroom verifies the System Master. Disk II always sees DOS sector order. */
 export async function readApple2Disk(file: LocalFile, expected: Apple2Media["disk"], mode: Apple2DiskMode = "system-master") {
-  if (file.size !== Dos33Disk.size) throw new Error("Choose a 143,360-byte DOS-order disk image.");
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  if (bytes.length !== file.size) throw new Error("Incomplete DOS-order disk image.");
+  if (file.size !== Dos33Disk.size) throw new Error("Choose a 143,360-byte .dsk, .do or .po image.");
+  const image = new Uint8Array(await file.arrayBuffer());
+  if (image.length !== file.size) throw new Error("Incomplete disk image.");
+  const bytes = apple2DiskExtension(file.name) === ".po" ? reorder(image, true) : image;
   const systemMaster = bytes.length === expected.bytes && await sha256(bytes) === expected.sha256;
   if (mode === "system-master" && !systemMaster) throw new Error("Disk does not match the selected DOS 3.3 System Master.");
   return { name: file.name, disk: new Dos33Disk(bytes, { writable: mode === "writable-copy" }), systemMaster };
+}
+
+export function apple2DiskExtension(name: string) {
+  return /\.po$/i.test(name) ? ".po" : ".dsk";
+}
+
+export function exportApple2Disk(name: string, sectors: Uint8Array): Uint8Array {
+  return apple2DiskExtension(name) === ".po" ? reorder(sectors, false) : sectors;
+}
+
+// A .po stores both halves of each block together. Only the image boundary
+// changes order, so the controller, snapshots and sector tools share one map.
+function reorder(bytes: Uint8Array, fromBlocks: boolean) {
+  const result = new Uint8Array(bytes.length);
+  for (let half = 0; half < 560; half++) {
+    const linear = half * 256, dos = prodosSector(half >> 1, half & 1) * 256;
+    const source = fromBlocks ? linear : dos;
+    result.set(bytes.subarray(source, source + 256), fromBlocks ? dos : linear);
+  }
+  return result;
 }

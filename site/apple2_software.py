@@ -1,4 +1,4 @@
-"""Publish Apple II software tours, resolving stops from each game’s acceptance record."""
+"""Publish Apple II software tours, resolving stops from each program’s acceptance record."""
 
 import json
 from pathlib import Path
@@ -9,12 +9,14 @@ ULTIMA_IV = SOFTWARE / "ultima-iv.md"
 MYSTERY_HOUSE = SOFTWARE / "mystery-house.md"
 ELITE = SOFTWARE / "elite-apple2.md"
 ULTIMA_V = SOFTWARE / "ultima-v-apple2.md"
+PRODOS = SOFTWARE / "prodos-apple2.md"
 APPLE2_GUIDES = {
+    PRODOS: "Boot BASIC.SYSTEM and follow SAVE ANSWER from Applesoft through the ProDOS MLI to Disk II.",
     MYSTERY_HOUSE: "Boot Mystery House and follow its first commands from the yard into the hall.",
     ELITE: "Launch from Lave, trace the speaker and save a commander on a writable Disk II image.",
     ULTIMA_V: "Walk south in Iolo’s hut, hear the footstep and catch a Britannia sector halfway through a save.",
 }
-LANGUAGE_CARD = {"lc-bank1": (0xd000, 0xe000), "lc-bank2": (0xd000, 0xe000), "lc-upper": (0xe000, 0x10000)}
+CODE_SPACES = {"rom": (0xd000, 0x10000), "lc-bank1": (0xd000, 0xe000), "lc-bank2": (0xd000, 0xe000), "lc-upper": (0xe000, 0x10000)}
 
 
 def software_walkthroughs(*sources):
@@ -39,10 +41,10 @@ def _guide_walkthroughs(source):
         if disk and set(check) == {"diskOffset", "bytes"}:
             field, start, limit = "diskOffset", 0, 35 * 16 * 256
         elif code and set(check) == {"address", "bytes", "space"}:
-            if not isinstance(check["space"], str) or check["space"] not in LANGUAGE_CARD:
-                raise ValueError("Unknown Language Card space.")
+            if not isinstance(check["space"], str) or check["space"] not in CODE_SPACES:
+                raise ValueError("Unknown software code space.")
             field = "address"
-            start, limit = LANGUAGE_CARD[check["space"]]
+            start, limit = CODE_SPACES[check["space"]]
         elif set(check) == {"address", "bytes"}:
             field, start, limit = "address", 0, 0xc000
         else:
@@ -78,7 +80,7 @@ def _guide_walkthroughs(source):
         steps = []
         for step in tour["steps"]:
             required = {"title", "stop", "prepare", "observe", "when", "inspect", "limit"}
-            if not isinstance(step, dict) or not required <= set(step) <= required | {"after", "pixel", "key"}:
+            if not isinstance(step, dict) or not required <= set(step) <= required | {"after", "pixel", "key", "shifted"}:
                 raise ValueError("Invalid software checkpoint fields.")
             if not all(text(step[key]) for key in ("title", "prepare", "observe")):
                 raise ValueError("Software checkpoints need preparation and observations.")
@@ -99,9 +101,16 @@ def _guide_walkthroughs(source):
                 if type(address) is not int or not ((space == "ram" and 0 <= address < 0xc000)
                                                    or (space == "lc-upper" and 0xe000 <= address <= 0xffff)):
                     raise ValueError("Software inspections must name main or upper Language Card RAM.")
-            if "key" in step and (not isinstance(step["key"], str)
-                                  or not re.fullmatch(r"[ -~\n]|Escape|Arrow(?:Up|Down|Left|Right)", step["key"])):
-                raise ValueError("A software step can send one printable ASCII key, Return, Escape or an arrow.")
+            if "key" in step:
+                keys = step["key"]
+                if isinstance(keys, str):
+                    keys = [keys]
+                if (not isinstance(keys, list) or not 1 <= len(keys) <= 8 or any(
+                        not isinstance(key, str) or not re.fullmatch(r"[ -~\n]|Escape|Arrow(?:Up|Down|Left|Right)", key)
+                        and not (len(keys) == 1 and re.fullmatch(r"[ -~]{1,39}\n", key)) for key in keys)):
+                    raise ValueError("Send one BASIC line or up to eight individual keys.")
+            if "shifted" in step and (type(step["shifted"]) is not int or not 1 <= step["shifted"] <= 349):
+                raise ValueError("Invalid Disk II write progress.")
             if "after" in step:
                 after = step["after"]
                 if (not isinstance(after, dict) or set(after) != {"pc", "access"}

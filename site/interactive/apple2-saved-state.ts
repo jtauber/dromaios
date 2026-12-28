@@ -1,3 +1,4 @@
+import { checkMliState, type MliState } from "./apple2-mli.js";
 import { checkStateName, namedStateStorage, type StateStorage } from "./named-state-storage.js";
 import { createApple2Session } from "./apple2-session.js";
 import type { Apple2SessionState } from "./apple2-session.js";
@@ -35,7 +36,7 @@ type LegacySessionState = Omit<Apple2SessionState, "hardware"> & {
 
 type DiskIdentity = { readonly diskSha256: string | null };
 type WithDisks = DiskIdentity & { readonly diskSet: SavedApple2DiskSet };
-type CurrentState = SavedExperiment & WithDisks & { readonly version: 7 };
+type CurrentState = SavedExperiment & WithDisks & { readonly version: 7; readonly mli?: MliState };
 export type Apple2SavedState = CurrentState
   | (SavedExperiment<BeforeGamePortState> & WithDisks & { readonly version: 6 })
   | (SavedExperiment<BeforeGamePortState> & DiskIdentity & { readonly version: 5 })
@@ -44,7 +45,7 @@ export type Apple2SavedState = CurrentState
   | (SavedExperiment<LegacySessionState>
     & ({ readonly version: 1 } | { readonly version: 2; readonly diskSha256: string | null }));
 
-export async function encodeApple2SavedState(experiment: SavedExperiment & { readonly diskSet?: Apple2DiskSetSnapshot }): Promise<CurrentState> {
+export async function encodeApple2SavedState(experiment: SavedExperiment & { readonly mli?: MliState; readonly diskSet?: Apple2DiskSetSnapshot }): Promise<CurrentState> {
   const bytes = experiment.state.hardware.disk.media;
   const diskSha256 = bytes === null ? null : await sha256(Uint8Array.from(bytes));
   const diskSet = await encodeApple2DiskSet(experiment.diskSet ?? { mounted: bytes === null ? null : 0,
@@ -60,9 +61,10 @@ function decodeSavedState(text: string): Apple2SavedState {
   if (!Number.isInteger(version) || version === undefined || version < 1 || version > 7) throw new Error("This saved state uses a different machine version.");
   if (version < 6 && text.length > 1_000_000) throw new Error("Saved state is too large.");
   checkMachineSnapshot(value, ["version", "machine", "name", "savedAt", "diskName", "flash", "state", ...(version !== 1 ? ["diskSha256"] : []),
-    ...(version >= 6 ? ["diskSet"] : [])]);
+    ...(version >= 6 ? ["diskSet"] : []), ...(version === 7 && Object.hasOwn(value!, "mli") ? ["mli"] : [])]);
   const saved = value as Apple2SavedState;
   if (saved.machine !== "apple2-plus") throw new Error("This saved state belongs to a different machine.");
+  if ("mli" in saved) checkMliState(saved.mli!);
   checkStateName(saved.name);
   if (typeof saved.savedAt !== "string" || !Number.isFinite(Date.parse(saved.savedAt)) || typeof saved.flash !== "boolean"
     || saved.diskName !== null && (typeof saved.diskName !== "string" || !saved.diskName || saved.diskName.length > 1024)) {

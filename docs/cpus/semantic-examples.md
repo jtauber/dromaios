@@ -817172,6 +817172,17 @@ flags "6502 comparison N/Z/C" simultaneously {
 
 Flags preserved throughout: V, D, I.
 
+### 6502 NOP #byte
+
+Fetch the following byte and discard it. Preserve all registers except PC and all flags.
+
+```text
+instruction timing: 0002:u16 CPU clocks
+ignored:u8 := fetch byte
+```
+
+Flags preserved throughout: N, V, D, I, Z, C.
+
 ### 6502 CPY zero page
 
 CPY/CPX use `11r bbb 00`, with `r=0/1` selecting Y/X. Only `bbb=000`, `001`, and `011` exist: immediate, zero page, and absolute. Read the operand before the selected register, then apply N/Z/no-borrow C to their difference. Preserve every register and V/D/I; incoming C and D do not affect comparison.
@@ -821608,6 +821619,17 @@ flags "6502 comparison N/Z/C" simultaneously {
 ```
 
 Flags preserved throughout: V, D, I.
+
+### 6510 NOP #byte
+
+Fetch the following byte and discard it. Preserve all registers except PC and all flags.
+
+```text
+instruction timing: 0002:u16 CPU clocks
+ignored:u8 := fetch byte
+```
+
+Flags preserved throughout: N, V, D, I, Z, C.
 
 ### 6510 CPY zero page
 

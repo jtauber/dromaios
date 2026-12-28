@@ -8,7 +8,7 @@ import { hex } from "./apple2-explorer.js";
 import { createApple2DiskTrackInspector } from "./apple2-disk-track.js";
 import { createDiskSectorDump } from "./apple2-disk-bytes.js";
 import type { createApple2Session } from "./apple2-session.js";
-import { prodosFileLocation, prodosSector, type ProdosCatalogue, type ProdosFile } from "./prodos-catalogue.js";
+import { prodosPosition, prodosFileLocation, prodosSector, type ProdosCatalogue, type ProdosFile } from "./prodos-catalogue.js";
 import { fileKey, prodosRows, prodosSelection, prodosSummary } from "./apple2-prodos.js";
 
 /** File rows browse the committed image. Trace rows keep the bytes at the time of transfer. */
@@ -62,7 +62,7 @@ export function createApple2DiskInspector(root: HTMLElement, browseMemory: (addr
     const parts = [`Byte $${hex(byte, 2)}`, `${sectorLabel(row.index)} offset $${hex(offset, 2)}`, `image offset $${hex(location, 5)}`];
     const hit = trace.hit;
     if (hit?.pending && source.value === "writes" && row.key === String(hit.number) && offset === hit.byte) {
-      parts.push(`${hit.point.name} file offset $${hex(hit.point.offset, 2)} · T/S link pending in RAM`);
+      parts.push(`${hit.point.name} file offset $${hex(hit.point.offset, 2)} · ${hit.driver === "ProDOS" ? "Directory EOF pending" : "T/S link pending in RAM"}`);
       fileStops.select(hit.point);
     } else fileStops.select(apple2FileAt(image, row.index, offset));
     for (const match of fileBytes?.(row.index, offset) ?? []) {
@@ -71,6 +71,8 @@ export function createApple2DiskInspector(root: HTMLElement, browseMemory: (addr
       if (match.padding) parts.push("outside the declared length");
     }
     if (volume) {
+      const pos = prodosPosition(row.index, offset);
+      parts[2] = `DOS-order image offset $${hex(location, 5)} · .po offset $${hex(pos.block * 512 + pos.offset, 5)}`;
       const current = prodosSelection(volume, image, row.index, offset);
       parts.push(current.text);
       if (current.file && current.file !== file) {

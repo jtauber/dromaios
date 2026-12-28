@@ -71,7 +71,8 @@ export function apple2Input(text: string): number[] {
 }
 
 /** A named key uses the keyboard mapping. A pasted newline still means Return. */
-export function apple2WalkthroughInput(key: string): number[] {
+export function apple2WalkthroughInput(key: string | readonly string[]): number[] {
+  if (typeof key !== "string") return key.flatMap(apple2WalkthroughInput);
   const control = apple2ControlKey({ key, ctrlKey: false, metaKey: false, altKey: false, isComposing: false });
   return control === undefined ? apple2Input(key) : [control];
 }
