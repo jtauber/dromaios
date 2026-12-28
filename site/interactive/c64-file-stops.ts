@@ -1,7 +1,8 @@
 import type { D64, D64Sector } from "../../src/machines/6502/commodore-1541/disk.js";
+import type { Drive1541 } from "../../src/machines/6502/commodore-1541/drive.js";
 import type { C64Bus } from "../../src/machines/6510/commodore-64/bus.js";
 import { hex } from "./6502-disassembly.js";
-import { diskName, fileByte, inspectD64, maxFileOffset, sectorLabel, type C64Block, type C64File } from "./c64-files.js";
+import { diskName, fileByte, inspectD64, maxFileOffset, sectorLabel, type C64File } from "./c64-files.js";
 
 export interface C64FileCondition {
   readonly name: string;
@@ -47,16 +48,27 @@ export function loadAddress(bus: C64Bus, file: C64File, relocated: boolean) {
 
 // A slot can be reused as soon as the job completes. Verify the header
 // and all 256 bytes before linking the buffer, including after a restore.
-export function sectorBuffer(bus: C64Bus, image: Uint8Array, block: C64Block, job?: number) {
+export function sectorBuffer(bus: C64Bus, image: Uint8Array, block: D64Sector & { imageOffset: number }, job?: number) {
   const drive = bus.drive;
   if (!drive) return;
   for (let slot = 0; slot < 5; slot++) {
     if (job !== undefined && job !== slot) continue;
     if (drive.peek(6 + slot * 2) !== block.track || drive.peek(7 + slot * 2) !== block.sector) continue;
-    const buffer = 0x300 + slot * 256;
-    const sector = image.subarray(block.imageOffset, block.imageOffset + 256);
-    if (sector.every((value, i) => drive.peek(buffer + i) === value)) return buffer;
+    if (bufferMatches(drive, image, block.imageOffset, slot)) return 0x300 + slot * 256;
   }
+}
+
+function bufferMatches(drive: Drive1541, image: Uint8Array, start: number, slot: number) {
+  const buffer = 0x300 + slot * 256;
+  const sector = image.subarray(start, start + 256);
+  return sector.length === 256 && sector.every((value, i) => drive.peek(buffer + i) === value);
+}
+
+// An uploaded loader can choose a different buffer from the DOS job slot.
+// Only offer a content match when the entire sector identifies one page.
+export function matchingBuffer(drive: Drive1541, image: Uint8Array, start: number) {
+  const matches = [0, 1, 2, 3, 4].filter(slot => bufferMatches(drive, image, start, slot));
+  if (matches.length === 1) return 0x300 + matches[0]! * 256;
 }
 
 export interface C64FileHit extends C64FileCondition, D64Sector {

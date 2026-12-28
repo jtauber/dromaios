@@ -63,12 +63,31 @@ def c64_tone(source):
     return dict(text=text, stops=c64_walkthrough(source, "sound"))
 
 
-def _c64_record(label, track, sector, bits, note):
-    track, sector, bits = int(track), int(sector), int(bits)
+def _c64_sector(label, track, sector):
+    track, sector = int(track), int(sector)
     count = 21 if track <= 17 else 19 if track <= 24 else 18 if track <= 30 else 17
-    if not (1 <= track <= 35 and 0 <= sector < count and 0 < bits <= 2600):
+    if not (1 <= track <= 35 and 0 <= sector < count):
         raise ValueError(f"Invalid drive position for {label}")
-    return dict(label=label, kind="record", track=track, sector=sector, bits=bits, note=note)
+    return dict(track=track, sector=sector)
+
+
+def _c64_record(label, track, sector, bits, note):
+    if not 0 < int(bits) <= 2600:
+        raise ValueError(f"Invalid recording length for {label}")
+    return dict(label=label, kind="record", **_c64_sector(label, track, sector), bits=int(bits), note=note)
+
+
+def _c64_track(label, track, sector, field, event, note):
+    condition = _c64_sector(label, track, sector)
+    if field == "Sector" and event in ("Decoded", "Written"):
+        condition.update(kind=event.lower())
+    elif field != "Sector" and event == "SYNC":
+        condition.update(kind="sync", field=field.lower())
+    elif field != "Sector" and re.fullmatch(r"\+[0-9A-F]{4}", event) and int(event, 16) < (10 if field == "Header" else 325):
+        condition.update(kind="ready", field=field.lower(), offset=int(event, 16))
+    else:
+        raise ValueError(f"Invalid GCR event for {label}")
+    return dict(label=label, kind="track", condition=condition, note=note)
 
 
 def c64_disk(source):
@@ -133,11 +152,14 @@ def _c64_software(source, title):
     header = f"| {title} stop | PC or drive | Test | Byte or bits | Input | What to look for |"
     for row in _chapter_table(source, header):
         drive = re.fullmatch(r"\| ([^|]+) \| 1541 \| (\d+)/(\d+) \| (\d+) \| — \| ([^|]+) \|", row)
+        track = re.fullmatch(r"\| ([^|]+) \| GCR:(\d+)/(\d+) \| (Header|Data|Sector) \| ([^|]+) \| — \| ([^|]+) \|", row)
         transfer = _c64_transfer(row)
         unit = re.fullmatch(r"\| ([^|]+) \| 1541:([0-9A-F]{4}) \| ([RWX]) ([0-9A-F]{4}) "
                             r"\| ([0-9A-F]{2}) \| — \| ([^|]+) \|", row)
         accumulator = re.fullmatch(r"\| ([^|]+) \| RAM:([0-9A-F]{4}) \| A \| ([0-9A-F]{2}) \| — \| ([^|]+) \|", row)
-        if title in ("Loader", "Ordinary") and unit:
+        if title in ("Loader", "Ordinary") and track:
+            stop = _c64_track(*track.groups())
+        elif title in ("Loader", "Ordinary") and unit:
             label, pc, test, address, byte, note = unit.groups()
             condition = dict(pc=int(pc, 16), kind=dict(R="read", W="write", X="execute")[test],
                              address=int(address, 16), value=int(byte, 16))

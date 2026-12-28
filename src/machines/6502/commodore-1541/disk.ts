@@ -23,17 +23,47 @@ function geometry() {
   const tracks = [];
   for (let track = 1; track <= 35; track++) {
     const zone = format.zone(track), sectors = format.sectors(zone);
-    const length = Math.floor(format.revolution() / format.byteClocks(zone));
+    const byteClocks = format.byteClocks(zone);
+    const length = Math.floor(format.revolution() / byteClocks);
     const gap = format.gap(zone), stride = syncBytes * 2 + headerBytes + headerGap + dataBytes + gap;
     // VICE fsimage-dxx.c adds 100/270 of a turn for the step to the next track.
     const step = Math.floor(length * 100 / 270);
     skew = (skew + sectors * stride - gap + step) % length;
-    tracks.push({ zone, sectors, length, stride, skew, offset });
+    tracks.push(Object.freeze({ zone, byteClocks, sectors, length, stride, skew, offset }));
     offset += sectors * 256;
   }
   return tracks;
 }
 const tracks = geometry();
+export function trackLayout(track: number) { return tracks[track - 1]; }
+
+// Byte offsets relative to the first sync mark, before wrapping at index.
+export const fields = {
+  headerSync: 0, header: syncBytes, headerGap: syncBytes + headerBytes,
+  dataSync: syncBytes + headerBytes + headerGap,
+  data: 2 * syncBytes + headerBytes + headerGap,
+  gap: 2 * syncBytes + headerBytes + headerGap + dataBytes,
+} as const;
+export type TrackField = keyof typeof fields;
+const parts = (Object.keys(fields) as TrackField[]).reverse();
+
+export function trackCell(track: number, position: number) {
+  return Math.floor(position * tracks[track - 1]!.length * 8 / format.revolution());
+}
+
+export function trackByte(track: number, sector: number, field: TrackField, offset = 0) {
+  const { length, skew, stride } = tracks[track - 1]!;
+  return (skew + sector * stride + fields[field] + offset) % length;
+}
+
+export function locateByte(track: number, index: number) {
+  const { length, skew, stride, sectors } = tracks[track - 1]!;
+  const relative = (index + length - skew) % length;
+  const sector = Math.min(sectors - 1, Math.floor(relative / stride));
+  const offset = relative - sector * stride;
+  const field = parts.find(name => offset >= fields[name])!;
+  return { track, sector, field, offset: offset - fields[field] };
+}
 // Retain one overflow bit so a long, unsupported write cannot look complete.
 export const recordingLimit = Math.max(...tracks.map(track => track.stride)) * 8 + 1;
 
@@ -81,6 +111,32 @@ function encode(track: number, image: Uint8Array) {
 const fieldBytes = 1 + 256 + 1; // marker, payload and XOR checksum
 const fieldBits = fieldBytes * 10;
 
+function decodeGroups(count: number, bit: (index: number) => number) {
+  const bytes = new Uint8Array(count);
+  let group = 0;
+  for (let i = 0; i < count * 10; i++) {
+    group = (group << 1) | bit(i);
+    if (i % 5 !== 4) continue;
+    const nibble = codes.indexOf(group);
+    if (nibble < 0) return;
+    const index = Math.floor(i / 10);
+    bytes[index] = (bytes[index]! << 4) | nibble;
+    group = 0;
+  }
+  return bytes;
+}
+
+/** Unpack complete groups of five GCR bytes, starting just after sync. */
+export function decodeGcr(encoded: ArrayLike<number>) {
+  if (encoded.length % 5 !== 0) return;
+  return decodeGroups(encoded.length / 5 * 4, i => encoded[i >> 3]! >> (7 - (i & 7)) & 1);
+}
+
+export function validData(bytes: Uint8Array) {
+  return bytes.length >= fieldBytes && bytes[0] === 7 &&
+    bytes.subarray(1, fieldBytes).reduce((sum, byte) => sum ^ byte, 0) === 0;
+}
+
 // DOS writes a fresh sync mark and a data field under an existing header.
 // The starting phase need not be byte aligned. Locate the first zero after
 // at least ten ones and decode the two five-bit groups for each byte.
@@ -93,18 +149,8 @@ function dataField(bits: readonly number[]) {
   }
   // The two pad bytes after the checksum carry no sector information.
   if (bits.length - start < fieldBits) return;
-  const bytes = new Uint8Array(fieldBytes);
-  let group = 0;
-  for (let i = 0; i < fieldBits; i++) {
-    group = (group << 1) | bits[start + i]!;
-    if (i % 5 !== 4) continue;
-    const nibble = codes.indexOf(group);
-    if (nibble < 0) return;
-    const index = Math.floor(i / 10);
-    bytes[index] = (bytes[index]! << 4) | nibble;
-    group = 0;
-  }
-  if (bytes[0] !== 7 || bytes.subarray(1).reduce((sum, byte) => sum ^ byte, 0) !== 0) return;
+  const bytes = decodeGroups(fieldBytes, i => bits[start + i]!);
+  if (!bytes || !validData(bytes)) return;
   return { start, payload: bytes.subarray(1, 257) };
 }
 
@@ -174,20 +220,28 @@ export class D64 {
     const cells = layout.length * 8, turn = format.revolution();
     const cell = Math.floor(position * cells / turn);
     if (cell === Math.floor((position + 1) * cells / turn)) return;
+    return !!(this.#encoded(track)[cell >> 3]! & (0x80 >> (cell & 7)));
+  }
+
+  #encoded(track: number) {
     let bytes = this.#tracks.get(track);
     if (!bytes) {
       bytes = encode(track, this.#bytes);
       this.#tracks.set(track, bytes);
     }
-    return !!(bytes[cell >> 3]! & (0x80 >> (cell & 7)));
+    return bytes;
+  }
+
+  /** Inspect the same reconstructed turn the head samples, without exposing writable storage. */
+  encodedTrack(track: number) {
+    if (!trackLayout(track)) throw new RangeError("Track outside standard 35-track D64.");
+    return this.#encoded(track).slice();
   }
 
   /** Angular position for inspection. DOS identifies sectors from their headers. */
   sector(track: number, position: number) {
     const layout = tracks[track - 1];
     if (!layout) return;
-    const { length, skew, stride, sectors } = layout;
-    const offset = (Math.floor(position * length / format.revolution()) + length - skew) % length;
-    return Math.min(sectors - 1, Math.floor(offset / stride));
+    return locateByte(track, trackCell(track, position) >> 3).sector;
   }
 }

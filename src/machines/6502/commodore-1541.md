@@ -388,6 +388,50 @@ enables byte-ready edges on the 6502's SO input. CB2 selects read
 or write, and PB4 reads low for a protected disk. With no disk the
 sensor is unobstructed and PA reads `$11` in the reference profile.
 
+### Inspect a revolution
+
+In the [laboratory](../6510/commodore-64.md#using-the-laboratory), mount
+a D64 in **Drive 8** and choose **GCR**. The drive sees the same stream
+as this window. A D64 preserves logical sectors. The placement of marks,
+gaps and sectors on the circle is reconstructed here. The byte number
+starts at the model's zero angle, which can fall inside a field.
+
+**Follow head** keeps the next bit cell in view. The gold outline marks
+the head and the blue selection controls the decoder. Pick a byte, field
+or map square to hold the selection while the motor turns. The grid has
+one column per track and one row per sector. The shorter columns toward
+the centre of the disk show how the recording density changes. A
+half-track has no recording in this model.
+
+Try **Header**. The five bytes around the selection expand into four.
+Select any of those four to see exactly which ten bits supply it. The
+header check covers track, sector and disk ID. **Data** has a separate
+checksum over all 256 payload bytes, including both link bytes. A file
+link opens the logical byte when its owner is known. A drive RAM link
+checks the job header and all 256 buffer bytes. Some fast loaders put
+the data in a different page. After a read, **Matches 1541** identifies
+a unique page with identical contents, without inferring which code
+put them there.
+
+Four kinds of stops separate the moving medium from the software.
+
+| Stop | Observation |
+| --- | --- |
+| Header or data SYNC | The shift register first reaches ten consecutive ones in the selected mark. |
+| Byte ready | The selected encoded byte reaches the read latch with CA2 enabled. SO sets the processor's overflow flag. The CPU may still be polling. |
+| Sector decoded | The processor has read all 325 data bytes in order through VIA2. The inspector independently recovers the marker, payload and checksum. |
+| Write accepted | The write gate has closed and a complete, valid field has been committed to the writable D64. |
+
+**Signals** lists recent marks, byte-ready pulses and sector completions.
+Their clocks identify the actual events. Execution pauses at the end of
+the corresponding 1541 instruction. A read on the map means a complete
+checked transfer through port A. Merely rotating past a sector leaves
+its count unchanged. The ROM can take thousands more clocks to unpack
+the bytes into RAM, as in [Elite's fast loader](../6510/commodore-64.md#find-the-operand-on-the-track).
+An in-progress write leaves the previous reconstruction visible until
+the gate closes. Checkpoints retain the map, the pending byte and any
+partial field. Changing the disk starts a fresh map.
+
 ### How does DOS notice a disk change?
 
 An opaque disk jacket crosses the light beam at the write-protect notch

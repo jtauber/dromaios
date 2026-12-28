@@ -238,13 +238,54 @@ on the JSR to follow it into DOS, then **Out** to return. The same address
 can mean quite different things on opposite ends of the cable. The
 **1541** memory view always follows the drive's address decoder.
 
+#### Find the operand on the track
+
+Before the drive can send anything, it has to read GMA3. In **Files**
+select GMA3 and enter `0005` for the file offset. Choose **GCR** to see
+[the recording under the head](../6502/commodore-1541.md#inspect-a-revolution).
+The two link bytes make file byte 5 sector byte 7 on track 17, sector 5.
+The data marker `07` comes before those links, so the byte we want is
+number 8 counting from zero. It starts 80 bits into the encoded field.
+
+Save at **First eight bits**. The drive is polling the overflow flag at
+`$0307`. VIA2 already presents `$AE`, but the 6502 has yet to read it.
+**Next stop** follows the actual read. The second byte arrives 26 drive
+clocks after the first. Restore and repeat, or use the GCR window to arm
+a byte-ready stop of your own.
+
+| Source | Bits used | DOS work byte | Decoded nibble |
+| --- | --- | --- | --- |
+| `$AE` bits 7–3 | `10101` | `$56 = $15` | `F` |
+| `$AE` bits 2–0 and `$F5` bits 7–6 | `11011` | `$57 = $1B` | `B` |
+
+The inspector can decode the field as soon as the drive has read its
+325th encoded byte. The real 6502 still has work to do. At `$F871` and
+`$F876` the ROM looks up `$F0` at `$F8B5` and `$0B` at `$F8DB`, combining
+them with ORA. DOS overwrites the encoded stream in place. By the time
+it stores `$FB`, sector 6 is under the head. Select **17/5** on the map
+to keep the original bytes in view. At **Check the operand** select
+track byte `098F` again. **Matches 1541 $0607** opens the decoded byte
+in Memory. Compare the ordinary loader's
+buffer at `$0400` on a separate run.
+
 | Loader stop | PC or drive | Test | Byte or bits | Input | What to look for |
 | --- | --- | --- | --- | --- | --- |
 | Loader question | RAM:065E | X 0331 | F4 | — | Before the keyboard call, LOAD still points into the KERNAL. Save here to try N separately. |
 | Choose fast loading | RAM:03B5 | X 0331 | 05 | Y | Inspect $0330. The vector now holds 10 05. A is 3 for GMA3. |
 | Enter fast LOAD | RAM:0510 | X 0510 | A9 | — | The C64 is about to send code to Drive 8. |
 | Enter uploaded code | 1541:03B2 | X 03B2 | 20 | — | The 6502 is about to execute JSR $D042 in drive RAM. |
+| Find the header | GCR:17/5 | Header | SYNC | — | Ten consecutive ones pull VIA2 PB7 low. The header will identify track $11, sector $05. |
+| Find the data | GCR:17/5 | Data | SYNC | — | A second mark aligns the data field. The first encoded byte after it is $55. |
+| First eight bits | GCR:17/5 | Data | +000A | — | Save here. GCR byte $098F reaches VIA2 as $AE. SO sets V during the wait at $0307. |
+| Read VIA2 | 1541:030A | R 1C01 | AE | — | The uploaded LDA reads $AE into A. Y is $0A. |
+| Remaining two bits | GCR:17/5 | Data | +000B | — | $F5 starts with 11. Its other six bits belong to the next sector byte. |
+| Keep the pair | 1541:030D | W 060B | F5 | — | Inspect $060A and $060B before DOS reuses this buffer. |
+| Decode the sector | GCR:17/5 | Sector | Decoded | — | The inspector has seen the entire field pass through VIA2. The payload XOR is $08. |
+| Combine the nibbles | 1541:F879 | W 0052 | FB | — | Look at the two five-bit codes in $56 and $57. DOS has now produced $FB. |
+| Store in drive RAM | 1541:F915 | W 0607 | FB | — | STA ($2E),Y replaces $95 at buffer offset 7. The head has already reached 17/6. |
+| Check the operand | 1541:F5EC | R 0607 | FB | — | EOR ($30),Y includes the byte in the DOS checksum. Compare all 256 bytes with 17/5. |
 | Five bytes received | RAM:050F | A | 85 | — | The stream begins 00 C8 A9 00 85. The next byte is the operand of STA. |
+| Load the operand into X | 1541:034D | R 0607 | FB | — | LDX $0600,Y picks up $FB. Now follow X to VIA1 on the serial side. |
 | Send first pair | 1541:0396 | W 1800 | 0F | — | X holds $FB. VIA1 port B has just received the upper nibble. |
 | Send second pair | 1541:039C | W 1800 | 0E | — | The drive shifts the nibble left. Compare the output latch with the actual pins. |
 | Two pairs received | RAM:0503 | A | F0 | — | Save a checkpoint. The first two table lookups have supplied the high nibble. |

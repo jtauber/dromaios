@@ -1,6 +1,7 @@
 import { hex } from "./6502-disassembly.js";
 import type { C64Prompts, C64RunTarget, C64Stop, C64Target } from "./c64-debugger.js";
 import { describeIecStop } from "./c64-iec-stops.js";
+import { describeTrackStop, type TrackCondition } from "./c64-track.js";
 import { describeFileStop, type C64FileCondition } from "./c64-file-stops.js";
 import { firstProgram, firstProgramName } from "./c64-prg.js";
 import { c64Text, type C64Session } from "./c64-session.js";
@@ -66,6 +67,7 @@ export function createC64Walkthrough(panel: HTMLElement, { guide, tone, elite, u
   driveCode(address: number): void;
   driveMemory(address: number): void;
   iec(): void;
+  track(point: TrackCondition): void;
   files(condition: C64FileCondition): void;
   browse(address: number): void;
   cancel(): void;
@@ -114,6 +116,11 @@ export function createC64Walkthrough(panel: HTMLElement, { guide, tone, elite, u
       pc.textContent = stop.kind === "iec" ? "IEC" : "Files";
       pc.onclick = stop.kind === "iec" ? actions.iec : () => actions.files(stop.condition);
       at("guide-kind").textContent = stop.kind === "iec" ? describeIecStop(stop.condition) : describeFileStop(stop.condition);
+      at("guide-value").textContent = "";
+    } else if (stop.kind === "track") {
+      pc.textContent = "GCR";
+      pc.onclick = () => actions.track(stop.condition);
+      at("guide-kind").textContent = describeTrackStop(stop.condition);
       at("guide-value").textContent = "";
     } else if (stop.kind === "drive") {
       const match = stop.condition;

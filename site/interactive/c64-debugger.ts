@@ -7,6 +7,7 @@ import { iecDetail, matchesIec, type IecCondition, type IecPoint } from "./c64-i
 import type { IecEdge } from "./c64-iec.js";
 import { createC64FileWatches, type C64FileCondition } from "./c64-file-stops.js";
 import type { C64Session } from "./c64-session.js";
+import { matchesTrack, type TrackTarget } from "./c64-track.js";
 import { createInstructionDebugger, decodeInstructionBreakpoints, type DebugLocation } from "./instruction-debugger.js";
 import { parseMemoryAddress } from "./memory-window.js";
 
@@ -43,7 +44,7 @@ type TransferStop = { readonly label: string; readonly note: string } & (
   { readonly kind: "file"; readonly condition: C64FileCondition } |
   { readonly kind: "iec"; readonly condition: IecCondition }
 );
-export type C64Target = C64Stop | C64WriteStop | TransferStop | DriveTarget;
+export type C64Target = C64Stop | C64WriteStop | TransferStop | DriveTarget | TrackTarget;
 export interface C64Prompts {
   readonly kind: "prompts";
   readonly label: string;
@@ -107,7 +108,7 @@ export function createC64Debugger(current: () => C64Session, catalogue: Instruct
     if (point) serial = { edge, detail: iecDetail(point, edge), guided: !!guide };
   }
   function prepare(next?: C64RunTarget, action?: DriveStep) {
-    drive.start(next?.kind === "drive" ? next : undefined, action);
+    drive.start(next?.kind === "drive" || next?.kind === "track" ? next : undefined, action);
     target = next;
     serial = undefined;
     files.until(next?.kind === "file" ? next.condition : undefined);
@@ -137,7 +138,9 @@ export function createC64Debugger(current: () => C64Session, catalogue: Instruct
   }
   function beforeStep() {
     if (drive.beforeStep()) {
-      if (target?.kind === "drive" && drive.stop?.kind === "event") {
+      const event = drive.track.hit;
+      if (drive.stop?.kind === "event" && (target?.kind === "drive" && !event ||
+          target?.kind === "track" && event && matchesTrack(target.condition, event))) {
         current().stop = target.label;
         target = undefined;
       }
@@ -255,13 +258,14 @@ export function createC64Debugger(current: () => C64Session, catalogue: Instruct
     over() { prepare(); policy.overBoundary(location()); },
     out() { prepare(); policy.out(location()); },
     reset() {
-      const { bus, iec } = current();
+      const { bus, iec, track } = current();
       policy.reset();
       files.reset(bus);
       drive.reset(bus.drive);
       cpu = bus.interrupted?.before ?? bus.cpu.snapshot();
       target = serial = undefined;
       if (iec) iec.observe = observe;
+      if (track) track.observe = drive.track.signal;
     },
   };
 }

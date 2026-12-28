@@ -615,10 +615,18 @@ class PublishingTests(unittest.TestCase):
         self.assertEqual([s["value"] for s in loader if s.get("accumulator")], [0x85, 0xF0, 0xFB])
         self.assertEqual([(point["pc"], point["address"], point["value"]) for point in
                           (s["condition"] for s in loader if s["kind"] == "drive")],
-                         [(0x03B2, 0x03B2, 0x20), (0x0396, 0x1800, 15), (0x039C, 0x1800, 14),
+                         [(0x03B2, 0x03B2, 0x20), (0x030A, 0x1C01, 0xAE), (0x030D, 0x060B, 0xF5),
+                          (0xF879, 0x52, 0xFB), (0xF915, 0x0607, 0xFB), (0xF5EC, 0x0607, 0xFB),
+                          (0x034D, 0x0607, 0xFB), (0x0396, 0x1800, 15), (0x039C, 0x1800, 14),
                           (0x03A2, 0x1800, 11), (0x03A8, 0x1800, 6)])
+        events = [s["condition"] for s in loader if s["kind"] == "track"]
+        self.assertTrue(all((e["track"], e["sector"]) == (17, 5) for e in events))
+        self.assertEqual([(e["kind"], e.get("field"), e.get("offset")) for e in events],
+                         [("sync", "header", None), ("sync", "data", None), ("ready", "data", 10),
+                          ("ready", "data", 11), ("decoded", None, None)])
         self.assertEqual((loader[-1]["pc"], loader[-1]["address"], loader[-1]["value"]), (0x057F, 0xC803, 0xFB))
-        for old, new in [("1541:03B2", "1541:03B2F"), ("A | FB", "S | FB"), ("1541:0396", "1542:0396")]:
+        for old, new in [("1541:03B2", "1541:03B2F"), ("A | FB", "S | FB"), ("1541:0396", "1542:0396"),
+                         ("GCR:17/5", "GCR:17/21"), ("Data | +000B", "Data | +0145"), ("Header | SYNC", "Header | Decoded")]:
             with self.assertRaises(ValueError):
                 c64_walkthrough(source.replace(old, new), "loader")
 

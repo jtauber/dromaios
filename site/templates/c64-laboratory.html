@@ -127,6 +127,58 @@
       {% set write_hint = "Bus writes, including RAM and I/O" %}
       {% include "byte-points.html" %}
     </section>
+    <section class="lab-tool lab-panel-body lab-scroll c64-gcr" data-workspace-panel="gcr" data-panel-title="GCR" data-panel-detail="1541" data-panel-live="true">
+      <div class="c64-line">
+        <button type="button" data-gcr-follow aria-pressed="true">Follow head</button>
+        <span data-gcr-head>Mount a disk in Drive 8.</span>
+        <button type="button" class="lab-memory-link" data-show-via="via2">VIA2</button>
+        <button type="button" class="lab-memory-link" data-show-drive>1541 CPU</button>
+        <button type="button" class="lab-memory-link" data-gcr-drive>Drive 8</button>
+      </div>
+      <div data-gcr-content hidden>
+        <div class="c64-line">
+          <label>Track <select data-gcr-track></select></label>
+          <label>Sector <select data-gcr-sector></select></label>
+          <button type="button" data-gcr-prev aria-label="Previous 16 GCR bytes">‹</button>
+          <label>Byte $<input data-gcr-index size="4" maxlength="4" aria-label="Hexadecimal track offset"></label>
+          <button type="button" data-gcr-next aria-label="Next 16 GCR bytes">›</button>
+          <span data-gcr-geometry></span>
+        </div>
+        <div data-gcr-window aria-label="Reconstructed GCR track bytes"></div>
+        <div class="c64-line" data-gcr-fields></div>
+        <div class="c64-line" data-gcr-checks></div>
+        <div class="c64-line" data-gcr-group></div>
+        <div class="c64-line" data-gcr-pair></div>
+        <div class="c64-line" data-gcr-location>
+          <span data-gcr-byte></span>
+          <button type="button" class="lab-memory-link" data-gcr-file></button>
+          <button type="button" class="lab-memory-link" data-gcr-buffer></button>
+        </div>
+        <div class="c64-line" data-gcr-add>
+          <span>Stop on</span>
+          <button type="button" data-gcr-sync>SYNC</button>
+          <button type="button" data-gcr-ready>Byte ready</button>
+          <button type="button" data-gcr-decoded>Sector decoded</button>
+          <button type="button" data-gcr-written>Write accepted</button>
+        </div>
+      </div>
+      <div class="c64-line c64-gcr-tabs">
+        <button type="button" data-gcr-page="map" aria-pressed="true">Sector activity</button>
+        <button type="button" data-gcr-page="signals">Signals</button>
+        <button type="button" data-gcr-page="stops">Stops<span data-event-count></span></button>
+      </div>
+      <div data-gcr-map>
+        <div class="c64-line c64-gcr-key">
+          <span data-usage="read">Read</span><span data-usage="write">Written</span><span data-usage="both">Both</span>
+          <span data-gcr-stats></span>
+        </div>
+        <div data-gcr-grid aria-label="Track columns and sector rows"></div>
+        <p data-gcr-hover class="lab-hint"></p>
+      </div>
+      <div data-gcr-signals hidden></div>
+      <div data-gcr-stops hidden><div data-event-rows></div><p data-event-status class="lab-hint" role="status"></p></div>
+    </section>
+
     <section class="lab-tool lab-panel-body lab-scroll c64-iec" data-workspace-panel="iec" data-panel-title="IEC" data-panel-detail="Serial bus" data-panel-live="true">
       <div class="c64-line">
         <button type="button" class="lab-memory-link" data-iec-cia>CIA2 $DD00</button>
@@ -190,6 +242,7 @@
           <div class="c64-line">
             <button type="button" class="lab-memory-link" data-files-buffer></button>
             <button type="button" class="lab-memory-link" data-files-ram></button>
+            <button type="button" data-files-gcr class="lab-memory-link">GCR</button>
             <button type="button" class="lab-memory-link" data-files-iec>IEC</button>
             <label data-files-base-label>RAM base $<input data-files-base size="4" maxlength="5" aria-label="RAM base override"></label>
           </div>
@@ -212,6 +265,7 @@
         <button type="button" data-disk-copy disabled>Writable copy</button>
         <button type="button" data-disk-export disabled>Export D64</button>
         <button type="button" data-disk-files>Files</button>
+        <button type="button" data-show-gcr>GCR</button>
         <button type="button" data-disk-iec>IEC</button>
         <span class="basic-readout" data-disk-name></span>
       </div>
@@ -270,6 +324,7 @@
       <p class="basic-readout" data-machine-status></p>
       <p class="basic-readout" data-interrupted hidden></p>
       <p class="basic-message" data-debug-status role="status"></p>
+      <button type="button" data-gcr-hit hidden>Inspect GCR</button>
       <button type="button" data-iec-hit hidden>Inspect IEC</button>
       <button type="button" data-file-hit hidden>Inspect file byte</button>
       <p class="basic-message" data-machine-error role="alert"></p>
@@ -338,7 +393,8 @@
         <div class="c64-line">
           <button class="lab-memory-link" type="button" data-show-drive>1541 CPU</button>
           {% if id == "via1" %}<button class="lab-memory-link" type="button" data-show-iec>IEC</button>
-          {% else %}<button class="lab-memory-link" type="button" data-unit-disk>Drive 8</button>{% endif %}
+          {% else %}<button class="lab-memory-link" type="button" data-unit-disk>Drive 8</button>
+          <button class="lab-memory-link" type="button" data-show-gcr>GCR</button>{% endif %}
           <span data-via-lines></span>
         </div>
         <table class="c64-cia"><thead><tr><th>Port</th><th>Latch</th><th>DDR</th><th>Input</th><th>Read</th><th>7 … 0</th></tr></thead><tbody data-via-ports></tbody></table>

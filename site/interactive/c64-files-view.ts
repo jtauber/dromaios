@@ -5,6 +5,8 @@ import { decodeFileStops, describeFileStop, fileStopName, loadAddress, sectorBuf
 import { fileByte, inspectD64, maxFileOffset, sectorLabel, type C64Directory } from "./c64-files.js";
 import { createEventStopList } from "./event-stop-list.js";
 import { parseMemoryAddress } from "./memory-window.js";
+import { encodedOffset } from "./c64-gcr.js";
+import type { TrackCondition } from "./c64-track.js";
 
 function address(input: HTMLInputElement, maximum = 0xffff) {
   try { return parseMemoryAddress(input.value, maximum); }
@@ -22,7 +24,8 @@ function choice(label: string, title: string, selected: boolean, action: () => v
 }
 
 export function createC64FilesView(root: HTMLElement, watches: ReturnType<typeof createC64FileWatches>,
-  browse: (address: number, view: "ram" | "drive") => void, showIec: (edge: IecEdge) => void) {
+  browse: (address: number, view: "ram" | "drive") => void, showIec: (edge: IecEdge) => void,
+  showTrack: (point: TrackCondition) => void) {
   const at = <T extends HTMLElement = HTMLElement>(key: string) => root.querySelector<T>(`[data-files-${key}]`)!;
   const button = (key: string) => at<HTMLButtonElement>(key);
   const select = at<HTMLSelectElement>("choice"), name = at<HTMLInputElement>("name");
@@ -73,6 +76,8 @@ export function createC64FilesView(root: HTMLElement, watches: ReturnType<typeof
     at("selection").hidden = !byte;
     if (!byte || !file || !directory || !bus || start === undefined) return;
     const { block, sectorOffset, imageOffset, payloadOffset } = byte;
+    button("gcr").onclick = () => showTrack({ kind: "ready", track: block.track, sector: block.sector,
+      field: "data", offset: encodedOffset(sectorOffset) });
     const row = start - start % 8;
     const bytes = at("bytes");
     bytes.replaceChildren();

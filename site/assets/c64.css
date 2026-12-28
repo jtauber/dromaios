@@ -102,3 +102,40 @@
 .c64-via .c64-cia td:last-child, .c64-via [data-via-lines] { color: #93dfcf; }
 .c64-laboratory [data-interrupted] { color: #ffda7a; }
 .c64-drive-cpu [data-unit-access], .c64-drive-cpu [data-code-status] { height: auto; line-height: 1.5; margin: 4px 0; }
+
+.c64-gcr { font: 12px/1.5 var(--mono); }
+.c64-gcr [data-gcr-content] { margin: 8px 0; }
+.c64-gcr label { display: inline-flex; gap: 4px; align-items: center; }
+.c64-gcr :is(button, select, input) { font: inherit; }
+.c64-gcr button:not(.lab-memory-link) { padding: 2px 6px; }
+.c64-gcr [aria-pressed=true] { border-color: #82afd8; color: white; background: #294560; }
+.c64-gcr [data-gcr-window] {
+  display: grid; grid-template-columns: 6ch repeat(16, minmax(3ch, 1fr));
+  overflow: auto; gap: 2px; margin: 6px 0; line-height: 21px; color: var(--muted);
+}
+.c64-gcr [data-field] { color: #dce8f7; }
+.c64-gcr [data-field$=Sync] { color: #ffce70; }
+.c64-gcr [data-field=header] { color: #86dacc; }
+.c64-gcr :is([data-field=gap], [data-field=headerGap]) { color: #a4afc2; }
+.c64-gcr [data-gcr-window] button {
+  padding: 1px 0; font-size: 13px; font-weight: 600; border: 0; border-radius: 2px; background: #192a41;
+}
+.c64-gcr [data-gcr-fields], .c64-gcr [data-gcr-add], .c64-gcr [data-gcr-group] { gap: 4px; }
+.c64-gcr [data-gcr-window] button:is(:hover, [aria-pressed=true]) { color: #fff; background: #3a6189; }
+.c64-gcr [data-gcr-checks] { color: #93dfcf; }
+.c64-gcr [data-gcr-pair] span { color: #9cacc6; }
+.c64-gcr [data-gcr-pair] strong { color: #ffce70; padding: 1px 2px; background: #463825; }
+.c64-gcr-tabs { border-top: 1px solid #334661; margin-top: 8px; padding: 7px 0; }
+.c64-gcr [data-gcr-grid] {
+  display: grid; grid-template-columns: 2.5ch repeat(35, minmax(13px, 1fr));
+  grid-auto-rows: 10px; gap: 2px; overflow-x: auto; padding: 3px; margin: 4px 0;
+  color: var(--muted); font: 10px/10px var(--mono); text-align: center;
+}
+.c64-gcr [data-gcr-grid] button { padding: 0; border: none; border-radius: 1px; background: #29394e; }
+.c64-gcr .c64-gcr-key span[data-usage] { padding: 0 4px; color: #081322; font-weight: 600; }
+.c64-gcr [data-gcr-grid] [data-usage=read], .c64-gcr-key [data-usage=read] { background: #68c2bc; }
+.c64-gcr [data-gcr-grid] [data-usage=write], .c64-gcr-key [data-usage=write] { background: #ff9a76; }
+.c64-gcr [data-gcr-grid] [data-usage=both], .c64-gcr-key [data-usage=both] { background: #c3a5fc; }
+.c64-gcr [data-gcr-grid] :is(button:hover, [aria-pressed=true]) { outline: 1px solid #fff; }
+.c64-gcr .gcr-head { box-shadow: inset 0 0 0 2px #fbc969; }
+.c64-gcr [data-gcr-signals] button { display: block; width: 100%; text-align: left; }

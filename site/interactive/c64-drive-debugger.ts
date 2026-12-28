@@ -2,6 +2,7 @@ import type { Cpu6502SampledRecord, Cpu6502Snapshot } from "../../src/components
 import type { Drive1541 } from "../../src/machines/6502/commodore-1541/drive.js";
 import { hex, type InstructionCatalogue } from "./6502-disassembly.js";
 import { debugStep6502 } from "./6502-debugger.js";
+import { matchesTrack, trackEventDetail, type TrackEvent, type TrackPoint, type TrackTarget } from "./c64-track.js";
 import { createInstructionDebugger, type DebugLocation } from "./instruction-debugger.js";
 
 export interface DriveTarget {
@@ -43,6 +44,14 @@ export function createDriveDebugger(catalogue: InstructionCatalogue) {
   let reads = new Set<number>(), writes = new Set<number>();
   let drive: Drive1541 | undefined, target: DriveTarget | undefined;
   let entered = false;
+  let points: readonly TrackPoint[] = [], enabled: readonly TrackPoint[] = [];
+  let guided: TrackTarget | undefined;
+  let hit: TrackEvent | undefined;
+  function signal(event: TrackEvent) {
+    if (hit) return;
+    if (guided && matchesTrack(guided.condition, event) ||
+        enabled.some(point => matchesTrack(point, event))) hit = event;
+  }
 
   function boundary(cpu: Cpu6502Snapshot) {
     if (policy.beforeStep(() => location(cpu))) return;
@@ -66,6 +75,11 @@ export function createDriveDebugger(catalogue: InstructionCatalogue) {
         policy.observe(debugStep6502(record, location(before), location(after), catalogue));
       } else policy.observeBoundary();
     }
+    if (hit) {
+      const label = guided && matchesTrack(guided.condition, hit) ? guided.label + " · " : "";
+      policy.event(location(after), label + trackEventDetail(hit));
+      return;
+    }
     const at = target?.condition;
     if (reads.size || writes.size || at?.pc === before.pc) {
       for (let i = 0; i < record.accesses.length; i++) {
@@ -83,6 +97,12 @@ export function createDriveDebugger(catalogue: InstructionCatalogue) {
   }
 
   return {
+    track: {
+      values: () => points,
+      set(next: readonly TrackPoint[]) { points = next; enabled = next.filter(point => point.enabled); },
+      get hit() { return hit; },
+      signal,
+    },
     get recent(): readonly Cpu6502SampledRecord[] { return recent; },
     get stop() { return policy.stop; },
     get request() { return policy.request; },
@@ -91,7 +111,7 @@ export function createDriveDebugger(catalogue: InstructionCatalogue) {
     setReads(values: readonly number[]) { reads = new Set(values); },
     setWrites(values: readonly number[]) { writes = new Set(values); },
     get watching() {
-      return !!drive && !!(target || policy.request || reads.size || writes.size || policy.breakpoints.length);
+      return !!drive && !!(target || guided || enabled.length || policy.request || reads.size || writes.size || policy.breakpoints.length);
     },
     reset(next?: Drive1541) {
       if (drive?.trace === observe) drive.trace = undefined;
@@ -99,11 +119,14 @@ export function createDriveDebugger(catalogue: InstructionCatalogue) {
       if (drive) drive.trace = observe;
       policy.reset();
       recent.length = 0;
+      hit = guided = undefined;
       target = undefined;
       entered = false;
     },
-    start(next?: DriveTarget, action?: DriveStep) {
-      target = next;
+    start(next?: DriveTarget | TrackTarget, action?: DriveStep) {
+      target = next?.kind === "drive" ? next : undefined;
+      guided = next?.kind === "track" ? next : undefined;
+      hit = undefined;
       entered = false;
       if (!drive) return;
       const at = location(drive.machine.cpu.snapshot());

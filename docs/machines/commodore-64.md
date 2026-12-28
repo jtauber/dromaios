@@ -571,6 +571,15 @@ the six-byte checkpoint reproduces the entire final machine on the same
 clock in Dromaios. For the reference track layout see VICE's
 `src/diskimage/fsimage-dxx.c` and `src/gcr.c`.
 
+The [GCR inspector test](../../tests/site/c64-track.test.ts) checks all 35
+tracks against VICE 3.11 without needing a game disk. At image offset
+`i` use the low byte of `(i >> 8) XOR i`. To reproduce the reference,
+load this 174,848-byte image with `fsimage_read_dxx_image` as a D64
+in a 1541. Hash the first `size` bytes of each `gcr->tracks[2 * (t - 1)].data`
+in one SHA-256 stream for tracks 1 through 35. The 252,004 bytes include
+the gap filler and the position of each field relative to the start of
+its track. Skip the empty half-tracks.
+
 **Browser check.** Follow [Drive 8](../../src/machines/6510/commodore-64.md#read-a-disk-in-drive-8).
 The laboratory uses 40,000 clocks per key and gap and waits for raster
 line 300 at the two visible results. Compare those 1,000 screen cells with

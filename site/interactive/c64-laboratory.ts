@@ -9,6 +9,8 @@ import { createC64FilesView } from "./c64-files-view.js";
 import { driveSpace } from "./c64-drive-debugger.js";
 import { createDriveView } from "./c64-drive-view.js";
 import { createDrive8 } from "./c64-drive.js";
+import { createTrackView } from "./c64-track-view.js";
+import type { TrackCondition } from "./c64-track.js";
 import { createC64Hardware } from "./c64-hardware.js";
 import { createC64Screen } from "./c64-screen.js";
 import { c64Checkpoints, c64Firmware, createC64Session, type C64Session } from "./c64-session.js";
@@ -147,7 +149,15 @@ function mountC64(root: HTMLElement) {
   const directory = createC64FilesView(panel("files"), debug.files, browse, edge => {
     showIec();
     serial.select(edge);
-  });
+  }, showTrack);
+  const track = createTrackView(panel("gcr"), debug.drive.track, showFile, unitMemory);
+  function showTrack(point?: TrackCondition) {
+    workspace.show("gcr");
+    refresh("gcr");
+    if (point) track.select(point);
+  }
+  for (const link of root.querySelectorAll<HTMLButtonElement>("[data-show-gcr]")) link.onclick = () => showTrack();
+  button("gcr-hit").onclick = () => showTrack(debug.drive.track.hit);
   button("disk-files").onclick = button("debug-files").onclick = () => {
     workspace.show("files"); refresh("files");
   };
@@ -179,7 +189,7 @@ function mountC64(root: HTMLElement) {
   };
   for (const link of root.querySelectorAll<HTMLButtonElement>("[data-show-drive-stops]")) link.onclick = () => workspace.show("drive-stops");
   for (const link of root.querySelectorAll<HTMLButtonElement>("[data-show-iec]")) link.onclick = showIec;
-  button("unit-disk").onclick = button("files-drive").onclick;
+  button("gcr-drive").onclick = button("unit-disk").onclick = button("files-drive").onclick;
   for (const action of ["step", "over", "out"] as const) {
     button("unit-" + action).onclick = () => { intervals.begin(action); debug.startDrive(action); execution.run(); };
   }
@@ -190,6 +200,7 @@ function mountC64(root: HTMLElement) {
     current: () => session!,
     drive() { workspace.show("drive"); refresh("drive"); },
     iec: showIec,
+    track: showTrack,
     driveCode(address) { unitMemory(address); showDrive(); },
     driveMemory(address) {
       unitMemory(address);
@@ -242,6 +253,9 @@ function mountC64(root: HTMLElement) {
     drive(busy, running, hasDrive, visible("drive"));
     button("file-hit").hidden = running || !debug.files.hit || debug.files.hit.disk !== bus?.drive?.disk;
     if (visible("files")) directory.refresh(session, running);
+    const trackHit = debug.drive.track.hit;
+    button("gcr-hit").hidden = running || !trackHit || !session?.track?.recent.includes(trackHit);
+    if (visible("gcr")) track.refresh(session);
     button("iec-hit").hidden = running || !bus?.drive || !debug.iec.hit;
     if (visible("iec")) serial.refresh(session, running);
     start.disabled = busy;

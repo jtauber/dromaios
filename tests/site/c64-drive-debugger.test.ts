@@ -9,6 +9,7 @@ import { driveSpace, type DriveStep } from "../../site/interactive/c64-drive-deb
 import { c64Checkpoints, c64Text, createC64Session, type C64Checkpoint } from "../../site/interactive/c64-session.js";
 import { memoryStorage } from "../helpers/browser-storage.js";
 import { firmware } from "../helpers/c64-firmware.js";
+import { D64, d64Size, trackByte, trackLayout } from "../../src/machines/6502/commodore-1541/disk.js";
 
 const catalogue = instructionCatalogue6502(Object.values(families).flat());
 
@@ -41,6 +42,55 @@ async function pair(unit: number[], host = [0x4c, 0x00, 0xc0]) {
     restore(state: C64Checkpoint) { session = createC64Session(roms, state); debug.reset(); },
   };
 }
+
+test("the 1541 map waits for VIA2 reads, preserves a pending SO pulse across reload and starts fresh on exchange", async () => {
+  // BVC *, CLV, LDA $1C01, JMP $C000. A second drive ignores the same pulses.
+  const receive = [0x50, 0xfe, 0xb8, 0xad, 1, 0x1c, 0x4c, 0, 0xc0];
+  const disk = new D64(new Uint8Array(d64Size), "track.d64");
+  const sector = { track: 18, sector: 0 };
+  for (const program of [receive, [0x4c, 0, 0xc0]]) {
+    const p = await pair(program);
+    const drive = p.session.bus.drive!;
+    drive.mount(disk);
+    drive.write(0x1c00, 0x4e);
+    drive.write(0x1c02, 0x6f);
+    drive.write(0x1c0c, 0xee);
+    const state = p.session.snapshot();
+    const start = trackByte(18, 0, "dataSync");
+    const position = Math.floor(start * 200_000 / trackLayout(18)!.length);
+    p.restore({ ...state, board: { ...state.board, drive: { ...state.board.drive!, position } } });
+    const point = { ...sector, kind: "ready", field: "data", offset: 2, enabled: true } as const;
+    p.debug.drive.track.set([point]);
+    assert.match(p.run().detail!, /18\/0 · data GCR \+\$0002/);
+    const snapshot = p.session.snapshot();
+    assert.equal(snapshot.track!.pending, true);
+    const storage = memoryStorage();
+    await c64Checkpoints(() => storage).save("SO", snapshot);
+    p.debug.drive.track.set([{ ...sector, kind: "decoded", enabled: true }]);
+    function finish() {
+      p.debug.start();
+      while (!p.debug.beforeStep() && p.session.bus.clock < 10_000) p.debug.step();
+      return p.session.snapshot();
+    }
+    const completed = finish();
+    if (program === receive) {
+      assert.equal(p.debug.drive.track.hit!.pc, 0xc003);
+      assert.equal(p.session.track!.activity.get("18/0")!.reads, 1);
+      assert.equal(snapshot.track!.partial!.bytes.length, 2);
+      p.restore(await c64Checkpoints(() => storage).restore("SO"));
+      assert.deepEqual(finish(), completed);
+      const { track } = snapshot;
+      assert.throws(() => p.restore({ ...snapshot, track: { ...track!, partial: { ...sector, bytes: [256] } } }), /history/);
+    } else {
+      assert.equal(p.debug.stop, undefined);
+      assert.equal(p.session.track!.activity.size, 0);
+    }
+    p.session.bus.drive!.mount(null);
+    assert.equal(p.session.track!.recent.length, 0);
+    assert.equal(p.session.track!.activity.size, 0);
+    assert.equal(p.session.snapshot().track, undefined);
+  }
+});
 
 test("1541 breakpoints cross a stopped PC once and single stepping retires exactly one drive instruction", async () => {
   const p = await pair([0xea, 0xea, 0x4c, 0, 0xc0], [0xee, 0x10, 0x04, 0x4c, 0, 0xc0]);

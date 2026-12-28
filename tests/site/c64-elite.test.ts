@@ -10,6 +10,7 @@ import { families } from "../../src/components/cpus/semantics/generated/6502.js"
 import { instructionCatalogue6502 } from "../../site/6502-instruction-catalogue.js";
 import { createC64Debugger, type C64Target } from "../../site/interactive/c64-debugger.js";
 import { firstProgram } from "../../site/interactive/c64-prg.js";
+import { matchingBuffer } from "../../site/interactive/c64-file-stops.js";
 import { fileStop } from "../helpers/c64-file-stop.js";
 import { memoryStorage } from "../helpers/browser-storage.js";
 
@@ -188,8 +189,54 @@ async function loaders(roms: C64Firmware, question: C64Checkpoint) {
   assert.equal(session.bus.drive!.machine.cpu.snapshot().pc, 0x03b2);
   assert.equal(session.bus.drive!.peek(0x03b2), 0x20);
   debug.drive.setBreakpoints([]);
+  const storage = memoryStorage(), saves = () => c64Checkpoints(() => storage);
+  const sector = { track: 17, sector: 5 };
+  const data = { ...sector, field: "data" } as const;
+  const unit = () => session.bus.drive!;
+  run({ kind: "track", label: "Find the data", condition: { ...data, kind: "sync" }, note: "" });
+  assert.equal(unit().machine.board.sync(), true);
+  assert.equal(unit().peek(0x1c00) & 0x80, 0);
+  debug.drive.track.set([{ ...data, kind: "ready", offset: 10, enabled: true }]);
+  run();
+  const first = debug.drive.track.hit!;
+  assert.equal(first.value, 0xae);
+  assert.equal(first.pc, 0x0307);
+  assert.equal(unit().peek(0x1c01), 0xae);
+  assert.equal(session.track!.snapshot().partial!.bytes.length, 10);
+  assert.equal(session.track!.activity.has("17/5"), false);
+  await saves().save("Before the LDA", session.snapshot());
+  function decode() {
+    run({ kind: "drive", label: "Read VIA2", note: "",
+      condition: { kind: "read", pc: 0x030a, address: 0x1c01, value: 0xae } });
+    run({ kind: "track", label: "Next byte", condition: { ...data, kind: "ready", offset: 11 }, note: "" });
+    assert.equal(debug.drive.track.hit!.clock - first.clock, 26);
+    assert.equal(unit().peek(0x1c01), 0xf5);
+    run({ kind: "track", label: "Decode GMA3", condition: { ...sector, kind: "decoded" }, note: "" });
+    assert.equal(session.track!.activity.get("17/5")!.reads, 1);
+    assert.equal(debug.drive.track.hit!.pc, 0x0318);
+    assert.deepEqual([unit().peek(0x060a), unit().peek(0x060b)], [0xae, 0xf5]);
+    run({ kind: "drive", label: "Unpack", note: "",
+      condition: { kind: "write", pc: 0xf879, address: 0x52, value: 0xfb } });
+    assert.deepEqual([unit().peek(0x56), unit().peek(0x57)], [0x15, 0x1b]);
+    run({ kind: "drive", label: "Write decoded data", note: "",
+      condition: { kind: "write", pc: 0xf915, address: 0x0607, value: 0xfb } });
+    assert.equal(unit().sector, 6);
+    run({ kind: "drive", label: "Check sector", note: "",
+      condition: { kind: "read", pc: 0xf5ec, address: 0x0607, value: 0xfb } });
+    assert.deepEqual(Uint8Array.from({ length: 256 }, (_, i) => unit().peek(0x600 + i)),
+      unit().disk!.exportD64().subarray(0x15500, 0x15600));
+    assert.equal(matchingBuffer(unit(), unit().disk!.exportD64(), 0x15500), 0x600);
+    return session.snapshot();
+  }
+  const decoded = decode();
+  restore(await saves().restore("Before the LDA"));
+  assert.deepEqual(decode(), decoded);
+  debug.drive.track.set([]);
   run({ kind: "execute", pc: 0x050f, ram: true, accumulator: true, address: 0x050f, value: 0x85,
     line: null, label: "Five bytes received", note: "" });
+  run({ kind: "drive", label: "Load X", note: "",
+    condition: { kind: "read", pc: 0x034d, address: 0x0607, value: 0xfb } });
+  assert.equal(unit().machine.cpu.snapshot().x, 0xfb);
   // The fifth byte still has a trailing idle write to $1800. Qualify
   // the first pair by instruction, then use ordinary address watches.
   run({ kind: "drive", label: "Send first pair", note: "",
@@ -204,7 +251,6 @@ async function loaders(roms: C64Firmware, question: C64Checkpoint) {
   assert.equal(debug.drive.recent.at(-1)!.before.pc, 0x039c);
   assert.equal(session.bus.drive!.machine.serial.snapshot().r[0], 0x0e);
   assert.equal(session.bus.interrupted?.before.pc, 0x04fd);
-  const storage = memoryStorage(), saves = () => c64Checkpoints(() => storage);
   await saves().save("Second write", session.snapshot());
   function finish() {
     run();

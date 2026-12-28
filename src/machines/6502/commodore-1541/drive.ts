@@ -18,6 +18,12 @@ function hardwareState({ position, disk, recording, changing, ...hardware }: Dri
 
 const via = (address: number) => (address & 0x9800) === 0x1800;
 
+export type ChannelSignal = { readonly clock: number } & (
+  | { kind: "sync" | "ready"; track: number; position: number; value: number }
+  | { kind: "input"; value: number }
+  | ({ kind: "written" } & D64Sector)
+);
+
 /** The drive is a computer in its own right. Only the IEC pins cross the cable. */
 export class Drive1541 {
   readonly machine: Hardware;
@@ -25,6 +31,9 @@ export class Drive1541 {
   /** Passive observation of the resolved lines after either port changes. */
   cable?: (source: "c64" | "drive", attention: boolean, pins: number) => void;
   sectorWritten?: (sector: D64Sector, record: Cpu6502SampledRecord) => void;
+  /** Report signals in clock order with the instruction that spanned them. */
+  channel?: { mount(): void; observe(signal: ChannelSignal, pc: number): void };
+  readonly #signals: ChannelSignal[] = [];
   #disk: D64 | null = null;
   #position = 0;
   #changing = 0;
@@ -44,6 +53,10 @@ export class Drive1541 {
       read: address => {
         this.#transfer(address, false);
         const byte = machine.memory.read(address);
+        const port = address & 0x9c0f;
+        if (this.channel && (port === 0x1c01 || port === 0x1c0f) && machine.board.reading(controller.inspect(12))) {
+          this.#signals.push({ kind: "input", clock: this.clock + this.#period + 1, value: byte });
+        }
         this.#indexed.read(byte);
         return byte;
       },
@@ -119,6 +132,7 @@ export class Drive1541 {
     this.#changing = this.clock === 6 ? 0 : phases * this.machine.board.changePhase();
     this.#disk = disk;
     this.#position = 0;
+    this.channel?.mount();
     this.#loseSync();
   }
 
@@ -141,7 +155,12 @@ export class Drive1541 {
     if (level === undefined) return false;
     const control = controller.inspect(12);
     if (board.reading(control)) {
+      const sync = this.channel && board.sync();
       board.receive(level, board.enabled(control));
+      if (this.channel && ((!sync && board.sync()) || board.byteReady())) {
+        this.#signals.push({ kind: board.byteReady() ? "ready" : "sync", track: this.track,
+          position, value: board.data(), clock: this.clock + this.#period });
+      }
     } else {
       if (disk.writable && this.#recording.length < recordingLimit) this.#recording.push(+board.outgoing());
       board.transmit(controller.portA(), board.enabled(control));
@@ -179,7 +198,9 @@ export class Drive1541 {
     if (port === 0x1800) this.#connect();
     if ((address & 0x9c0f) === 0x1c0c) {
       if (board.reading(value) && this.#recording.length) {
-        this.#disk!.record(this.track, this.#position, this.#recording);
+        if (this.#disk!.record(this.track, this.#position, this.#recording) && this.channel) {
+          this.#signals.push({ kind: "written", ...this.#disk!.lastWrite!, clock: this.clock + this.#period + 1 });
+        }
         this.#recording.length = 0;
       }
       this.#inputs();
@@ -242,6 +263,10 @@ export class Drive1541 {
     // SO may arrive after the processor's interrupt poll, on the last clock.
     const record = this.#advance(step.clocks) ? { ...step, after: this.machine.cpu.snapshot() } : step;
     this.machine.clock.advance(record.clocks);
+    if (this.#signals.length) {
+      for (const signal of this.#signals) this.channel?.observe(signal, record.before.pc);
+      this.#signals.length = 0;
+    }
     if (this.sectorWritten && this.#disk?.lastWrite && this.#disk.lastWrite !== previous) {
       this.sectorWritten(this.#disk.lastWrite, record);
     }

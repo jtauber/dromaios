@@ -461,6 +461,13 @@ test("Drive 8 restores a SAVE mid-sector, exports the VICE image and cold-boots 
   await saves().save("Writing", half);
 
   function finish() {
+    const written = { kind: "written", track: 17, sector: 0 } as const;
+    debug.drive.track.set([{ ...written, enabled: true }]);
+    debug.start();
+    while (!debug.beforeStep() && session.bus.clock < 6_400_000) debug.step();
+    assert.equal(debug.drive.track.hit?.pc, 0xf5d1);
+    assert.equal(session.track!.activity.get("17/0")!.writes, 1);
+    debug.drive.track.set([]);
     reach("SAVE returned", 0xe5cd, "execute", 0xc6, 0, 7_645_437, 300);
     const unit = session.bus.drive!;
     assert.equal(unit.writtenBits, 0);

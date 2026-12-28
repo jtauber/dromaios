@@ -8,6 +8,7 @@ import { romImages } from "../../src/machines/generated/6510/commodore-64.js";
 import { checkMachineSnapshot } from "../../src/machines/snapshot.js";
 import { compressCheckpoint, expandCheckpoint, namedCheckpoints } from "./checkpoint-storage.js";
 import { observeIec, type IecSnapshot } from "./c64-iec.js";
+import { observeTrack, type TrackSnapshot } from "./c64-track.js";
 import { firmwareSockets } from "./firmware-sockets.js";
 import { createKeyboardTransport, type KeyboardTransportState } from "./keyboard-transport.js";
 import type { StateStorage } from "./named-state-storage.js";
@@ -64,6 +65,7 @@ function diskStep(scan: unknown): scan is DiskStep {
 export interface C64Checkpoint {
   readonly board: C64Snapshot;
   readonly iec?: IecSnapshot;
+  readonly track?: TrackSnapshot;
   readonly relocatedLoad?: true;
   readonly keyboard: KeyboardTransportState<C64Key>;
   readonly scan: number | "boot" | "typing" | DiskStep | null;
@@ -131,7 +133,7 @@ export type C64Session = ReturnType<typeof createC64Session>;
 export function createC64Session(roms: C64Firmware, saved?: C64Checkpoint) {
   if (saved !== undefined) {
     checkMachineSnapshot(saved, ["board", "keyboard", "scan", "stop", ...(saved.iec === undefined ? [] : ["iec"]),
-      ...(saved.relocatedLoad === true ? ["relocatedLoad"] : [])]);
+      ...(saved.track === undefined ? [] : ["track"]), ...(saved.relocatedLoad === true ? ["relocatedLoad"] : [])]);
     if (!saved.board || !saved.keyboard || typeof saved.stop !== "string" ||
         saved.scan !== null && saved.scan !== "boot" && saved.scan !== "typing" && !diskStep(saved.scan) &&
         (!Number.isInteger(saved.scan) || saved.scan < -1 || saved.scan > returnScan)) {
@@ -142,6 +144,7 @@ export function createC64Session(roms: C64Firmware, saved?: C64Checkpoint) {
   const bus = saved ? restoreBus(roms, saved.board) : C64Bus.powerOn(roms);
   if (diskStep(saved?.scan) && !bus.drive?.disk) throw new Error("Missing disk in the saved Drive 8 walkthrough.");
   const iec = observeIec(bus, saved?.iec);
+  const track = observeTrack(bus.drive, saved?.track);
   const contacts = saved?.board.hardware.board;
   const keyboard = createKeyboardTransport<C64Key>(40_000, {
     current: contacts ? [...contacts.keys, +contacts.restore] : c64Switches([]),
@@ -212,7 +215,7 @@ export function createC64Session(roms: C64Firmware, saved?: C64Checkpoint) {
     return record;
   }
   return {
-    bus, keyboard, iec,
+    bus, keyboard, iec, track,
     get relocatedLoad() { return relocatedLoad; },
     get stop() { return stop; },
     set stop(value: string) { stop = value; },
@@ -238,7 +241,8 @@ export function createC64Session(roms: C64Firmware, saved?: C64Checkpoint) {
     stepUntilDrive: advance,
     snapshot(): C64Checkpoint {
       return { board: bus.snapshot(), keyboard: keyboard.snapshot(), scan, stop,
-        ...(relocatedLoad && { relocatedLoad: true }), ...(iec && { iec: iec.snapshot() }) };
+        ...(relocatedLoad && { relocatedLoad: true }), ...(iec && { iec: iec.snapshot() }),
+        ...(track && bus.drive?.disk && { track: track.snapshot() }) };
     },
   };
 }
