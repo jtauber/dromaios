@@ -90,3 +90,15 @@
 .c64-iec summary { cursor: pointer; color: #b7d7ff; margin: 4px 0; }
 .c64-iec details { margin: 6px 0; }
 .c64-iec [data-iec-status]:empty { display: none; }
+
+.c64-drive-state { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; margin: 10px 0; }
+.c64-drive-state .lab-registers { flex: 1 1 320px; }
+.c64-drive-state .lab-flags { flex: 1 1 185px; margin-top: 0; }
+.c64-drive-cpu [data-unit-access] { color: #93dfcf; }
+.c64-drive-cpu .basic-controls { gap: 5px; }
+.c64-drive-cpu .basic-controls button { font: 12px var(--mono); padding: 4px 8px; }
+.c64-drive-cpu .lab-code { width: 100%; }
+.c64-via .c64-cia { margin: 6px 0; }
+.c64-via .c64-cia td:last-child, .c64-via [data-via-lines] { color: #93dfcf; }
+.c64-laboratory [data-interrupted] { color: #ffda7a; }
+.c64-drive-cpu [data-unit-access], .c64-drive-cpu [data-code-status] { height: auto; line-height: 1.5; margin: 4px 0; }

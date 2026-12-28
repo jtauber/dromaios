@@ -145,7 +145,7 @@ test("a RAM walkthrough polls the joystick once before stopping again and ignore
   bus.setJoysticks(0, 20);
   debug.start(poll);
   assert.equal(debug.beforeStep(), false);
-  assert.equal(debug.step().record.after.a & 31, 11);
+  assert.equal(debug.step()!.record.after.a & 31, 11);
   debug.step();
   assert.ok(debug.beforeStep());
   assert.equal(session.stop, poll.label);
@@ -189,7 +189,7 @@ test("RESTORE preempts a RAM breakpoint and the NMI vector reads remain observab
   assert.match(debug.stop!.detail!, /at \$C001/);
   debug.start();
   assert.equal(debug.beforeStep(), false);
-  assert.equal(debug.step().record.outcome, "accepted");
+  assert.equal(debug.step()!.record.outcome, "accepted");
   assert.match(debug.stop!.detail!, /at \$FFFA/);
   assert.equal(debug.frames.length, 1);
 });

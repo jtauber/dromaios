@@ -222,6 +222,82 @@ crosses the screen.
    with 100.0 credits. Try the breakpoint again. The interrupt still
    runs twice per frame, but both visits now select `$6000`.
 
+### Two bits at a time
+
+Mount the Firebird disk and choose **Trace fast loader** in Drive 8. This
+restarts both computers and types the same LOAD command as **Boot disk**.
+Open **Walkthrough** at the question. Save a checkpoint and use **Next
+stop** to answer Y. For comparison, restore that checkpoint and [answer N](#one-bit-at-a-time)
+instead. The [reference runs](../../../docs/machines/commodore-64.md#two-ways-to-load-the-same-game)
+reach the same game with different code running on **both** processors.
+
+On the ordinary path, the LOAD vector at `$0330` still holds `A5 F4`.
+On the fast path, the C64 redirects LOAD to RAM and uploads a program
+to the drive. Open **1541 CPU** at **Enter uploaded code**. Try **Step 1541**
+on the JSR to follow it into DOS, then **Out** to return. The same address
+can mean quite different things on opposite ends of the cable. The
+**1541** memory view always follows the drive's address decoder.
+
+| Loader stop | PC or drive | Test | Byte or bits | Input | What to look for |
+| --- | --- | --- | --- | --- | --- |
+| Loader question | RAM:065E | X 0331 | F4 | — | Before the keyboard call, LOAD still points into the KERNAL. Save here to try N separately. |
+| Choose fast loading | RAM:03B5 | X 0331 | 05 | Y | Inspect $0330. The vector now holds 10 05. A is 3 for GMA3. |
+| Enter fast LOAD | RAM:0510 | X 0510 | A9 | — | The C64 is about to send code to Drive 8. |
+| Enter uploaded code | 1541:03B2 | X 03B2 | 20 | — | The 6502 is about to execute JSR $D042 in drive RAM. |
+| Five bytes received | RAM:050F | A | 85 | — | The stream begins 00 C8 A9 00 85. The next byte is the operand of STA. |
+| Send first pair | 1541:0396 | W 1800 | 0F | — | X holds $FB. VIA1 port B has just received the upper nibble. |
+| Send second pair | 1541:039C | W 1800 | 0E | — | The drive shifts the nibble left. Compare the output latch with the actual pins. |
+| Two pairs received | RAM:0503 | A | F0 | — | Save a checkpoint. The first two table lookups have supplied the high nibble. |
+| Send third pair | 1541:03A2 | W 1800 | 0B | — | The drive has returned to X for the lower nibble. |
+| Send fourth pair | 1541:03A8 | W 1800 | 06 | — | Follow the last two bits from VIA1 to CIA2. |
+| Assemble the byte | RAM:050F | A | FB | — | The C64 has combined all four pairs. The destination still contains the old byte. |
+| Store the operand | RAM:057F | W C803 | FB | — | Inspect $C800. A9 00 85 FB encodes LDA #$00 followed by STA $FB. |
+
+Why four stores for one byte? The drive uses **both CLK and DATA as
+data lines**. PB3 and PB1 of VIA1 present alternating bits of each
+nibble. Shifting that nibble left presents the other two. Unlike
+[ordinary IEC](../6502/commodore-1541.md#reading-a-byte-on-the-cable),
+the receiver knows when to sample each pair. The four reads are eight
+6510 clocks apart in this transfer. Open **IEC → Signals** to see
+the transitions. Consecutive pairs can have identical levels.
+
+| 1541 store | VIA1 latch | 6510 read | CIA2 $DD00 | Table byte | A after lookup |
+| --- | --- | --- | --- | --- | --- |
+| $0396 | $0F | $04F7 | $07 | $CF07 → $A0 | $A0 |
+| $039C | $0E | $04FD | $07 | $CF0F → $50 | $F0 |
+| $03A2 | $0B | $0503 | $07 | $CF17 → $0A | $FA |
+| $03A8 | $06 | $0509 | $47 | $CF5F → $01 | $FB |
+
+Restore **Two pairs received** after a page reload. Set a drive write
+watch on `$1800` and a C64 read watch on `$DD00`. **Run** alternates
+between the two processors. Clear the watches and advance to **Store
+the operand** again. The PRG starts with two address bytes, so file
+offset `$05` becomes RAM offset `$03`. Compare the result in **Files**
+with GMA3 on disk.
+
+### One bit at a time
+
+Restore **Loader question**, choose **Choose ordinary loading** and
+select **Run with N**. Use **Next stop** to follow the same GMA3 byte
+through DOS, the standard IEC handshake and the KERNAL. Compare the
+1541 and 6510 clocks at the end of each run.
+
+| Ordinary stop | PC or drive | Test | Byte or bits | Input | What to look for |
+| --- | --- | --- | --- | --- | --- |
+| Choose ordinary loading | RAM:03B5 | X 0331 | F4 | N | The LOAD vector still leads to the ROM at $F4A5. |
+| Locate the operand | 1541 | Read GMA3 +0005 | — | — | Open Files. Track 17 sector 5 holds $FB at offset $07, image offset $15507. |
+| Fetch the operand | 1541:D151 | R 0407 | FB | — | The drive reads $FB from the decoded sector in its own RAM. |
+| Accept the operand | IEC | Receive GMA3 +0005 | FB | — | Inspect IEC. Eight rising CLK edges and an acknowledgement replace the four timed pairs. |
+| Load the operand | KERNAL:F51C | W C803 | FB | — | The store reaches the same RAM byte as the fast loader. |
+
+How does the KERNAL decide where the bytes go? At `$F4BF` it saves the
+secondary address in X. At `$F4C6` it replaces `$B9` with the channel
+command `$60` in **both** cases. At `$F4E5` it tests X. For GMA3, X is
+one and the two header bytes select `$C800`. For the [saved
+commander](#follow-one-tonne-of-food), X is zero and the KERNAL uses
+the caller's address in `$C3–$C4` instead. Files remembers that choice
+across a checkpoint.
+
 ## Flying from Lave
 
 Start at the **docked** status screen above, with joystick control still

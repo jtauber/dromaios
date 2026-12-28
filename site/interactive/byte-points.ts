@@ -15,7 +15,7 @@ interface DebugPoints {
 export function createBytePoints(root: HTMLElement, debug: DebugPoints,
   memory: { applyAddress(): number | undefined; readonly inputAddress: number | undefined }, changed: () => void,
   machine: string, writeStart: number, execution?: Pick<Parameters<typeof createBreakpointView>[1],
-    "decode" | "parseAddress" | "formatAddress" | "defaultSpace">) {
+    "decode" | "parseAddress" | "formatAddress" | "defaultSpace">, watchControls = root) {
   function list(kind: "execute" | "read" | "write") {
     let points: readonly InstructionBreakpoint[] = [];
     return createBreakpointView(root.querySelector(`[data-points-${kind}]`), {
@@ -40,7 +40,7 @@ export function createBytePoints(root: HTMLElement, debug: DebugPoints,
   }
   const breaks = list("execute"), reads = list("read"), writes = list("write");
   const controls = (["read", "write"] as const).map(kind => {
-    const button = root.querySelector<HTMLButtonElement>(`[data-watch-${kind}]`)!;
+    const button = watchControls.querySelector<HTMLButtonElement>(`[data-watch-${kind}]`)!;
     const points = kind === "read" ? reads : writes;
     button.onclick = () => {
       const at = memory.applyAddress();

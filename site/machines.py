@@ -134,7 +134,18 @@ def _c64_software(source, title):
     for row in _chapter_table(source, header):
         drive = re.fullmatch(r"\| ([^|]+) \| 1541 \| (\d+)/(\d+) \| (\d+) \| — \| ([^|]+) \|", row)
         transfer = _c64_transfer(row)
-        if transfer:
+        unit = re.fullmatch(r"\| ([^|]+) \| 1541:([0-9A-F]{4}) \| ([RWX]) ([0-9A-F]{4}) "
+                            r"\| ([0-9A-F]{2}) \| — \| ([^|]+) \|", row)
+        accumulator = re.fullmatch(r"\| ([^|]+) \| RAM:([0-9A-F]{4}) \| A \| ([0-9A-F]{2}) \| — \| ([^|]+) \|", row)
+        if title in ("Loader", "Ordinary") and unit:
+            label, pc, test, address, byte, note = unit.groups()
+            condition = dict(pc=int(pc, 16), kind=dict(R="read", W="write", X="execute")[test],
+                             address=int(address, 16), value=int(byte, 16))
+            stop = dict(label=label, kind="drive", condition=condition, note=note)
+        elif title == "Loader" and accumulator:
+            label, pc, byte, note = accumulator.groups()
+            stop = dict(_c64_cpu(label, pc, "X", pc, byte, note), accumulator=True, ram=True)
+        elif transfer:
             if title == "Turn" or recording:
                 raise ValueError(f"Unexpected transfer: {row}")
             stop = transfer
@@ -172,7 +183,7 @@ def _c64_software(source, title):
 
 
 def c64_walkthrough(source, group="print"):
-    if group in ("save", "reload", "begin", "turn", "party", "journey"):
+    if group in ("loader", "ordinary", "save", "reload", "begin", "turn", "party", "journey"):
         return _c64_software(source, group.title())
     stops = []
     flight = group == "flight"

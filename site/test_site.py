@@ -603,6 +603,25 @@ class PublishingTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 c64_walkthrough(source.replace(old, new))
 
+    def test_c64_fast_loader(self):
+        source = C64.read_text()
+        loader = c64_walkthrough(source, "loader")
+        ordinary = c64_walkthrough(source, "ordinary")
+        self.assertEqual([s["kind"] for s in ordinary], ["execute", "file", "drive", "iec", "write"])
+        self.assertEqual(ordinary[0]["keys"], "N")
+        self.assertEqual(ordinary[-1]["address"], loader[-1]["address"])
+        self.assertEqual(ordinary[-1]["value"], loader[-1]["value"])
+        self.assertEqual([s["keys"] for s in loader if "keys" in s], ["Y"])
+        self.assertEqual([s["value"] for s in loader if s.get("accumulator")], [0x85, 0xF0, 0xFB])
+        self.assertEqual([(point["pc"], point["address"], point["value"]) for point in
+                          (s["condition"] for s in loader if s["kind"] == "drive")],
+                         [(0x03B2, 0x03B2, 0x20), (0x0396, 0x1800, 15), (0x039C, 0x1800, 14),
+                          (0x03A2, 0x1800, 11), (0x03A8, 0x1800, 6)])
+        self.assertEqual((loader[-1]["pc"], loader[-1]["address"], loader[-1]["value"]), (0x057F, 0xC803, 0xFB))
+        for old, new in [("1541:03B2", "1541:03B2F"), ("A | FB", "S | FB"), ("1541:0396", "1542:0396")]:
+            with self.assertRaises(ValueError):
+                c64_walkthrough(source.replace(old, new), "loader")
+
     def test_c64_flight_walkthrough(self):
         source = C64.read_text()
         flight = c64_walkthrough(source, "flight")

@@ -35,8 +35,8 @@ export function describeFileStop(point: C64FileCondition) {
 // During a secondary-address-zero KERNAL LOAD the requested destination
 // survives in MEMUSS. Check the command and filename in live RAM, so this
 // still works when the checkpoint was taken after entry to LOAD.
-export function loadAddress(bus: C64Bus, file: C64File) {
-  if (bus.readSpace(bus.cpu.snapshot().pc) !== "KERNAL") return;
+export function loadAddress(bus: C64Bus, file: C64File, relocated: boolean) {
+  if (!relocated || bus.readSpace(bus.cpu.snapshot().pc) !== "KERNAL") return;
   const ram = bus.ram;
   if (file.type !== "PRG" || ram.read(0xba) !== 8 || ram.read(0xb9) !== 0x60) return;
   const length = ram.read(0xb7), address = ram.read(0xbb) | ram.read(0xbc) << 8;
@@ -70,7 +70,7 @@ export interface C64FileHit extends C64FileCondition, D64Sector {
   readonly detail: string;
 }
 
-export function createC64FileWatches() {
+export function createC64FileWatches(relocated = () => false) {
   let points: readonly Point[] = [];
   let target: C64FileCondition | undefined;
   let disconnect: (() => void) | undefined, bus: C64Bus | undefined;
@@ -100,7 +100,7 @@ export function createC64FileWatches() {
         const buffer = job === undefined ? undefined : sectorBuffer(board, directory.image, byte.block, job);
         if (job !== undefined && buffer === undefined) return;
         const driveAddress = buffer === undefined ? undefined : buffer + byte.sectorOffset;
-        const destination = direction === "read" ? loadAddress(board, file) : undefined;
+        const destination = direction === "read" ? loadAddress(board, file, relocated()) : undefined;
         const base = destination ?? file.address;
         const ramAddress = base !== undefined && byte.payloadOffset !== undefined && base + byte.payloadOffset < 65536
           ? base + byte.payloadOffset : undefined;

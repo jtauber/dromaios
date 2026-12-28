@@ -57,6 +57,7 @@ for (const choice of ["Y", "N"]) {
     run(90_000);
     assert.equal(digest(session.bus.pixels), "332735168761a283f54ab6ba0224b75c0e47510bdeb84d6416135a8b3f9ed62f", "choice");
 
+    if (choice === "Y") await loaders(roms, session.snapshot());
     session.keyboard.send(c64Text(choice));
     assert.equal(until(0x03b5).a, 3);
     const vector = choice === "Y" ? 0x0510 : 0xf4a5;
@@ -142,6 +143,96 @@ for (const choice of ["Y", "N"]) {
     assert.deepEqual(bus.drive!.disk!.exportD64(), new Uint8Array(image));
     if (choice === "Y") await commander(roms, session.snapshot(), new D64(image, disk));
   });
+}
+
+// Restore the same question on both paths. Stop between the two CPUs'
+// accesses as well as at the 6510 instruction boundaries used by VICE.
+async function loaders(roms: C64Firmware, question: C64Checkpoint) {
+  let session = createC64Session(roms, question);
+  const debug = createC64Debugger(() => session, instructionCatalogue6502(Object.values(families).flat()));
+  debug.reset();
+  function run(stop?: C64Target) {
+    debug.start(stop);
+    const end = session.bus.clock + 2_000_000;
+    while (!debug.beforeStep() && session.bus.clock < end) debug.step();
+    assert.ok(debug.stop);
+    if (stop) assert.equal(session.stop, stop.label, debug.stop.detail);
+  }
+  function restore(saved: C64Checkpoint) {
+    session = createC64Session(roms, saved);
+    debug.reset();
+  }
+  function operand() {
+    return Array.from({ length: 4 }, (_, i) => session.bus.ram.read(0xc800 + i));
+  }
+  const file = { name: "GMA3", offset: 5 };
+  session.keyboard.send(c64Text("N"));
+  run({ kind: "file", label: "Locate the operand", condition: { ...file, direction: "read" }, note: "" });
+  const hit = debug.files.hit!;
+  assert.deepEqual([hit.imageOffset, hit.driveAddress, hit.ramAddress, hit.value], [0x15507, 0x407, 0xc803, 0xfb]);
+  run({ kind: "drive", label: "Fetch the operand", note: "",
+    condition: { kind: "read", pc: 0xd151, address: 0x407, value: 0xfb } });
+  run({ kind: "iec", label: "Accept the operand", note: "",
+    condition: { ...file, direction: "receive", kind: "byte", value: 0xfb } });
+  debug.setWrites([0xc803]);
+  run();
+  assert.match(debug.stop!.detail!, /KERNAL:F51C wrote \$FB/);
+  const ordinary = operand();
+  assert.deepEqual(ordinary, [0xa9, 0, 0x85, 0xfb]);
+
+  restore(question);
+  session.keyboard.send(c64Text("Y"));
+  debug.drive.setBreakpoints([{ address: 0x03b2, enabled: true }]);
+  run();
+  assert.equal(debug.stop!.kind, "breakpoint");
+  assert.equal(session.bus.drive!.machine.cpu.snapshot().pc, 0x03b2);
+  assert.equal(session.bus.drive!.peek(0x03b2), 0x20);
+  debug.drive.setBreakpoints([]);
+  run({ kind: "execute", pc: 0x050f, ram: true, accumulator: true, address: 0x050f, value: 0x85,
+    line: null, label: "Five bytes received", note: "" });
+  // The fifth byte still has a trailing idle write to $1800. Qualify
+  // the first pair by instruction, then use ordinary address watches.
+  run({ kind: "drive", label: "Send first pair", note: "",
+    condition: { kind: "write", pc: 0x0396, address: 0x1800, value: 0x0f } });
+  assert.equal(session.bus.drive!.machine.serial.snapshot().r[0], 0x0f);
+  debug.setReads([0xdd00]);
+  run();
+  assert.equal(debug.cpu.x, 7);
+  const uninterrupted = session.snapshot();
+  debug.drive.setWrites([0x1800]);
+  run();
+  assert.equal(debug.drive.recent.at(-1)!.before.pc, 0x039c);
+  assert.equal(session.bus.drive!.machine.serial.snapshot().r[0], 0x0e);
+  assert.equal(session.bus.interrupted?.before.pc, 0x04fd);
+  const storage = memoryStorage(), saves = () => c64Checkpoints(() => storage);
+  await saves().save("Second write", session.snapshot());
+  function finish() {
+    run();
+    assert.equal(debug.cpu.pc, 0x0500);
+    assert.equal(debug.cpu.x, 7);
+    debug.drive.setWrites([0x1800]);
+    for (const [pc, latch, sample, value] of [[0x03a2, 0x0b, 0x0503, 7], [0x03a8, 0x06, 0x0509, 0x47]] as const) {
+      run();
+      const store = debug.drive.recent.at(-1)!;
+      assert.equal(store.before.pc, pc);
+      assert.equal(store.before.x, 0xfb);
+      assert.deepEqual(store.accesses.at(-1), { kind: "write", address: 0x1800, value: latch });
+      run();
+      assert.equal(debug.cpu.pc, sample + 3);
+      assert.equal(debug.cpu.x, value);
+    }
+    debug.drive.setWrites([]);
+    run();
+    assert.match(debug.stop!.detail!, /RAM:057F wrote \$FB/);
+    assert.deepEqual(operand(), ordinary);
+    return session.snapshot();
+  }
+  const complete = finish();
+  restore(await saves().restore("Second write"));
+  assert.deepEqual(finish(), complete);
+  const direct = createC64Session(roms, uninterrupted);
+  while (direct.bus.clock < complete.board.hardware.clock.ticks) direct.step();
+  assert.deepEqual(complete, direct.snapshot());
 }
 
 // Branch at the sixth title scan so the two loader tests can still

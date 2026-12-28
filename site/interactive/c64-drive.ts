@@ -1,6 +1,6 @@
 import { D64, d64Size } from "../../src/machines/6502/commodore-1541/disk.js";
 import { hex } from "./6502-disassembly.js";
-import { firstProgram } from "./c64-prg.js";
+import { firstProgram, firstProgramName } from "./c64-prg.js";
 import type { C64Session } from "./c64-session.js";
 import { downloadDiskImage } from "./disk-download.js";
 import type { C64Stop, C64Target, C64WriteStop } from "./c64-debugger.js";
@@ -10,6 +10,7 @@ export function createDrive8(panel: HTMLElement, { stops, write }: { stops: C64S
   loadRom(): void;
   select(busy: boolean): void;
   power(): C64Session;
+  loader(): void;
   resume(stop?: C64Target): void;
   browse(address: number, view?: "ram"): void;
 }) {
@@ -17,7 +18,7 @@ export function createDrive8(panel: HTMLElement, { stops, write }: { stops: C64S
   const button = (key: string) => at<HTMLButtonElement>(key);
   const rom = button("drive-rom"), file = at<HTMLInputElement>("disk-file");
   const mount = button("mount"), eject = button("eject"), error = at("disk-error");
-  const boot = button("disk-boot");
+  const boot = button("disk-boot"), fast = button("fast-boot");
   const directory = button("directory"), answer = button("answer"), finish = button("finish");
   const cancel = button("disk-cancel"), memory = button("disk-memory");
   const copy = button("disk-copy"), exportDisk = button("disk-export"), save = button("disk-save");
@@ -62,6 +63,7 @@ export function createDrive8(panel: HTMLElement, { stops, write }: { stops: C64S
   };
   rom.onclick = actions.loadRom;
   memory.onclick = () => actions.browse(0x0801);
+  fast.onclick = () => { actions.power().traceDisk("bootDisk"); actions.loader(); };
   boot.onclick = () => { actions.power().traceDisk("bootDisk"); actions.resume(); };
   directory.onclick = () => { actions.power().traceDisk("directory"); actions.resume(listed); };
   answer.onclick = () => { actions.power().traceDisk("answer"); actions.resume(halfway); };
@@ -101,6 +103,8 @@ export function createDrive8(panel: HTMLElement, { stops, write }: { stops: C64S
     exportDisk.disabled = save.disabled = eject.disabled || !disk?.writable || !!drive?.writtenBits;
     at("disk-name").textContent = !drive ? "" : disk ? disk.name + (disk.writable ? " · writable copy" : " · read-only") : "Empty";
     if (!drive || !session) return;
+    fast.hidden = running || !disk || firstProgramName(disk) !== "FIREBIRD";
+    fast.disabled = eject.disabled;
     boot.disabled = directory.disabled = answer.disabled = eject.disabled;
     cancel.hidden = !session.diskStep;
     cancel.disabled = finish.disabled = locked;

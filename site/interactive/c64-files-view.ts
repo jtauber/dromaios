@@ -105,7 +105,7 @@ export function createC64FilesView(root: HTMLElement, watches: ReturnType<typeof
     const iec = button("iec");
     iec.hidden = !match || !!duplicate;
     iec.onclick = match ? () => showIec(match) : null;
-    const destination = sameFile ? hit?.destination : loadAddress(bus, file);
+    const destination = sameFile ? hit?.destination : loadAddress(bus, file, !!session?.relocatedLoad);
     const suggested = destination ?? file.address;
     base.placeholder = suggested === undefined ? "—" : hex(suggested);
     at("base-label").hidden = payloadOffset === undefined;

@@ -6,6 +6,8 @@ import { createCallStack } from "./call-stack-view.js";
 import { c64Breakpoints, createC64Debugger, inspectC64, type C64RunTarget, type C64Stop, type MemoryView } from "./c64-debugger.js";
 import { createIecView } from "./c64-iec-view.js";
 import { createC64FilesView } from "./c64-files-view.js";
+import { driveSpace } from "./c64-drive-debugger.js";
+import { createDriveView } from "./c64-drive-view.js";
 import { createDrive8 } from "./c64-drive.js";
 import { createC64Hardware } from "./c64-hardware.js";
 import { createC64Screen } from "./c64-screen.js";
@@ -63,7 +65,7 @@ function mountC64(root: HTMLElement) {
   let view: MemoryView = "cpu";
   const views = [...root.querySelectorAll<HTMLButtonElement>("[data-view]")];
   const memory = createMemoryInspector(panel("memory"), "dromaios:c64:memory", () => {
-    code.moved(); points.refresh(); showSource();
+    code.moved(); unit.code.moved(); points.refresh(); unit.points.refresh(); showSource();
   }, { initialAddress: 0x400, selectOnClick: true });
   function showSource() {
     if (!session) return;
@@ -71,7 +73,7 @@ function mountC64(root: HTMLElement) {
     let device: string;
     switch (view) {
       case "cpu": device = bus.readSpace(address); break;
-      case "drive": device = address < 0x800 ? "1541 RAM" : "Outside 1541 RAM"; break;
+      case "drive": device = "1541 " + driveSpace(address); break;
       case "ram": device = "RAM"; break;
       case "colour":
         device = inspectC64(bus, address, view) === undefined ? "Outside colour RAM" : "Colour RAM";
@@ -87,11 +89,12 @@ function mountC64(root: HTMLElement) {
     if (view !== next) memory.reset();
     view = next;
     at("cpu-addresses").hidden = view === "drive";
+    at("drive-addresses").hidden = view !== "drive";
     for (const button of views) button.setAttribute("aria-pressed", String(button.dataset.view === view));
   }
   for (const button of views) button.onclick = () => {
     changeView(button.dataset.view as MemoryView);
-    if (view === "drive" && memory.address >= 0x800) memory.browse(0x300);
+    if (view === "drive" && session?.bus.drive) memory.browse(session.bus.drive.machine.cpu.snapshot().pc);
     if (view === "vic" && session && (memory.address & 0xc000) !== session.bus.videoBank) {
       memory.browse(session.bus.videoBank + session.bus.video.screenBase());
     }
@@ -109,7 +112,11 @@ function mountC64(root: HTMLElement) {
   for (const link of root.querySelectorAll<HTMLButtonElement>("[data-address]")) {
     link.onclick = () => browse(parseInt(link.dataset.address!, 16));
   }
-  const points = createBytePoints(root, debug, memory, () => { code.draw(); points.refresh(); }, "c64", 0, c64Breakpoints);
+  const points = createBytePoints(panel("debugger"), debug, memory, () => { code.draw(); points.refresh(); },
+    "c64", 0, c64Breakpoints, at("cpu-addresses"));
+  const unitMemory = (address: number) => browse(address, "drive");
+  const unit = createDriveView(panel, catalogue, memory, unitMemory, debug.drive);
+  memory.controls.addEventListener("input", unit.points.refresh);
   memory.controls.addEventListener("input", points.refresh);
   const { code, instruction, registers } = create6502Inspectors(panel, catalogue, memory, browse, points.breaks);
   const calls = createCallStack(root, {
@@ -127,8 +134,10 @@ function mountC64(root: HTMLElement) {
     replace(next);
     return next;
   }
+  const elite = JSON.parse(at("elite-guide").textContent!);
   const drive = createDrive8(panel("drive"), JSON.parse(at("disk-guide").textContent!), {
     current: () => session, power: powerOn, resume, browse,
+    loader() { workspace.show("walkthrough"); resume(elite.loader[0]); },
     loadRom() {
       if (roms?.drive) { powerOn(); refresh(); }
       else file.click();
@@ -162,13 +171,31 @@ function mountC64(root: HTMLElement) {
   button("debug-iec").onclick = () => { showIec(); serial.showStops(); };
   button("iec-cia").onclick = () => browse(0xdd00);
   button("iec-drive").onclick = () => { workspace.show("drive"); refresh("drive"); };
+  function showDrive() { workspace.show("drive-cpu"); refresh("drive-cpu"); }
+  for (const link of root.querySelectorAll<HTMLButtonElement>("[data-show-drive]")) link.onclick = showDrive;
+  for (const link of root.querySelectorAll<HTMLButtonElement>("[data-show-via]")) link.onclick = () => {
+    const id = link.dataset.showVia!;
+    workspace.show(id); refresh(id);
+  };
+  for (const link of root.querySelectorAll<HTMLButtonElement>("[data-show-drive-stops]")) link.onclick = () => workspace.show("drive-stops");
+  for (const link of root.querySelectorAll<HTMLButtonElement>("[data-show-iec]")) link.onclick = showIec;
+  button("unit-disk").onclick = button("files-drive").onclick;
+  for (const action of ["step", "over", "out"] as const) {
+    button("unit-" + action).onclick = () => { intervals.begin(action); debug.startDrive(action); execution.run(); };
+  }
   const walkthrough = createC64Walkthrough(panel("walkthrough"), {
-    guide, tone: JSON.parse(at("tone-guide").textContent!), elite: JSON.parse(at("elite-guide").textContent!),
+    guide, tone: JSON.parse(at("tone-guide").textContent!), elite,
     ultima: JSON.parse(at("ultima-guide").textContent!),
   }, {
     current: () => session!,
     drive() { workspace.show("drive"); refresh("drive"); },
     iec: showIec,
+    driveCode(address) { unitMemory(address); showDrive(); },
+    driveMemory(address) {
+      unitMemory(address);
+      const space = driveSpace(address);
+      if (space.startsWith("VIA")) workspace.show(space.toLowerCase());
+    },
     files({ name, offset }) { showFile(name, offset); },
     start(stop, text) {
       powerOn().trace(text);
@@ -185,22 +212,30 @@ function mountC64(root: HTMLElement) {
   });
   const { workspace, updates } = mountInspectorWorkspace(root, panels, {
     machine: "c64", storageKey: "dromaios:workspace:c64:1", defaults: c64Layout,
-    controls: new Map([["memory", memory.controls], ["code", code.controls]]), refresh,
+    controls: new Map([["memory", memory.controls], ["code", code.controls], ["drive-cpu", unit.code.controls]]), refresh,
   });
 
   const screenCadence = createRefreshCadence(40), inspectors = createRefreshCadence(100);
   function refresh(requested?: string) {
-    const { running, error, records } = execution, bus = session?.bus;
+    const { running, error } = execution, bus = session?.bus;
     const busy = selecting || checkpoints.busy, unavailable = busy || !session;
     const now = performance.now(), started = running && pause.disabled;
     const visible = (id: string) => requested === id || updates.shouldUpdate(id, running) && panel(id).getClientRects().length > 0;
     if (bus && (screenCadence.due(now, running) || requested === "screen") && visible("screen")) screen.draw(bus);
     if (!inspectors.due(now, running) && !requested && !started) return;
+    const records = execution.records.filter(record => record !== undefined);
     const runnable = !unavailable && !running && !error;
     pause.disabled = !running;
     run.disabled = step.disabled = over.disabled = !runnable;
     out.disabled = !runnable || !debug.canStepOut;
-    power.disabled = reset.disabled = unavailable || running;
+    power.disabled = unavailable || running;
+    reset.disabled = power.disabled || !!bus?.interrupted;
+    reset.title = bus?.interrupted ? "Finish the current 6510 instruction before resetting" : "";
+    button("drive-open").hidden = !bus?.drive;
+    at("interrupted").hidden = !bus?.interrupted;
+    if (bus?.interrupted) at("interrupted").textContent =
+      `6510 $${hex(debug.cpu.pc)} in progress · ${bus.interrupted.cycles.length} clocks elapsed · Step to finish`;
+    unit.refresh(bus?.drive, visible, runnable);
     const hasDrive = !!files.name("drive");
     load.disabled = busy || running || files.ready && hasDrive;
     forget.disabled = busy || running || files.missing.length === 3 && !hasDrive;
@@ -246,16 +281,16 @@ function mountC64(root: HTMLElement) {
     }
     if (visible("stack")) calls.refresh(debug.frames, debug.trackingNote, address => ({ address, space: bus.readSpace(address) }));
     if (visible("instruction")) {
-      at("preview").hidden = !!cpu.pendingInterrupt;
-      at("pending").textContent = cpu.pendingInterrupt ? `${cpu.pendingInterrupt.toUpperCase()} entry precedes the next opcode fetch.` : "";
+      at("preview").hidden = !!cpu.pendingInterrupt || !!bus.interrupted;
+      at("pending").textContent = bus.interrupted ? "6510 instruction in progress. Step to finish." : cpu.pendingInterrupt ? `${cpu.pendingInterrupt.toUpperCase()} entry precedes the next opcode fetch.` : "";
       const { ddr, port, ...core } = cpu;
-      if (!cpu.pendingInterrupt) instruction(preview6502(core, address => bus.peek(address), catalogue, 0xa000));
+      if (!cpu.pendingInterrupt && !bus.interrupted) instruction(preview6502(core, address => bus.peek(address), catalogue, 0xa000));
     }
     const wantMemory = visible("memory"), wantCode = visible("code");
     if (wantMemory || wantCode) {
       const image = wantCode || view === "cpu" ? captureMemory(address => bus.peek(address)) : undefined;
       if (wantMemory) {
-        memory.refreshImage(view === "cpu" ? image! : captureMemory(address => inspectC64(bus, address, view)), view === "drive" ? undefined : cpu.pc);
+        memory.refreshImage(view === "cpu" ? image! : captureMemory(address => inspectC64(bus, address, view)), view === "drive" ? bus.drive?.machine.cpu.snapshot().pc : cpu.pc);
         showSource();
       }
       if (wantCode) code.refresh(cpu, image!, records.flatMap(({ record, bank }) =>
@@ -268,7 +303,7 @@ function mountC64(root: HTMLElement) {
     if (session) {
       session.bus.audio.sample = value => sound.observer?.(value);
       debug.reset();
-    } else { screen.keyboard(undefined); debug.files.reset(undefined); }
+    } else { screen.keyboard(undefined); debug.files.reset(undefined); debug.drive.reset(); }
     root.classList.toggle("c64-empty", !session);
     for (const button of views) button.disabled = button.dataset.view === "drive" ? !session?.bus.drive : !session && button.dataset.view !== "ram";
     changeView(session ? "cpu" : "ram");

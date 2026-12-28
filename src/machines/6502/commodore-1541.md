@@ -110,6 +110,41 @@ at drive instruction boundaries. An output can appear up to six drive
 clocks early. A checkpoint keeps the two counters, both CPU states,
 the interrupt polls, VIA timers and the levels at both ends of the cable.
 
+### Stepping the drive
+
+Choose **1541 CPU** alongside the screen in the [laboratory](../6510/commodore-64.md#using-the-laboratory).
+The registers and last three executed instructions belong to the drive.
+Click a circle to break before a 6502 fetch or an address to open the
+drive's memory. The **1541 stops** list uses exact 16-bit addresses.
+For example, a read watch on `$1800` ignores a read of the same latch
+through its mirror at `$3800`. A C64 breakpoint at the same numeric
+address is independent.
+
+**Step 1541** advances the whole machine until the drive completes one
+instruction or interrupt entry. **Over** follows a call to its return.
+**Out** uses the most recent caller observed since power-on or restore.
+Watchpoints cover the 6502's [recorded data accesses](../../components/cpus/specifications/6502.md),
+excluding instruction bytes. They report the instruction, address and
+value even for a store that leaves the byte unchanged. Breakpoints and
+watches are browser settings and survive restoring either computer.
+
+Sometimes the 6510 is partway through an instruction at a drive stop.
+Its registers still show the last completed boundary. **Execution**
+shows the number of elapsed host clocks. **Step** finishes that
+instruction. The inspector saves the initial registers, completed bus
+cycles, IRQ levels and any consumed NMI together with the live hardware.
+On resume the processor reconstructs the unfinished instruction from
+those observations. Only new periods reach the devices. This matters
+for a destructive register read, two successive writes to a port, and
+the long interval when the VIC-II holds a 6510 read.
+
+**VIA1** shows the serial port beside the resolved cable levels.
+**VIA2** shows the disk port beside head position and read/write mode.
+Compare the output latch with the direction mask, external inputs and
+the value a read would return. The counters and interrupt flags can be
+inspected without acknowledging them. Try the [two loaders](../6510/commodore-64.md#two-bits-at-a-time)
+to watch the same file byte travel under different protocols.
+
 ## Three wires and two different views
 
 The serial bus uses pull-ups. Any low driver wins. The computer uses

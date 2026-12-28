@@ -1,5 +1,6 @@
 import type { Cpu6510SampledRecord, Cpu6510Snapshot } from "../../src/components/cpus/generated/6510-cpu.js";
 import type { C64Bus } from "../../src/machines/6510/commodore-64/bus.js";
+import { createDriveDebugger, type DriveStep, type DriveTarget } from "./c64-drive-debugger.js";
 import { debugStep6502 } from "./6502-debugger.js";
 import { hex, type InstructionCatalogue } from "./6502-disassembly.js";
 import { iecDetail, matchesIec, type IecCondition, type IecPoint } from "./c64-iec-stops.js";
@@ -17,6 +18,7 @@ export interface C64Stop {
   readonly value: number;
   readonly line: number | null;
   readonly ram?: boolean;
+  readonly accumulator?: boolean;
   readonly keys?: string;
   readonly actions?: readonly string[];
   readonly poll?: boolean;
@@ -41,7 +43,7 @@ type TransferStop = { readonly label: string; readonly note: string } & (
   { readonly kind: "file"; readonly condition: C64FileCondition } |
   { readonly kind: "iec"; readonly condition: IecCondition }
 );
-export type C64Target = C64Stop | C64WriteStop | TransferStop;
+export type C64Target = C64Stop | C64WriteStop | TransferStop | DriveTarget;
 export interface C64Prompts {
   readonly kind: "prompts";
   readonly label: string;
@@ -52,7 +54,7 @@ export type C64RunTarget = C64Target | C64Prompts;
 
 export type MemoryView = "cpu" | "ram" | "vic" | "colour" | "drive";
 export function inspectC64(bus: C64Bus, address: number, view: MemoryView) {
-  if (view === "drive") return address < 0x800 ? bus.drive?.machine.ram.read(address) : undefined;
+  if (view === "drive") return bus.drive?.peek(address);
   if (view === "ram") return bus.ram.read(address);
   if (view === "colour") return address >= 0xd800 && address < 0xdc00 ? bus.colour.read(address - 0xd800) : undefined;
   if (view === "vic") return (address & 0xc000) === bus.videoBank ? bus.videoRead(address) : undefined;
@@ -94,7 +96,8 @@ export function isC64Fetch(record: Cpu6510SampledRecord, index: number) {
 }
 
 export function createC64Debugger(current: () => C64Session, catalogue: InstructionCatalogue) {
-  const policy = createInstructionDebugger(), files = createC64FileWatches();
+  const policy = createInstructionDebugger(), files = createC64FileWatches(() => current().relocatedLoad);
+  const drive = createDriveDebugger(catalogue);
   let points: readonly IecPoint[] = [];
   let serial: { edge: IecEdge; detail: string; guided: boolean } | undefined;
   function observe(edge: IecEdge) {
@@ -103,7 +106,8 @@ export function createC64Debugger(current: () => C64Session, catalogue: Instruct
     const point = guide ?? points.find(p => p.enabled && matchesIec(p, edge));
     if (point) serial = { edge, detail: iecDetail(point, edge), guided: !!guide };
   }
-  function prepare(next?: C64RunTarget) {
+  function prepare(next?: C64RunTarget, action?: DriveStep) {
+    drive.start(next?.kind === "drive" ? next : undefined, action);
     target = next;
     serial = undefined;
     files.until(next?.kind === "file" ? next.condition : undefined);
@@ -128,9 +132,18 @@ export function createC64Debugger(current: () => C64Session, catalogue: Instruct
     return !diskStep && (!stop.poll || keyboard.settled) &&
       (!(stop.blank || stop.file || stop.disk) || (bus.drive?.disk && !bus.drive.changing)) &&
       (!stop.ram || bus.clock !== started) && inCode(stop, bus.readSpace(cpu.pc)) &&
-      (stop.line === null || bus.video.raster() === stop.line) && bus.peek(stop.address) === stop.value;
+      (stop.line === null || bus.video.raster() === stop.line) &&
+      (stop.accumulator ? cpu.a : bus.peek(stop.address)) === stop.value;
   }
   function beforeStep() {
+    if (drive.beforeStep()) {
+      if (target?.kind === "drive" && drive.stop?.kind === "event") {
+        current().stop = target.label;
+        target = undefined;
+      }
+      return true;
+    }
+    if (current().bus.interrupted) return false;
     if (policy.beforeStep(location)) return true;
     if (!target) return false;
     const { bus } = current();
@@ -166,7 +179,8 @@ export function createC64Debugger(current: () => C64Session, catalogue: Instruct
   function step() {
     const session = current(), bank = session.bus.readSpace(cpu.pc);
     files.clear();
-    const record = session.step();
+    const record = drive.watching ? session.stepUntilDrive(drive.stopped) : session.step();
+    if (!record) return;
     const { before, after, instruction } = record;
     cpu = after;
     const from = { address: before.pc, space: bank };
@@ -209,14 +223,14 @@ export function createC64Debugger(current: () => C64Session, catalogue: Instruct
   }
 
   return {
-    files,
+    files, drive,
     iec: {
       values: () => points,
       set(next: readonly IecPoint[]) { points = next; },
       get hit() { return serial?.edge; },
     },
-    get stop() { return policy.stop; },
-    get request() { return policy.request; },
+    get stop() { return drive.stop ?? policy.stop; },
+    get request() { return drive.request ?? policy.request; },
     get canStepOut() { return policy.canStepOut; },
     get frames() { return policy.frames; },
     get trackingNote() { return policy.trackingNote; },
@@ -233,13 +247,19 @@ export function createC64Debugger(current: () => C64Session, catalogue: Instruct
       seconds = next?.kind === "execute" ? next.seconds ?? 12 : 12;
       deadline = started + seconds * current().bus.timing.hertz!;
     },
+    startDrive(action: DriveStep) {
+      if (!current().bus.drive) throw new Error("Connect Drive 8 before stepping its CPU.");
+      policy.run(location());
+      prepare(undefined, action);
+    },
     over() { prepare(); policy.overBoundary(location()); },
     out() { prepare(); policy.out(location()); },
     reset() {
       const { bus, iec } = current();
       policy.reset();
       files.reset(bus);
-      cpu = bus.cpu.snapshot();
+      drive.reset(bus.drive);
+      cpu = bus.interrupted?.before ?? bus.cpu.snapshot();
       target = serial = undefined;
       if (iec) iec.observe = observe;
     },

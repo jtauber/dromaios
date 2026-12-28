@@ -4,6 +4,7 @@ import { create6510Commodore64 } from "../../generated/6510/commodore-64.ts";
 import type { RomImage } from "../../rom-image.ts";
 import { checkMachineSnapshot, restoreRam } from "../../snapshot.ts";
 import { Drive1541, type Drive1541Snapshot } from "../../6502/commodore-1541/drive.ts";
+import { checkInterrupted, driveBoundary, resume6510, type Interrupted6510 } from "./interrupted.ts";
 import { C64Sound, type C64FilterState } from "./sound.ts";
 import { connectKeyboard, setContact, type C64Key } from "./keyboard.ts";
 
@@ -17,6 +18,7 @@ export interface C64Snapshot {
   readonly filter: C64FilterState;
   readonly nmi: boolean;
   readonly edge: number | null;
+  readonly interrupted?: Interrupted6510;
 }
 
 export const screenWidth = 384, screenHeight = 272;
@@ -39,11 +41,17 @@ export class C64Bus implements ClockedByteConnection {
   #origin = false;
   #direction = 0;
   #sampling = false;
+  #interrupted?: Interrupted6510;
+  #consumedNmi: number | null = null;
+  #paused = false;
+  #stopDrive?: () => boolean;
+  readonly #cycles: BusCycle[] = [];
 
   constructor(rom: C64Firmware, initial?: C64Snapshot, videoData: () => number = () => 0) {
     if (initial !== undefined) {
       const fields = ["hardware", "pixels", "filter", "nmi", "edge"];
       if (rom.drive) fields.push("drive");
+      if (rom.drive && initial.interrupted !== undefined) fields.push("interrupted");
       checkMachineSnapshot(initial, fields);
     }
     this.audio = new C64Sound(initial?.filter);
@@ -82,6 +90,10 @@ export class C64Bus implements ClockedByteConnection {
       this.pixels.set(pixels);
       this.#nmi = nmi;
       this.#edge = edge;
+      if (initial.interrupted !== undefined) {
+        checkInterrupted(initial.interrupted, this.clock, machine.cpu.snapshot());
+        this.#interrupted = initial.interrupted;
+      }
     }
   }
 
@@ -119,6 +131,7 @@ export class C64Bus implements ClockedByteConnection {
       hardware: this.#machine.snapshot(), filter: this.audio.snapshot(),
       pixels: Array.from(this.pixels), nmi: this.#nmi, edge: this.#edge,
       ...(this.drive && { drive: this.drive.snapshot() }),
+      ...(this.#interrupted && { interrupted: this.#interrupted }),
     };
   }
 
@@ -150,19 +163,43 @@ export class C64Bus implements ClockedByteConnection {
     this.#nmi = active;
   }
 
-  /** An instruction may poll before its last transfer. Keep later edges for the next poll. */
-  step() {
-    const start = this.clock;
-    this.#irq.length = 0;
+  get interrupted() { return this.#interrupted; }
+
+  step() { return this.stepUntilDrive()!; }
+
+  /** Stop after the chosen drive instruction, before another host transfer.
+   * If this was the host's last period, let it retire normally. */
+  stepUntilDrive(stop?: () => boolean) {
+    const saved = this.#interrupted;
+    const start = this.clock - (saved?.cycles.length ?? 0);
+    const initial = saved?.before ?? (stop ? this.cpu.snapshot() : undefined);
+    this.#cycles.length = this.#irq.length = 0;
+    this.#consumedNmi = saved?.consumedNmi ?? null;
+    if (saved) {
+      this.#cycles.push(...saved.cycles);
+      this.#irq.push(...saved.irq);
+      this.#machine.cpu = resume6510(saved, this);
+    }
+    this.#stopDrive = stop;
     this.#sampling = true;
     try {
-      return this.cpu.stepSampled(period => {
+      const record = this.cpu.stepSampled(period => {
+        // A redirected IRQ or BRK may already have consumed the edge.
+        if (this.#consumedNmi === period) return { irq: this.#irq[period - 1]!, nmi: true };
         const nmi = this.#edge !== null && this.#edge < start + period;
-        if (nmi) this.#edge = null;
+        if (nmi) { this.#edge = null; this.#consumedNmi = period; }
         return { irq: this.#irq[period - 1]!, nmi };
       });
+      this.#interrupted = undefined;
+      return record;
+    } catch (error) {
+      if (error !== driveBoundary || !initial) throw error;
+      this.#interrupted = { before: initial, cycles: this.#cycles.slice(), irq: this.#irq.slice(), consumedNmi: this.#consumedNmi };
+      return undefined;
     } finally {
-      this.#sampling = false;
+      this.#sampling = this.#paused = false;
+      this.#stopDrive = undefined;
+      if (saved) this.#machine.cpu = new Cpu6510(this, this.cpu.snapshot());
     }
   }
 
@@ -174,11 +211,18 @@ export class C64Bus implements ClockedByteConnection {
 
   #runDrive(drive: Drive1541, ticks: number) {
     const target = this.#driveTarget(drive, ticks);
-    while (drive.clock < target) drive.step();
+    while (drive.clock < target) {
+      drive.step();
+      if (this.#stopDrive?.()) this.#paused = true;
+    }
   }
 
-  ready() { return this.video.available(); }
+  ready() {
+    if (this.#paused) throw driveBoundary;
+    return this.video.available();
+  }
   tick(cycle: BusCycle) {
+    if (this.#stopDrive) this.#cycles.push(cycle);
     if (this.#origin) { // The first discarded reset read defines clock zero.
       this.#origin = false;
       return;
@@ -210,7 +254,10 @@ export class C64Bus implements ClockedByteConnection {
     this.#direction = direction;
     this.#machine.board.drive(direction, data);
   }
-  portWrite(address: number) { this.ram.write(address, this.#videoData()); }
+  portWrite(address: number) {
+    if (this.#paused) throw driveBoundary;
+    this.ram.write(address, this.#videoData());
+  }
 
   get videoBank() { return this.#machine.board.videoBank(this.cia2.portA()); }
   videoRead(offset: number) {
@@ -365,6 +412,7 @@ export class C64Bus implements ClockedByteConnection {
   }
 
   write(address: number, value: number) {
+    if (this.#paused) throw driveBoundary;
     const { memory, board } = this.#machine;
     const io = address >= 0xd800 && address < 0xde00 && board.ioVisible();
     memory.write(address, io && address < 0xdc00 ? value & 15 : value);

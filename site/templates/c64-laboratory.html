@@ -96,6 +96,7 @@
       </div>
       <a href="{{ calc_url(c64_url) }}#follow-print-67" target="_blank" rel="noopener">Follow the keys to the screen ↗</a> ·
       <a href="{{ calc_url(c64_url) }}#play-a-tone-in-basic" target="_blank" rel="noopener">Play a tone in BASIC ↗</a> ·
+      <a href="{{ calc_url(c64_url) }}#two-bits-at-a-time" target="_blank" rel="noopener">Fast loader ↗</a> ·
       <a href="{{ calc_url(c64_url) }}#flying-from-lave" target="_blank" rel="noopener">Fly from Lave ↗</a> ·
       <a href="{{ calc_url(c64_url) }}#saving-a-commander" target="_blank" rel="noopener">Save a commander ↗</a> ·
       <a href="{{ calc_url(c64_url) }}#loading-a-commander-after-power-on" target="_blank" rel="noopener">Reload ↗</a> ·
@@ -119,6 +120,7 @@
       <p class="basic-message" data-debug-detail></p>
       <button type="button" data-debug-files>File stops</button>
       <button type="button" data-debug-iec>IEC stops</button>
+      <button type="button" data-show-drive-stops>1541 stops</button>
       <p class="lab-hint">Use KERNAL:E5CD or RAM:E5CD to match a specific bank. A bare address matches any mapping.</p>
       {% set point_width = 11 %}
       {% set read_hint = "Data and I/O reads, excluding instruction fetches" %}
@@ -217,10 +219,13 @@
       <div data-drive-detail hidden>
         <div class="c64-line"><span data-spindle></span><span data-head></span><span data-density></span><span data-sync></span></div>
         <div class="c64-line"><span data-drive-operation></span><span data-dos-status></span></div>
-        <div class="c64-line"><span data-drive-cpu></span><span data-drive-byte></span>
+        <div class="c64-line"><button type="button" class="lab-memory-link" data-drive-cpu data-show-drive></button>
+          <button type="button" class="lab-memory-link" data-drive-byte data-show-via="via2"></button>
+          <button type="button" class="lab-memory-link" data-show-via="via1">VIA1</button>
           <button type="button" class="lab-memory-link" data-cable title="Inspect IEC signals and bytes"></button></div>
         <div class="basic-controls">
           <button type="button" data-disk-boot title='Restart and type LOAD"*",8,1' disabled>Boot disk</button>
+          <button type="button" data-fast-boot title="Restart the Firebird Elite disk and pause at the loader question" disabled>Trace fast loader</button>
           <button type="button" data-directory disabled>Directory</button>
           <button type="button" data-answer disabled>Trace ANSWER</button>
           <button type="button" data-disk-save disabled>Save ANSWER</button>
@@ -260,8 +265,10 @@
         {% endfor %}
       </div>
       <div class="basic-controls"><button type="button" data-machine-reset disabled>Reset CPU</button>
-        <button type="button" data-machine-power disabled>Fresh power-on</button></div>
+        <button type="button" data-machine-power disabled>Fresh power-on</button>
+        <button type="button" data-drive-open data-show-drive hidden>1541 CPU</button></div>
       <p class="basic-readout" data-machine-status></p>
+      <p class="basic-readout" data-interrupted hidden></p>
       <p class="basic-message" data-debug-status role="status"></p>
       <button type="button" data-iec-hit hidden>Inspect IEC</button>
       <button type="button" data-file-hit hidden>Inspect file byte</button>
@@ -277,7 +284,7 @@
     <section class="lab-tool lab-tool-memory" data-workspace-panel="memory" data-panel-title="Memory" data-panel-live="true">
       <div class="lab-panel-body">
         <div class="c64-addresses">
-          {% for view, label in [('cpu','CPU'), ('ram','RAM'), ('vic','VIC-II'), ('colour','Colour'), ('drive','1541 RAM')] %}
+          {% for view, label in [('cpu','CPU'), ('ram','RAM'), ('vic','VIC-II'), ('colour','Colour'), ('drive','1541')] %}
           <button type="button" data-view="{{ view }}">{{ label }}</button>
           {% endfor %}
           <span data-memory-source></span>
@@ -289,8 +296,59 @@
           {% endfor %}
           <button type="button" data-watch-read>Watch reads</button><button type="button" data-watch-write>Watch writes</button>
         </div>
+        <div class="c64-addresses" data-drive-addresses hidden>
+          <button type="button" data-show-drive>6502</button>
+          <button type="button" data-show-via="via1">VIA1</button><button type="button" data-show-via="via2">VIA2</button>
+          <button type="button" data-watch-read>Watch reads</button><button type="button" data-watch-write>Watch writes</button>
+          <button type="button" data-show-drive-stops>1541 stops</button>
+        </div>
       </div>
     </section>
+    <section class="lab-tool lab-panel-body lab-scroll lab-tool-registers c64-drive-cpu" data-workspace-panel="drive-cpu" data-panel-title="1541 CPU" data-panel-detail="MOS 6502" data-panel-live="true">
+      <p class="lab-hint" data-disconnected>Connect the 1541 DOS ROM in Drive 8.</p>
+      <div data-connected hidden>
+        <div class="basic-controls">
+          <button type="button" data-unit-step>Step 1541</button>
+          <button type="button" data-unit-over title="Step over on the 1541">Over</button>
+          <button type="button" data-unit-out title="Step out on the 1541">Out</button>
+          <button type="button" data-show-drive-stops>1541 stops</button>
+          <button type="button" data-show-via="via1">VIA1</button>
+          <button type="button" data-show-via="via2">VIA2</button>
+          <button type="button" data-show-iec>IEC</button>
+        </div>
+        <div class="c64-drive-state"><div class="lab-registers"></div><div class="lab-flags"></div></div>
+        <div class="c64-line"><span data-unit-clock></span><span data-unit-irq></span></div>
+        <p data-unit-access class="basic-readout"></p>
+        <p class="basic-readout" data-code-status></p>
+        <table class="lab-code"><thead><tr><th aria-label="Execution position"></th><th>Address</th><th>Bytes</th><th>Instruction</th></tr></thead><tbody data-code-rows></tbody></table>
+      </div>
+    </section>
+    <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="drive-stops" data-panel-title="1541 stops">
+      <button class="lab-memory-link" type="button" data-show-drive>1541 CPU</button>
+      <span class="lab-hint">Drive addresses only. Use the exact address, including any mirror.</span>
+      {% set point_width = 6 %}
+      {% set read_hint = "6502 data reads, including DOS and VIA registers" %}
+      {% set write_hint = "6502 stores, including unchanged bytes and I/O" %}
+      {% include "byte-points.html" %}
+    </section>
+    {% for id, title, detail in [("via1", "VIA1", "Serial"), ("via2", "VIA2", "Disk")] %}
+    <section class="lab-tool lab-panel-body lab-scroll c64-via" data-workspace-panel="{{ id }}" data-panel-title="{{ title }}" data-panel-detail="{{ detail }}" data-panel-live="true">
+      <p class="lab-hint" data-disconnected>Connect the 1541 DOS ROM in Drive 8.</p>
+      <div data-connected hidden>
+        <div class="c64-line">
+          <button class="lab-memory-link" type="button" data-show-drive>1541 CPU</button>
+          {% if id == "via1" %}<button class="lab-memory-link" type="button" data-show-iec>IEC</button>
+          {% else %}<button class="lab-memory-link" type="button" data-unit-disk>Drive 8</button>{% endif %}
+          <span data-via-lines></span>
+        </div>
+        <table class="c64-cia"><thead><tr><th>Port</th><th>Latch</th><th>DDR</th><th>Input</th><th>Read</th><th>7 … 0</th></tr></thead><tbody data-via-ports></tbody></table>
+        <div class="c64-line" data-via-timers></div>
+        <div class="c64-line" data-via-mode></div>
+        <div class="c64-line" data-via-flags></div>
+        <p class="basic-readout" data-via-events></p>
+      </div>
+    </section>
+    {% endfor %}
     <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="sid" data-panel-title="SID" data-panel-live="true">
       <p class="lab-hint" data-power-hint>Load the ROMs and choose SID tone to hear voice 3.</p>
       <div class="c64-line">

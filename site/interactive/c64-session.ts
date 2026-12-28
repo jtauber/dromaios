@@ -64,6 +64,7 @@ function diskStep(scan: unknown): scan is DiskStep {
 export interface C64Checkpoint {
   readonly board: C64Snapshot;
   readonly iec?: IecSnapshot;
+  readonly relocatedLoad?: true;
   readonly keyboard: KeyboardTransportState<C64Key>;
   readonly scan: number | "boot" | "typing" | DiskStep | null;
   readonly stop: string;
@@ -129,7 +130,8 @@ export type C64Session = ReturnType<typeof createC64Session>;
 
 export function createC64Session(roms: C64Firmware, saved?: C64Checkpoint) {
   if (saved !== undefined) {
-    checkMachineSnapshot(saved, ["board", "keyboard", "scan", "stop", ...(saved.iec === undefined ? [] : ["iec"])]);
+    checkMachineSnapshot(saved, ["board", "keyboard", "scan", "stop", ...(saved.iec === undefined ? [] : ["iec"]),
+      ...(saved.relocatedLoad === true ? ["relocatedLoad"] : [])]);
     if (!saved.board || !saved.keyboard || typeof saved.stop !== "string" ||
         saved.scan !== null && saved.scan !== "boot" && saved.scan !== "typing" && !diskStep(saved.scan) &&
         (!Number.isInteger(saved.scan) || saved.scan < -1 || saved.scan > returnScan)) {
@@ -153,6 +155,7 @@ export function createC64Session(roms: C64Firmware, saved?: C64Checkpoint) {
   // The guided run uses VICE's scan-relative switch timings. A press begins at
   // the first keyboard wait, stays down for two IRQ entries and rests for two.
   // The scan number and the actual switch closures both survive a checkpoint.
+  let relocatedLoad: boolean = saved?.relocatedLoad ?? false;
   let scan = saved?.scan ?? null;
   let stop = saved?.stop ?? "";
   function guide(pc: number) {
@@ -192,8 +195,25 @@ export function createC64Session(roms: C64Firmware, saved?: C64Checkpoint) {
     if (scan % 4 === 0) keyboard.send([command[scan / 4]!]);
     if (scan % 4 === 2) keyboard.release();
   }
+  function advance(stopDrive?: () => boolean) {
+    const typing = scan !== "boot" && !keyboard.settled;
+    if (typing && !bus.interrupted) keyboard.beforeStep();
+    const record = bus.stepUntilDrive(stopDrive);
+    if (record) {
+      // KERNAL LOAD copies the secondary address to X before replacing
+      // $B9 with $60. Only X = 0 relocates the PRG to MEMUSS.
+      const { pc, x } = record.before;
+      if ((pc === 0xf4c6 || pc === 0xf528 || pc === 0xffba) && record.instruction && bus.readSpace(pc) === "KERNAL") {
+        relocatedLoad = pc === 0xf4c6 && x === 0 && bus.ram.read(0xba) === 8;
+      }
+      if (typing) keyboard.afterStep(record.clocks);
+      if (scan !== null && !record.after.pendingInterrupt) guide(record.after.pc);
+    }
+    return record;
+  }
   return {
     bus, keyboard, iec,
+    get relocatedLoad() { return relocatedLoad; },
     get stop() { return stop; },
     set stop(value: string) { stop = value; },
     get guiding() { return scan !== null; },
@@ -214,16 +234,11 @@ export function createC64Session(roms: C64Firmware, saved?: C64Checkpoint) {
       } else scan = -1;
     },
     cancel() { scan = null; keyboard.release(); },
-    step() {
-      const typing = scan !== "boot" && !keyboard.settled;
-      if (typing) keyboard.beforeStep();
-      const record = bus.step();
-      if (typing) keyboard.afterStep(record.clocks);
-      if (scan !== null && !record.after.pendingInterrupt) guide(record.after.pc);
-      return record;
-    },
+    step: () => advance()!,
+    stepUntilDrive: advance,
     snapshot(): C64Checkpoint {
-      return { board: bus.snapshot(), keyboard: keyboard.snapshot(), scan, stop, ...(iec && { iec: iec.snapshot() }) };
+      return { board: bus.snapshot(), keyboard: keyboard.snapshot(), scan, stop,
+        ...(relocatedLoad && { relocatedLoad: true }), ...(iec && { iec: iec.snapshot() }) };
     },
   };
 }

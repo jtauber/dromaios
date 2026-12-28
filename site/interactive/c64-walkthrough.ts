@@ -8,7 +8,7 @@ import { c64Text, type C64Session } from "./c64-session.js";
 interface Guides {
   guide: C64Stop[];
   tone: { text: string; stops: C64Stop[] };
-  elite: { flight: C64Stop[]; save: C64Target[]; reload: C64Target[] };
+  elite: { loader: C64Target[]; ordinary: C64Target[]; flight: C64Stop[]; save: C64Target[]; reload: C64Target[] };
   ultima: { begin: C64Stop[]; turn: C64Stop[]; party: C64Target[]; journey: C64Stop[] };
 }
 
@@ -63,6 +63,8 @@ export function createC64Walkthrough(panel: HTMLElement, { guide, tone, elite, u
   start(stop: C64Stop, text?: string): void;
   resume(stop: C64RunTarget): void;
   drive(): void;
+  driveCode(address: number): void;
+  driveMemory(address: number): void;
   iec(): void;
   files(condition: C64FileCondition): void;
   browse(address: number): void;
@@ -75,7 +77,7 @@ export function createC64Walkthrough(panel: HTMLElement, { guide, tone, elite, u
   const pc = at<HTMLButtonElement>("guide-pc"), address = at<HTMLButtonElement>("guide-address");
   const play = at<HTMLButtonElement>("tone");
   const stick = at<HTMLSelectElement>("flight-stick"), poll = at<HTMLButtonElement>("flight-poll");
-  const { flight, save, reload } = elite;
+  const { loader, ordinary, flight, save, reload } = elite;
   const controls = flight.find(stop => stop.input === "Idle")!;
   const { begin, turn, party, journey } = ultima;
   const stops: C64Target[] = [];
@@ -91,6 +93,8 @@ export function createC64Walkthrough(panel: HTMLElement, { guide, tone, elite, u
   }
   group("PRINT 6*7", guide);
   group("SID tone", tone.stops);
+  group("Elite · Fast loader", loader);
+  group("Elite · Ordinary loader", ordinary);
   group("Elite · Fly from Lave", flight);
   group("Elite · Save a commander", save);
   group("Elite · Reload a commander", reload);
@@ -105,12 +109,20 @@ export function createC64Walkthrough(panel: HTMLElement, { guide, tone, elite, u
     const stop = selected();
     at("guide-note").textContent = stop.note;
     run.textContent = input(stop) ? "Run with " + input(stop) : "Run to stop";
-    address.hidden = !("pc" in stop);
+    address.hidden = stop.kind !== "drive" && (!("pc" in stop) || !!stop.accumulator);
     if (stop.kind === "iec" || stop.kind === "file") {
       pc.textContent = stop.kind === "iec" ? "IEC" : "Files";
       pc.onclick = stop.kind === "iec" ? actions.iec : () => actions.files(stop.condition);
       at("guide-kind").textContent = stop.kind === "iec" ? describeIecStop(stop.condition) : describeFileStop(stop.condition);
       at("guide-value").textContent = "";
+    } else if (stop.kind === "drive") {
+      const match = stop.condition;
+      pc.textContent = "1541 $" + hex(match.pc);
+      pc.onclick = () => actions.driveCode(match.pc);
+      address.textContent = "$" + hex(match.address);
+      address.onclick = () => actions.driveMemory(match.address);
+      at("guide-kind").textContent = { execute: "wait for", read: "reads", write: "writes" }[match.kind];
+      at("guide-value").textContent = "= $" + hex(match.value, 2);
     } else if (stop.kind === "record") {
       pc.textContent = "Drive 8";
       pc.onclick = actions.drive;
@@ -121,7 +133,7 @@ export function createC64Walkthrough(panel: HTMLElement, { guide, tone, elite, u
       pc.onclick = () => actions.browse(stop.pc);
       address.textContent = "$" + hex(stop.address);
       address.onclick = () => actions.browse(stop.address);
-      at("guide-kind").textContent = { execute: "wait for", read: "reads", write: "writes" }[stop.kind];
+      at("guide-kind").textContent = stop.accumulator ? "A" : { execute: "wait for", read: "reads", write: "writes" }[stop.kind];
       at("guide-value").textContent = "= $" + hex(stop.value, 2) + (stop.line === null ? "" : " · line " + stop.line);
     }
   }
@@ -164,7 +176,7 @@ export function createC64Walkthrough(panel: HTMLElement, { guide, tone, elite, u
     refresh(session: C64Session | undefined, runnable: boolean, running: boolean, target?: { label: string }) {
       if (!running && release) { release(); release = undefined; }
       const reached = session?.stop ?? "";
-      const trace = [flight, save, reload, begin, party, journey].find(rows => rows.some(s => s.label === reached))
+      const trace = [loader, ordinary, flight, save, reload, begin, party, journey].find(rows => rows.some(s => s.label === reached))
         ?? (session?.typingTone || tone.stops.some(s => s.label === reached) ? tone.stops : print);
       const bus = session?.bus;
       const pausedPc = running ? undefined : bus?.cpu.snapshot().pc;
