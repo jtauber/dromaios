@@ -10,6 +10,7 @@ import { fat12Locate, inspectFat12Partition, readFat12File } from "../../../../s
 import { matchesXtEvent } from "../../../../site/interactive/xt-event-stops.js";
 import { createXtEgaFixedSession } from "../../../../site/interactive/xt-session.js";
 import { xtSoftwareSteps } from "../../../helpers/xt-software-guide.js";
+import { runToFileByte } from "./rom-file-stop.js";
 import { runInput, scanCodes } from "./rom-console.js";
 
 const { XT_BIOS_ROM, XT_BASIC_ROM, XT_EGA_ROM, XT_FIXED_ROM, XT_ULTIMA_IV_DISK } = process.env;
@@ -185,6 +186,10 @@ test("Ultima IV: recruit Iolo, win the bridge fight and recover a half-written D
   fight(lab.machine);
   reach(lab.machine, 6, "q");
   const partyBytes = roster(lab.machine);
+  const count = { kind: "file", path: "C:\\ULTIMA4\\PARTY.SAV", offset: 0x1d8, direction: "write" } as const;
+  const write = runToFileByte(lab.machine, { ...count, phase: "dos" });
+  assert.equal(write.programAddress, party + count.offset);
+  assert.equal(write.call?.result?.ax, partySize);
   const { transfer } = reach(lab.machine, 7);
   assert.ok(transfer !== undefined);
   assert.deepEqual(roster(lab.machine, transfer - 255), partyBytes);
@@ -193,6 +198,10 @@ test("Ultima IV: recruit Iolo, win the bridge fight and recover a half-written D
   assert.equal(controller.position, 256);
   const checkpoint = lab.snapshot();
   const finish = () => {
+    const flush = runToFileByte(lab.machine, { ...count, phase: "dma" });
+    assert.equal(flush.imageOffset, sector + count.offset);
+    assert.equal(flush.dmaAddress, transfer - 255 + count.offset);
+    assert.equal(lab.machine.ram.read(flush.dmaAddress), 2);
     reach(lab.machine, 8);
     return lab.machine.io.exportFixedDisk()!;
   };

@@ -113,6 +113,21 @@ the file.
    point to compare all 502 bytes with the file. The game soon changes
    the time and moon fields. Continue to verify both names and HP.
 
+## Watch the party count
+
+At **Write the party**, add two **File byte** write stops for
+`C:\ULTIMA4\PARTY.SAV` at offset `1D8`. Choose **DOS return** for one and
+**Disk transfer or rename** for the other. Run to the DOS return at
+`0CAB:20A1`. The game supplied the party count, `02`, at `$24E9C` and DOS
+accepted all 502 bytes. The new party count has yet to reach the controller.
+
+Continue to **Halfway through the sector** and save **Half sector**. Run to
+the disk watch. During close, channel 3 takes `02` from `$0B618` for image
+offset `$A75D8`. Compare **Program buffer** and **DMA buffer**. Reload the
+page, restore **Half sector** and run again. The same transfer stops the XT.
+The earlier program call is outside the replay, so its link disappears.
+Continue to **Back in Britannia** before exporting.
+
 ## Laboratory stops
 
 ```json
@@ -191,7 +206,7 @@ the file.
       "title": "Halfway through the sector",
       "execution": "C800:0771",
       "prepare": "Continue from Write the party. Use this stop during Q, since character creation also writes this sector.",
-      "observe": "DMA channel 3 just took byte 256 from the DOS buffer. Save a laboratory checkpoint named Half sector. Finish the save, export C, restore Half sector and finish again.",
+      "observe": "DMA channel 3 just took byte 256 from the DOS buffer. Save a checkpoint named Half sector. Choose Locate in Files, enter 1D8 and Watch writes to catch the party count. Run again to finish the save before exporting C.",
       "event": { "kind": "dma", "channel": 3, "disk": { "offset": 685311, "direction": "memory-to-disk", "value": 0 } }
     },
     {

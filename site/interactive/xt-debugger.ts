@@ -1,3 +1,4 @@
+import { matchXtFile, type XtFileCondition, type XtFileHit } from "./xt-file-stops.js";
 import { xtIoTransfers } from "./xt-io-events.js";
 import { watchXtEgaPixel, xtVideoDma, type XtPixelChange } from "./xt-ega-pixel.js";
 import { createXtEgaPlaneWatches, planeByteLabel, type EgaPlaneStore } from "./xt-ega-plane-watch.js";
@@ -106,6 +107,7 @@ export function createXtDebugger(machine: () => XtMachine, budget = 2_000_000, d
   let readHit: (XtMemoryWatchReport & { address: number; value: number }) | undefined;
   let events: readonly XtEventStop[] = [], activeEvents: readonly XtEventStop[] = [], eventHit: XtEventHit | undefined;
   let accessStops: readonly XtAccessCondition[] = [];
+  let fileStops: readonly XtFileCondition[] = [], fileHit: XtFileHit | undefined;
   let dosHit: DosCall | undefined;
   let targetEvent: XtEventCondition | undefined;
   let eventCondition: (() => boolean) | undefined;
@@ -114,8 +116,18 @@ export function createXtDebugger(machine: () => XtMachine, budget = 2_000_000, d
     pixelWatch?.dispose(); pixelWatch = undefined;
   }
   function clearHit(): void {
-    hit = undefined; readHit = undefined; eventHit = undefined; dosHit = undefined; targetEvent = undefined; eventCondition = undefined;
+    hit = undefined; readHit = undefined; eventHit = undefined; fileHit = undefined; dosHit = undefined; targetEvent = undefined; eventCondition = undefined;
     endPixelWatch(); pixelHit = undefined; planeHit = undefined;
+  }
+  function stoppedFile(record: Boundary, call?: DosCall): XtFileHit | undefined {
+    if (targetEvent?.kind === "file") {
+      const hit = matchXtFile(targetEvent, machine().io, record.dma, call, dosCalls);
+      if (hit && (eventCondition?.() ?? true)) return hit;
+    }
+    for (const point of fileStops) {
+      const hit = matchXtFile(point, machine().io, record.dma, call, dosCalls);
+      if (hit) return hit;
+    }
   }
   function stoppedEvent(record: Boundary): XtObservedEvent | undefined {
     const matches = (event: XtObservedEvent) => targetEvent && matchesXtEvent(targetEvent, event) && (eventCondition?.() ?? true)
@@ -137,11 +149,13 @@ export function createXtDebugger(machine: () => XtMachine, budget = 2_000_000, d
     get pixelHit() { return pixelHit; },
     get eventStops() { return events; },
     get eventHit() { return eventHit; },
+    get fileHit() { return fileHit; },
     get dosHit() { return dosHit; },
     setEventStops(points: readonly XtEventStop[]): void {
       events = validateXtEventStops(points);
       const enabled = events.filter(point => point.enabled);
-      activeEvents = enabled.filter(point => point.kind !== "access");
+      activeEvents = enabled.filter(point => point.kind !== "access" && point.kind !== "file");
+      fileStops = enabled.filter(point => point.kind === "file");
       accessStops = enabled.filter(point => point.kind === "access");
     },
     get frames() { return policy.frames; },
@@ -198,6 +212,13 @@ export function createXtDebugger(machine: () => XtMachine, budget = 2_000_000, d
           const dosCall = dosCalls?.observe(record);
           observe8088Boundary(policy, record);
           const read = readAddresses.size ? watchedDataRead(record, readAddresses) : undefined;
+          if ((fileStops.length || targetEvent?.kind === "file") && (record.dma || dosCall?.state === "returned")) {
+            fileHit = stoppedFile(record, dosCall);
+            if (fileHit) {
+              dosHit = fileHit.call;
+              if (record.dma && fileHit.dmaAddress !== undefined) eventHit = { caller: xtDebugLocation(record.before), event: { kind: "dma", ...record.dma } };
+            }
+          }
           if (read || write || planeWatches.store) {
             const details = [], caller = xtDebugLocation(record.before);
             if (read) {
@@ -214,7 +235,10 @@ export function createXtDebugger(machine: () => XtMachine, budget = 2_000_000, d
               planeHit = { plane, write, record, dma: dma?.address === physical };
               details.push(`${writer} ${formatXtDebugAddress(caller)} wrote EGA ${planeByteLabel(plane, write.offset)} through $${hex(physical, 5)} · $${hex(write.before[plane]!, 2)} → $${hex(write.after[plane]!, 2)}.`);
             }
+            if (fileHit) details.push(fileHit.detail);
             policy.watchpoint(xtDebugLocation(record.after), details.join(" "));
+          } else if (fileHit) {
+            policy.event(xtDebugLocation(record.after), fileHit.detail);
           } else if (activeEvents.length || accessStops.length || targetEvent) {
             const event = stoppedEvent(record);
             if (event) {

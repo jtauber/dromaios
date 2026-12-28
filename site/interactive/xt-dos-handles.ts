@@ -3,8 +3,9 @@ import type { DosFilePosition } from "./xt-dos-file-positions.js";
 import type { DosHandleTable } from "./xt-dos-handle-table.js";
 
 /** Register roles belong to the chapter; these effects describe observed DOS conventions. */
-export type DosHandleContract = { readonly action: "open" }
+export type DosHandleContract = { readonly action: "open" } | { readonly action: "temporary" }
   | { readonly action: "use" | "close" | "duplicate" | "seek"; readonly source: "BX" | 1 }
+  | { readonly action: "rename"; readonly destination: "ES:DI" }
   | { readonly action: "redirect"; readonly source: "BX"; readonly target: "CX" };
 
 export function completeDosFilename(buffer?: DosBuffer): string | undefined {
@@ -54,10 +55,10 @@ export function createDosHandles(table: () => DosHandleTable | undefined) {
     },
     capture(request: DosRequest): DosRequest {
       const contract = request.service.handles;
-      if (!contract) return request;
-      if (contract.action === "open") {
-        const name = completeDosFilename(request.buffer);
-        return { ...request, ...(name !== undefined && { filename: name }) };
+      if (!contract || contract.action === "temporary") return request;
+      if (contract.action === "open" || contract.action === "rename") {
+        const name = completeDosFilename(request.buffer), destination = completeDosFilename(request.destination);
+        return { ...request, ...(name !== undefined && { filename: name }), ...(destination && { newFilename: destination }) };
       }
       const handle = contract.source === 1 ? 1 : request.arguments.find(arg => arg.register === contract.source)!.value;
       const snapshot = table(), name = filename(handle, snapshot), file = position(handle, snapshot);
@@ -67,7 +68,7 @@ export function createDosHandles(table: () => DosHandleTable | undefined) {
     returned(call: DosRequest, result: DosResult): void {
       const action = call.service.handles?.action;
       if (result.carry) return;
-      if (action === "open" || action === "duplicate") assign(result.ax, call.filename);
+      if (action === "open" || action === "temporary" || action === "duplicate") assign(result.ax, call.filename);
       else if (action === "redirect") assign(call.targetHandle!, call.filename);
       // The table was refreshed after return: closing one alias must retain the other aliases.
       else if (action === "close" && !current) names.delete(call.handle!);

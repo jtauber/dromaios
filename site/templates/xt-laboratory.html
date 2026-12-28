@@ -158,6 +158,10 @@
         <form class="basic-controls" data-disk-byte hidden>
           <label>File offset $<input data-disk-offset type="text" size="6" maxlength="6" pattern="[a-fA-F0-9]{1,6}" required></label>
           <button type="submit">Show bytes</button><button type="button" data-disk-entire>Whole file</button>
+          <span class="xt-event-fields" data-disk-watches>
+            <label>Stop at <select data-disk-phase><option value="dma">Disk transfer or rename</option><option value="dos">DOS return</option></select></label>
+            <button type="submit" data-disk-watch="read">Watch reads</button><button type="submit" data-disk-watch="write">Watch writes</button>
+          </span>
         </form>
         <div data-disk-file-detail></div>
         <h2 data-disk-file-transfers-title>Recorded transfers</h2><div data-disk-file-transfers></div>
@@ -249,12 +253,18 @@
       <div data-xt-event-stops>
         <h2>Event stops<span data-event-count></span></h2>
         <form class="basic-controls" data-event-form>
-          <label>Event <select data-event-kind aria-label="Event kind"><option value="input">Port read</option><option value="output">Port write</option><option value="interrupt">Interrupt entry</option><option value="iret">IRET</option><option value="dma">DMA channel 2</option>{% if fixed %}<option value="dma3">DMA channel 3</option>{% endif %}<option value="dos">DOS service</option></select></label>
+          <label>Event <select data-event-kind aria-label="Event kind"><option value="input">Port read</option><option value="output">Port write</option><option value="interrupt">Interrupt entry</option><option value="iret">IRET</option><option value="dma">DMA channel 2</option>{% if fixed %}<option value="dma3">DMA channel 3</option>{% endif %}<option value="dos">DOS service</option><option value="file">File byte</option></select></label>
           <span class="xt-event-fields" data-event-port-fields><label>Port <input data-event-port aria-label="Event port" placeholder="0060" spellcheck="false" maxlength="8"></label>
             <label>Value <input data-event-value aria-label="Event value" placeholder="Any byte" spellcheck="false" maxlength="6"></label></span>
           <span class="xt-event-fields" data-event-interrupt-fields hidden><label>Source <select data-event-source aria-label="Interrupt source"><option value="">Any source</option></select></label>
             <label>Vector <input data-event-vector aria-label="Interrupt vector" placeholder="Any vector" spellcheck="false" maxlength="6"></label></span>
           <span class="xt-event-fields" data-event-dma-fields hidden><label>RAM address <input data-event-address aria-label="DMA event address" placeholder="Any address" spellcheck="false" maxlength="8"></label></span>
+          <span class="xt-event-fields" data-event-file-fields hidden>
+            <label>Path <input data-event-file-path placeholder="{% if fixed %}C:\WINDOWS\XT.WRI{% else %}A:\README.TXT{% endif %}" maxlength="255" spellcheck="false" required></label>
+            <label>File offset $<input data-event-file-offset value="0" maxlength="6" spellcheck="false" required></label>
+            <label>Access <select data-event-file-direction><option value="read">Read</option><option value="write">Write</option></select></label>
+            <label>Stop at <select data-event-file-phase><option value="dma">Disk transfer or rename</option><option value="dos">DOS return</option></select></label>
+          </span>
           <span class="xt-event-fields" data-event-dos-fields hidden><label>When <select data-event-dos-phase aria-label="DOS stop phase"><option value="call">Call</option><option value="return">Return</option><option value="error">Error return</option></select></label>
             <label>Service <select data-event-dos-service aria-label="DOS stop service"><option value="">Any described service</option></select></label>
             <label>Filename <input data-event-dos-filename aria-label="DOS stop filename" placeholder="Any filename" spellcheck="false" maxlength="255"></label></span>
@@ -262,6 +272,7 @@
         </form>
         <div data-event-rows></div><p class="basic-message" data-event-status role="status"></p>
         <p class="lab-hint">Numbers are hexadecimal. Stops apply after the complete CPU/board boundary, independently of trace recording and Live updates. Conditions survive reset and checkpoint restore. IRET matches any return from interrupt.</p>
+        <p class="lab-hint" data-event-file-help hidden>Choose an absolute DOS short path and a hexadecimal byte offset. DOS returns include cached reads and buffered writes. Disk stops follow the current allocation, even after restore. A successful rename to the watched path also stops a disk write watch and offers a watch on the original name.</p>
         <p class="lab-hint">DOS call stops follow INT 21h entry; return stops follow the captured caller's return, including errors. Error stops require a declared carry-error result. Filename filters match the exact captured path, ignoring ASCII case; unknown names never match. Restoring a checkpoint clears pending calls and known filenames. Observe a new open or create to identify the file again.</p>
       </div>
       <div class="basic-controls" data-bios-byte-controls><label>BIOS data byte <select data-bios-byte aria-label="BIOS data byte"></select></label>
@@ -269,6 +280,13 @@
       <p class="lab-hint" data-bios-byte-description></p>
       <p class="lab-hint">Watches stop after a write to RAM 00000–9FFFF, including unchanged values. Segment:offset entries select a physical RAM byte.</p>
       <p class="basic-message" data-debugger-status></p>
+      <div class="basic-controls" data-file-hit hidden>
+        <button type="button" data-file-dma>DMA buffer</button>
+        <button type="button" data-file-program>Program buffer</button>
+        <button type="button" data-file-call>DOS call</button>
+        <button type="button" data-file-locate>Show file byte</button>
+        <button type="button" data-file-source>Watch source write</button>
+      </div>
       <button type="button" data-watchpoint-memory hidden>Show written byte in Memory</button>
       {% with watch_history_help='Each address in either watch list keeps its latest 256 CPU data reads and conventional RAM writes, oldest first. Uncheck a stop to keep recording through it. History runs even with Live or Changes recording off. Instruction links open the fetched bytes. Stop on this access matches the instruction, direction and physical address. Choose This value to match the captured byte too. Interrupt entry and disk DMA stores identify their source. Removing the address from both lists clears its history. Reset, power-on and checkpoint restore clear all entries.' %}
         {% include "instruments/watch-history.html" %}

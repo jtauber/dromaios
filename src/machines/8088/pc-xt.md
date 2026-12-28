@@ -563,12 +563,17 @@ cleared their opening-name evidence.
 #### From handles to filenames
 
 DOS gives a process a small integer **handle**, not a permanent file number.
-The inspector associates the name sampled by `3C` or `3D` with the handle
-returned on success. The complete zero-terminated name must fit the sample
-and contain printable ASCII. A failed open still has a requested filename for
+The inspector associates a successful create, open or create-new request
+(AH = 3C, 3D or 5B) with the returned handle. For AH = 5A the caller
+supplies a directory. DOS fills in the temporary name, so only a successful
+return can supply that name from the original DS:DX buffer. The complete
+zero-terminated name must fit the sample and contain printable ASCII.
+A failed open still has a requested filename for
 error stops, but does not create an association. Missing, truncated, and
 non-ASCII names remain unknown. Names are the paths used at open time; the
-inspector does not resolve them to absolute paths or follow later renames.
+inspector keeps them as captured. A rename (AH = 56) has two separate names,
+the old path at DS:DX and the new one at ES:DI. Either matches a DOS filename
+filter. Both are sampled on entry, even if the operation later fails.
 
 `45` creates another handle for the same open file. `46` makes a chosen target
 handle refer to the source, replacing the target's former association. These
@@ -734,6 +739,35 @@ clusters are `2 → 5 → 4`. It requires these results:
 | Seek to 1000 and read 40 bytes | The last 24 bytes of cluster 2 and first 16 of cluster 5 map to separate image ranges, across the allocation gap. |
 | Seek a duplicate to 508, write through the original | Twelve replacement bytes cross the sector boundary. Only the first four reach disk during the call; the other eight remain buffered. Reading back and inspecting the exported FAT12 file after closing must agree, with every other byte unchanged. Later flushes cannot rewrite the call's captured activity. |
 | Restore before or halfway through transfers | The read and write replay to identical complete machine state. A replay from before entry reproduces the connection; a restore inside the call leaves its return uncaptured. Ordinary execution without observers reaches the same state. |
+
+### Stopping at a file byte
+
+A file offset stays meaningful when the program reopens the file with a new
+handle, or DOS uses a different sector buffer. In **Files**, select a file,
+enter a hexadecimal **File offset** and choose **Watch reads** or **Watch
+writes**. To arm a watch before the file exists, choose **Debugger → Event
+stops → File byte**. Supply an absolute ASCII short path such as
+`A:\README.TXT` or `C:\WINDOWS\XT.WRI`. The debugger checks the current
+FAT12 volume on A or the identified DOS partition on C each time.
+
+| Stop at | When it stops | What to inspect |
+| --- | --- | --- |
+| DOS return | A successful read or write covered the byte, even if DOS used its cache. The handle's file positions must agree with the returned count. | **Program buffer** opens the byte within the original DS:DX range. **DOS call** shows the captured request and result. |
+| Disk transfer or rename | Channel 2 or 3 transferred that file byte. A write watch also catches a successful rename to the watched path once the byte is visible under that name. | **DMA buffer** opens the byte in RAM. **Show file byte** follows the current allocation. A rename offers **Watch source write** for replay when the old path is absolute. |
+
+Disk watches follow the cluster chain, excluding bytes beyond the directory
+size. During creation the directory can still show an empty file. In that case
+a write watch can follow the **first cluster** assigned by the guarded DOS
+open-file table. Drive, directory slot and 11-byte name must agree. The stop
+marks the directory update as pending. The final length is still unknown.
+A transfer into the controller can stop before it commits the sector. A rename
+stop describes the name change separately from the earlier transfer.
+
+Restore keeps the watches and discards observed calls. The restored disk,
+controller and DOS tables can identify a transfer in progress. A DOS return
+needs a fresh observation of its entry. When a close flushes an earlier write
+in the same trace, compare the last matching program buffer with the DMA
+buffer. After restoring midway through the flush, only the latter is known.
 
 ### Saving a DOS file across a fresh boot
 
@@ -1597,10 +1631,13 @@ a return instruction before establishing a working RAM stack.
       {"function": "45", "name": "Duplicate handle", "description": "Create another handle for the same open file, sharing its file position. Closing one alias leaves the other open.", "arguments": [{"register": "BX", "label": "Source handle"}], "result": {"kind": "handle", "description": "CF clear: AX is the new handle. CF set: AX is an error."}, "handles": {"action": "duplicate", "source": "BX"}},
       {"function": "46", "name": "Redirect handle", "description": "Make the target handle refer to the source file, closing its previous file if necessary. Both handles share the file position.", "arguments": [{"register": "BX", "label": "Source handle"}, {"register": "CX", "label": "Target handle"}], "result": {"kind": "status", "description": "CF clear indicates success; CF set returns an error in AX."}, "handles": {"action": "redirect", "source": "BX", "target": "CX"}},
       {"function": "4C", "name": "Terminate process", "description": "Exit to the parent process.", "arguments": [{"register": "AL", "label": "Requested exit status"}], "result": {"kind": "terminate", "description": "This call does not return to its caller."}},
-      {"function": "4D", "name": "Child exit status", "description": "Read the child process’s exit information.", "arguments": [], "result": {"kind": "exit-status", "description": "AH: 00 normal, 01 Ctrl-C, 02 critical-error abort, 03 stayed resident. AL: exit status. CF is not a success indicator."}}
+      {"function": "4D", "name": "Child exit status", "description": "Read the child process’s exit information.", "arguments": [], "result": {"kind": "exit-status", "description": "AH: 00 normal, 01 Ctrl-C, 02 critical-error abort, 03 stayed resident. AL: exit status. CF is not a success indicator."}},
+      {"function": "56", "name": "Rename file", "description": "Move a directory entry to a new name on the same drive. The file data may already be on disk.", "arguments": [], "buffer": {"label": "Old path", "direction": "input", "length": "00"}, "result": {"kind": "status", "description": "CF clear confirms the rename. CF set leaves AX with the error."}, "handles": {"action": "rename", "destination": "ES:DI"}},
+      {"function": "5A", "name": "Create temporary file", "description": "DOS chooses a unique filename and writes the completed path into the caller’s directory buffer.", "arguments": [{"register": "CX", "label": "Attributes"}], "buffer": {"label": "Directory", "direction": "input", "length": "00"}, "result": {"kind": "handle", "description": "CF clear returns the handle in AX and the generated path at the original DS:DX. CF set returns an error."}, "handles": {"action": "temporary"}},
+      {"function": "5B", "name": "Create new file", "description": "Create a file only if the name is unused. A temporary name can be changed later.", "arguments": [{"register": "CX", "label": "Attributes"}], "buffer": {"label": "Path", "direction": "input", "length": "00"}, "result": {"kind": "handle", "description": "CF clear returns the new handle in AX. CF set returns an error."}, "handles": {"action": "open"}}
     ],
     "errors": {"0001": "Invalid function", "0002": "File not found", "0003": "Path not found", "0004": "Too many open files", "0005": "Access denied", "0006": "Invalid handle", "000C": "Invalid access mode"},
-    "forgetHandles": {"interrupts": ["20", "27"], "functions": ["00", "26", "31", "4B", "4C", "50", "55", "5A", "5B", "67", "6C"]},
+    "forgetHandles": {"interrupts": ["20", "27"], "functions": ["00", "26", "31", "4B", "4C", "50", "55", "67", "6C"]},
     "handleTable": {"name": "MS-DOS 3.30 local handle table", "entry": "1460", "diskRead": "15DC", "diskWrite": "161F", "guards": [{"offset": "1460", "bytes": "2E 3A 26 FF 0D 77 DC 80 FC 51 74 A1"}, {"offset": "140D", "bytes": "2E 8B 1E DE 02 CF"}], "currentPsp": "02DE", "count": "0032", "pointer": "0034", "systemFiles": {"pointer": "002A", "entrySize": "0035", "information": "0005", "position": "0015", "firstCluster": "000B", "directorySector": "001D", "directoryIndex": "001F", "name": "0020"}}
   },
   "sha256": "2798f8a9a7dcab651ede40373d35269ad573b75acf811115c263e034ef80a1f2",

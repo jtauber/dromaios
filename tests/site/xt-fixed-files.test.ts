@@ -4,6 +4,9 @@ import { Cpu8088 } from "../../src/components/cpus/generated/8088-cpu.js";
 import { xtFixedDiskSize } from "../../src/machines/8088/pc-xt/fixed-disk.js";
 import { create8088PcXtFixed } from "../../src/machines/generated/8088/pc-xt-fixed.js";
 import { dosPartitions, fat12FileRegions, fat12Locate, inspectFat12Partition, readFat12File } from "../../site/interactive/fat12.js";
+import { createXtDebugger } from "../../site/interactive/xt-debugger.js";
+import { matchXtFile, type XtFileCondition } from "../../site/interactive/xt-file-stops.js";
+import { decodeXtEventStops, validateXtEventStops } from "../../site/interactive/xt-event-stops.js";
 import { createXtDiskActivity } from "../../site/interactive/xt-disk-activity.js";
 import { xtDiskActivityMatches, xtDiskSectorLabel, xtFileTransfers } from "../../site/interactive/xt-disk-file-transfers.js";
 import { createXtDosFileLinks } from "../../site/interactive/xt-dos-file-links.js";
@@ -97,7 +100,7 @@ function transfer(opcode: number) {
       assert.equal(record.dma?.channel, 3);
     }
   }
-  return { activity, run, io: () => board.io, restore() { board = create8088PcXtFixed(sockets, board.snapshot()); activity.reset(); } };
+  return { activity, run, board: () => board, step: () => stepXtSessionCpu(board, keyboard), io: () => board.io, restore() { board = create8088PcXtFixed(sockets, board.snapshot()); activity.reset(); } };
 }
 
 test("DOS drive 2 joins the volume-relative slot to DMA 3, across the page wrap and past EOF", () => {
@@ -147,4 +150,107 @@ test("a checkpoint halfway through a write exposes only committed bytes and reco
 test("controller buffer diagnostics never claim a disk sector", () => {
   const f = transfer(0x0e);
   f.run(512); assert.deepEqual(f.activity.entries(), []); f.activity.dispose();
+});
+
+const point: XtFileCondition = { kind: "file", path: "C:" + path, phase: "dma", direction: "write", offset: 0x1d8 };
+
+test("file stop preferences normalize absolute short paths and retain distinct phases, drives and directions", () => {
+  const saved = { ...point, path: point.path.toLowerCase(), enabled: false };
+  const conditions = validateXtEventStops([saved, { ...saved, direction: "read" }, { ...saved, phase: "dos" }, { ...saved, path: "A:" + path }]);
+  assert.deepEqual(conditions[0], { ...point, enabled: false });
+  assert.deepEqual(decodeXtEventStops(JSON.stringify(conditions)), conditions);
+  assert.throws(() => validateXtEventStops([saved, { ...point, enabled: true }]), /distinct/);
+  for (const path of ["B:\\TEST.DAT", "TEST.DAT", "C:TEST.DAT", "C:\\*.DAT", "C:\\..\\X", "C:\\TOOLONGNAME.TXT", "C:\\X.1234"]) {
+    assert.throws(() => validateXtEventStops([{ ...saved, path }]), /8.3/);
+  }
+  for (const offset of [-1, 0.5, xtFixedDiskSize]) assert.throws(() => validateXtEventStops([{ ...saved, offset }]), /offset/);
+});
+
+test("an XT file watch follows the restored DMA controller with recording off, ignoring the other TEST.DAT and sector slack", () => {
+  const f = transfer(0x0a), debug = createXtDebugger(f.board);
+  debug.setEventStops([{ ...point, enabled: true }, { ...point, offset: 0, path: "C:\\TEST.DAT", enabled: true }]);
+  const run = (n: number) => {
+    debug.run();
+    for (let i = 0; i < n; i++) {
+      assert.equal(debug.stop, undefined);
+      debug.capture(f.step);
+    }
+    return debug.fileHit;
+  };
+  assert.equal(run(256), undefined);
+  f.restore(); debug.reset();
+  const hit = run(point.offset - 255)!;
+  assert.equal(hit.dmaAddress, 0x300d8);
+  assert.equal(hit.imageOffset, data + point.offset);
+  assert.match(hit.detail, /DMA3.*300D8/);
+  assert.equal(hit.programAddress, undefined);
+  assert.equal(debug.eventHit?.event.kind, "dma");
+  debug.reset(); assert.equal(debug.fileHit, undefined);
+  debug.dispose(); f.activity.dispose();
+
+  const read = transfer(8), io = read.io();
+  const byte = { ...point, direction: "read" as const, offset: 639 };
+  const dma = { channel: 3, bufferOnly: false, offset: data + 639, address: 0x3017f, direction: "disk-to-memory", value: 90, oscillatorTicks: 1, terminal: false } as const;
+  assert.equal(matchXtFile(byte, io, dma)?.imageOffset, dma.offset);
+  assert.equal(matchXtFile({ ...byte, offset: 640 }, io, { ...dma, offset: data + 640 }), undefined);
+  assert.equal(matchXtFile(byte, io, { ...dma, bufferOnly: true }), undefined);
+  assert.equal(matchXtFile(byte, io, { ...dma, channel: 2 }), undefined);
+  assert.equal(matchXtFile({ ...byte, direction: "write" }, io, dma), undefined);
+  read.activity.dispose();
+});
+
+test("the DOS byte stop follows the returned range and directory identity even without a recorded open or DMA", () => {
+  const f = transfer(8), io = f.io();
+  const file = { scope: "DOS", entry: 0x2310, offset: 470,
+    disk: { drive: 2, firstCluster: 3, directory: slot - base, name: "TEST    DAT" } };
+  const read: DosCall = { id: 1, state: "returned", service: xtRomGuide.dos.services.find(s => s.function === "3F")!,
+    caller: { cs: 0, ip: 0 }, returnTo: { cs: 0, ip: 2, ss: 0, sp: 0 }, arguments: [], file,
+    buffer: { segment: 0x1000, offset: 0xffff, length: 10, bytes: [], end: "complete" },
+    result: { ax: 3, dx: 0, carry: false, file: { ...file, offset: 473 },
+      buffer: { segment: 0x1000, offset: 0xffff, bytes: [80, 81, 82], end: "complete" } } };
+  const watch = { ...point, phase: "dos", direction: "read" } as const;
+  const hit = matchXtFile(watch, io, undefined, read)!;
+  assert.equal(hit.dmaAddress, undefined);
+  assert.equal(hit.programAddress, 0x10001);
+  assert.match(hit.detail, /\$52/);
+  assert.equal(matchXtFile({ ...watch, offset: 473 }, io, undefined, read), undefined);
+  assert.equal(matchXtFile(watch, io, undefined, { ...read, result: { ...read.result!, carry: true } }), undefined);
+  assert.equal(matchXtFile(watch, io, undefined, { ...read, file: { ...file, disk: { ...file.disk, directory: 0 } } }), undefined);
+  assert.equal(matchXtFile({ ...watch, path: "C:\\TEST.DAT" }, io, undefined, read), undefined);
+  f.activity.dispose();
+});
+
+test("only a successful rename to the watched path publishes the byte and offers its source for replay", () => {
+  const f = transfer(8), io = f.io(), filename = "C:\\APPS\\SAVE\\~TEMP.TMP";
+  const call: DosCall = { id: 3, state: "returned", service: xtRomGuide.dos.services.find(s => s.function === "56")!,
+    caller: { cs: 0, ip: 0 }, returnTo: { cs: 0, ip: 2, ss: 0, sp: 0 }, arguments: [], filename, newFilename: point.path.toLowerCase(),
+    result: { ax: 0, dx: 0, carry: false } };
+  const hit = matchXtFile(point, io, undefined, call)!;
+  assert.equal(hit.imageOffset, data + point.offset);
+  assert.equal(hit.dmaAddress, undefined);
+  assert.deepEqual(hit.source, { ...point, path: filename });
+  assert.equal(matchXtFile(point, io, undefined, { ...call, result: { ...call.result!, carry: true } }), undefined);
+  assert.equal(matchXtFile(point, io, undefined, { ...call, newFilename: "TEST.DAT" }), undefined);
+  assert.equal(matchXtFile({ ...point, offset: 640 }, io, undefined, call), undefined);
+  assert.equal(matchXtFile({ ...point, direction: "read" }, io, undefined, call), undefined);
+  f.activity.dispose();
+});
+
+test("an empty directory entry needs an unambiguous live first cluster, even with multiple temporary files open", () => {
+  const b = image(), { io } = create8088PcXtFixed({ bios: null, basic: null, font: null, adapter: null });
+  b.fill(0, slot + 26, slot + 32);
+  io.setFixedDisk(b);
+  const disk = { drive: 2, firstCluster: 8, directory: slot - base, name: "TEST    DAT" };
+  const other = { ...disk, directory: slot - base + 32, name: "OTHER   TMP", firstCluster: 9 };
+  const watch = (...files: typeof disk[]) => {
+    const positions = new Map(files.map((d, entry) => [entry, { scope: "DOS", entry, offset: 0, disk: d }]));
+    const dma = { channel: 3, bufferOnly: false, offset: 27 * 512 + point.offset, address: 0x10000,
+      direction: "memory-to-disk", value: 0, oscillatorTicks: 1, terminal: false } as const;
+    return matchXtFile(point, io, dma, undefined, { entries: () => [], openFiles: () => positions.values() });
+  };
+  assert.equal(watch(disk, other)?.pending, true);
+  assert.equal(watch(), undefined);
+  assert.equal(watch(other), undefined);
+  assert.equal(watch(disk, { ...other, firstCluster: 8 }), undefined);
+  assert.equal(watch(disk, { ...disk, firstCluster: 9 }), undefined);
 });

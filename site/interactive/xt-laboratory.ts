@@ -42,7 +42,8 @@ import { createXtDebugger, formatXtDebugAddress, observeXtBoundary, parseXtDebug
 import { createXtDebuggerView } from "./xt-debugger-view.js";
 import { previewXtInstruction } from "./xt-instruction-preview.js";
 import { createXtInstructionView } from "./xt-instruction-view.js";
-import { createXtDosCalls, type DosServices } from "./xt-dos-services.js";
+import type { XtFileDrive } from "./xt-fat12.js";
+import { createXtDosCalls, type DosCall, type DosServices } from "./xt-dos-services.js";
 import { createXtDosServicesView } from "./xt-dos-services-view.js";
 import { createXtDosFileLinks } from "./xt-dos-file-links.js";
 import { createRomWalkthrough } from "./rom-walkthrough-view.js";
@@ -91,12 +92,12 @@ function mount(root: HTMLElement): void {
   const portTrace = createXtIoTrace();
   const serial = createXtSerialControls(root, () => session.machine.io, {
     show: panel => workspace.show(panel), changed: refresh,
-    stop: condition => act(() => { debugView.addEventStop(condition); workspace.show("debugger"); }),
+    stop: addEventStop,
   });
   let paletteCapture = createXtPaletteCapture(session.machine);
   const ioView = createXtIoView(root, portTrace, catalogue.cpu, guide.io,
     location => { showCode.browse(location); workspace.show("code"); },
-    condition => act(() => { debugView.addEventStop(condition); workspace.show("debugger"); }), browseMemory);
+    addEventStop, browseMemory);
   const diskActivity = createXtDiskActivity(() => session.machine.io);
   const diskActivityView = createXtDiskActivityView(root, diskActivity, browseMemory,
     location => { showCode.browse(location); workspace.show("code"); },
@@ -113,8 +114,9 @@ function mount(root: HTMLElement): void {
   const dosFileLinks = createXtDosFileLinks(() => session.machine.io, diskActivity);
   const dosCalls = createXtDosCalls(guide.dos, readStorage, dosFileLinks.observe);
   const diskFiles = createXtDiskFilesView(root, diskActivity, dosCalls, dosFileLinks, browseMemory,
-    call => { workspace.show("instruction"); showDos.select(call); refresh("instruction"); },
-    (regions, label, operation) => { diskActivityView.filter(regions, label, operation); diskMode("activity"); }, () => refresh("dma"));
+    browseDosCall,
+    (regions, label, operation) => { diskActivityView.filter(regions, label, operation); diskMode("activity"); },
+    addEventStop, () => refresh("dma"));
   const debug = createXtDebugger(() => session.machine, undefined, dosCalls, catalogue.cpu);
   const pixelInspector = ega ? createXtEgaPixelInspector(screen.closest<HTMLElement>("[data-workspace-panel]")!, debug, catalogue.cpu,
     (x, y) => act(() => { debug.runUntilPixelChanges(x, y); execution.run(); screen.focus(); }),
@@ -123,7 +125,7 @@ function mount(root: HTMLElement): void {
     (plane, offset) => act(() => { debugView.watchPlane(plane, offset); workspace.show("debugger"); })) : undefined;
   const showDos = createXtDosServicesView(instruction, guide.dos, dosCalls, browseMemory,
     () => { dosFileLinks.reset(); diskFiles.reset(); refresh("instruction"); },
-    condition => act(() => { debugView.addEventStop(condition); workspace.show("debugger"); }), dosFileLinks,
+    addEventStop, dosFileLinks,
     link => { diskFiles.selectRange(link); diskMode("files"); workspace.show("dma"); });
   const memory = createMemoryInspector(memoryPanel, "dromaios:inspectors:xt:memory", (): void => debugView.refreshMemoryWatches(), {
     size: 0x100000, initialAddress: 0xffff0, parseAddress: parseXtAddress, selectOnClick: true,
@@ -201,6 +203,8 @@ function mount(root: HTMLElement): void {
     ramMaximum: session.machine.ram.size - 1, changed: refresh,
     memory: browseMemory, selection: memory, code: (location, instruction) => { workspace.show("code"); showCode.browse(location, instruction); },
     labels: guide.labels, dos: guide.dos, history: address => watchView.select({ address }),
+    file: browseFileByte,
+    call: browseDosCall,
     watchesChanged: configureWatchHistory,
   });
   function configureWatchHistory(): void {
@@ -208,6 +212,15 @@ function mount(root: HTMLElement): void {
   }
   configureWatchHistory(); // Include both lists restored from browser storage.
   memory.controls.addEventListener("input", debugView.refreshMemoryWatches);
+  function addEventStop(condition: XtEventCondition): void {
+    act(() => { debugView.addEventStop(condition); workspace.show("debugger"); });
+  }
+  function browseDosCall(call: DosCall): void {
+    workspace.show("instruction"); showDos.select(call); refresh("instruction");
+  }
+  function browseFileByte(drive: XtFileDrive, offset: number): void {
+    workspace.show("dma"); diskFiles.locate(drive, offset); diskMode("files");
+  }
   function browseMemory(address: number): void { memory.browse(address); workspace.show("memory"); }
   function guestCondition({ expect }: XtCheckpoint) {
     return expect && (() => "bytes" in expect ? matchesXtDosObservation(expect, session.machine)
@@ -236,9 +249,8 @@ function mount(root: HTMLElement): void {
       ] : [];
       if (event?.kind === "dma" && event.disk) {
         const offset = event.disk.offset;
-        return [{ label: "Locate in Files", show: () => {
-          workspace.show("dma"); diskFiles.locate(event.channel === 3 ? "C" : "A", offset); diskMode("files");
-        } }, { label: "Inspect transferred byte", available: () => transferAddress(event) !== undefined,
+        return [{ label: "Locate in Files", show: () => browseFileByte(event.channel === 3 ? "C" : "A", offset) },
+          { label: "Inspect transferred byte", available: () => transferAddress(event) !== undefined,
           show: () => { const at = transferAddress(event); if (at !== undefined) browseMemory(at); } }];
       } else if (event?.kind === "access") {
         tools.push({ label: "Inspect memory", show: () => browseMemory(event.address) });

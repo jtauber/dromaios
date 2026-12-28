@@ -24,7 +24,9 @@ export function dosCallLines(request: DosRequest, catalogue: DosServices, observ
   const { service, buffer, returnTo } = request;
   const lines = [service.description, `Caller ${logical8088(request.caller.cs, request.caller.ip)}`,
     ...request.arguments.map(arg => `${arg.register}=${hex(arg.value, arg.register === "AL" ? 2 : 4)} · ${arg.label} (${arg.value})`)];
-  if (service.handles) {
+  if (service.handles?.action === "temporary") {
+    if (observed?.result?.buffer) lines.push("Generated path", ...bufferLines(observed.result.buffer));
+  } else if (service.handles) {
     lines.push(`${request.handle === undefined ? "Requested filename" : "Handle " + request.handle} · ${request.filename === undefined ? "filename unknown" : JSON.stringify(request.filename)}`);
     if (request.handle !== undefined) lines.push(`File position before call · ${request.file ? dosOffsetText(request.file.offset) : "unknown"}.`);
     if (service.handles.action === "seek") lines.push(...seekLines(request));
@@ -34,6 +36,11 @@ export function dosCallLines(request: DosRequest, catalogue: DosServices, observ
     lines.push(`${service.buffer!.label} · DS:DX ${logical8088(buffer.segment, buffer.offset)} → physical $${hex(physical8088(buffer.segment, buffer.offset), 5)}`);
     if (buffer.length !== undefined) lines.push(`${buffer.length} bytes requested.`);
     if (service.buffer!.direction === "input") lines.push(...bufferLines(buffer));
+  }
+  if (request.destination) {
+    const { segment, offset } = request.destination;
+    lines.push(`New path · ES:DI ${logical8088(segment, offset)} → physical $${hex(physical8088(segment, offset), 5)}`,
+      ...bufferLines(request.destination));
   }
   lines.push(service.result.description);
   const result = observed?.result;

@@ -1,3 +1,4 @@
+import type { XtFileCondition } from "./xt-file-stops.js";
 import { dosPartitions, fat12FileSectors, fat12FileRegions, fat12Locate,
   type Fat12Bytes, type Fat12Entry, type Fat12Region, type Fat12Volume } from "./fat12.js";
 import { xtDiskImage, xtDosPartition, xtFat12, type XtFileDrive } from "./xt-fat12.js";
@@ -14,7 +15,7 @@ export function createXtDiskFilesView(root: HTMLElement, activity: ReturnType<ty
   calls: ReturnType<typeof createXtDosCalls>, links: ReturnType<typeof createXtDosFileLinks>,
   browseMemory: (address: number) => void, browseCall: (call: DosCall) => void,
   browseActivity: (regions: readonly Fat12Region[], label: string, operations?: number | readonly number[]) => void,
-  changed: () => void) {
+  watch: (point: XtFileCondition) => void, changed: () => void) {
   const at = <T extends HTMLElement>(name: string) => root.querySelector<T>(`[data-${name}]`)!;
   const panel = at("disk-files"), status = at("disk-files-status"), choice = at<HTMLSelectElement>("disk-file-choice");
   const output = at("disk-file-detail"), transfers = at("disk-file-transfers");
@@ -149,6 +150,11 @@ export function createXtDiskFilesView(root: HTMLElement, activity: ReturnType<ty
       offset.setCustomValidity("Choose a hexadecimal offset within the file."); offset.reportValidity(); return;
     }
     focus = { offset: start, length: Math.min(16, entry.size - start) }; notice = ""; revision = -1; changed();
+    const direction = event.submitter?.dataset.diskWatch;
+    if (drive && (direction === "read" || direction === "write")) {
+      const phase = at<HTMLSelectElement>("disk-phase").value === "dos" ? "dos" : "dma";
+      watch({ kind: "file", path: drive + ":" + entry.path, offset: start, phase, direction });
+    }
   };
   offset.oninput = () => offset.setCustomValidity("");
 
@@ -203,6 +209,7 @@ export function createXtDiskFilesView(root: HTMLElement, activity: ReturnType<ty
     }
     selected = entry.path;
     open.hidden = entry.kind !== "directory" || !volume.directories.has(selected + rootPath);
+    at("disk-watches").hidden = drive === "C" && slot !== xtDosPartition(dosPartitions(bytes))?.slot;
     form.hidden = entry.kind !== "file" || !entry.size;
     offset.setCustomValidity(""); offset.value = hex(focus?.offset ?? 0, 4);
     at("disk-entire").hidden = !focus;

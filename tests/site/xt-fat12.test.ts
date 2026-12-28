@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { matchXtFile } from "../../site/interactive/xt-file-stops.js";
 import { makeXtDataDisk } from "../../scripts/make-xt-data-disk.js";
 import { fat12FileRegions, inspectFat12, readFat12File } from "../../site/interactive/fat12.js";
 import { xtDiskActivityMatches, xtFileTransfers } from "../../site/interactive/xt-disk-file-transfers.js";
@@ -125,4 +126,23 @@ test("paused media inspection shares immutable snapshots without changing hardwa
   io.advanceOscillatorTicks(470); machine.ram.write(0x3000, 0x5a); io.serviceDma(machine.memory);
   assert.equal(image[0], 0xeb); assert.equal(io.inspectDiskette()![0], 0x5a); assert.notEqual(io.inspectDiskette(), image);
   io.setDiskette(null); assert.equal(io.inspectDiskette(), null);
+});
+
+test("a Drive A file watch resolves a fragmented file again on each mount and ignores format IDs", () => {
+  const { io } = create8088PcXt({ bios: null, basic: null, font: null });
+  const point = { kind: "file", path: "A:\\README.TXT", offset: 1025, phase: "dma", direction: "read" } as const;
+  const disk = makeXtDataDisk();
+  disk.writeUInt32LE(1026, readmeEntry + 28);
+  setFat(disk, 2, 8); setFat(disk, 8, 0xfff);
+  io.setDiskette(disk);
+  const dma = { channel: 2, address: 0x200, value: 1, direction: "disk-to-memory", offset: 6144 + 6 * 1024 + 1,
+    terminal: false, oscillatorTicks: 1 } as const;
+  assert.equal(matchXtFile(point, io, dma)?.imageOffset, dma.offset);
+  assert.equal(matchXtFile(point, io, { ...dma, formatId: true }), undefined);
+  setFat(disk, 2, 9); setFat(disk, 9, 0xfff);
+  io.setDiskette(disk);
+  assert.equal(matchXtFile(point, io, dma), undefined);
+  assert.equal(matchXtFile(point, io, { ...dma, offset: dma.offset + 1024 })?.imageOffset, dma.offset + 1024);
+  io.setDiskette(null);
+  assert.equal(matchXtFile(point, io, dma), undefined);
 });

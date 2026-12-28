@@ -4,7 +4,7 @@ import { opcode8088Index } from "./8088-encoding.js";
 import { physical8088 } from "./8088-disassembly.js";
 import type { DosFilePosition } from "./xt-dos-file-positions.js";
 import { dosHandleTable, type DosHandleTableProfile } from "./xt-dos-handle-table.js";
-import { createDosHandles, type DosHandleContract } from "./xt-dos-handles.js";
+import { completeDosFilename, createDosHandles, type DosHandleContract } from "./xt-dos-handles.js";
 
 export type DosRegister = "AL" | "AX" | "BX" | "CX" | "DX";
 export interface DosService {
@@ -35,6 +35,8 @@ export interface DosRequest {
   readonly arguments: readonly { readonly register: DosRegister; readonly label: string; readonly value: number }[];
   readonly buffer?: DosBuffer;
   readonly filename?: string;
+  readonly destination?: DosBuffer;
+  readonly newFilename?: string;
   readonly handle?: number;
   readonly file?: DosFilePosition;
   readonly targetHandle?: number;
@@ -95,13 +97,15 @@ export function dosRequest(catalogue: DosServices, record: XtBoundary, read: Rea
     service, caller: { cs: cpu.cs, ip: cpu.ip },
     arguments: service.arguments.map(({ register, label }) => ({ register, label, value: Number(cpu[register.toLowerCase() as keyof Cpu8088Snapshot]) })),
     ...(spec && { buffer: buffer(read, cpu.ds, cpu.dx, spec.length === "CX" ? cpu.cx : spec.length, spec.direction === "input") }),
+    ...(service.handles?.action === "rename" && { destination: buffer(read, cpu.es, cpu.di, "00", true) }),
     returnTo: { cs: cpu.cs, ip: (cpu.ip + record.instruction.bytes.length) & 0xffff, ss: cpu.ss, sp: cpu.sp },
   };
 }
 
 /** Bounded observed calls, independent of CPU emulation, drawing, and the shared stopping policy. */
 export function createXtDosCalls(catalogue: DosServices, read: Read, observed?: (call: DosCall) => void) {
-  const history: DosCall[] = [], handles = createDosHandles(() => dosHandleTable(catalogue.handleTable, read));
+  const table = () => dosHandleTable(catalogue.handleTable, read);
+  const history: DosCall[] = [], handles = createDosHandles(table);
   const forgottenInterrupts = catalogue.forgetHandles.interrupts.map(value => parseInt(value, 16));
   const forgottenFunctions = catalogue.forgetHandles.functions.map(value => parseInt(value, 16));
   let sequence = 0, revision = 0;
@@ -117,6 +121,7 @@ export function createXtDosCalls(catalogue: DosServices, read: Read, observed?: 
   return {
     get revision() { return revision; },
     handles: handles.entries,
+    openFiles: () => table()?.positions.values(),
     entries(): readonly DosCall[] { return history.slice(); },
     reset(): void { history.length = 0; pending = []; handles.reset(); revision++; },
     preview(record: XtBoundary): DosRequest | undefined {
@@ -155,13 +160,18 @@ export function createXtDosCalls(catalogue: DosServices, read: Read, observed?: 
       if (index < 0) return;
       if (handles.refresh()) { abandon(false); revision++; return; }
       const call = history[index]!, input = call.buffer;
-      const output = input && call.service.buffer?.direction === "output" && !cpu.flags.cf
-        ? buffer(read, input.segment, input.offset, Math.min(cpu.ax, input.length!), true) : undefined;
+      const temporary = call.service.handles?.action === "temporary";
+      let output: DosBuffer | undefined;
+      if (input && !cpu.flags.cf) {
+        if (temporary) output = buffer(read, input.segment, input.offset, "00", true);
+        else if (call.service.buffer?.direction === "output") output = buffer(read, input.segment, input.offset, Math.min(cpu.ax, input.length!), true);
+      }
+      const filename = temporary && completeDosFilename(output);
       const handle = call.service.result.kind === "handle" && !cpu.flags.cf ? cpu.ax : call.handle;
       const file = handle === undefined ? undefined : handles.position(handle);
-      const completed: DosCall = { ...call, state: "returned", result: { ax: cpu.ax, dx: cpu.dx, carry: cpu.flags.cf,
+      const completed: DosCall = { ...call, ...(filename && { filename }), state: "returned", result: { ax: cpu.ax, dx: cpu.dx, carry: cpu.flags.cf,
         ...(file && { file }), ...(output && { buffer: output }) } };
-      handles.returned(call, completed.result!);
+      handles.returned(completed, completed.result!);
       history[index] = completed;
       pending = pending.filter(id => id !== call.id); revision++;
       observed?.(completed); return completed;

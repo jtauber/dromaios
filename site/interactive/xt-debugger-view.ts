@@ -9,7 +9,9 @@ import type { FetchedInstruction } from "../../src/components/cpus/execution-rec
 import { parseXtAddress } from "./xt-inspection.js";
 import { xtHex as hex } from "./8088-disassembly.js";
 import type { RomGuide } from "./rom-guide.js";
-import type { DosServices } from "./xt-dos-services.js";
+import { xtEventStopKey } from "./xt-event-stops.js";
+import type { XtFileDrive } from "./xt-fat12.js";
+import type { DosCall, DosServices } from "./xt-dos-services.js";
 
 /** Shared stop editors, with XT address notation and navigation. */
 export function createXtDebuggerView(root: HTMLElement, debug: ReturnType<typeof createXtDebugger>, options: {
@@ -22,6 +24,8 @@ export function createXtDebuggerView(root: HTMLElement, debug: ReturnType<typeof
   readonly watchesChanged: () => void;
   readonly labels: RomGuide["labels"];
   readonly dos: DosServices;
+  readonly file: (drive: XtFileDrive, imageOffset: number) => void;
+  readonly call: (call: DosCall) => void;
 }) {
   createBreakpointView(root.querySelector("[data-xt-breakpoints]"), {
     kind: "breakpoint", key: "dromaios:debugger:xt:breakpoints", maximum: 0xfffff,
@@ -103,6 +107,33 @@ export function createXtDebuggerView(root: HTMLElement, debug: ReturnType<typeof
     try { watches.add(Number(choice.value)); }
     catch (cause) { description.textContent = (cause as Error).message; }
   };
+  const file = (name: string) => root.querySelector<HTMLButtonElement>(`[data-file-${name}]`)!;
+  const dma = file("dma"), program = file("program"), locate = file("locate"), call = file("call"), source = file("source");
+  const fileHit = root.querySelector<HTMLElement>("[data-file-hit]")!;
+  dma.onclick = () => { if (debug.fileHit?.dmaAddress !== undefined) options.memory(debug.fileHit.dmaAddress); };
+  program.onclick = () => { if (debug.fileHit?.programAddress !== undefined) options.memory(debug.fileHit.programAddress); };
+  locate.onclick = () => {
+    const hit = debug.fileHit;
+    if (hit?.imageOffset !== undefined && !hit.pending) options.file(hit.point.path[0] as XtFileDrive, hit.imageOffset);
+  };
+  call.onclick = () => { if (debug.fileHit?.call) options.call(debug.fileHit.call); };
+  source.onclick = () => {
+    try { if (debug.fileHit?.source) eventStops.add(debug.fileHit.source); }
+    catch (cause) { root.querySelector("[data-event-status]")!.textContent = (cause as Error).message; }
+  };
+  function showFileHit(): void {
+    const hit = debug.fileHit;
+    fileHit.hidden = !hit;
+    if (!hit) return;
+    dma.hidden = hit.dmaAddress === undefined; program.hidden = hit.programAddress === undefined;
+    call.hidden = !hit.call; locate.hidden = hit.imageOffset === undefined || !!hit.pending;
+    source.hidden = !hit.source;
+    if (hit.source) {
+      const key = xtEventStopKey(hit.source);
+      source.disabled = debug.eventStops.some(point => point.enabled && xtEventStopKey(point) === key);
+      source.textContent = source.disabled ? "Watching source write" : "Watch source write";
+    }
+  }
   const status = createDebuggerStatus(root, formatXtDebugAddress);
   const memory = root.querySelector<HTMLButtonElement>("[data-watchpoint-memory]")!;
   memory.onclick = () => { if (debug.hit) options.memory(debug.hit.address); };
@@ -111,7 +142,7 @@ export function createXtDebuggerView(root: HTMLElement, debug: ReturnType<typeof
     watchPlane(plane: number, offset: number): void { planes?.add(offset, egaPlanes[plane]); },
     addEventStop: eventStops.add,
     refresh(running: boolean): void {
-      refreshMemoryWatches(); showRead(); showWrite();
+      refreshMemoryWatches(); showRead(); showWrite(); showFileHit();
       if (planeWriter) planeWriter.hidden = !debug.planeHit || debug.planeHit.dma;
       memory.hidden = !debug.hit;
       status.refresh(debug.stop, debug.request, running);

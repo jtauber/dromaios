@@ -165,9 +165,28 @@ to see the whole line in the file. Continue to **Read the reopened page**.
 Compare the two DOS reads starting at offset zero. The first takes 128 bytes
 from a sector delivered to DOS by channel 3. The next delivers 142 bytes,
 including the text, without another disk transfer. The two program buffers
-and the DMA buffer have different addresses. During the original save, Write
-used a temporary filename. The final directory entry can appear after the
-data transfer.
+and the DMA buffer have different addresses. For a closer look, arm two
+**Watch reads** at `8D`, one for each **Stop at** option, before replaying
+the double-click. Follow `73` into the DMA buffer at `$0A44D` and then into
+the program buffer at `$3D715` on the second DOS return.
+
+#### Who wrote the final s?
+
+Save a checkpoint at the file name dialog, before typing. In **Debugger →
+Event stops**, add a **File byte** write stop at `C:\WINDOWS\XT.WRI`,
+offset `8D`, with **Disk transfer or rename** selected. Enter `xt.wri`,
+press Enter and run. The first stop for the final name is a rename. At
+`8719:0148` Write called DOS with AH = 56. Inspect **DOS call** for the
+two paths. The old one in the reference run was `C:\WINDOWS\~WRI352C.TMP`.
+Use the name captured in your own run.
+
+Select **Watch source write**, restore the dialog checkpoint and repeat the
+same input. Now the earlier transfer stops first. Write supplied `73` from
+`$3EAD5`. DOS has assigned cluster 906 while the directory still describes
+an empty temporary file. Save a checkpoint here. Running from it reaches the
+rename at `8719:014A` with the same `73` at image offset `$39048D`.
+Use **Show file byte** to inspect the file under its final name.
+Disable the watches before repeating the uninterrupted walkthrough.
 
 ```json
 {
@@ -216,7 +235,7 @@ data transfer.
       "title": "Choose Save",
       "execution": "0E9D:24DF",
       "prepare": "In COM1 send 0, 19, Click. Run to this checkpoint.",
-      "observe": "The blue border belongs to the Save File Name As dialog. Leave both check boxes clear.",
+      "observe": "The blue border belongs to the Save File Name As dialog. Leave both check boxes clear. Save a checkpoint here to replay the temporary file write.",
       "expect": { "bytes": { "address": "10EAF", "value": "2E A1 1E 00 0B C0" }, "egaPixel": { "mode": "10h", "x": 66, "y": 85, "index": 4, "pins": 57 } }
     },
     {

@@ -1,3 +1,4 @@
+import { fileStopLabel, xtShortPath, type XtFileCondition } from "./xt-file-stops.js";
 import type { XtIoTransfer, XtInterruptSource } from "./xt-io-events.js";
 import { logical8088, xtHex as hex } from "./8088-disassembly.js";
 import { dosReportsErrors, type DosCall } from "./xt-dos-services.js";
@@ -25,11 +26,12 @@ interface DiskByte {
 export type XtEventCondition = { readonly kind: "dma"; readonly channel?: 2 | 3; readonly address?: number; readonly disk?: DiskByte }
   | { readonly kind: "input" | "output"; readonly port: number; readonly value?: number }
   | { readonly kind: "interrupt"; readonly source?: XtInterruptSource; readonly vector?: number }
-  | { readonly kind: "iret" } | XtDosCondition | XtAccessCondition;
+  | { readonly kind: "iret" } | XtDosCondition | XtFileCondition | XtAccessCondition;
 export type XtEventStop = XtEventCondition & { readonly enabled: boolean };
 export const xtInterruptSources: readonly XtInterruptSource[] = ["intr", "nmi", "software", "trap", "divide-error"];
 
 export function xtEventStopKey(point: XtEventCondition): string {
+  if (point.kind === "file") return `file:${point.phase}:${point.direction}:${point.path.toUpperCase()}:${point.offset}`;
   if (point.kind === "access") return `access:${point.cs}:${point.ip}:${point.direction}:${point.address}:${point.value ?? ""}`;
   if (point.kind === "dos") return `dos:${point.phase}:${point.function ?? ""}:${point.filename?.toUpperCase() ?? ""}`;
   if (point.kind === "iret") return point.kind;
@@ -69,6 +71,12 @@ export function validateXtEventStops(values: readonly XtEventStop[]): readonly X
         || !["disk-to-memory", "memory-to-disk"].includes(disk.direction))) throw new RangeError("Invalid disk byte stop.");
       condition = { kind: "dma", ...(point.channel === 3 && { channel: 3 }), ...(point.address !== undefined && { address: point.address }),
         ...(disk && { disk: { direction: disk.direction, offset: disk.offset, value: disk.value } }) };
+    } else if (point.kind === "file") {
+      const { phase, direction, offset } = point, path = xtShortPath(point.path);
+      if (!path) throw new RangeError("Choose an absolute DOS 8.3 path on A or C.");
+      if (!byte(offset, (path.startsWith("A:") ? xtDisketteSize : xtFixedDiskSize) - 1)) throw new RangeError("Choose a byte offset within the drive.");
+      if (!["dma", "dos"].includes(phase) || !["read", "write"].includes(direction)) throw new RangeError("Choose a file transfer and direction.");
+      condition = { kind: "file", path, phase, direction, offset };
     } else if (point.kind === "dos") {
       if (!["call", "return", "error"].includes(point.phase) || point.function !== undefined && !byte(point.function)) throw new RangeError("Use a DOS call, return, or error and an optional AH from 00–FF.");
       if (point.filename !== undefined && (typeof point.filename !== "string" || !/^[\x20-\x7e]{1,255}$/.test(point.filename))) throw new RangeError("Use an exact filename of 1–255 printable ASCII characters, or leave it blank for any file.");
@@ -103,7 +111,7 @@ export function* xtInstructionAccesses(record: XtBoundary): Iterable<XtAccessEve
 export function matchesXtEvent(point: XtEventCondition, event: XtObservedEvent): boolean {
   if (point.kind === "access") return event.kind === "access" && point.cs === event.cs && point.ip === event.ip
     && point.address === event.address && point.direction === event.direction && (point.value === undefined || point.value === event.value);
-  if (point.kind === "dos") return false;
+  if (point.kind === "dos" || point.kind === "file") return false;
   if (point.kind === "dma") {
     if (event.kind !== "dma" || event.channel !== (point.channel ?? 2)) return false;
     if (point.address !== undefined && point.address !== event.address) return false;
@@ -121,7 +129,8 @@ export function matchesXtEvent(point: XtEventCondition, event: XtObservedEvent):
 /** Match only the call or return observed at this boundary, never a retained history entry. */
 export function matchesXtDosEvent(point: XtEventCondition, call: DosCall): boolean {
   if (point.kind !== "dos" || point.function !== undefined && point.function !== parseInt(call.service.function, 16)) return false;
-  if (point.filename !== undefined && point.filename.toUpperCase() !== call.filename?.toUpperCase()) return false;
+  if (point.filename !== undefined && point.filename.toUpperCase() !== call.filename?.toUpperCase()
+    && point.filename.toUpperCase() !== call.newFilename?.toUpperCase()) return false;
   if (point.phase === "call") return call.state === "pending" || call.state === "no-return";
   return call.state === "returned" && (point.phase === "return" || dosReportsErrors(call.service) && call.result?.carry === true);
 }
@@ -142,6 +151,7 @@ export function xtEventCondition(event: XtObservedEvent): XtEventCondition {
 export function describeXtEvent(point: XtEventCondition): string {
   if (point.kind === "access") return `CS:IP ${logical8088(point.cs, point.ip)} · ${point.direction.toUpperCase()} $${hex(point.address, 5)}`
     + (point.value === undefined ? "" : ` = $${hex(point.value, 2)}`);
+  if (point.kind === "file") return fileStopLabel(point);
   if (point.kind === "dos") return `DOS ${point.phase} · INT 21h · ${point.function === undefined ? "any described service" : "AH=$" + hex(point.function, 2)}${point.filename === undefined ? "" : " · " + JSON.stringify(point.filename)}`;
   if (point.kind === "iret") return "IRET";
   if (point.kind === "dma" && point.disk) {

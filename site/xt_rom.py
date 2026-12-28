@@ -194,8 +194,11 @@ def _dos_services(record):
             effect = service["handles"]
             registers = {arg["register"] for arg in arguments}
             action = effect.get("action") if isinstance(effect, dict) else None
-            valid = (action == "open" and set(effect) == {"action"} and result["kind"] == "handle"
+            valid = (action in ("open", "temporary") and set(effect) == {"action"} and result["kind"] == "handle"
                      and buffer and buffer["direction"] == "input" and buffer["length"] == "00")
+            if action == "rename":
+                valid = (effect == {"action": "rename", "destination": "ES:DI"} and result["kind"] == "status"
+                         and buffer and buffer["direction"] == "input" and buffer["length"] == "00")
             if action in ("use", "close", "duplicate", "redirect", "seek"):
                 source = effect.get("source")
                 valid = (set(effect) == ({"action", "source", "target"} if action == "redirect" else {"action", "source"})

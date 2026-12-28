@@ -42,7 +42,7 @@ export function createXtDosServicesView(panel: HTMLElement, catalogue: DosServic
       const entries = calls.entries();
       if (!entries.some(call => call.id === selected)) selected = undefined;
       choice.replaceChildren(new Option("Latest observed call", ""), ...[...entries].reverse().map(call => new Option(
-        `#${call.id} · AH=${call.service.function} ${call.service.name}${call.filename === undefined ? "" : " · " + call.filename} · ${call.state === "no-return" ? "no return expected" : call.state}`, String(call.id))));
+        `#${call.id} · AH=${call.service.function} ${call.service.name}${call.filename === undefined ? "" : " · " + call.filename}${call.newFilename ? " → " + call.newFilename : ""} · ${call.state === "no-return" ? "no return expected" : call.state}`, String(call.id))));
       choice.value = selected === undefined ? "" : String(selected); choice.disabled = !entries.length;
       showObserved();
     }

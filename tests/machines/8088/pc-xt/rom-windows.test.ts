@@ -11,6 +11,7 @@ import { fat12Locate, inspectFat12Partition, readFat12File } from "../../../../s
 import { matchesXtEvent } from "../../../../site/interactive/xt-event-stops.js";
 import { sendXtMouse } from "../../../../site/interactive/xt-serial.js";
 import { xtSoftwareSteps } from "../../../helpers/xt-software-guide.js";
+import { runToFileByte } from "./rom-file-stop.js";
 import { runInput, scanCodes, screen } from "./rom-console.js";
 
 type Board = ReturnType<typeof create>;
@@ -127,6 +128,18 @@ test("Windows 2.0: install on C, move and size windows, save in Write and double
   stop(board, 5);
   stop(board, 6, "xt.wri\n");
   const replay = create(bindings, board.snapshot());
+  const lastLetter = { kind: "file", path: "C:\\WINDOWS\\XT.WRI", offset: 0x8d } as const;
+  const rename = runToFileByte(board, { ...lastLetter, direction: "write", phase: "dma" });
+  assert.equal(rename.call?.service.function, "56");
+  assert.equal(rename.imageOffset, 0x39048d);
+  assert.equal(rename.dmaAddress, undefined);
+  assert.ok(rename.source);
+  assert.match(rename.source.path, /^C:\\WINDOWS\\~WRI[0-9A-F]{4}\.TMP$/);
+  // The checkpoint is already past the s. Catch the very next byte under the original name.
+  const next = runToFileByte(replay, { ...rename.source, offset: 0x8e });
+  assert.equal(next.pending, true);
+  assert.equal(next.imageOffset, 0x39048e);
+  assert.equal(next.dmaAddress, 0x3ead6);
   stop(board, 7);
   stop(replay, 7);
   assert.deepEqual(board.snapshot(), replay.snapshot());
@@ -145,6 +158,9 @@ test("Windows 2.0: install on C, move and size windows, save in Write and double
   stop(cold, 8);
   sendXtMouse(cold.io, -87, -22, "double");
   stop(cold, 9);
+  const cached = runToFileByte(cold, { ...lastLetter, phase: "dos", direction: "read" });
+  assert.equal(cached.call?.result?.ax, 142);
+  assert.equal(cold.ram.read(cached.programAddress!), 0x73);
   stop(cold, 10);
   assert.deepEqual(ink(cold), original);
 });

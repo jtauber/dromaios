@@ -36,7 +36,7 @@ function fixture(withTable = false, withPositions = false) {
   put(0x1000, [0xcd, 0x21]);
   const calls = createXtDosCalls(catalogue, a => ram.read(a));
   function enter(ah: number, bx = 5, cx = 1, options: { al?: number; dx?: number } = {}) {
-    const cpu = new Cpu8088(ram, initialState({ cs: 0x100, ip: 0, ss: 0x200, sp: 0x100, ax: ah << 8 | (options.al ?? 0), bx, cx, ds: 0x300, dx: options.dx ?? 0 }));
+    const cpu = new Cpu8088(ram, initialState({ cs: 0x100, ip: 0, ss: 0x200, sp: 0x100, ax: ah << 8 | (options.al ?? 0), bx, cx, ds: 0x300, dx: options.dx ?? 0, es: 0x310, di: 4 }));
     const record = cpu.stepTimed(), call = calls.observe(record)!;
     return { call, record, finish(ax = 0, carry = false, dx = 0) {
       put(0x7000, [0xb8, ax & 255, ax >>> 8, 0x36, 0xc6, 0x06, 0xfe, 0, +carry, 0xcf]);
@@ -230,4 +230,40 @@ test("after Windows hooks INT 21h both absolute disk vectors must still identify
   assert.deepEqual(table(), original);
   f.put(0x5460, [0]);
   assert.equal(table(), undefined);
+});
+
+test("temporary files use DOS's returned name or the application's explicit create-new name", () => {
+  const f = fixture();
+  f.string("C:\\TEMP\\");
+  const pending = f.enter(0x5a);
+  assert.equal(pending.call.filename, undefined);
+  f.string("C:\\TEMP\\ABCDE123");
+  const file = pending.finish(5)!;
+  assert.equal(file.filename, "C:\\TEMP\\ABCDE123");
+  assert.equal(f.call(0x40, 1).filename, file.filename);
+  assert.match(dosCallLines(file, catalogue, file).join("\n"), /Generated path.*\n.*ABCDE123/);
+  f.string("C:\\~WRI1234.TMP");
+  const failed = f.call(0x5b, 80, 5, 1, true);
+  assert.equal(failed.filename, "C:\\~WRI1234.TMP");
+  assert.equal(f.call(0x40, 1).filename, file.filename);
+  f.call(0x3e); f.call(0x5b, 5);
+  assert.equal(f.call(0x40, 1).filename, failed.filename);
+  assert.equal(f.call(0x5a, 5, 5, 1, true).filename, undefined);
+});
+
+test("rename captures both paths on entry and filters either name on return, even after the caller overwrites them", () => {
+  const f = fixture();
+  f.string("C:\\WINDOWS\\~WRI352C.TMP");
+  f.put(0x3104, [...Buffer.from("C:\\WINDOWS\\XT.WRI\0")]);
+  const pending = f.enter(0x56);
+  f.string("other"); f.put(0x3104, [0]);
+  const call = pending.finish()!;
+  assert.equal(call.filename, "C:\\WINDOWS\\~WRI352C.TMP");
+  assert.equal(call.newFilename, "C:\\WINDOWS\\XT.WRI");
+  for (const filename of [call.filename, call.newFilename.toLowerCase()]) {
+    assert.ok(matchesXtDosEvent({ kind: "dos", phase: "call", filename }, pending.call));
+    assert.ok(matchesXtDosEvent({ kind: "dos", phase: "return", filename }, call));
+  }
+  assert.match(dosCallLines(call, catalogue, call).join("\n"), /New path · ES:DI 0310:0004.*03104\n.*XT.WRI/);
+  assert.equal(f.call(0x56).newFilename, undefined);
 });

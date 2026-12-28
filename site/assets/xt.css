@@ -36,6 +36,7 @@
 
 .xt-event-fields:not([hidden]) { display: flex; flex-wrap: wrap; gap: 5px; }
 .xt-event-fields input { width: 8ch; }
+.xt-event-fields input[data-event-file-path] { width: 24ch; max-width: 100%; }
 [data-io-entries] .lab-device-event > button { margin-top: 5px; padding: 3px 6px; font-size: 11px; }
 .xt-laboratory [data-disk-files] .basic-controls { align-items: end; margin: 6px 0; }
 .xt-laboratory [data-disk-files] label { min-width: 0; display: flex; align-items: center; gap: 4px; }
