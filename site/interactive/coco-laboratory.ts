@@ -98,6 +98,7 @@ function mountCoco(root: HTMLElement): void {
     refreshPanels(["screen"]);
   });
   function browse(address: number): void { inspectors.memory.browse(address); workspace.show("memory"); }
+  function browseCode(address: number): void { code.browse(address); workspace.show("code"); }
   function browseRam(address: number): string | undefined {
     const logical = cocoRamAddress(session.machine, address) === address ? address
       : address >= 0x8000 && cocoRamAddress(session.machine, address - 0x8000) === address ? address - 0x8000 : undefined;
@@ -120,7 +121,7 @@ function mountCoco(root: HTMLElement): void {
       if (cocoDebugLocation(session.machine, location.address).space !== location.space) {
         return `Cannot browse $${cocoHex(location.address)}: its observed ${location.space} mapping is no longer visible.`;
       }
-      code.browse(location.address); workspace.show("code");
+      browseCode(location.address);
     },
   };
   const watchView = createMemoryWatchHistoryView(at("coco-watchpoints"), watchHistory, { ...historyOptions, browseMemory: browseRam })!;
@@ -133,7 +134,7 @@ function mountCoco(root: HTMLElement): void {
       watchHistory.configure(debug.watchpoints); watchView.refresh();
       watchHistory.reads.configure(debug.readWatchpoints); readView.refresh();
     },
-    code: address => { code.browse(address); workspace.show("code"); },
+    code: browseCode,
   });
   const pixelInspector = createCocoPixelInspector(root, debug, {
     watchWrites: debugView.watchWrites, browseCode: historyOptions.browseCode,
@@ -143,7 +144,7 @@ function mountCoco(root: HTMLElement): void {
   const calls = createCallStack(root, {
     stackName: "S", stackWidth: 4,
     label: location => location.space === "rom" ? annotations.reference.at(location.address)?.name : undefined,
-    browse: address => { code.browse(address); workspace.show("code"); },
+    browse: browseCode,
   });
   const instruction = create6809InstructionView(at("coco-instruction"), browse);
   function observeBoundary(): ReturnType<typeof observeCocoBoundary> {
@@ -179,7 +180,8 @@ function mountCoco(root: HTMLElement): void {
     pause: () => { debug.pause(); execution.stop(); },
     selecting: value => { selecting = value; refresh(); },
   });
-  const files = createCocoFilesView(root.querySelector<HTMLElement>('[data-workspace-panel="files"]')!, debug.fileStops, browseRam, browse);
+  const files = createCocoFilesView(root.querySelector<HTMLElement>('[data-workspace-panel="files"]')!, debug.fileStops,
+    browseRam, browse, browseCode);
   const fileHit = at<HTMLButtonElement>("file-hit");
   at("disk-files").onclick = () => workspace.show("files");
   at("files-drive").onclick = () => workspace.show("disk");
@@ -215,7 +217,7 @@ function mountCoco(root: HTMLElement): void {
       return reached(step) ? `${step.title} observed at $${step.address} in ROM. PC is now $${step.after.pc}.`
         : `Paused at $${cocoHex(location.address)} (${location.space}). Waiting for ${step.title} at $${step.address} in ROM.`;
     },
-    browse: address => { code.browse(address); workspace.show("code"); },
+    browse: browseCode,
     reference: address => {
       const entry = annotations.reference.at(address)!;
       at("coco-routine-reference").textContent = `$${entry.address} · ${entry.name}: ${entry.description}`;

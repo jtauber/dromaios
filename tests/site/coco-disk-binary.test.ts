@@ -10,6 +10,7 @@ import { RomImage } from "../../src/machines/rom-image.js";
 import { romImages } from "../../src/machines/generated/6809/coco-disk.js";
 import { cocoBinaryFile } from "../helpers/coco-disk.js";
 import { cocoDiskSize } from "../../src/machines/6809/coco/disk-controller.js";
+import type { CocoLoadmStore } from "../../site/interactive/coco-loadm.js";
 import { createCocoDebugger } from "../../site/interactive/coco-debugger.js";
 import { catalogue6809 } from "./6809-inspection-fixture.js";
 import { cocoBinary, cocoFileRange } from "../../site/interactive/coco-files.js";
@@ -39,12 +40,28 @@ test("SAVEM spans three granules; exported LOADM restores all 5120 bytes and EXE
     0xb7, 0x64, 0x00, 0x86, 0x4d, 0xad, 0x9f, 0xa0, 0x02, 0x39);
   const programBytes = () => Array.from({ length: expected.length }, (_, i) => session.machine.ram.read(0x5000 + i));
   let direction: "read" | "write" | undefined, transfers = new Map<number, number>();
+  let stores = 0, expectedRelocation = 0;
   const transferred = () => [...transfers.values()].reduce((a, b) => a + b, 0);
+  function checkLoad(record: ReturnType<typeof session.step>, store: CocoLoadmStore) {
+    const { imageOffset, address, logical, buffer, relocation, value } = store;
+    const offset = stores + 5;
+    assert.equal(record.before.pc, 0xd004);
+    assert.equal(record.after.pc, 0xd006);
+    assert.equal(imageOffset, file.sectors[offset >> 8]! * 256 + offset % 256);
+    assert.equal(buffer, 0x0cd5 + offset % 256);
+    assert.equal(value, expected[stores]);
+    assert.equal(relocation, expectedRelocation);
+    assert.equal(logical, 0x5000 + relocation + stores);
+    assert.equal(address, logical);
+    assert.equal(session.machine.ram.read(address), value);
+    stores++;
+  }
   function step() {
     const disk = direction ? session.machine.disk.inspect() : undefined;
     const record = session.step();
     const trace = session.diskTrace;
     if (trace.transfer) {
+      if (trace.transfer.direction === "load") checkLoad(record, trace.transfer);
       debug.observeDisk(trace);
       if (debug.fileHit) {
         const { offset, detail } = debug.fileHit;
@@ -55,7 +72,13 @@ test("SAVEM spans three granules; exported LOADM restores all 5120 bytes and EXE
         assert.equal(file.open, trace.transfer.direction === "write");
         assert.equal(session.machine.disk.imageByte(imageOffset), value);
         assert.equal(session.machine.ram.read(address!), value);
-        assert.deepEqual(trace.buffer(imageOffset), { direction: trace.transfer.direction, address });
+        if (trace.transfer.direction === "load") {
+          assert.match(detail, /LOADM .*\$D004 STA ,X → RAM .*Relocation \+\$1000/);
+          if (offset === 0x8ff) assert.match(detail, /\$02 .*Buffer \$0DD4 → stack \$4F29 .*RAM \$68FA/);
+          if (offset === 0x1205) assert.match(detail, /\$B6 .*Buffer \$0CDA .*RAM \$7200/);
+        } else {
+          assert.deepEqual(trace.buffer(imageOffset), { direction: trace.transfer.direction, address });
+        }
         if (offset === 0x97f) {
           assert.match(detail, /SPAN.BIN \+\$097F = \$83 · T16 S10 \+\$7F · DSK \$1297F/);
           assert.equal(address, 0x0d54);
@@ -63,7 +86,7 @@ test("SAVEM spans three granules; exported LOADM restores all 5120 bytes and EXE
             assert.deepEqual(file.granules, [32, 33]); assert.equal(file.length, 0x980);
             assert.equal(session.machine.disk.imageByte(0x13320), 0xff, "FAT has not reached disk yet");
           }
-        } else if (offset === 0x1205) {
+        } else if (offset === 0x1205 && trace.transfer.direction !== "load") {
           assert.match(detail, /SPAN.BIN \+\$1205 = \$B6 · T18 S1 \+\$05 · DSK \$14405/);
           assert.equal(address, 0x0cda); assert.deepEqual(file.granules, [32, 33, 34]);
           if (file.open) assert.match(detail, /\$D86B.*\$D86D/);
@@ -101,6 +124,10 @@ test("SAVEM spans three granules; exported LOADM restores all 5120 bytes and EXE
   function replay(remaining: number, complete: ReturnType<typeof session.snapshot>) {
     assert.deepEqual(hits, [0x97f, 0x1205, 0x1409], "file stops exclude final-sector padding");
     hits.length = 0;
+    if (direction === "read") {
+      assert.equal(stores, expected.length);
+      stores = 0x8fa; // Five header bytes and one stacked byte in the first granule.
+    }
     direction = undefined;
     session.powerOn(); session.mountDisk("replacement.dsk", new Uint8Array(cocoDiskSize));
     assert.equal(session.diskTrace.buffer(0x1297e), undefined);
@@ -154,10 +181,38 @@ test("SAVEM spans three granules; exported LOADM restores all 5120 bytes and EXE
   assert.ok([...transfers.values()].every(count => count === 256));
   replay(loadSteps, loaded); assert.deepEqual(programBytes(), expected);
   assert.deepEqual(session.machine.disk.exportImage(), exported); assert.equal(session.machine.disk.inspect().writable, false);
+  assert.equal(stores, expected.length);
   assert.equal(session.machine.ram.read(0x6400), 0, "LOADM loads but does not execute");
   session.send(cocoTextInput("EXEC\n")); until(() => session.machine.cpu.snapshot().pc === 0x6200);
   until(() => session.inputSettled); run(20_000); untilPrompt();
   assert.equal(session.machine.ram.read(0x6400), 42); assert.match(cocoScreenText(session.machine), /EXEC\nM\nOK/);
   assert.deepEqual(programBytes(), expected); line("PRINT PEEK(&H6400)"); assert.match(cocoScreenText(session.machine), /\n 42\nOK/);
+
+  // Repeat with a relocation argument. Header and execution bytes never
+  // reach STA ,X. The first granule's last byte must survive the refill.
+  session.powerOn(); boot(); line("CLEAR200,&H4FFF");
+  hits.length = 0; stores = 0; expectedRelocation = 0x1000;
+  debug.fileStops.set([0, 0x8ff, 0x1205, 0x1405].map(offset => ({ name: "SPAN.BIN", offset, direction: "load", enabled: true })));
+  debug.run();
+  session.send(cocoTextInput('LOADM "SPAN",&H1000\n'));
+  until(() => session.diskTrace.transfer?.imageOffset === 0x1297f);
+  assert.equal(stores, 0x8fa);
+  assert.equal(session.diskTrace.stacked(0x128ff), 0x4f29);
+  assert.equal(session.diskTrace.destination(0x128ff), undefined);
+  assert.equal(session.machine.ram.read(0x4f29), 2);
+  assert.equal(session.machine.ram.read(0x68fa), 0);
+  saved.save(session.snapshot());
+  const steps = untilPrompt(), relocated = session.snapshot();
+  assert.equal(stores, expected.length);
+  assert.deepEqual(hits, [0x8ff, 0x1205]);
+  assert.deepEqual(session.diskTrace.binaryByte(entry, 0x1205, 0x14405)?.destination,
+    { address: 0x7200, logical: 0x7200, buffer: 0x0cda, relocation: 0x1000 });
+  assert.deepEqual(expected.map((_, i) => session.machine.ram.read(0x6000 + i)), expected);
+  session.ejectDisk(); session.restore(saved.read()!.state); debug.reset(); debug.run();
+  hits.length = 0; stores = 0x8fa;
+  run(steps);
+  assert.deepEqual(hits, [0x8ff, 0x1205]);
+  assert.equal(stores, expected.length);
+  assert.deepEqual(session.snapshot(), relocated);
   if (process.env.COCO_BINARY_EXPORT) writeFileSync(process.env.COCO_BINARY_EXPORT, exported);
 });

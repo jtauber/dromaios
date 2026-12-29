@@ -1,5 +1,5 @@
 import { cocoHex as hex, readCocoStorage } from "./coco-inspection.js";
-import { cocoBinary, cocoFileName, cocoFileRange, maximumCocoFileOffset, type CocoFile } from "./coco-files.js";
+import { cocoFileName, cocoFileRange, maximumCocoFileOffset, type CocoFile } from "./coco-files.js";
 import { cocoDiskLocation, cocoDiskRoute, type CocoFileCondition, type createCocoFileStops } from "./coco-file-stops.js";
 import type { createCocoSession } from "./coco-session.js";
 import { createEventStopList } from "./event-stop-list.js";
@@ -9,11 +9,11 @@ type Session = ReturnType<typeof createCocoSession>;
 type Hit = { name: string; offset: number };
 
 export function createCocoFilesView(root: HTMLElement, stops: ReturnType<typeof createCocoFileStops>,
-  browseRam: (address: number) => void, browse: (address: number) => void) {
+  browseRam: (address: number) => void, browse: (address: number) => void, code: (address: number) => void) {
   const at = <T extends HTMLElement = HTMLElement>(key: string) => root.querySelector<T>(`[data-files-${key}]`)!;
   const button = (key: string) => at<HTMLButtonElement>(key);
   const files = at<HTMLSelectElement>("choice"), name = at<HTMLInputElement>("name");
-  const read = button("read"), write = button("write"), buffer = button("buffer");
+  const read = button("read"), write = button("write"), load = button("load"), buffer = button("buffer");
   const list = createEventStopList<CocoFileCondition>(root, { ...stops, storageKey: "dromaios:coco:file-stops:1" });
   const bytes = createFileByteView(root, maximumCocoFileOffset, draw);
   let session: Session, entries: CocoFile[] = [], selectedHit: Hit | undefined;
@@ -21,30 +21,45 @@ export function createCocoFilesView(root: HTMLElement, stops: ReturnType<typeof 
   name.oninput = draw;
   const image = (offset: number) => session.machine.disk.imageByte(offset);
 
-  function showBinary(file: CocoFile, cursor: number) {
-    const info = at("binary"), binary = cocoBinary(file, image);
-    info.replaceChildren();
+  function showBinary(file: CocoFile, cursor: number, imageOffset: number) {
+    const info = at("binary"), path = at("loadm");
+    const binary = session.diskTrace.binaryByte(file, cursor, imageOffset);
+    info.replaceChildren(); path.replaceChildren();
     if (!binary) return;
-    function link(label: string, address: number) {
+    function link(label: string, address: number, action = browse, row = info) {
       const item = document.createElement("button");
       item.type = "button"; item.className = "lab-memory-link";
       item.textContent = `${label} $${hex(address)}`;
-      item.onclick = () => browse(address);
-      info.append(item);
+      item.onclick = () => action(address);
+      row.append(item);
     }
-    const record = binary.records.find(r => cursor >= r.offset - 5 && cursor < r.offset + r.length);
+    const { record, target, destination } = binary;
     if (record) {
       const delta = cursor - record.offset;
       info.append(delta < 0 ? "Load header" : `Payload +$${hex(delta)}`);
       link("Load", record.address);
-      if (delta >= 0) {
-        const address = record.address + delta, live = readCocoStorage(session.machine, address);
-        link("Target", address);
+      if (target !== undefined) {
+        const live = readCocoStorage(session.machine, target);
+        link("Target", target);
         if (live !== undefined) info.append("Live $" + hex(live, 2));
       }
     } else if (binary.exec !== undefined) info.append("Execution header");
     if (binary.exec !== undefined) link("EXEC", binary.exec);
-    info.append("Header addresses before relocation");
+    info.append("Before relocation");
+    if (target === undefined) return;
+    load.disabled = false;
+    const stack = session.diskTrace.stacked(imageOffset);
+    if (destination) {
+      path.append(`LOADM +$${hex(destination.relocation)}`);
+      if (destination.stack !== undefined) link("Via stack", destination.stack, browseRam, path);
+      link("STA ,X at", 0xd004, code, path);
+      if (destination.logical !== destination.address) path.append(`X = $${hex(destination.logical)}`);
+      link("Stored in RAM", destination.address, browseRam, path);
+      path.append("Live $" + hex(session.machine.ram.read(destination.address), 2));
+    } else if (stack !== undefined) {
+      link("Held on stack", stack, browseRam, path);
+      path.append("Waiting for the sector refill");
+    } else path.append("No LOADM store observed");
   }
 
   function showEntry(file?: CocoFile) {
@@ -81,11 +96,14 @@ export function createCocoFilesView(root: HTMLElement, stops: ReturnType<typeof 
     at("note").textContent = problem || (!file ? "Watch this name when Disk BASIC creates it."
       : !span ? "This byte has not reached the disk yet." : "");
     read.disabled = write.disabled = !!problem;
+    load.hidden = !!file && (file.type !== 2 || file.format !== 0);
+    load.disabled = !!problem || !!file;
     const watch = (direction: CocoFileCondition["direction"]) => {
       if (!problem && path && cursor !== undefined) list.add({ name: path, offset: cursor, direction });
     };
     read.onclick = () => watch("read");
     write.onclick = () => watch("write");
+    load.onclick = () => watch("load");
     at("selection").hidden = !span || !!problem;
     if (problem || !file || !span || cursor === undefined) return;
     bytes.showBytes(file.length, cursor, (start, length) => cocoFileRange(file, start, length).map(row => ({
@@ -99,7 +117,7 @@ export function createCocoFilesView(root: HTMLElement, stops: ReturnType<typeof 
     buffer.textContent = link ? (link.direction === "read" ? "Destination" : "Source") + " buffer $" + hex(link.address) : "";
     buffer.title = link ? cocoDiskRoute(link) : "";
     at("live").textContent = link ? "Live $" + hex(session.machine.ram.read(link.address), 2) : "No RAM transfer observed";
-    showBinary(file, cursor);
+    showBinary(file, cursor, imageOffset);
   }
 
   return {

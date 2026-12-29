@@ -43,7 +43,7 @@
       {% with system="Disk BASIC", catalogue="Drive 0 directory", example="SPAN.BIN", maximum=12, binary=true %}
         {% include "file-byte-view.html" %}
       {% endwith %}
-      <p class="lab-hint">Stops follow a name and hex offset on any disk in Drive 0. Read stops follow the byte into the ROM’s sector buffer. Write stops wait for the byte to reach the disk. Disk BASIC reuses the buffer for each sector.</p>
+      <p class="lab-hint">Stops follow a name and hex offset on any disk in Drive 0. Watch reads into the sector buffer or writes to disk. Choose Watch LOADM to stop when Disk BASIC stores the selected byte at its destination in RAM.</p>
       <a href="{{ calc_url(coco_url) }}#follow-span-through-drive-0" target="_blank" rel="noopener">Follow SPAN.BIN ↗</a>
     </section>
     <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="cassette" data-panel-title="Cassette">

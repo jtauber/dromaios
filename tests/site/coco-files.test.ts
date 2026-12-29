@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { test } from "node:test";
 import { answerDisk } from "../machines/6809/coco/disk-fixture.js";
 import { cocoBinary, cocoFileAt, cocoFileName, cocoFileRange, cocoFiles } from "../../site/interactive/coco-files.js";
 import { createCocoFileStops } from "../../site/interactive/coco-file-stops.js";
+import { createCocoDiskTrace } from "../../site/interactive/coco-disk-trace.js";
 import { createCocoSession } from "../../site/interactive/coco-session.js";
 import { stepCoco } from "../../src/machines/6809/coco/runtime.js";
+import { ExternalRom, RomImage } from "../../src/machines/rom-image.js";
 
 const directory = 0x13400, fat = 0x13300;
 const files = (disk: Uint8Array) => cocoFiles(i => disk[i]!);
@@ -106,11 +109,49 @@ test("File stops require real DATA reads and committed writes, resolve the mount
   assert.equal(observe(), undefined, "a different file occupies the old sector");
 });
 
+test("A LOADM stop requires the observed payload path and matching code in upper RAM, even for an unchanged byte", async () => {
+  const image = answerDisk();
+  image.set([2, 0, 0, 0, 11], directory + 11);
+  image.set([0, 0, 1, 0x50, 0, 0x39, 0xff, 0, 0, 0x50, 0]);
+  // Give the observer a two-byte reference instruction. The CPU runs in RAM.
+  const reference = new Uint8Array(8192);
+  reference.set([0xa7, 0x84], 0x1004); // STA ,X
+  const hash = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
+  const identity = { size: reference.length, sha256: hash(reference) };
+  const dos = new ExternalRom(identity, await RomImage.verify(reference, identity, async bytes => hash(bytes)));
+  const session = createCocoSession(null, null, null, 64);
+  session.mountDisk("test.dsk", image);
+  session.machine.memory.write(0xffdf, 0);
+  session.machine.ram.write(0x6000, 0x39);
+  const state = session.snapshot(), { hardware } = state;
+  const cpu = { ...hardware.cpu, pc: 0xd004, x: 0x6000, y: 1, a: 0x39, b: 0x39 };
+  const segment = { target: 0x6000, length: 1, relocation: 0x1000 };
+  const pending = { imageOffset: 5, buffer: 0x0cda, value: 0x39, next: 0xd004 };
+  const stops = createCocoFileStops();
+  const point = { name: "ANSWER.BAS", offset: 5, direction: "load", enabled: true };
+  stops.set(stops.decode(JSON.stringify([point])));
+  function store(opcode: number, loadm = { runs: [], segment, pending }) {
+    session.restore({ ...state, hardware: { ...hardware, cpu } });
+    const machine = session.machine;
+    machine.ram.write(cpu.pc, opcode); machine.ram.write(cpu.pc + 1, 0x84);
+    const trace = createCocoDiskTrace({ ...machine, dos }, { spans: [], loadm });
+    trace.observe(stepCoco(machine));
+    return stops.match(trace);
+  }
+  assert.match(store(0xa7)!.detail, /LOADM .*\$39 .*RAM \$6000 .*\+\$1000/);
+  assert.equal(store(0xe7), undefined, "STB ,X writes the same byte from a different instruction");
+  assert.equal(store(0xa7, { runs: [], segment, pending: { ...pending, next: 0xcfff } }), undefined);
+  assert.equal(store(0xa7, { runs: [], segment: { ...segment, relocation: 0 }, pending }), undefined, "wrong header target");
+});
+
 test("Damaged Drive 0 evidence cannot replace the paused machine or escape a sector", () => {
   const session = createCocoSession(); session.mountDisk("test.dsk", answerDisk());
   const state = session.snapshot();
   const span = { imageOffset: 0, address: 0x600, length: 256, direction: "read" };
+  const load = { imageOffset: 5, buffer: 0x605, address: 0x5000, logical: 0x5000, relocation: 0, length: 252 };
   for (const diskTrace of [{ spans: [{ ...span, imageOffset: 1 }] }, { spans: [{ ...span, address: 0x7fff }] },
+    { spans: [], loadm: { runs: [load] } }, { spans: [], loadm: { runs: [{ ...load, length: 1, stack: 0x8000 }] } },
+    { spans: [], loadm: { runs: [], pending: { imageOffset: 5, buffer: 0x605, value: 0, next: 0xd004 } } },
     { spans: [], outgoing: { imageOffset: 0, address: 0x600, value: 256 } }, { spans: [], incoming: { imageOffset: -1, value: 1 } }]) {
     assert.throws(() => session.restore({ ...state, diskTrace }));
     assert.deepEqual(session.snapshot(), state);

@@ -1,11 +1,12 @@
 import { cocoHex as hex } from "./coco-inspection.js";
 import { cocoFileAt, cocoFileName, maximumCocoFileOffset } from "./coco-files.js";
 import type { CocoDiskTrace, CocoDiskTransfer } from "./coco-disk-trace.js";
+import type { CocoLoadmStore } from "./coco-loadm.js";
 
 export interface CocoFileCondition {
   readonly name: string;
   readonly offset: number;
-  readonly direction: CocoDiskTransfer["direction"];
+  readonly direction: CocoDiskTransfer["direction"] | "load";
 }
 type Point = CocoFileCondition & { readonly enabled: boolean };
 
@@ -20,8 +21,13 @@ export function cocoDiskRoute({ direction, address }: Pick<CocoDiskTransfer, "di
     : `$D86B loads RAM $${hex(address)} · $D86D writes $FF4B`;
 }
 
+function loadmRoute({ address, buffer, stack, relocation }: CocoLoadmStore) {
+  const via = stack === undefined ? "" : ` → stack $${hex(stack)}`;
+  return `Buffer $${hex(buffer)}${via} → $D004 STA ,X → RAM $${hex(address)} · Relocation +$${hex(relocation)}`;
+}
+
 function describe(point: CocoFileCondition) {
-  return `${point.direction} · ${point.name} +$${hex(point.offset)}`;
+  return `${point.direction === "load" ? "LOADM" : point.direction} · ${point.name} +$${hex(point.offset)}`;
 }
 
 export function createCocoFileStops() {
@@ -35,7 +41,7 @@ export function createCocoFileStops() {
         const data = JSON.parse(saved ?? "[]");
         return Array.isArray(data) ? data.filter(p => p && typeof p.name === "string" && cocoFileName(p.name) === p.name
           && typeof p.enabled === "boolean" && Number.isInteger(p.offset) && p.offset >= 0 && p.offset <= maximumCocoFileOffset
-          && (p.direction === "read" || p.direction === "write")) : [];
+          && (p.direction === "read" || p.direction === "write" || p.direction === "load")) : [];
       } catch { return []; }
     },
     match(trace: CocoDiskTrace) {
@@ -50,7 +56,9 @@ export function createCocoFileStops() {
       const point = points.find(p => p.enabled && p.direction === direction && p.offset === owner.offset
         && p.name === owner.file.name.toUpperCase());
       if (!point) return;
-      const detail = `${describe(point)} = $${hex(value, 2)} · ${cocoDiskLocation(imageOffset)} · ${cocoDiskRoute(transfer)}`;
+      if (direction === "load" && !trace.binaryByte(owner.file, owner.offset, imageOffset)?.destination) return;
+      const route = transfer.direction === "load" ? loadmRoute(transfer) : cocoDiskRoute(transfer);
+      const detail = `${describe(point)} = $${hex(value, 2)} · ${cocoDiskLocation(imageOffset)} · ${route}`;
       return { name: point.name, offset: point.offset, detail };
     },
   };

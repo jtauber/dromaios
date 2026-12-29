@@ -1045,12 +1045,38 @@ That gives file offset `$1205`. The two preceding granules hold exactly
    `CLEAR` and `LOADM` commands above. Save another checkpoint at the
    `$097F` read. Restore and Run. At `$1205`, the ROM has read DATA at
    `$D881` and stored `$B6` in **Destination buffer $0CDA** at `$D884`.
-   Select **Target $6200**. It still holds `$00`. Run to `OK` and look
-   again. Now the byte is `$B6`. Finish with `EXEC` and the PRINT check.
+   Select **Target $6200**. It still holds `$00`. Back in **Files**, choose
+   **Watch LOADM** at `1205` and Run. **STA ,X at $D004** opens Disassembly
+   at the instruction that stored `$B6`. The PC is now `$D006`. Follow
+   **Stored in RAM $6200** to see the byte. Run to `OK`, then finish with
+   `EXEC` and the PRINT check.
+
+Try a second load with the program moved up by `$1000`. Keep the read
+stops and the LOADM stop at `1205`. Add **Watch LOADM** at `08FF`, the
+last byte of the first granule. Choose **Fresh power-on**, enter
+`CLEAR200,&H4FFF`, then `LOADM "SPAN",&H1000`.
+
+1. At the `097F` read, save a checkpoint. Select `08FF` in **Files**.
+   Disk BASIC has read `$02` from `$0DD4` at `$C616` and pushed it at
+   `$C619`. Follow **Held on stack $4F29**. The drive is filling the same
+   buffer with the next sector. The destination at `$68FA` still holds zero.
+2. Restore and Run. At `$C623` the reader pulls the old byte back into A.
+   The stop at `08FF` shows its journey through the stack to `$68FA`.
+3. Run to the `1205` read and again to its LOADM stop. Compare **Target
+   $6200** with **Stored in RAM $7200**. The header still says `$5000`.
+   At `$CFEE`, `ADDD <$D3` added the offset to that address. X started at
+   `$6000` and advanced `$1200` places to reach this byte. Run to `OK`.
+   Leave this copy unexecuted because its instructions still contain
+   absolute addresses for the original location.
 
 The sector buffer is reused. Its Memory link follows an observed ROM
 access and **Live** shows the current contents. **Load**, **Target** and
 **EXEC** come from the binary headers, before any relocation by LOADM.
+**Watch LOADM** follows payload bytes only. The reader normally loads A
+at `$C60C`, returns to the end-of-file check at `$CFFD` and branches to
+`STA ,X`. A store counts even if the destination already holds that value.
+The lab remembers up to 1,024 contiguous runs of stores, each within one
+sector. A fresh transfer of that sector replaces its earlier links.
 Other disk routines can trigger a DATA read or disk write without a known
 RAM buffer. Exchanging disks clears the previous disk's links.
 
@@ -1370,8 +1396,30 @@ Disk BASIC puts `SAVGAM01.BIN` in granules 66 and 67, track 34, sectors
 1–13. The last sector holds 215 file bytes. Between a five-byte load header
 and a five-byte trailer are 3,277 bytes from `$F217–$FEE3` in upper RAM.
 The port's memory map ends the save area at `$FEE2`. The file includes
-one more byte. On reload, watch `$FEE3` for the final `STA ,X` at `$D004`.
-At `$D006` all 3,277 bytes match the file, before play resumes.
+one more byte. The game switches to all-RAM mode and runs a copy of Disk
+BASIC. The lab compares each traced instruction in that copy with the
+corresponding bytes in the verified Disk BASIC 1.1 ROM.
+
+1. Before entering **1** at the LOAD prompt, pause and select
+   `SAVGAM01.BIN` in **Files**. Choose **Watch reads** at `067F` and
+   **Watch LOADM** at `05FF`, `08FF` and `0CD1`. Run and select slot 1.
+2. Save a checkpoint at the read halfway through sector 7. Select `05FF`.
+   The last byte of sector 6 is on the stack at `$7F14`. Restore and Run
+   to see it reach `$F811`. The next stop follows `$01` across the granule
+   boundary to `$FB11`.
+3. Run once more. File byte `$0CD1` is at track 34, sector 13, byte `$D1`
+   (image offset `$270D1`). The reader took `$00` from `$0DA6` and the
+   final `STA ,X` at `$D004` wrote it to `$FEE3`. At `$D006` all 3,277
+   bytes match the file, before play resumes.
+
+You can inspect the same save on a **32 KiB** machine. Keep the disk and
+the four stops, switch to 32 KiB and wait for Disk BASIC. Enter
+`CLEAR200,&H4FFF`, then `LOADM "SAVGAM01",&H6000`. Adding `$6000` to
+`$F217` gives `$15217`. The 6809 keeps the low 16 bits, so the data lands
+at `$5217–$5EE3`. Save and restore at the same sector 7 read. The three
+stores now land at `$5811`, `$5B11` and `$5EE3`. Run to `OK` and leave
+the bytes in Memory for inspection. This file holds game state, so skip
+`EXEC`.
 
 The [optional replay](../../../tests/site/coco-hobbit.test.ts) uses
 `COCO_ROM`, `COCO_EXTENDED_ROM`, `COCO_DISK_ROM` and `COCO_HOBBIT_DIR`.

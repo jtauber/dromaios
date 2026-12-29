@@ -27,7 +27,7 @@ ProDOS and D64. The Apple II and Commodore 64 inspectors now follow
 | Commodore 64 · [1541 DOS on D64][d64] | Ranges cross linked sectors, separating PRG load bytes from payload. Selected bytes link to [GCR track data][track] and back. | [Read stops][c64-stops] check the completed DOS job and drive buffer. Writes stop at sector commit. [Files][c64-view] links [IEC activity][iec] and distinguishes predicted C64 targets from verified drive buffers. | Link a received IEC byte to the KERNAL store that actually put it in C64 RAM. |
 | Macintosh 128K · [MFS][mfs] | Both forks, fragmented allocation, byte ranges, resources and [comparison][mac-view]. | [Sony requests][sony] track pending and completed I/O. [File stops][mac-stops] link each selected byte to the driver buffer at read or write completion. | Identify logical File Manager transfers satisfied entirely from the cache. |
 | BBC Micro · [Acorn DFS][dfs] | [Files][bbc] splits a byte range at sector boundaries, clips it to EOF and checks reverse ownership. | [Stops][bbc-stops] follow a DFS read through the RAM store and a write through the 8271 shifter to the surface. [Elite][beeb] supplies its own buffer. | Track copies between DFS's internal buffers and callers using byte-at-a-time I/O. |
-| CoCo · [Disk BASIC][coco] | [Files][coco-view] follows granules, excludes final-sector padding and links LOADM records to their header addresses. | [Stops][coco-stops] follow a read into the sector buffer and a write to disk. [SPAN.BIN][span-guide] follows the cached allocation chain during SAVEM. | Trace the later LOADM store, including relocation and bytes held over a buffer refill. |
+| CoCo · [Disk BASIC][coco] | [Files][coco-view] follows granules, excludes final-sector padding and distinguishes header addresses from observed LOADM destinations. | [Stops][coco-stops] follow reads into the buffer, writes to disk and [LOADM stores][loadm] into RAM. [SPAN.BIN][span-guide] covers relocation and sector refills. | Buffer and destination links depend on Disk BASIC 1.1 routines at their original addresses. |
 
 ## File ownership regressions
 
@@ -146,7 +146,9 @@ The [CoCo binary round trip][span] verifies granules 32, 33 and 34,
 skips track 17 between sectors 305 and 324, and consumes only ten bytes
 of the last sector. The [ROM transfer observer][coco-trace] preserves the
 byte between a DATA access and its RAM store or media deadline across
-checkpoint restoration.
+checkpoint restoration. The [LOADM observer][loadm] then follows the byte
+in A or on the stack through the store at `$D004`. [The Hobbit][hobbit]
+exercises the same path in a RAM copy of Disk BASIC.
 
 For each extraction, count the implementations of the rule removed, check
 the net change in handwritten lines including adapters, and replay the
@@ -178,6 +180,8 @@ read and the views and stops can no longer disagree about the same byte.
 [coco-view]: ../../site/interactive/coco-files-view.ts
 [coco-stops]: ../../site/interactive/coco-file-stops.ts
 [coco-trace]: ../../site/interactive/coco-disk-trace.ts
+[loadm]: ../../site/interactive/coco-loadm.ts
+[hobbit]: ../../src/machines/6809/coco.md#following-the-saved-adventure
 [drive-zero]: ../../site/interactive/coco-disk-view.ts
 [byte-view]: ../../site/interactive/file-byte-view.ts
 [span-guide]: ../../src/machines/6809/coco.md#follow-span-through-drive-0

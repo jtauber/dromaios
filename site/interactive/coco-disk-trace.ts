@@ -3,7 +3,8 @@ import { cocoDiskSize } from "../../src/machines/6809/coco/disk-controller.js";
 import { cocoRamAddress } from "../../src/machines/6809/coco/memory.js";
 import type { stepCoco } from "../../src/machines/6809/coco/runtime.js";
 import type { create6809CocoDisk } from "../../src/machines/generated/6809/coco-disk.js";
-import { cocoDirectory, cocoFat, cocoFiles, cocoGranuleStart, type CocoOpenFile } from "./coco-files.js";
+import { cocoBinary, cocoDirectory, cocoFat, cocoFiles, cocoGranuleStart, type CocoFile, type CocoOpenFile } from "./coco-files.js";
+import { createCocoLoadmTrace, diskBasicInstruction, type CocoLoadmState, type CocoLoadmStore } from "./coco-loadm.js";
 
 type Machine = ReturnType<typeof create6809CocoDisk>;
 type Byte = { imageOffset: number; value: number };
@@ -13,6 +14,7 @@ type Span = { imageOffset: number; direction: CocoDiskTransfer["direction"]; add
 
 export interface CocoDiskTraceState {
   readonly spans: readonly Span[];
+  readonly loadm?: CocoLoadmState;
   readonly source?: Source;
   readonly outgoing?: Byte & Source;
   readonly incoming?: Byte;
@@ -64,12 +66,13 @@ function writingFile(machine: Machine, span: Span): CocoOpenFile | undefined {
 export function createCocoDiskTrace(machine: Machine, saved?: CocoDiskTraceState) {
   const { disk } = machine;
   if (saved !== undefined) checkState(saved, machine);
+  const loadm = createCocoLoadmTrace(machine, saved?.loadm);
   const spans = new Map<number, Span>();
   for (const span of saved?.spans ?? []) spans.set(span.imageOffset >> 8, { ...span });
   let source = saved?.source && { ...saved.source }, outgoing = saved?.outgoing && { ...saved.outgoing };
   let incoming = saved?.incoming && { ...saved.incoming };
   let port: (Byte & { kind: "read" | "supply" }) | undefined, committed: Byte | undefined;
-  let transfer: CocoDiskTransfer | undefined;
+  let transfer: CocoDiskTransfer | CocoLoadmStore | undefined;
 
   disk.observeByte = (kind, imageOffset, value, previous) => {
     if (kind !== "commit") { port = { kind, imageOffset, value }; return; }
@@ -77,11 +80,15 @@ export function createCocoDiskTrace(machine: Machine, saved?: CocoDiskTraceState
     // A name or starting granule change can reassign an untouched sector.
     // Publishing the final length and filling a free FAT slot cannot.
     if (previous !== value && (imageOffset >= cocoDirectory && imageOffset < cocoDirectory + 72 * 32 && imageOffset % 32 < 14
-      || imageOffset >= cocoFat && imageOffset < cocoFat + 68 && previous !== 0xff && previous !== 0xc0)) spans.clear();
+      || imageOffset >= cocoFat && imageOffset < cocoFat + 68 && previous !== 0xff && previous !== 0xc0)) {
+      spans.clear();
+      loadm.clear();
+    }
   };
 
   function remember(event: CocoDiskTransfer) {
     const { direction, imageOffset, address } = event, sector = imageOffset >> 8;
+    loadm.sectorByte(imageOffset, direction === "read" ? address : undefined);
     if (Math.floor(sector / 18) === 17) return;
     const span = spans.get(sector);
     if (address === undefined) spans.delete(sector);
@@ -92,19 +99,19 @@ export function createCocoDiskTrace(machine: Machine, saved?: CocoDiskTraceState
   }
 
   function observe(record: ReturnType<typeof stepCoco>) {
-    transfer = undefined;
+    transfer = loadm.observe(record);
     const pc = record.before.pc;
     if (!port && !committed && !incoming && !source && pc !== 0xd86b) return;
-    const rom = machine.dos.loaded && machine.cartridge.empty() && cocoRamAddress(machine, pc) === undefined;
+    const basic = diskBasicInstruction(machine, record);
     const access = record.accesses.at(-1);
     const previous = source;
     source = undefined;
-    if (rom && pc === 0xd86b && access?.kind === "read") {
+    if (basic && pc === 0xd86b && access?.kind === "read") {
       const address = cocoRamAddress(machine, access.address);
       if (address !== undefined) source = { address, value: access.value };
     }
     if (incoming && record.instruction) {
-      const address = rom && pc === 0xd884 && access?.kind === "write" && access.value === incoming.value
+      const address = basic && pc === 0xd884 && access?.kind === "write" && access.value === incoming.value
         ? cocoRamAddress(machine, access.address) : undefined;
       remember({ direction: "read", ...incoming, address });
       incoming = undefined;
@@ -112,8 +119,8 @@ export function createCocoDiskTrace(machine: Machine, saved?: CocoDiskTraceState
     if (port) {
       const { kind, imageOffset, value } = port;
       if (kind === "supply") {
-        outgoing = rom && pc === 0xd86d && previous?.value === value ? { imageOffset, ...previous } : undefined;
-      } else if (rom && pc === 0xd881) incoming = { imageOffset, value };
+        outgoing = basic && pc === 0xd86d && previous?.value === value ? { imageOffset, ...previous } : undefined;
+      } else if (basic && pc === 0xd881) incoming = { imageOffset, value };
       else remember({ direction: "read", imageOffset, value });
       port = undefined;
     }
@@ -126,7 +133,16 @@ export function createCocoDiskTrace(machine: Machine, saved?: CocoDiskTraceState
   }
 
   return {
-    observe,
+    observe, destination: loadm.destination, stacked: loadm.stacked,
+    binaryByte(file: CocoFile, offset: number, imageOffset: number) {
+      const binary = cocoBinary(file, i => disk.imageByte(i));
+      if (!binary) return;
+      const record = binary.records.find(r => offset >= r.offset - 5 && offset < r.offset + r.length);
+      const target = record && offset >= record.offset ? record.address + offset - record.offset : undefined;
+      const store = loadm.destination(imageOffset);
+      const destination = store && target !== undefined && ((target + store.relocation) & 0xffff) === store.logical ? store : undefined;
+      return { record, target, destination, exec: binary.exec };
+    },
     get transfer() { return transfer; },
     directory() {
       const state = disk.inspect();
@@ -143,8 +159,10 @@ export function createCocoDiskTrace(machine: Machine, saved?: CocoDiskTraceState
       }
     },
     snapshot(): CocoDiskTraceState | undefined {
-      if (spans.size || source || incoming || outgoing) return {
+      const loader = loadm.snapshot();
+      if (spans.size || source || incoming || outgoing || loader) return {
         spans: Array.from(spans.values(), span => ({ ...span })),
+        ...(loader && { loadm: loader }),
         ...(source && { source: { ...source } }), ...(incoming && { incoming: { ...incoming } }),
         ...(outgoing && { outgoing: { ...outgoing } }),
       };

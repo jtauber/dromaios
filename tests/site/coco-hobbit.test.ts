@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { renderCocoFrame } from "../../src/machines/6809/coco/runtime.js";
 import { cocoBinaryFile } from "../helpers/coco-disk.js";
 import { cocoHash, cocoSoftware, cocoSoftwareRoms } from "../helpers/coco-software.js";
+import { createCocoFileStops } from "../../site/interactive/coco-file-stops.js";
 
 // XRoar 1.13.1, original 6847, 256 × 192 active colour indices. The two
 // replies can move vertically as the other characters speak between turns.
@@ -60,6 +61,40 @@ async function opening(images: Uint8Array, writable: boolean) {
   return h;
 }
 
+// Follow the stacked byte, the granule boundary and the final store before
+// play resumes. Compare the game's RAM copy of Disk BASIC with the ROM.
+function followLoad(h: Lab, payload: Uint8Array, relocated: boolean) {
+  const { session } = h;
+  const { address, relocation, stack } = relocated
+    ? { address: 0x5217, relocation: 0x6000, stack: 0x4f29 }
+    : { address: 0xf217, relocation: 0, stack: 0x7f14 };
+  const stops = createCocoFileStops(), offsets = [0x5ff, 0x8ff, 0xcd1];
+  stops.set(offsets.map(offset => ({ name: "SAVGAM01.BIN", offset, direction: "load", enabled: true })));
+  const trace = session.diskTrace, hits: number[] = [];
+  assert.equal(session.machine.sam.allRam(), !relocated);
+  assert.equal(trace.stacked(0x269ff), stack);
+  assert.equal(trace.destination(0x269ff), undefined);
+  const steps = h.until(() => {
+    const hit = stops.match(trace);
+    if (!hit) return false;
+    hits.push(hit.offset);
+    assert.equal(session.machine.cpu.snapshot().pc, 0xd006);
+    assert.match(hit.detail, /\$D004 STA ,X/);
+    if (hit.offset === 0xcd1) assert.match(hit.detail, /\$00 .*Buffer \$0DA6/);
+    return hit.offset === 0xcd1;
+  }, 200_000, 1);
+  assert.deepEqual(hits, offsets);
+  for (let i = 0; i < payload.length; i++) {
+    const byte = (i + 5) % 256;
+    assert.deepEqual(trace.destination(0x26405 + i), {
+      address: address + i, logical: address + i, buffer: 0x0cd5 + byte, relocation,
+      ...(byte === 255 && { stack }),
+    });
+  }
+  assert.deepEqual(h.bytes(address, 0x0ccd), payload);
+  return steps;
+}
+
 function slotOne(h: Lab, transfer: { command: "SAVE" } | { command: "LOAD"; payload: Uint8Array }) {
   const { session, checkpoint } = h, { clock, disk } = session.machine;
   const writing = transfer.command === "SAVE";
@@ -72,24 +107,16 @@ function slotOne(h: Lab, transfer: { command: "SAVE" } | { command: "LOAD"; payl
   }, 2_000_000, 1);
   checkpoint.save(session.snapshot());
 
-  // Catch Disk BASIC's last STA ,X before the adventure changes its own state.
-  let remaining = 0;
-  if (!writing) {
-    remaining = h.until(() => {
-      const { pc, x } = session.machine.cpu.snapshot();
-      return pc === 0xd004 && x === 0xfee3;
-    }, 200_000, 1);
-    assert.equal(session.step().after.pc, 0xd006);
-    remaining++;
-    assert.deepEqual(h.bytes(0xf217, 0x0ccd), transfer.payload);
-  }
-  remaining += h.until(() => clock.ticks >= end, 4_000_000, 1);
+  const finishLoad = () => transfer.command === "SAVE" ? 0 : followLoad(h, transfer.payload, false);
+  const loading = finishLoad();
+  const remaining = h.until(() => clock.ticks >= end, 4_000_000, 1);
   const completed = session.snapshot();
   session.ejectDisk();
   session.configureMemory(32);
   session.restore(checkpoint.read()!.state);
   assert.equal(session.memorySize, 64);
   assert.equal(session.machine.disk.inspect().writable, writing);
+  assert.equal(finishLoad(), loading);
   h.run(remaining);
   assert.deepEqual(session.snapshot(), completed, transfer.command);
   frame(h, writing ? "saved" : "loaded");
@@ -116,10 +143,25 @@ test("64 KiB CoCo Hobbit saves on Images, cold-loads slot 1 and replays both mid
   assert.equal(file.finalBytes, 215);
   assert.deepEqual(file.bytes, [0, 0x0c, 0xcd, 0xf2, 0x17, ...h.bytes(0xf217, 0x0ccd), 0xff, 0, 0, 0xf2, 0x17]);
 
-  const cold = await opening(exported, false);
-  slotOne(cold, { command: "LOAD", payload: Uint8Array.from(file.bytes.slice(5, -5)) });
+  const cold = await opening(exported, false), payload = Uint8Array.from(file.bytes.slice(5, -5));
+  slotOne(cold, { command: "LOAD", payload });
   play(cold, " ", 3200);
   frame(cold, "location");
   play(cold, "INVENTORY\n", 3200);
   frame(cold, "empty");
+
+  // LOADM can also inspect the save as data on a smaller machine.
+  // The 16-bit addition wraps $F217 + $6000 to $5217.
+  const basic = await cocoSoftware(32), { session, checkpoint } = basic;
+  session.mountDisk("hobbit-saved.dsk", exported);
+  session.powerOn(); basic.run(720_000);
+  basic.key("CLEAR200,&H4FFF\n"); basic.run(30_000);
+  basic.key('LOADM "SAVGAM01",&H6000\n');
+  basic.until(() => session.diskTrace.transfer?.imageOffset === 0x26a7f, 2_000_000, 1);
+  checkpoint.save(session.snapshot());
+  const steps = followLoad(basic, payload, true), complete = session.snapshot();
+  session.ejectDisk(); session.restore(checkpoint.read()!.state);
+  assert.equal(followLoad(basic, payload, true), steps);
+  assert.deepEqual(session.snapshot(), complete);
+  basic.run(22_000); assert.match(basic.screen(), /6000\nOK/);
 });

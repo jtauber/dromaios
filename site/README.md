@@ -207,7 +207,9 @@ Drive 0 without reopening hidden tools or changing the selected tab.
 The [Disk BASIC inspector](interactive/coco-files-view.ts) shares
 [byte selection and paging](interactive/file-byte-view.ts) with BBC DFS.
 The [transfer observer](interactive/coco-disk-trace.ts) keeps sector buffer
-links and pending DATA bytes in the checkpoint. File stops remain browser
+links and pending DATA bytes in the checkpoint. The [LOADM trace](interactive/coco-loadm.ts)
+follows each payload byte through sector refills and interrupts to the
+observed RAM store, including relocation. File stops remain browser
 preferences. See [Follow SPAN through Drive 0](../src/machines/6809/coco.md#follow-span-through-drive-0)
 for the save and load replay.
 Apple II and CoCo share `execution-speed-controls.ts` for Normal/Unlimited and
