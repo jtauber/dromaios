@@ -202,8 +202,14 @@ press/release phases in emulated clocks; `coco-input.ts` maps browser keys and s
 export, and passive controller status. Fresh power-on retains the image and write
 permission; version-8 browser checkpoints pack media alongside cassette samples
 and restore in-flight reads and writes. Version-7 disks migrate read-only; earlier
-checkpoints gain an empty cartridge. Layout version 10 adds Drive 0 beside Cassette without
-reopening hidden tools or changing the selected tab of an existing group.
+checkpoints gain an empty cartridge. Layout version 11 adds **Files** beside
+Drive 0 without reopening hidden tools or changing the selected tab.
+The [Disk BASIC inspector](interactive/coco-files-view.ts) shares
+[byte selection and paging](interactive/file-byte-view.ts) with BBC DFS.
+The [transfer observer](interactive/coco-disk-trace.ts) keeps sector buffer
+links and pending DATA bytes in the checkpoint. File stops remain browser
+preferences. See [Follow SPAN through Drive 0](../src/machines/6809/coco.md#follow-span-through-drive-0)
+for the save and load replay.
 Apple II and CoCo share `execution-speed-controls.ts` for Normal/Unlimited and
 `execution-interval-view.ts` for markers and Step/over/out measurements. Their
 shared markup lives in `templates/execution-controls.html`.

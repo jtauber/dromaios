@@ -157,40 +157,10 @@
       <p class="basic-message" data-disc-error role="alert"></p>
       <p class="lab-hint" data-disc-hint></p>
     </section>
-    <section class="lab-tool lab-panel-body lab-scroll bbc-dfs" data-workspace-panel="files" data-panel-title="Files" data-panel-detail="DFS">
-      <div class="bbc-disc-line">
-        <button type="button" class="lab-memory-link" data-files-drive>Drive 0</button>
-        <span data-files-disc></span>
-      </div>
-      <div data-files-contents hidden>
-        <div class="bbc-disc-line">
-          <select data-files-choice aria-label="DFS catalogue"></select>
-          <input data-files-name aria-label="DFS name to watch" placeholder="E.BEEB" maxlength="9" size="9" spellcheck="false" hidden>
-          <label>File +$<input data-files-offset value="0000" size="5" maxlength="7" spellcheck="false" aria-label="Hexadecimal file offset"></label>
-          <label>Bytes <input data-files-count type="number" min="1" max="512" value="8" required></label>
-        </div>
-        <div class="bbc-disc-line" data-files-entry></div>
-        <p data-files-note class="lab-hint" role="status"></p>
-        <div data-files-selection hidden>
-          <div class="bbc-disc-line">
-            <button type="button" data-files-previous aria-label="Previous range">‹</button>
-            <span data-files-range></span>
-            <button type="button" data-files-next aria-label="Next range">›</button>
-          </div>
-          <div data-files-bytes role="group" aria-label="DFS file bytes"></div>
-          <div class="bbc-disc-line" data-files-location></div>
-          <div class="bbc-disc-line">
-            <button type="button" class="lab-memory-link" data-files-buffer hidden></button>
-            <span data-files-live></span>
-          </div>
-        </div>
-        <div class="basic-controls">
-          <button type="button" data-files-read>Watch reads</button>
-          <button type="button" data-files-write>Watch writes</button>
-        </div>
-      </div>
-      <div class="bbc-disc-line">File stops<span data-event-count></span></div>
-      <div data-event-rows></div><p data-event-status class="lab-hint" role="status"></p>
+    <section class="lab-tool lab-panel-body lab-scroll lab-file-view" data-workspace-panel="files" data-panel-title="Files" data-panel-detail="DFS">
+      {% with system="DFS", catalogue="DFS catalogue", example="E.BEEB", maximum=9, binary=false %}
+        {% include "file-byte-view.html" %}
+      {% endwith %}
       <p class="lab-hint">Choose a byte or enter its hex offset. Reads stop when DFS stores it in RAM. Writes stop when it reaches the disc. Stops follow the disc title and full DFS name.</p>
       <a href="{{ calc_url(bbc_url) }}#follow-one-tonne-of-food" target="_blank" rel="noopener">Follow one tonne of food ↗</a>
     </section>

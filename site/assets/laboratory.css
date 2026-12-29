@@ -332,3 +332,16 @@
 .lab-6502 .lab-code { width: 100%; font-size: 11px; }
 .lab-6502 .lab-code td, .lab-6502 .lab-code th { padding-inline: 2px; }
 .lab-6502 [data-preview] pre { white-space: pre-wrap; }
+
+.lab-file-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin-top: 6px; font: 12px/1.5 var(--mono); }
+.lab-file-line select { font: inherit; padding: 2px 6px; }
+.lab-file-view .lab-file-line:empty, .lab-file-view .lab-hint:empty { display: none; }
+.lab-file-view .lab-file-line :is(input, button) { font: inherit; }
+.lab-file-view .lab-file-line label { display: inline-flex; align-items: center; gap: 4px; }
+.lab-file-view .lab-file-line :is(input, button:not(.lab-memory-link)) { padding: 2px 6px; }
+.lab-file-view [data-files-count] { width: 5em; }
+.lab-file-view [data-files-bytes] { max-height: 12em; overflow-y: auto; font: 12px/1.6 var(--mono); color: var(--muted); }
+.lab-file-view [data-files-bytes] .lab-file-line { gap: 3px; margin: 2px 0 4px; }
+.lab-file-view [data-files-bytes] button { padding: 1px 5px; }
+.lab-file-view [aria-pressed=true] { color: #ffda7a; background: #413928; border-color: #b2894b; }
+.lab-file-view .basic-controls { margin-top: 8px; }

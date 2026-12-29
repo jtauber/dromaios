@@ -30,6 +30,8 @@ export interface CocoDiskSnapshot {
 
 /** FD-502 bus wiring and owned media; register/command behavior belongs to the chapter. */
 export class CocoDiskController implements ByteMemoryConnection {
+  /** DATA handshakes and the later media write are distinct observations. */
+  observeByte?: (kind: "read" | "supply" | "commit", offset: number, value: number, previous?: number) => void;
   readonly #circuit: CocoDiskCircuit;
   #image: readonly number[] | null;
   #edited?: number[];
@@ -85,9 +87,21 @@ export class CocoDiskController implements ByteMemoryConnection {
     return Uint8Array.from(this.#edited ?? this.#image);
   }
 
+  /** Inspect a mounted byte without acknowledging DRQ or freezing a writable image. */
+  imageByte(offset: number): number {
+    checkUnsigned("CoCo disk offset", offset, cocoDiskSize - 1);
+    if (!this.#image) throw new Error("Drive 0 is empty.");
+    return (this.#edited ?? this.#image)[offset]!;
+  }
+
   read(address: number): number {
     checkUnsigned("CoCo disk address", address, this.size - 1);
     if (address < 8 || address > 11) return 0xff;
+    if (address === 11 && this.observeByte) {
+      const { phase, drq, data } = this.#circuit.snapshot();
+      // The read deadline advances the index before the CPU takes DATA.
+      if (phase === 3 && drq) this.observeByte("read", this.#circuit.mediaOffset() - 1, data);
+    }
     return this.#circuit.read(address - 8);
   }
 
@@ -99,7 +113,13 @@ export class CocoDiskController implements ByteMemoryConnection {
         throw new RangeError("Changing CoCo drive wiring during an active command is outside this profile.");
       }
       this.#circuit.setControl(value);
-    } else if (address <= 11) this.#circuit.write(address - 8, value);
+    } else if (address <= 11) {
+      if (address === 11 && this.observeByte) {
+        const { phase, drq } = this.#circuit.snapshot();
+        if ((phase === 6 || phase === 7) && drq) this.observeByte("supply", this.#circuit.mediaOffset(), value);
+      }
+      this.#circuit.write(address - 8, value);
+    }
   }
 
   /** Consume one assertion edge, rather than repeatedly offering the NMI level. */
@@ -130,7 +150,10 @@ export class CocoDiskController implements ByteMemoryConnection {
         if (this.#circuit.writesByte()) {
           // Preserve held snapshots; only the first later write copies the shared image.
           const image = this.#edited ??= this.#image!.slice();
-          image[this.#circuit.mediaOffset()] = this.#circuit.writeByte();
+          const offset = this.#circuit.mediaOffset(), value = this.#circuit.writeByte();
+          const previous = image[offset]!;
+          image[offset] = value;
+          this.observeByte?.("commit", offset, value, previous);
         }
         this.#circuit.event(byte);
       }

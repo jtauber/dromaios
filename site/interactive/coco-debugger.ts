@@ -12,6 +12,8 @@ import { createMappedAccessStops, mappedLocationText } from "./mapped-access-sto
 import { dataReads6809, type DataRead6809 } from "./6809-encoding.js";
 import type { CocoWriteAccess } from "./coco-watch-history.js";
 import { createRamWriteCapture } from "./ram-write-capture.js";
+import { createCocoFileStops } from "./coco-file-stops.js";
+import type { CocoDiskTrace } from "./coco-disk-trace.js";
 
 export interface CocoAddressStop { readonly address: number; readonly enabled: boolean }
 type Boundary = ReturnType<typeof stepCoco>;
@@ -52,10 +54,12 @@ export function createCocoDebugger(machine: () => Coco, catalogue: Catalogue6809
   const policy = createInstructionDebugger(budget), observer = create6809DebugObserver(policy, catalogue);
   const accessStops = createMappedAccessStops(["ram", "upper RAM", "rom", "cartridge", "unavailable"], ["read", "write"]);
   const writes = createRamWriteCapture(() => machine().ram);
+  const fileStops = createCocoFileStops();
+  let fileHit: ReturnType<typeof fileStops.match>;
   let watches: readonly CocoAddressStop[] = [], hit: CocoWriteHit | CocoReadHit | undefined;
   let readWatches: readonly CocoAddressStop[] = [], readAddresses = new Set<number>();
   let pixelTarget: PixelTarget | undefined, pixelHit: CocoPixelHit | undefined;
-  function clearHits(): void { hit = undefined; pixelTarget = undefined; pixelHit = undefined; }
+  function clearHits(): void { hit = undefined; pixelTarget = undefined; pixelHit = undefined; fileHit = undefined; }
   const location = (address?: number) => cocoDebugLocation(machine(), address);
   function observePixel(target: PixelTarget, record: Boundary, caller: DebugLocation, at: DebugLocation): void {
     const { x, y, previous: before } = target, after = inspectCocoPixel(machine(), x, y, target.signal);
@@ -94,7 +98,13 @@ export function createCocoDebugger(machine: () => Coco, catalogue: Catalogue6809
     return true;
   }
   return {
-    accessStops,
+    accessStops, fileStops,
+    get fileHit() { return fileHit; },
+    observeDisk(trace: CocoDiskTrace): void {
+      if (!trace.transfer || policy.stop?.kind === "error") return;
+      fileHit = fileStops.match(trace);
+      if (fileHit) { pixelTarget = undefined; policy.event(location(), fileHit.detail); }
+    },
     observeAccesses(record: Boundary, caller: DebugLocation, transfers: readonly CocoWriteAccess[]): void {
       if (record.outcome !== "executed" || !record.instruction || policy.stop?.kind === "error") return;
       const access = accessStops.match(caller, transfers);

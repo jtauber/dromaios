@@ -6,20 +6,23 @@ const group = (...panels: string[]): LayoutNode => ({ kind: "tabs", id: `coco-${
 const area = (weight: number, node: LayoutNode): SplitItem => ({ weight, node });
 const column = (id: string, ...items: SplitItem[]): LayoutNode => ({ kind: "split", id, axis: "vertical", items });
 
-export const cocoWorkspaceKey = "dromaios:workspace:coco:10";
+export const cocoWorkspaceKey = "dromaios:workspace:coco:11";
 export const cocoDefaultLayout: WorkspaceLayout = {
   root: { kind: "split", id: "coco-columns", axis: "horizontal", items: [
     area(.30, column("coco-screen-controls", area(.5, group("screen")), area(.2, group("execution", "debugger")), area(.3, group("instruction")))),
     area(.28, column("coco-cpu-code", area(.22, group("registers")), area(.78, group("code", "log")))),
     area(.24, column("coco-memory-tools", area(.3, group("memory")), area(.3, group("direct-page")), area(.2, group("stack-s", "calls")), area(.2, group("stack-u")))),
-    area(.18, column("coco-devices", area(.27, group("sam")), area(.45, group("disk", "cassette", "joysticks", "pias")), area(.28, group("rom", "walkthrough", "states")))),
+    area(.18, column("coco-devices", area(.27, group("sam")), area(.45, group("disk", "files", "cassette", "joysticks", "pias")), area(.28, group("rom", "walkthrough", "states")))),
   ] },
 };
 
 /** Add tools once per layout version; deliberately hidden older tools stay hidden. */
 export function migrateCocoWorkspace(storage: { getItem(key: string): string | null; setItem(key: string, value: string): void }, ids: readonly string[]): void {
   if (storage.getItem(cocoWorkspaceKey) !== null) return;
-  const store = (layout: WorkspaceLayout) => storage.setItem(cocoWorkspaceKey, encodeWorkspaceState(withTab(layout, "disk", "cassette")));
+  const addFiles = (layout: WorkspaceLayout) => storage.setItem(cocoWorkspaceKey, encodeWorkspaceState(withTab(layout, "files", "disk")));
+  const version10 = storage.getItem("dromaios:workspace:coco:10");
+  if (version10 !== null) { addFiles(decodeWorkspaceState(version10, ids)); return; }
+  const store = (layout: WorkspaceLayout) => addFiles(withTab(layout, "disk", "cassette"));
   const save = (layout: WorkspaceLayout) => store(withTab(withTab(layout, "joysticks", "pias"), "cassette", "joysticks"));
   const version9 = storage.getItem("dromaios:workspace:coco:9");
   if (version9 !== null) { store(decodeWorkspaceState(version9, ids)); return; }

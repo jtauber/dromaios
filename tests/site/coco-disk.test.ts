@@ -82,15 +82,28 @@ test("disk HALT and NMI previews observe the controller without acknowledging it
 
 test("Drive 0 joins existing cassette tabs once, preserving hidden tools and selected/collapsed groups", () => {
   const ids = groups(cocoDefaultLayout).flatMap(group => group.panels), local = storage();
-  const previous = closePanel(closePanel(cocoDefaultLayout, "disk"), "pias"), cassette = panelGroup(previous, "cassette")!;
+  const previous = ["files", "disk", "pias"].reduce(closePanel, cocoDefaultLayout), cassette = panelGroup(previous, "cassette")!;
   local.setItem("dromaios:workspace:coco:9", encodeWorkspaceState(collapseGroup(previous, cassette.id, true)));
   migrateCocoWorkspace(local, ids);
   const next = decodeWorkspaceState(local.getItem(cocoWorkspaceKey)!, ids);
-  assert.deepEqual(panelGroup(next, "disk")?.panels, [...cassette.panels, "disk"]);
+  assert.deepEqual(panelGroup(next, "disk")?.panels, [...cassette.panels, "disk", "files"]);
   assert.equal(panelGroup(next, "disk")?.active, cassette.active); assert.equal(panelGroup(next, "disk")?.collapsed, true);
   assert.equal(panelGroup(next, "pias"), undefined);
   const hidden = encodeWorkspaceState(closePanel(next, "disk")); local.setItem(cocoWorkspaceKey, hidden);
   migrateCocoWorkspace(local, ids); assert.equal(local.getItem(cocoWorkspaceKey), hidden);
+});
+
+test("Files joins the existing Drive 0 group without reactivating a hidden panel", () => {
+  const ids = groups(cocoDefaultLayout).flatMap(group => group.panels), local = storage();
+  const previous = ["files", "cassette"].reduce(closePanel, cocoDefaultLayout), drive = panelGroup(previous, "disk")!;
+  local.setItem("dromaios:workspace:coco:10", encodeWorkspaceState(collapseGroup(previous, drive.id, true)));
+  migrateCocoWorkspace(local, ids);
+  const layout = decodeWorkspaceState(local.getItem(cocoWorkspaceKey)!, ids);
+  assert.deepEqual(panelGroup(layout, "files"), { ...drive, collapsed: true, panels: [...drive.panels, "files"] });
+  assert.equal(panelGroup(layout, "cassette"), undefined);
+  const hidden = encodeWorkspaceState(closePanel(layout, "files"));
+  local.setItem(cocoWorkspaceKey, hidden); migrateCocoWorkspace(local, ids);
+  assert.equal(local.getItem(cocoWorkspaceKey), hidden);
 });
 
 const needsRoms = !(process.env.COCO_ROM && process.env.COCO_EXTENDED_ROM && process.env.COCO_DISK_ROM)

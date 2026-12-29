@@ -1,5 +1,6 @@
 import type { createCocoSession } from "./coco-session.js";
 import { cocoDiskSize } from "../../src/machines/6809/coco/disk-controller.js";
+import { downloadDiskImage } from "./disk-download.js";
 
 /** Host media controls and passive controller observation; BASIC performs every sector transfer. */
 export function createCocoDiskView(root: HTMLElement, session: () => ReturnType<typeof createCocoSession>, controls: {
@@ -17,11 +18,8 @@ export function createCocoDiskView(root: HTMLElement, session: () => ReturnType<
   }
   copy.addEventListener("click", () => action(() => session().machine.disk.writableCopy()));
   download.addEventListener("click", () => action(() => {
-    const current = session(), bytes = current.machine.disk.exportImage();
-    const url = URL.createObjectURL(new Blob([bytes], { type: "application/octet-stream" }));
-    const link = document.createElement("a"); link.href = url;
-    link.download = current.diskName!.replace(/(?:-saved)?\.(?:dsk|img)$/i, "") + "-saved.dsk";
-    link.click(); window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    const current = session();
+    downloadDiskImage(current.diskName!, ".dsk", current.machine.disk.exportImage());
   }));
   load.addEventListener("click", () => file.click());
   file.addEventListener("change", () => { void (async () => {

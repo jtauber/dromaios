@@ -24,6 +24,7 @@
   <div class="workspace-scroll"><div class="workspace-dock" data-workspace-root aria-label="CoCo laboratory workspace"></div></div>
   <div data-workspace-panels hidden>
     <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="disk" data-panel-title="Drive 0" data-panel-heading="FD-502">
+      <button type="button" class="lab-memory-link" data-disk-files>Inspect files</button>
       <p class="basic-readout" data-disk-medium>No disk mounted</p>
       <div class="basic-controls"><input type="file" accept=".dsk,.img" data-disk-file hidden>
         <button type="button" data-disk-load disabled>Load disk…</button><button type="button" data-disk-eject disabled>Eject disk</button></div>
@@ -37,6 +38,13 @@
       <p class="lab-hint">Load Color BASIC, Extended BASIC, and Disk BASIC in ROM, then Run. Type <code>DIR</code> to list files, <code>LOAD "ANSWER"</code>, then <code>RUN</code> for the example disk.</p>
       <a href="{{ calc_url(coco_url) }}#disk-basic-in-the-laboratory" target="_blank" rel="noopener">Disk BASIC setup and example ↗</a>
       <p class="lab-hint"><a href="{{ calc_url(coco_url) }}#the-hobbit" target="_blank" rel="noopener">The Hobbit on 64 KiB · disk swap and save ↗</a></p>
+    </section>
+    <section class="lab-tool lab-panel-body lab-scroll lab-file-view" data-workspace-panel="files" data-panel-title="Files" data-panel-detail="Disk BASIC">
+      {% with system="Disk BASIC", catalogue="Drive 0 directory", example="SPAN.BIN", maximum=12, binary=true %}
+        {% include "file-byte-view.html" %}
+      {% endwith %}
+      <p class="lab-hint">Stops follow a name and hex offset on any disk in Drive 0. Read stops follow the byte into the ROM’s sector buffer. Write stops wait for the byte to reach the disk. Disk BASIC reuses the buffer for each sector.</p>
+      <a href="{{ calc_url(coco_url) }}#follow-span-through-drive-0" target="_blank" rel="noopener">Follow SPAN.BIN ↗</a>
     </section>
     <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="cassette" data-panel-title="Cassette">
       <p class="basic-readout" data-cassette-medium>No tape mounted</p>
@@ -134,6 +142,7 @@
         <button type="submit" data-run-target-button disabled>Run to address</button>
       </form>
       <p class="basic-readout" data-debugger-status role="status"></p>
+      <button type="button" class="lab-memory-link" data-file-hit hidden>View in Files</button>
       <p class="basic-readout" data-machine-status role="status">Preparing hardware…</p>
       <p class="basic-message" data-machine-error role="alert"></p><p class="basic-message" data-machine-message role="status"></p>
       {{ clock_measurements() }}

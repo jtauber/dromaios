@@ -27,7 +27,7 @@ ProDOS and D64. The Apple II and Commodore 64 inspectors now follow
 | Commodore 64 · [1541 DOS on D64][d64] | Ranges cross linked sectors, separating PRG load bytes from payload. Selected bytes link to [GCR track data][track] and back. | [Read stops][c64-stops] check the completed DOS job and drive buffer. Writes stop at sector commit. [Files][c64-view] links [IEC activity][iec] and distinguishes predicted C64 targets from verified drive buffers. | Link a received IEC byte to the KERNAL store that actually put it in C64 RAM. |
 | Macintosh 128K · [MFS][mfs] | Both forks, fragmented allocation, byte ranges, resources and [comparison][mac-view]. | [Sony requests][sony] track pending and completed I/O. [File stops][mac-stops] link each selected byte to the driver buffer at read or write completion. | Identify logical File Manager transfers satisfied entirely from the cache. |
 | BBC Micro · [Acorn DFS][dfs] | [Files][bbc] splits a byte range at sector boundaries, clips it to EOF and checks reverse ownership. | [Stops][bbc-stops] follow a DFS read through the RAM store and a write through the 8271 shifter to the surface. [Elite][beeb] supplies its own buffer. | Track copies between DFS's internal buffers and callers using byte-at-a-time I/O. |
-| CoCo · [Disk BASIC][coco] | Drive 0 shows media and controller state. The [granule walker][granules] lives in the tests. | BASIC runs `DIR`, loads and saves. The [binary round trip][span] checks the actual sector sequence. | A directory and file inspector, starting with granules, final-sector length and the machine-code file header. |
+| CoCo · [Disk BASIC][coco] | [Files][coco-view] follows granules, excludes final-sector padding and links LOADM records to their header addresses. | [Stops][coco-stops] follow a read into the sector buffer and a write to disk. [SPAN.BIN][span-guide] follows the cached allocation chain during SAVEM. | Trace the later LOADM store, including relocation and bytes held over a buffer refill. |
 
 ## File ownership regressions
 
@@ -59,11 +59,11 @@ in the callers that turn allocation into a selection, link or stop.
 | --- | --- | --- |
 | Which ProDOS byte is this? | [`prodosSelection`][selection] and [`apple2FileAt`][apple-stops] each combine the block owner, allocation offset and EOF. Catalogue, selection and [live OPEN buffer][transfer] each decode the split low/high index pages. | Resolve the stored byte once, including metadata, padding and conflicts. Keep pending writes in the live observer. Use one pointer decoder with separate sources for RAM and disk. |
 | Where does this FAT12 offset land? | [`fat12FileRegions`][fat] and [`fileByte`][xt-stops] calculate cluster positions separately. `identifies` and [`createXtDosFileLinks`][dos-links] both check drive, directory slot, short name and first cluster. | Put the cluster calculation in FAT12. Share the slot check, keeping the stop's allowance for a pending first cluster explicit. Avoid constructing a whole region list per DMA byte. |
-| How do we save a stop or export a disk? | Apple II, C64 and XT already use [`createEventStopList`][stops]. Apple II and C64 repeat JSON filtering. [CoCo][coco] builds a download link that [`downloadDiskImage`][download] already handles. | Reuse the exporter. Keep direction, name rules and storage keys local. A shared JSON reader is worthwhile only if it simplifies the existing decoders. |
+| How do we save a stop or export a disk? | The disk laboratories use [`createEventStopList`][stops]. Apple II and C64 repeat JSON filtering. [CoCo Drive 0][drive-zero] now uses [`downloadDiskImage`][download]. | Keep direction, name rules and storage keys local. A shared JSON reader is worthwhile only if it simplifies the existing decoders. |
 
 The [Mystery House][mystery] and six Ultima IV test suites repeat the same
 four-line `file(path)` helper. Share that wrapper. Keep the [MFS fork
-reader][forks] and CoCo granule walker independent of the inspectors they
+reader][forks] and [CoCo granule walker][granules] independent of the inspectors they
 verify.
 
 ## A boundary for sharing
@@ -73,7 +73,7 @@ verify.
 [DMA matching][dma] clips the physical transfer, and [MFS stops][mac-stops]
 test a single image byte against the actual transfer. Clipping the
 front advances both offsets by the same amount. [`splitBytes`][ranges]
-divides MFS and FAT12 ranges at sector boundaries, [ProDOS][transfer]
+divides MFS, FAT12, DFS and Disk BASIC ranges at sector boundaries, [ProDOS][transfer]
 ranges at file blocks and the published EOF, and [D64][d64] ranges at
 the PRG header and every 254 file bytes.
 Keep drive, fork, block, sector and memory bank with the owning inspector.
@@ -138,11 +138,15 @@ buffers. Keep debugger preferences independent of checkpoints. A stop
 must work with optional history off unless it explicitly needs that trace.
 A disk swap or reused slot must never relabel an earlier transfer.
 
-## Next comparison
+## Comparing DFS and Disk BASIC
 
-On the **CoCo**, verify `SPAN.BIN` through granules 32, 33 and 34,
-skipping track 17 between sectors 305 and 324 and consuming only ten
-bytes of the last sector.
+DFS and Disk BASIC share the [byte selection and paging controls][byte-view].
+Each supplies its own sector labels and bytes. DFS uses contiguous sectors.
+The [CoCo binary round trip][span] verifies granules 32, 33 and 34,
+skips track 17 between sectors 305 and 324, and consumes only ten bytes
+of the last sector. The [ROM transfer observer][coco-trace] preserves the
+byte between a DATA access and its RAM store or media deadline across
+checkpoint restoration.
 
 For each extraction, count the implementations of the rule removed, check
 the net change in handwritten lines including adapters, and replay the
@@ -170,7 +174,13 @@ read and the views and stops can no longer disagree about the same byte.
 [bbc]: ../../site/interactive/bbc-files-view.ts
 [bbc-stops]: ../../site/interactive/bbc-file-stops.ts
 [beeb]: ../../src/machines/6502/bbc-micro.md#follow-one-tonne-of-food
-[coco]: ../../site/interactive/coco-disk-view.ts
+[coco]: ../../site/interactive/coco-files.ts
+[coco-view]: ../../site/interactive/coco-files-view.ts
+[coco-stops]: ../../site/interactive/coco-file-stops.ts
+[coco-trace]: ../../site/interactive/coco-disk-trace.ts
+[drive-zero]: ../../site/interactive/coco-disk-view.ts
+[byte-view]: ../../site/interactive/file-byte-view.ts
+[span-guide]: ../../src/machines/6809/coco.md#follow-span-through-drive-0
 [granules]: ../../tests/helpers/coco-disk.ts
 [span]: ../../tests/site/coco-disk-binary.test.ts
 [prodos-tests]: ../../tests/site/prodos-catalogue.test.ts

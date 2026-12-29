@@ -10,6 +10,9 @@ import { RomImage } from "../../src/machines/rom-image.js";
 import { romImages } from "../../src/machines/generated/6809/coco-disk.js";
 import { cocoBinaryFile } from "../helpers/coco-disk.js";
 import { cocoDiskSize } from "../../src/machines/6809/coco/disk-controller.js";
+import { createCocoDebugger } from "../../site/interactive/coco-debugger.js";
+import { catalogue6809 } from "./6809-inspection-fixture.js";
+import { cocoBinary, cocoFileRange } from "../../site/interactive/coco-files.js";
 
 const needsRoms = !(process.env.COCO_ROM && process.env.COCO_EXTENDED_ROM && process.env.COCO_DISK_ROM)
   && "Set COCO_ROM, COCO_EXTENDED_ROM and COCO_DISK_ROM for the SAVEM/LOADM/EXEC round trip.";
@@ -20,6 +23,13 @@ test("SAVEM spans three granules; exported LOADM restores all 5120 bytes and EXE
   const extended = await RomImage.verify(readFileSync(process.env.COCO_EXTENDED_ROM!), romImages.extended, digest);
   const dos = await RomImage.verify(readFileSync(process.env.COCO_DISK_ROM!), romImages.dos, digest);
   const session = createCocoSession(firmware, extended, dos), storage = new Map<string, string>();
+  const debug = createCocoDebugger(() => session.machine, catalogue6809);
+  const hits: number[] = [];
+  function watch(direction: "read" | "write") {
+    hits.length = 0;
+    debug.fileStops.set([0x97f, 0x1205, 0x1409, 0x140a].map(offset => ({ name: "SPAN.BIN", offset, direction, enabled: true })));
+    debug.run();
+  }
   const saved = cocoSavedState(() => ({ getItem: key => storage.get(key) ?? null,
     setItem: (key, value) => { storage.set(key, value); }, removeItem: key => { storage.delete(key); } }), session.machine.clock.hertz!);
   const original = new Uint8Array(cocoDiskSize).fill(0xff);
@@ -33,6 +43,38 @@ test("SAVEM spans three granules; exported LOADM restores all 5120 bytes and EXE
   function step() {
     const disk = direction ? session.machine.disk.inspect() : undefined;
     const record = session.step();
+    const trace = session.diskTrace;
+    if (trace.transfer) {
+      debug.observeDisk(trace);
+      if (debug.fileHit) {
+        const { offset, detail } = debug.fileHit;
+        hits.push(offset);
+        assert.equal(debug.stop?.kind, "event");
+        const file = trace.directory()![0]!, { imageOffset, value, address } = trace.transfer;
+        assert.equal(cocoFileRange(file, offset, 1)[0]?.imageOffset, imageOffset);
+        assert.equal(file.open, trace.transfer.direction === "write");
+        assert.equal(session.machine.disk.imageByte(imageOffset), value);
+        assert.equal(session.machine.ram.read(address!), value);
+        assert.deepEqual(trace.buffer(imageOffset), { direction: trace.transfer.direction, address });
+        if (offset === 0x97f) {
+          assert.match(detail, /SPAN.BIN \+\$097F = \$83 · T16 S10 \+\$7F · DSK \$1297F/);
+          assert.equal(address, 0x0d54);
+          if (file.open) {
+            assert.deepEqual(file.granules, [32, 33]); assert.equal(file.length, 0x980);
+            assert.equal(session.machine.disk.imageByte(0x13320), 0xff, "FAT has not reached disk yet");
+          }
+        } else if (offset === 0x1205) {
+          assert.match(detail, /SPAN.BIN \+\$1205 = \$B6 · T18 S1 \+\$05 · DSK \$14405/);
+          assert.equal(address, 0x0cda); assert.deepEqual(file.granules, [32, 33, 34]);
+          if (file.open) assert.match(detail, /\$D86B.*\$D86D/);
+          else {
+            assert.match(detail, /\$D881.*\$D884/);
+            assert.equal(session.machine.ram.read(0x6200), 0, "LOADM has not consumed the sector buffer yet");
+          }
+        }
+        debug.run();
+      }
+    }
     // DATA also carries seek targets. Count only actual sector transfers, using
     // the phase before this boundary can retire the sector's final byte.
     if (!disk || !(direction === "read" ? disk.phase === 3 : disk.phase === 6 || disk.phase === 7)) return;
@@ -57,9 +99,15 @@ test("SAVEM spans three granules; exported LOADM restores all 5120 bytes and EXE
   }
   function boot() { run(720_000); assert.match(cocoScreenText(session.machine), /^DISK EXTENDED COLOR BASIC 1\.1/); }
   function replay(remaining: number, complete: ReturnType<typeof session.snapshot>) {
+    assert.deepEqual(hits, [0x97f, 0x1205, 0x1409], "file stops exclude final-sector padding");
+    hits.length = 0;
     direction = undefined;
     session.powerOn(); session.mountDisk("replacement.dsk", new Uint8Array(cocoDiskSize));
-    session.restore(saved.read()!.state); run(remaining); assert.deepEqual(session.snapshot(), complete);
+    assert.equal(session.diskTrace.buffer(0x1297e), undefined);
+    session.restore(saved.read()!.state); debug.reset(); debug.run();
+    assert.equal(session.diskTrace.buffer(0x1297e)?.address, 0x0d53);
+    run(remaining); assert.deepEqual(session.snapshot(), complete);
+    assert.deepEqual(hits, [0x97f, 0x1205, 0x1409], "pending byte and subsequent stops replay once each");
   }
 
   boot();
@@ -68,7 +116,7 @@ test("SAVEM spans three granules; exported LOADM restores all 5120 bytes and EXE
   // Building 5 KiB with interpreted arithmetic takes longer than a disk command.
   for (const command of setup) line(command, command === "RUN" ? 60_000_000 : undefined);
   assert.deepEqual(programBytes(), expected); assert.equal(session.machine.ram.read(0x6400), 0);
-  direction = "write"; session.send(cocoTextInput('SAVEM "SPAN",&H5000,&H63FF,&H6200\n'));
+  direction = "write"; watch(direction); session.send(cocoTextInput('SAVEM "SPAN",&H5000,&H63FF,&H6200\n'));
   until(() => transferred() === 9 * 256 + 128); saved.save(session.snapshot());
   const writing = saved.read()!.state.hardware.disk;
   assert.equal(writing.circuit.phase, 7); assert.equal(writing.circuit.writable, true);
@@ -76,6 +124,11 @@ test("SAVEM spans three granules; exported LOADM restores all 5120 bytes and EXE
   assert.ok(writing.circuit.byte_index > 0 && writing.circuit.byte_index < 256);
   const saveSteps = untilPrompt(), written = session.snapshot(), exported = session.machine.disk.exportImage();
   const file = cocoBinaryFile(exported, "SPAN    BIN");
+  const entry = session.diskTrace.directory()![0]!;
+  assert.deepEqual(entry.granules, file.granules); assert.equal(entry.length, file.bytes.length);
+  assert.equal(entry.finalBytes, file.finalBytes); assert.equal(entry.open, false);
+  assert.deepEqual(cocoBinary(entry, i => exported[i]!), { records: [{ offset: 5, length: 5120, address: 0x5000 }], exec: 0x6200 });
+  assert.deepEqual(cocoFileRange(entry, 0, entry.length).map(s => s.imageOffset >> 8), file.sectors);
   assert.equal(file.granules.length, 3); assert.equal(file.sectors.length, 21); assert.equal(file.finalBytes, 10);
   assert.deepEqual(file.bytes, [0, 0x14, 0, 0x50, 0, ...expected, 0xff, 0, 0, 0x62, 0]);
   assert.deepEqual([...transfers.keys()], file.sectors); assert.ok([...transfers.values()].every(count => count === 256));
@@ -86,7 +139,7 @@ test("SAVEM spans three granules; exported LOADM restores all 5120 bytes and EXE
   session.powerOn(); session.mountDisk("SPAN-saved.dsk", exported); boot(); line("CLEAR200,&H4FFF");
   assert.ok(programBytes().every(byte => byte === 0), "fresh boot did not retain the old program");
   assert.equal(session.machine.ram.read(0x6400), 0); assert.equal(session.machine.disk.inspect().writable, false);
-  transfers = new Map(); direction = "read"; session.send(cocoTextInput('LOADM "SPAN"\n'));
+  transfers = new Map(); direction = "read"; watch(direction); session.send(cocoTextInput('LOADM "SPAN"\n'));
   until(() => transferred() === 9 * 256 + 128); saved.save(session.snapshot());
   const reading = saved.read()!.state.hardware.disk;
   assert.equal(reading.circuit.phase, 3); assert.equal(reading.circuit.writable, false);

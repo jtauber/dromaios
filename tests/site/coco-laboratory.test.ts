@@ -81,13 +81,13 @@ test("CoCo ROM storage verifies bytes again and uses a key separate from Apple I
   assert.equal(storage.getItem("dromaios:apple2-rom:v1"), "unrelated media");
 });
 
-test("the CoCo workspace restores all twenty tools and migrates older layouts only once", () => {
-  const ids = ["screen", "execution", "registers", "memory", "sam", "pias", "rom", "states", "code", "instruction", "direct-page", "stack-s", "stack-u", "walkthrough", "debugger", "calls", "log", "joysticks", "cassette", "disk"];
+test("the CoCo workspace restores all twenty-one tools and migrates older layouts only once", () => {
+  const ids = ["screen", "execution", "registers", "memory", "sam", "pias", "rom", "states", "code", "instruction", "direct-page", "stack-s", "stack-u", "walkthrough", "debugger", "calls", "log", "joysticks", "cassette", "disk", "files"];
   const restored = decodeWorkspaceState(encodeWorkspaceState(cocoDefaultLayout), ids);
   assert.deepEqual(groups(restored).flatMap(group => group.panels).sort(), [...ids].sort());
   assert.match(cocoWorkspaceKey, /:coco:/);
   const storage = memoryStorage();
-  let previous = ["disk", "code", "instruction", "pias", "direct-page", "stack-s", "stack-u", "debugger", "calls", "log"].reduce(closePanel, cocoDefaultLayout);
+  let previous = ["files", "disk", "code", "instruction", "pias", "direct-page", "stack-s", "stack-u", "debugger", "calls", "log"].reduce(closePanel, cocoDefaultLayout);
   previous = collapseGroup(previous, panelGroup(previous, "sam")!.id, true);
   storage.setItem("dromaios:workspace:coco:1", encodeWorkspaceState(previous));
   migrateCocoWorkspace(storage, ids);
@@ -185,11 +185,11 @@ test("version-9 checkpoints convert E periods to board ticks without changing de
 
 test("Joysticks joins the version-7 PIA group once while preserving layout choices", () => {
   const ids = groups(cocoDefaultLayout).flatMap(group => group.panels), storage = memoryStorage();
-  const previous = ["disk", "cassette", "joysticks", "log"].reduce(closePanel, cocoDefaultLayout), pia = panelGroup(previous, "pias")!;
+  const previous = ["files", "disk", "cassette", "joysticks", "log"].reduce(closePanel, cocoDefaultLayout), pia = panelGroup(previous, "pias")!;
   storage.setItem("dromaios:workspace:coco:7", encodeWorkspaceState(collapseGroup(previous, pia.id, true)));
   migrateCocoWorkspace(storage, ids);
   const migrated = decodeWorkspaceState(storage.getItem(cocoWorkspaceKey)!, ids);
-  assert.deepEqual(panelGroup(migrated, "pias")?.panels, ["pias", "joysticks", "cassette", "disk"]);
+  assert.deepEqual(panelGroup(migrated, "pias")?.panels, ["pias", "joysticks", "cassette", "disk", "files"]);
   assert.equal(panelGroup(migrated, "pias")?.active, "pias"); assert.equal(panelGroup(migrated, "pias")?.collapsed, true);
   assert.equal(panelGroup(migrated, "log"), undefined);
   const hidden = encodeWorkspaceState(closePanel(migrated, "joysticks")); storage.setItem(cocoWorkspaceKey, hidden);
@@ -198,7 +198,7 @@ test("Joysticks joins the version-7 PIA group once while preserving layout choic
 
 test("Cassette joins version-8 controls without reopening a hidden joystick panel", () => {
   const ids = groups(cocoDefaultLayout).flatMap(group => group.panels), storage = memoryStorage();
-  const previous = ["disk", "cassette", "joysticks"].reduce(closePanel, cocoDefaultLayout);
+  const previous = ["files", "disk", "cassette", "joysticks"].reduce(closePanel, cocoDefaultLayout);
   storage.setItem("dromaios:workspace:coco:8", encodeWorkspaceState(previous));
   migrateCocoWorkspace(storage, ids);
   const migrated = decodeWorkspaceState(storage.getItem(cocoWorkspaceKey)!, ids);
@@ -209,7 +209,7 @@ test("Cassette joins version-8 controls without reopening a hidden joystick pane
 
 test("the CoCo walkthrough joins a version-3 ROM tab set once and preserves its selection and hidden tools", () => {
   const ids = groups(cocoDefaultLayout).flatMap(group => group.panels);
-  const previous = ["disk", "walkthrough", "pias", "debugger", "calls"].reduce(closePanel, cocoDefaultLayout);
+  const previous = ["files", "disk", "walkthrough", "pias", "debugger", "calls"].reduce(closePanel, cocoDefaultLayout);
   const rom = panelGroup(previous, "rom")!, collapsed = collapseGroup(previous, rom.id, true), storage = memoryStorage();
   storage.setItem("dromaios:workspace:coco:3", encodeWorkspaceState(collapsed));
   migrateCocoWorkspace(storage, ids);
@@ -223,7 +223,7 @@ test("the CoCo walkthrough joins a version-3 ROM tab set once and preserves its 
 
 test("the debugger joins version-4 Execution once without reopening hidden tools or changing its selection", () => {
   const ids = groups(cocoDefaultLayout).flatMap(group => group.panels);
-  const previous = ["disk", "debugger", "walkthrough", "pias", "calls"].reduce(closePanel, cocoDefaultLayout);
+  const previous = ["files", "disk", "debugger", "walkthrough", "pias", "calls"].reduce(closePanel, cocoDefaultLayout);
   const execution = panelGroup(previous, "execution")!, storage = memoryStorage();
   storage.setItem("dromaios:workspace:coco:4", encodeWorkspaceState(collapseGroup(previous, execution.id, true)));
   migrateCocoWorkspace(storage, ids);
@@ -237,7 +237,7 @@ test("the debugger joins version-4 Execution once without reopening hidden tools
 
 test("Call stack joins version-5 System Stack once, retaining collapsed groups and deliberately hidden tools", () => {
   const ids = groups(cocoDefaultLayout).flatMap(group => group.panels), storage = memoryStorage();
-  const previous = ["disk", "calls", "debugger", "walkthrough"].reduce(closePanel, cocoDefaultLayout);
+  const previous = ["files", "disk", "calls", "debugger", "walkthrough"].reduce(closePanel, cocoDefaultLayout);
   const stack = panelGroup(previous, "stack-s")!;
   storage.setItem("dromaios:workspace:coco:5", encodeWorkspaceState(collapseGroup(previous, stack.id, true)));
   migrateCocoWorkspace(storage, ids);
@@ -252,7 +252,7 @@ test("Call stack joins version-5 System Stack once, retaining collapsed groups a
 
 test("Changes joins version-6 Disassembly once without changing selected, collapsed, or hidden tools", () => {
   const ids = groups(cocoDefaultLayout).flatMap(group => group.panels), storage = memoryStorage();
-  const previous = ["disk", "log", "calls", "debugger"].reduce(closePanel, cocoDefaultLayout);
+  const previous = ["files", "disk", "log", "calls", "debugger"].reduce(closePanel, cocoDefaultLayout);
   const code = panelGroup(previous, "code")!;
   storage.setItem("dromaios:workspace:coco:6", encodeWorkspaceState(collapseGroup(previous, code.id, true)));
   migrateCocoWorkspace(storage, ids);

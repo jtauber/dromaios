@@ -6,6 +6,7 @@ import { createMachineSound } from "./machine-sound-view.js";
 import { createCocoJoystickView } from "./coco-joystick-view.js";
 import { createCocoCassetteView } from "./coco-cassette-view.js";
 import { createCocoDiskView } from "./coco-disk-view.js";
+import { createCocoFilesView } from "./coco-files-view.js";
 import { createCocoChangeLog } from "./coco-change-log.js";
 import { createChangeLogView } from "./change-log-view.js";
 import { createCocoWatchHistory } from "./coco-watch-history.js";
@@ -157,6 +158,7 @@ function mountCoco(root: HTMLElement): void {
       sound.observe();
       const transfers = watchHistory.observe(record, observed.caller, debug.watchpoints, log.memoryWrites(record), debug.readWatchpoints);
       debug.observeAccesses(record, observed.caller, transfers);
+      if (session.diskTrace.transfer) debug.observeDisk(session.diskTrace);
       lastCaller = observed.caller;
       return record;
     },
@@ -177,8 +179,16 @@ function mountCoco(root: HTMLElement): void {
     pause: () => { debug.pause(); execution.stop(); },
     selecting: value => { selecting = value; refresh(); },
   });
+  const files = createCocoFilesView(root.querySelector<HTMLElement>('[data-workspace-panel="files"]')!, debug.fileStops, browseRam, browse);
+  const fileHit = at<HTMLButtonElement>("file-hit");
+  at("disk-files").onclick = () => workspace.show("files");
+  at("files-drive").onclick = () => workspace.show("disk");
+  fileHit.onclick = () => {
+    workspace.show("files");
+    files.refresh(session, false, debug.fileHit, true);
+  };
   const disk = createCocoDiskView(root, () => session, {
-    changed: () => refreshPanels(["disk"]),
+    changed: () => refreshPanels(["disk", "files"]),
     pause: () => { debug.pause(); execution.stop(); },
     selecting: value => { selecting = value; refresh(); },
   });
@@ -236,6 +246,8 @@ function mountCoco(root: HTMLElement): void {
     joysticks.refresh(unavailable, running);
     cassette.refresh(unavailable, running);
     disk.refresh(unavailable, running);
+    fileHit.hidden = running || !debug.fileHit || !session.diskTrace.transfer;
+    if (shouldUpdate("files")) files.refresh(session, running, fileHit.hidden ? undefined : debug.fileHit);
     cartridge.refresh(unavailable, running);
     for (const button of memoryButtons) {
       button.disabled = unavailable || running;

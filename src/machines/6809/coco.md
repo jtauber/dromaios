@@ -1018,6 +1018,52 @@ the next sector, then returns it to LOADM. This distinction between a disk read
 and a loader store is visible in the [Disk BASIC disassembly][disk-unravelled],
 at `$C611–$C626`, and is checked by the acceptance.
 
+#### Follow SPAN through Drive 0
+
+The first instruction at `$6200` begins with `$B6`. Where is that byte on
+disk? Subtract the load address `$5000` and add the five-byte header.
+That gives file offset `$1205`. The two preceding granules hold exactly
+`$1200` bytes, so we want byte 5 of granule 34.
+
+1. Start with the empty disk and the BASIC setup above. **Before SAVEM**,
+   pause and choose **Drive 0 → Inspect files**. Select **Other filename…**
+   if necessary. Enter `SPAN.BIN` and file offset `097F`. Choose **Watch
+   writes** and **Watch reads**. Repeat for `1205`. Each stop follows the
+   name and offset on the disk currently in Drive 0, even after a disk swap.
+2. Run `SAVEM "SPAN",&H5000,&H63FF,&H6200`. The first stop catches `$83`
+   halfway through track 16, sector 10. **View in Files** shows the source
+   buffer at `$0D54`. Save a checkpoint here. Restore it and Run to the
+   second stop. Disk BASIC loads `$B6` from `$0CDA` at `$D86B` and sends it
+   to DATA at `$D86D`. The stop waits until the controller writes the byte
+   to track 18, sector 1, image offset `$14405`. The PC can already be at
+   `$D873` while the processor waits for the drive.
+3. Run to `OK` before exporting. In **Files**, select granule **34** to
+   jump to its first byte. Try offset `11FE` and **8** bytes to see the
+   range cross from track 16 to track 18. Select `B6` in the second row.
+   The completed file has 5,130 bytes. Its last byte is at `$1409`.
+4. Choose **Fresh power-on**, load the exported disk and enter the
+   `CLEAR` and `LOADM` commands above. Save another checkpoint at the
+   `$097F` read. Restore and Run. At `$1205`, the ROM has read DATA at
+   `$D881` and stored `$B6` in **Destination buffer $0CDA** at `$D884`.
+   Select **Target $6200**. It still holds `$00`. Run to `OK` and look
+   again. Now the byte is `$B6`. Finish with `EXEC` and the PRINT check.
+
+The sector buffer is reused. Its Memory link follows an observed ROM
+access and **Live** shows the current contents. **Load**, **Target** and
+**EXEC** come from the binary headers, before any relocation by LOADM.
+Other disk routines can trigger a DATA read or disk write without a known
+RAM buffer. Exchanging disks clears the previous disk's links.
+
+Why does the first write stop work before the directory has a file size?
+Disk BASIC 1.1 creates the name and first granule, then writes data while
+its allocation table at `$0806` is ahead of the copy on track 17. During a
+sector write, **Files** checks the control block pointed to by `$00F1`
+against the buffer pointer at `$00EE`, the observed source, the logical
+sector and the physical head. **Granules in RAM** shows that provisional
+chain and only the bytes written so far. The completed directory and disk
+allocation table take over when the file closes. A cyclic chain, a shared
+granule or a duplicate name disables attribution for the affected entries.
+
 ### Play Donkey King from disk
 
 **Donkey King** (Tom Mix Software) is an independently produced game whose
