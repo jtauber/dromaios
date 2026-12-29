@@ -74,6 +74,21 @@ beyond a short image, up to 80 tracks. The file selector interprets the
 catalogue independently of the 6502. Select a file to see its starting
 track and sector, length and load address in main RAM, where applicable.
 
+Choose **Inspect file** to open **Files**. Enter the offset in hex
+and the byte count in decimal. Try `00FE` and 8 bytes in `T.CODE`.
+DFS allocates consecutive sectors, so the first two bytes come from
+track 26 sector 7 and the next six from sector 8. Select a byte to see
+its offset in the SSD. The final row ends at the file length, even
+when the sector has room for more.
+
+**Watch reads** and **Watch writes** follow one selected byte. For a
+new file, choose **Other filename…** and enter its directory letter,
+a dot and up to seven characters. The stops match the disc title and
+the full name, ignoring case in the name. The lab checks the current
+catalogue on each transfer. Two entries with the same name or a shared
+sector prevent a unique match. A replacement disc with the same title
+and filename can trigger the same stop. It starts with no RAM links.
+
 For the guided example use the [reference disc](../../../docs/machines/bbc-micro.md#one-machine-and-one-disc).
 With *Elite* inserted, try the following experiments.
 
@@ -184,6 +199,35 @@ $0358–$03A2. The name at $0350 comes from the filename.
 The load address in the catalogue is zero. The game supplies its own
 buffer address. Track 45, sector 1 gives `(45 × 10 + 1) × 256 = $1C300`,
 exactly where the short original SSD ended.
+
+### Follow one tonne of food
+
+1. At **Catalogue on disc**, select `E.BEEB` in Drive 0 and choose
+   **Inspect file**. Enter `17` in **File +$**. You should see $00
+   at track 45 sector 1, offset $17. Choose **Watch writes** and
+   **Watch reads**. The stops stay in this browser across restores.
+2. Choose **Run**. At 46,311,412 clocks, **Inspect E.BEEB +$0017**
+   in Execution leads back to the byte, now $01. Open its RAM link.
+   The instruction at $0D18 loaded $01 from $0B17. At $0D1A the
+   processor supplied it to the 8271 through $FE84. The controller
+   shifted it out later. The stop catches the first instruction boundary
+   after the head recorded it, while DFS is waiting for the next request.
+3. In Walkthrough select **Half written** and choose **Run to stop**.
+   Save a checkpoint. Watch writes at file offsets $80 and $81.
+   Both bytes are already inside the controller. **Run** twice to
+   catch them reaching the SSD from $0B80 and $0B81. Reload the page,
+   restore and repeat. Continue to **BEEB saved** and export the SSD.
+4. Boot the export as above. **Load BEEB** pauses at 35,610,710 clocks.
+   DFS read $01 from $FE84 at $0D0A and stored it at $0B17 at $0D1B.
+   Inspect the byte again, then use **Run to stop** to finish **Read
+   BEEB**. **Next stop** catches Elite copying it into $036F.
+
+Files links the most recent contiguous RAM transfer observed for each
+sector through the DFS 1.2 interrupt routines. The live value can change
+afterwards. A catalogue write clears the links because DFS may reassign
+sectors. A custom loader can service the controller directly. In that
+case the lab can catch the data port read or surface write without
+claiming a RAM address.
 
 ### Repeating the keyboard input
 

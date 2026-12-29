@@ -187,12 +187,21 @@ test("Drive 0 replays two 256-byte writes with distinct host and shift bytes, th
   assert.deepEqual(Buffer.from(drive.exportSsd()), original);
   drive.makeWritable();
   assert.equal(drive.size, discCapacity);
+  const committed: number[] = [];
+  drive.byteWritten = (offset, value) => {
+    assert.equal(offset, committed.length);
+    committed.push(value);
+  };
   command(fdc, 0x4b, 0, 0, 0x22);
   let half;
   for (const [i, byte] of bytes.entries()) {
     request();
+    assert.equal(drive.requestOffset(true), i);
+    assert.equal(drive.requestOffset(false), undefined);
     fdc.write(4, byte);
+    assert.equal(drive.requestOffset(true), undefined);
     if (i === 129) {
+      assert.deepEqual(committed, [...bytes.slice(0, 128)]);
       assert.equal(drive.recorded, 128);
       assert.equal(fdc.outputByte(), bytes[128]);
       assert.equal(fdc.inspect(4), bytes[129]);
@@ -208,6 +217,7 @@ test("Drive 0 replays two 256-byte writes with distinct host and shift bytes, th
   assert.equal(fdc.status(), 0x80); // Still writing CRC and trailing gap.
   result();
   const finished = drive.snapshot(), end = tick;
+  assert.deepEqual(committed, [...bytes]);
   assert.ok(half);
   tick = half.tick;
   assert.throws(() => new Intel8271({ ...half.fdc, writable: false }));
@@ -227,9 +237,12 @@ test("Drive 0 replays two 256-byte writes with distinct host and shift bytes, th
   assert.ok(original.every(byte => byte === 0x55));
   image.fill(0);
   command(fdc, 0x53, 0, 0, 0x22);
-  for (const byte of bytes) {
+  for (const [i, byte] of bytes.entries()) {
     request();
+    assert.equal(drive.requestOffset(false), i);
+    assert.equal(drive.requestOffset(true), undefined);
     assert.equal(fdc.read(4), byte);
+    assert.equal(drive.requestOffset(false), undefined);
   }
   result();
   drive.eject();

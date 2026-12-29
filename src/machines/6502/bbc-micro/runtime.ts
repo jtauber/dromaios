@@ -23,6 +23,7 @@ export interface BbcTransfer {
   readonly value: number;
   readonly tick: number;
   readonly waits: number;
+  readonly discOffset?: number;
 }
 
 const peripheral = (address: number) => address >= 0xfc00 && address < 0xff00;
@@ -107,6 +108,7 @@ class BbcBus {
     const odd = !!((clock.ticks + cycle + this.waits) & 1);
     const waits = board.waitClocks(address, odd);
     this.advance(cycle, waits);
+    const discOffset = (address & 0xffe4) === 0xfe84 ? this.drive.requestOffset(byte !== undefined) : undefined;
     const value = byte ?? memory.read(address);
     if (byte !== undefined && address >= 0xfe08 && address < 0xfe18) {
       const motor = serial.motor();
@@ -119,7 +121,7 @@ class BbcBus {
     } else if (byte !== undefined) memory.write(address, byte);
     if (byte !== undefined && address >= 0xfe80 && address < 0xfea0) this.drive.sync(clock.ticks + cycle + this.waits);
     this.transfers.push({ kind: byte === undefined ? "read" : "write", address, value, waits,
-      tick: clock.ticks + cycle + this.waits });
+      tick: clock.ticks + cycle + this.waits, ...(discOffset !== undefined && { discOffset }) });
     return value;
   }
 

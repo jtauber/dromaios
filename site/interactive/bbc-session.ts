@@ -5,6 +5,7 @@ import { tapeLimit } from "../../src/machines/6502/bbc-micro/uef.js";
 import { BbcDrive } from "../../src/machines/6502/bbc-micro/drive.js";
 import { Intel8271 } from "../../src/components/devices/generated/intel-8271.js";
 import { dfsCatalogue } from "./bbc-disc.js";
+import { createDfsTrace, type DfsTraceState, type DfsTransfer } from "./bbc-disc-trace.js";
 import { checkMachineSnapshot } from "../../src/machines/snapshot.js";
 import { compressCheckpoint, expandCheckpoint, namedCheckpoints } from "./checkpoint-storage.js";
 import { createKeyboardTransport, type KeyboardTransportState } from "./keyboard-transport.js";
@@ -17,6 +18,7 @@ export interface BbcStroke {
 }
 
 export interface BbcCheckpoint {
+  readonly dfs?: DfsTraceState;
   readonly sequence?: readonly BbcStroke[];
   readonly board: BbcSnapshot;
   readonly keyboard: KeyboardTransportState<BbcKey>;
@@ -98,6 +100,7 @@ export type BbcSession = ReturnType<typeof createBbcSession>;
 export function createBbcSession(roms: BbcRoms, audio: BbcAudio = {}, saved?: BbcCheckpoint) {
   if (saved !== undefined) {
     checkMachineSnapshot(saved, ["board", "keyboard", "tapeName", "discName", "stop",
+      ...(saved.dfs === undefined ? [] : ["dfs"]),
       ...(saved.sequence === undefined ? [] : ["sequence"])]);
     if (typeof saved.tapeName !== "string" || saved.tapeName.length > 1024 || typeof saved.stop !== "string"
       || typeof saved.discName !== "string" || saved.discName.length > 1024 || !saved.board || !saved.keyboard
@@ -107,6 +110,8 @@ export function createBbcSession(roms: BbcRoms, audio: BbcAudio = {}, saved?: Bb
   }
   const bbc = new BbcMicro(roms, saved?.board, audio);
   const { machine, tape } = bbc;
+  const dfs = createDfsTrace(bbc, saved?.dfs);
+  let discTransfer: DfsTransfer | undefined;
   const keyboard = createKeyboardTransport<BbcKey>(140_000, {
     // Shift by itself is the power-on boot switch. A shifted character uses normal timing.
     holdClocks: keys => keys.length === 1 && keys[0] === "SHIFT" ? 2_000_000 : 140_000,
@@ -138,6 +143,8 @@ export function createBbcSession(roms: BbcRoms, audio: BbcAudio = {}, saved?: Bb
   let sequence = upcoming(saved?.sequence ?? []);
   return {
     bbc, machine, keyboard, tape,
+    get discTransfer() { return discTransfer; },
+    discBuffer: dfs.buffer,
     get inputReady() { return !sequence.length && keyboard.settled; },
     play(strokes: readonly BbcStroke[]) {
       if (!this.inputReady) throw new Error("Wait for the keyboard to finish.");
@@ -155,9 +162,11 @@ export function createBbcSession(roms: BbcRoms, audio: BbcAudio = {}, saved?: Bb
     insertDisc(filename: string, image: Uint8Array, writable = false) {
       if (!filename || filename.length > 1024) throw new Error("Invalid SSD filename.");
       bbc.drive.mount(image, writable);
+      dfs.clear();
+      discTransfer = undefined;
       discName = filename;
     },
-    ejectDisc() { bbc.drive.eject(); discName = ""; },
+    ejectDisc() { bbc.drive.eject(); dfs.clear(); discTransfer = undefined; discName = ""; },
     get tapeName() { return name; },
     mount(filename: string, image: Uint8Array) {
       tape.mount(image);
@@ -173,6 +182,7 @@ export function createBbcSession(roms: BbcRoms, audio: BbcAudio = {}, saved?: Bb
       }
       if (!keyboard.settled) keyboard.beforeStep();
       const record = bbc.step();
+      discTransfer = dfs.observe(record);
       if (!keyboard.settled) keyboard.afterStep(record.clocks);
       return record;
     },
@@ -181,7 +191,9 @@ export function createBbcSession(roms: BbcRoms, audio: BbcAudio = {}, saved?: Bb
       // A detached host cannot release a physical key. Only timed input travels with the save.
       const board = keyboard.holds.keys.length
         ? { ...state, board: { ...state.board, keys: bbcKeyColumns(keyboard.held) } } : state;
+      const trace = dfs.snapshot();
       return { board, keyboard: keyboard.snapshot(), tapeName: name, discName, stop,
+        ...(trace && { dfs: trace }),
         ...(sequence.length && { sequence: sequence.map(stroke => ({ ...stroke })) }) };
     },
   };

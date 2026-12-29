@@ -532,6 +532,18 @@ test("Elite saves BEEB through DFS, resumes a half-written sector and reloads th
     lab.play([...name, { key: "RETURN", down: start + 1_040_000, up: start + 1_240_000 },
       { key: "K0", down: start + 1_840_000, up: start + 2_040_000 }]);
   }
+  const watch = (direction: "read" | "write", offset: number) =>
+    ({ direction, name: "E.BEEB", title: "Elite", offset, enabled: true });
+  function checkStop(direction: "read" | "write", offset: number, value: number, tick: number) {
+    until(tick + 100);
+    assert.equal(lab.bbc.ticks, tick);
+    assert.match(debug.stop!.detail!, /Elite \/ E\.BEEB.*T45 S1/);
+    assert.deepEqual(lab.discTransfer, { direction, imageOffset: 0x1c300 + offset, value, address: 0xb00 + offset });
+    assert.deepEqual(lab.discBuffer(0x1c300 + offset), { direction, address: 0xb00 + offset });
+  }
+  // Arm before the file exists. Neither the catalogue nor the port store
+  // should stop a watch on a byte that hasn't yet reached the disc.
+  debug.fileStops.set([watch("write", 0x17), watch("read", 0x17), watch("write", 0x80), watch("write", 0x81)]);
   boot("elite.ssd", original);
   lab.play([{ key: "N", down: 26_000_000, up: 26_400_000 }]);
   until(30_400_000);
@@ -548,31 +560,59 @@ test("Elite saves BEEB through DFS, resumes a half-written sector and reloads th
   const file = lab.catalogue!.files.find(f => f.name === "E.BEEB")!;
   assert.deepEqual([file.track, file.sector, file.length, file.start], [45, 1, 256, 451]);
   assert.ok(lab.bbc.drive.image(0x1c300).every(byte => !byte));
+  assert.equal(file.load, 0);
+  until(46_311_197);
+  assert.equal(debug.lastTransfer?.discOffset, 0x1c317);
+  assert.equal(lab.bbc.drive.image(0x1c317, 0x1c318)[0], 0);
+  assert.equal(lab.discBuffer(0x1c317), undefined);
+  checkStop("write", 0x17, 1, 46_311_412);
+  assert.equal(lab.bbc.drive.image(0x1c317, 0x1c318)[0], 1);
+  assert.equal(lab.machine.ram.read(0x36f), 1);
   until(46_324_764);
   assert.equal(lab.bbc.drive.recorded, 128);
   assert.throws(() => lab.bbc.drive.exportSsd(), /transfer/);
   await saves().save("Half", lab.snapshot("Half written"));
-  until(52_540_000);
-  const image = lab.bbc.drive.exportSsd();
+  function finish() {
+    assert.deepEqual(lab.discBuffer(0x1c317), { direction: "write", address: 0xb17 });
+    assert.equal(lab.discBuffer(0x1c380), undefined);
+    checkStop("write", 0x80, 0, 46_324_852);
+    checkStop("write", 0x81, 0, 46_324_979);
+    until(52_540_000);
+    return lab.bbc.drive.exportSsd();
+  }
+  const image = finish();
   assert.equal(createHash("sha256").update(image).digest("hex"),
     "6976334a81b49ead6458a009eebce7e94c828266d063ad242b7464839a25fe8b");
   lab = createBbcSession(roms, {}, await saves().restore("Half"));
   debug.reset();
   assert.equal(lab.bbc.drive.recorded, 128);
   assert.ok(lab.bbc.drive.writable);
-  until(52_540_000);
-  assert.deepEqual(lab.bbc.drive.exportSsd(), image);
+  assert.deepEqual(finish(), image);
   boot("elite-saved.ssd", image);
   assert.ok(!lab.bbc.drive.writable);
+  assert.equal(lab.discBuffer(0x1c317), undefined);
   lab.play([{ key: "Y", down: 26_000_000, up: 26_200_000 }, { key: "K1", down: 27_400_000, up: 27_600_000 }]);
   until(28_200_000);
   typeName(28_200_000);
+  until(35_610_692);
+  assert.equal(debug.lastTransfer?.discOffset, 0x1c317);
+  assert.equal(lab.discBuffer(0x1c317), undefined);
+  await saves().save("In A", lab.snapshot());
+  checkStop("read", 0x17, 1, 35_610_710);
+  const loaded = lab.snapshot();
+  lab = createBbcSession(roms, {}, await saves().restore("In A"));
+  debug.reset();
+  checkStop("read", 0x17, 1, 35_610_710);
+  assert.deepEqual(lab.snapshot(), loaded);
   until(35_640_407);
   const sector = Array.from(image.slice(0x1c300, 0x1c400));
   assert.deepEqual(lab.machine.snapshot().ram.slice(0xb00, 0xc00), sector);
+  for (let i = 0; i < 256; i++) assert.deepEqual(lab.discBuffer(0x1c300 + i), { direction: "read", address: 0xb00 + i });
   until(37_240_000);
   const ram = lab.machine.snapshot().ram;
   assert.deepEqual(ram.slice(0x358, 0x3a3), sector.slice(0, 75));
   assert.equal(String.fromCharCode(...ram.slice(0x350, 0x354)), "BEEB");
   assert.deepEqual([ram[0x363], ram[0x364], ram[0x36f], ram[0x38d]], [3, 196, 1, 15]);
+  lab.insertDisc("replacement.ssd", image);
+  assert.equal(lab.discBuffer(0x1c317), undefined);
 });

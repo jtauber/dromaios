@@ -2,6 +2,7 @@ import type { Cpu6502Snapshot } from "../../src/components/cpus/generated/6502-c
 import type { BbcHardware, BbcTransfer } from "../../src/machines/6502/bbc-micro/runtime.js";
 import { debugStep6502 } from "./6502-debugger.js";
 import { hex, type InstructionCatalogue } from "./6502-disassembly.js";
+import { createBbcFileStops } from "./bbc-file-stops.js";
 import type { BbcSession } from "./bbc-session.js";
 import { createInstructionDebugger, decodeInstructionBreakpoints, type DebugLocation } from "./instruction-debugger.js";
 import { parseMemoryAddress } from "./memory-window.js";
@@ -76,6 +77,7 @@ const describe = (pc: number, kind: string, address: number, value: number) =>
 /** Before a fetch use the selected socket. After execution use the recorded bus byte, even for destructive reads. */
 export function createBbcDebugger(current: () => BbcSession, catalogue: InstructionCatalogue) {
   const policy = createInstructionDebugger();
+  const fileStops = createBbcFileStops();
   let bank = current().machine.board.socket(), cpu = current().machine.cpu.snapshot();
   let reads = new Set<number>(), writes = new Set<number>();
   let target: BbcTarget | undefined, deadline = 0;
@@ -100,6 +102,10 @@ export function createBbcDebugger(current: () => BbcSession, catalogue: Instruct
       if (info?.stackFlow || info?.writes?.registers.includes("sp")) {
         policy.observe(debugStep6502(record, bbcLocation(before, previous), location(), catalogue));
       } else policy.observeBoundary();
+    }
+    if (!policy.stop && session.discTransfer) {
+      const detail = fileStops.match(session);
+      if (detail) policy.event(location(), detail);
     }
     if (!policy.stop && (reads.size || writes.size || target)) {
       const at = target && "pc" in target && target.pc === before.pc && instruction
@@ -138,6 +144,7 @@ export function createBbcDebugger(current: () => BbcSession, catalogue: Instruct
   }
 
   return {
+    fileStops,
     get stop() { return policy.stop; },
     get request() { return policy.request; },
     get canStepOut() { return policy.canStepOut; },

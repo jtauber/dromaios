@@ -574,6 +574,17 @@ the file buffer, status and inventory. The [drive tests](../../tests/machines/65
 also use a varying byte pattern to catch a shifted or lost byte where
 the commander file has trailing zeroes.
 
+The [file-stop replay](../../src/machines/6502/bbc-micro.md#follow-one-tonne-of-food)
+uses the same purchase. At 46,311,197 clocks the 6502 has supplied the
+food byte to the controller, but SSD `$1C317` still holds zero. Check
+that the write stop waits for the surface change. The two bytes pending
+at **Half written** stop at 46,324,852 and 46,324,979 clocks on both
+sides of a browser reload. The [lab test](../../tests/site/bbc-laboratory.test.ts)
+also restores a checkpoint at 35,610,692 clocks during the cold load,
+with the food byte in A. The RAM link must appear only after the store
+18 clocks later. These are Dromaios instruction boundaries. The
+independent comparison checks the controller traffic and exported SSD.
+
 ## The Hobbit
 
 Use the [archive's HOB-L disc](https://bbcmicro.co.uk/game.php?id=1681),

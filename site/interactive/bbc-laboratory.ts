@@ -6,6 +6,8 @@ import { preview6502 } from "./6502-instruction-preview.js";
 import { createBbcCassetteView, recordingName } from "./bbc-cassette-view.js";
 import { bbcBank, bbcBreakpoints, createBbcDebugger, inspectBbc, previewBbc, type BbcTarget } from "./bbc-debugger.js";
 import { createBbcDriveView } from "./bbc-drive-view.js";
+import { dfsFileAt } from "./bbc-disc.js";
+import { createBbcFilesView } from "./bbc-files-view.js";
 import { bbcFirmware } from "./bbc-media.js";
 import { createBbcScreen } from "./bbc-screen.js";
 import { bbcCheckpoints, bbcText, createBbcSession } from "./bbc-session.js";
@@ -70,6 +72,15 @@ function mountBbc(root: HTMLElement) {
   memory.controls.addEventListener("input", points.refresh);
   const { code, instruction, registers } = create6502Inspectors(panel, catalogue, memory, browse, points.breaks);
   const walkthrough = createBbcWalkthrough(panel("walkthrough"), guide.stops, () => session, resume, browse);
+  const dfs = createBbcFilesView(panel("files"), debug.fileStops, browse);
+  function showFile(index: number, offset = 0) {
+    dfs.select(index, offset);
+    workspace.show("files");
+    refresh("files");
+  }
+  button("disc-inspect").onclick = () => showFile(at<HTMLSelectElement>("disc-files").selectedIndex);
+  button("files-drive").onclick = () => workspace.show("drive");
+  const fileHit = button("file-hit");
   const cassette = createBbcCassetteView(panel("cassette"), () => session, {
     selecting(busy) { selecting = busy; refresh(); }, changed: () => refresh("cassette"),
   });
@@ -126,6 +137,14 @@ function mountBbc(root: HTMLElement) {
     walkthrough.refresh(runnable, running);
     cassette.refresh(unavailable || running);
     drive.refresh(unavailable, running);
+    if (visible("files")) dfs.refresh(session, running);
+    const disc = session.catalogue;
+    const hit = !running && disc && session.discTransfer && dfsFileAt(disc, session.discTransfer.imageOffset);
+    fileHit.hidden = !hit;
+    if (hit && disc) {
+      fileHit.textContent = `Inspect ${hit.file.name} +$${hex(hit.offset)}`;
+      fileHit.onclick = () => showFile(disc.files.indexOf(hit.file), hit.offset);
+    }
     checkpoints.refresh(!unavailable && !running, !busy && !running);
     points.refresh(); speed.refresh(busy);
     sound.refresh({ running, normal: speed.normal, unavailable });

@@ -37,6 +37,8 @@ function trackSector(track: number, position: number) {
 
 /** An SSD surface with an optional writable copy. The controller sees rotating records, never DFS files. */
 export class BbcDrive {
+  /** A byte reaching the surface, even when it replaces an identical byte. */
+  byteWritten?: (imageOffset: number, value: number) => void;
   readonly #fdc: Intel8271;
   #image = new Uint8Array();
   #revision = 0;
@@ -97,6 +99,17 @@ export class BbcDrive {
     return this.#fdc.writing() ? Math.max(0, Math.min(sectorSize, this.#position % slotSize - payloadStart)) : 0;
   }
   image(start?: number, end?: number) { return this.#image.slice(start, end); }
+
+  /** Sample before the data port acknowledges a request. COUNT falls on
+   * receipt of a read byte, but only on the next shift for a write. */
+  requestOffset(write: boolean) {
+    if (!(this.#fdc.status() & 4) || write !== this.#fdc.writing()) return;
+    const { matched, sector, count } = this.#fdc.snapshot();
+    const offset = sectorSize - count - (write ? 0 : 1);
+    if (matched && offset >= 0 && offset < sectorSize) {
+      return (sectorsPerTrack * this.#track + sector) * sectorSize + offset;
+    }
+  }
 
   #requireIdle() {
     if (this.#fdc.status() & 0x80) throw new Error("Wait for the disc transfer to finish.");
@@ -209,6 +222,7 @@ export class BbcDrive {
       if (writing) {
         this.#image[address] = this.#fdc.outputByte();
         this.#revision++;
+        this.byteWritten?.(address, this.#image[address]!);
       } else this.#fdc.receive(this.#image[address] ?? 0);
     }
     if (writing) this.#fdc.writeCell(offset);

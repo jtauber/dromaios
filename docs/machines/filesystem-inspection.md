@@ -26,7 +26,7 @@ ProDOS and D64. The Apple II and Commodore 64 inspectors now follow
 | IBM PC/XT · [FAT12][fat] | Drive A and primary partitions on C, short paths, chains, directory and FAT entries, sector ranges, slack and reverse lookup. | [DOS links][dos-links] connect returned ranges to program RAM and observed DMA. [Stops][xt-stops] distinguish DOS and DMA, including buffered writes and publication by rename. | Localize allocation conflicts where possible. A skipped long name is informational, while cross-linked clusters still disable data links across the volume. |
 | Commodore 64 · [1541 DOS on D64][d64] | Ranges cross linked sectors, separating PRG load bytes from payload. Selected bytes link to [GCR track data][track] and back. | [Read stops][c64-stops] check the completed DOS job and drive buffer. Writes stop at sector commit. [Files][c64-view] links [IEC activity][iec] and distinguishes predicted C64 targets from verified drive buffers. | Link a received IEC byte to the KERNAL store that actually put it in C64 RAM. |
 | Macintosh 128K · [MFS][mfs] | Both forks, fragmented allocation, byte ranges, resources and [comparison][mac-view]. | [Sony requests][sony] track pending and completed I/O. [File stops][mac-stops] link each selected byte to the driver buffer at read or write completion. | Identify logical File Manager transfers satisfied entirely from the cache. |
-| BBC Micro · [Acorn DFS][dfs] | Two catalogue sectors yield the file start, length, track, sector and SSD offset. | [Drive 0][bbc] links the load address and can compare a whole file with RAM. Elite has guided stops. | Select a byte within a file and follow an 8271 transfer back to the file. The load address alone cannot establish that transfer. |
+| BBC Micro · [Acorn DFS][dfs] | [Files][bbc] splits a byte range at sector boundaries, clips it to EOF and checks reverse ownership. | [Stops][bbc-stops] follow a DFS read through the RAM store and a write through the 8271 shifter to the surface. [Elite][beeb] supplies its own buffer. | Track copies between DFS's internal buffers and callers using byte-at-a-time I/O. |
 | CoCo · [Disk BASIC][coco] | Drive 0 shows media and controller state. The [granule walker][granules] lives in the tests. | BASIC runs `DIR`, loads and saves. The [binary round trip][span] checks the actual sector sequence. | A directory and file inspector, starting with granules, final-sector length and the machine-code file header. |
 
 ## File ownership regressions
@@ -138,13 +138,11 @@ buffers. Keep debugger preferences independent of checkpoints. A stop
 must work with optional history off unless it explicitly needs that trace.
 A disk swap or reused slot must never relabel an earlier transfer.
 
-## Suggested order of work
+## Next comparison
 
-1. **BBC Micro.** Start DFS with `E.BEEB` at track 45 sector 1,
-   SSD `$1C300` on the saved Elite disk.
-2. **CoCo.** Verify `SPAN.BIN`
-   through granules 32, 33 and 34, skipping track 17 between sectors
-   305 and 324 and consuming only ten bytes of the last sector.
+On the **CoCo**, verify `SPAN.BIN` through granules 32, 33 and 34,
+skipping track 17 between sectors 305 and 324 and consuming only ten
+bytes of the last sector.
 
 For each extraction, count the implementations of the rule removed, check
 the net change in handwritten lines including adapters, and replay the
@@ -169,7 +167,9 @@ read and the views and stops can no longer disagree about the same byte.
 [mac-view]: ../../site/interactive/mac128k-mfs-view.ts
 [sony]: ../../site/interactive/mac128k-disk-io.ts
 [dfs]: ../../site/interactive/bbc-disc.ts
-[bbc]: ../../site/interactive/bbc-drive-view.ts
+[bbc]: ../../site/interactive/bbc-files-view.ts
+[bbc-stops]: ../../site/interactive/bbc-file-stops.ts
+[beeb]: ../../src/machines/6502/bbc-micro.md#follow-one-tonne-of-food
 [coco]: ../../site/interactive/coco-disk-view.ts
 [granules]: ../../tests/helpers/coco-disk.ts
 [span]: ../../tests/site/coco-disk-binary.test.ts
