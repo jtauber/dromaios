@@ -21,6 +21,8 @@ see the [development instructions](../README.md#development).
   The [68000 count audit](cpus/68000/opcode-count.md) details its denominator.
 - [Machine parity](machines/parity.md) compares working software and
   laboratory tools with each original Dromaios emulator.
+- [Filesystem inspection](machines/filesystem-inspection.md) compares disk
+  inspectors, file-aware stops and opportunities to share code across laboratories.
 - [Literate CPU language](cpus/literate-specifications.md): authoritative syntax
   reference and guidance for executable Markdown specifications.
 - [CPU implementation guide](cpus/implementation.md): source map, generation
