@@ -70,7 +70,7 @@ export function createXtDosFileLinks(current: () => XtIo, activity: ReturnType<t
           if (slot?.kind === "file" && slot.firstCluster === identity.firstCluster
             && String.fromCharCode(...image!.slice(slot.offset, slot.offset + 11)) === identity.name) entry = slot;
           if (!entry || !volume) note = "DOS's open file does not match a directory entry on the mounted disk.";
-          else if (entry.issues.length || volume.warnings.length) note = "The on-disk allocation is incomplete or inconsistent; it may still be buffered by DOS.";
+          else if (entry.issues.length || !volume.allocationSafe) note = "The on-disk allocation is incomplete or inconsistent; it may still be buffered by DOS.";
           else {
             regions = fat12FileSectors(fat12FileRegions(volume, entry), range.offset, range.length);
             if (regions.reduce((sum, r) => sum + r.length, 0) !== range.length) {

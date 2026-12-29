@@ -103,10 +103,7 @@ export function createC64FilesView(root: HTMLElement, watches: ReturnType<typeof
       buffer.textContent = "1541 $" + hex(driveAddress);
       buffer.onclick = () => browse(driveAddress, "drive");
     }
-    const match = session?.iec?.edges.filter(edge => {
-      const data = edge.byte ?? edge.bit;
-      return data?.name === file.name && data.offset === start;
-    }).at(-1);
+    const match = session?.iec?.fileEdge(file.name, start);
     const iec = button("iec");
     iec.hidden = !match || !!duplicate;
     iec.onclick = match ? () => showIec(match) : null;

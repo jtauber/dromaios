@@ -38,9 +38,8 @@ export function createApple2MliView(root: HTMLElement, mli: Apple2Mli, machine: 
     const current = machine(), image = current.disk.inspectMedium()?.snapshot();
     const volume = image && apple2Directory(image).volume;
     if (!volume || !image || !call.path) return;
-    const files = volume.files.filter(item => item.path === call.path);
-    if (files.length !== 1) return;
-    const file = files[0]!;
+    const file = volume.fileAtPath(call.path);
+    if (!file) return;
     const { ref } = mliFields(call);
     const open = Array.from(mli.files).find(item => item.path === call.path && item.ref === ref);
     const live = open && prodosOpenFile(current, volume, open);

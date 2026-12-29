@@ -36,6 +36,10 @@ export function prodosSelection(volume: ProdosCatalogue, image: readonly number[
   const { block, offset } = prodosPosition(sector, byte);
   const parts = [`block ${block} +$${hex(offset, 3)}`];
   const owner = volume.owners.get(block);
+  if (owner && "conflict" in owner) {
+    parts.push(`shared by ${Array.from(owner.conflict, file => file.path).join(", ")}`);
+    return { text: parts.join(" · "), file: undefined, offset: undefined, target: undefined };
+  }
   const entry = volume.files.find(file => file.entryBlock === block && offset >= file.entryOffset && offset < file.entryOffset + 39);
   let target: number | undefined, fileOffset: number | undefined;
   if (entry) {

@@ -1,9 +1,9 @@
 # Filesystem inspection across the laboratories
 
-**Start with file ownership and disk identity.** On a damaged disk,
-directory order can decide which ProDOS file a stop names. On two healthy
-disks, a C64 file can link to the other disk's serial transfer. Share the
-decision about when a link is safe before sharing more of the interface.
+**File ownership and disk identity come first.** On a damaged disk,
+two files can claim the same block. On two healthy disks, different files
+can have the same name and contents. In both cases the laboratory needs
+enough evidence to identify a specific byte before offering a link.
 
 This audit covers the disk laboratories at `175eb08f`. It follows a file
 byte to the mounted image, then asks what the machine actually transferred
@@ -11,25 +11,29 @@ and where it went in RAM. Tape blocks, cartridge saves and the browser's
 media library have different jobs. All proposals below concern read-only
 observation. The guest still runs its own filesystem and disk driver.
 
+All five attribution problems [found in the audit](#file-ownership-regressions)
+now have fixes and regression tests. The next step is to use byte ranges
+for Macintosh fork stops.
+
 ## What can I follow today?
 
 | Laboratory and filesystem | From file to disk and back | RAM and debugger evidence | Most useful missing capability |
 | --- | --- | --- | --- |
 | Apple II Plus · [DOS 3.3][dos] | Catalogue → track/sector lists → sector → byte. Reverse lookup distinguishes file header, payload and padding. | [Disk II trace][trace] links recognized reads to buffers, catches data-field checks and committed writes, and can recognize an unpublished list entry. | Enter a file offset directly, including across holes in a list. Today the [offset control][disk] is specific to ProDOS. |
 | Apple II Plus · [ProDOS][prodos] | Paths, subdirectories, seedling, sapling and tree blocks, index links, DOS-order and `.po` offsets. | [MLI][mli] shows marks, requested and returned lengths, caller RAM and live allocation. File stops include cached reads and verified sapling holes. | Keep the allocation observed at return available alongside the current directory. Distinguish a logical read from a sector read when arming a stop. |
-| IBM PC/XT · [FAT12][fat] | Drive A and primary partitions on C, short paths, chains, directory and FAT entries, sector ranges, slack and reverse lookup. | [DOS links][dos-links] connect returned ranges to program RAM and observed DMA. [Stops][xt-stops] distinguish DOS and DMA, including buffered writes and publication by rename. | Explain which warnings invalidate a particular lookup. A skipped long name currently suppresses even unrelated byte links. |
+| IBM PC/XT · [FAT12][fat] | Drive A and primary partitions on C, short paths, chains, directory and FAT entries, sector ranges, slack and reverse lookup. | [DOS links][dos-links] connect returned ranges to program RAM and observed DMA. [Stops][xt-stops] distinguish DOS and DMA, including buffered writes and publication by rename. | Localize allocation conflicts where possible. A skipped long name is informational, while cross-linked clusters still disable data links across the volume. |
 | Commodore 64 · [1541 DOS on D64][d64] | File chains and individual bytes link to [GCR track data][track] and back. PRG load bytes are separate from payload. | [Read stops][c64-stops] check the completed DOS job and drive buffer. Writes stop at sector commit. [Files][c64-view] links IEC activity and distinguishes PRG, relocated LOAD and user-supplied RAM bases. | Follow a range across linked sectors. Keep a predicted C64 address distinct from an observed 1541 buffer or IEC byte. |
 | Macintosh 128K · [MFS][mfs] | Both forks, fragmented allocation, byte ranges, resources and [comparison][mac-view]. Disk I/O can locate a request's first byte in a fork. | [Sony requests][sony] track pending and completed I/O, driver and enclosing caller buffers, and a general completion stop. | Select a fork byte and stop on a successful read or write covering it, even when the request starts earlier. |
 | BBC Micro · [Acorn DFS][dfs] | Two catalogue sectors yield the file start, length, track, sector and SSD offset. | [Drive 0][bbc] links the load address and can compare a whole file with RAM. Elite has guided stops. | Select a byte within a file and follow an 8271 transfer back to the file. The load address alone cannot establish that transfer. |
 | CoCo · [Disk BASIC][coco] | Drive 0 shows media and controller state. The [granule walker][granules] lives in the tests. | BASIC runs `DIR`, loads and saves. The [binary round trip][span] checks the actual sector sequence. | A directory and file inspector, starting with granules, final-sector length and the machine-code file header. |
 
-## Where links go wrong
+## File ownership regressions
 
 These probes used in-memory copies of the test fixtures. The C64 check
 exercised the Files view with simulated cable signals and stand-in controls.
 The other checks called the lookup functions directly.
 
-| Reproduce | Observed result | Regression to add |
+| Reproduce | Observed before the fix | Expected behavior |
 | --- | --- | --- |
 | [ProDOS fixture][prodos-tests] · change `TWO`’s first index pointer with `put(30, 0, 28)`. Exchange the two 39-byte entries at offsets 43 and 238 in block 2. | Both files claim block 28. [`apple2FileAt`][apple-stops] reports `/DISK/ONE` at offset zero, then `/DISK/TWO` after the exchange. `claim` warns only the later claimant. | Preserve both claims for diagnosis. Neither order may produce a unique stop. Keep an unrelated valid file inspectable. |
 | Same original fixture · rename `TWO` to `ONE`, leaving both allocations intact. | [`softwareDiskLocation`][walk] chooses block 28 with `find`. The stop rejects the duplicate path. | A path link and a path stop must agree. Selecting a specific directory slot can still show its contents. |
@@ -112,10 +116,11 @@ Keep three answers separate in the UI.
    shows the driver and caller separately. A device completion can precede
    the copy to the caller. Label the event that actually happened.
 
-Use the [XT activity epoch][epoch] as a model for the C64. Record a mount
-identifier with serial history and restore it with the disk. A matching
-identifier permits a link to the file *now*. The captured byte remains
-the evidence for what travelled over the cable, even after a later write.
+The [XT activity epoch][epoch] separates transfers across changes of media.
+The [C64 serial monitor][monitor] keeps the full trace and remembers where
+the first OPEN on this mount occurred. Older checkpoints have no such
+boundary, so links to Files resume at the next OPEN. The captured byte
+still shows what travelled over the cable, even after a later write.
 
 On restore, reattach pending observations to the restored device and
 buffers. Keep debugger preferences independent of checkpoints. A stop
@@ -124,21 +129,17 @@ A disk swap or reused slot must never relabel an earlier transfer.
 
 ## Suggested order of work
 
-1. **Make attribution trustworthy.** Turn the five probes above into
-   focused regressions. Use the same format-local decisions for panel
-   links, walkthroughs and stops. Check both lookup directions, EOF, slack,
-   duplicate names and unrelated healthy files.
-2. **Exercise shared range arithmetic with a new tool.** Add MFS fork
+1. **Exercise shared range arithmetic with a new tool.** Add MFS fork
    stops using [Sample Memo][memo]. Restore midway through sector 450,
    check the selected byte in the actual 512-byte transfer to `$0012F8`,
    then follow the separate 20-byte copy to `$019E14`. Test the wrong
    drive, other fork, short and failed requests. Compare the helper with
    FAT12 and ProDOS before extending it.
-3. **Close the navigation gaps.** Give DOS 3.3 direct offset entry.
+2. **Close the navigation gaps.** Give DOS 3.3 direct offset entry.
    [`BLOCK1`][mystery] file `+$72` must select payload `+$6E`, image
    `$22072` and byte `$DC`. Its matching read leads to `$98C5`. For D64
    ranges, distinguish the drive buffer from a predicted load destination.
-4. **Broaden coverage.** Start DFS with `E.BEEB` at track 45 sector 1,
+3. **Broaden coverage.** Start DFS with `E.BEEB` at track 45 sector 1,
    SSD `$1C300` on the saved Elite disk. For CoCo, verify `SPAN.BIN`
    through granules 32, 33 and 34, skipping track 17 between sectors
    305 and 324 and consuming only ten bytes of the last sector.
@@ -172,13 +173,14 @@ read and the views and stops can no longer disagree about the same byte.
 [apple-stops]: ../../site/interactive/apple2-file-stops.ts
 [walk]: ../../site/interactive/apple2-software-walkthrough.ts
 [mfs-tests]: ../../tests/site/mfs.test.ts
-[fat-tests]: ../../tests/site/xt-fat12.test.ts
+[fat-tests]: ../../tests/site/xt-dos-file-links.test.ts
 [dos-tests]: ../../tests/site/dos33-catalogue.test.ts
 [d64-tests]: ../../tests/site/c64-files.test.ts
 [selection]: ../../site/interactive/apple2-prodos.ts
 [transfer]: ../../site/interactive/apple2-prodos-transfer.ts
 [iec]: ../../site/interactive/c64-iec-view.ts
 [iec-tests]: ../../tests/site/c64-iec.test.ts
+[monitor]: ../../site/interactive/c64-iec.ts
 [xt-fat]: ../../site/interactive/xt-fat12.ts
 [epoch]: ../../site/interactive/xt-disk-activity.ts
 [dma]: ../../site/interactive/xt-disk-file-transfers.ts

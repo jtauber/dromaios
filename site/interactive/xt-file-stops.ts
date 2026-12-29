@@ -42,7 +42,7 @@ function allocation(image: Fat12Bytes, drive: XtFileDrive, path: string) {
   let volume: Fat12Volume;
   try { volume = xtFat12(image, drive); }
   catch { return; } // Blank, unformatted or between filesystem updates.
-  if (volume.warnings.length) return;
+  if (!volume.allocationSafe) return;
   const relative = path.slice(2);
   let entry: Fat12Entry | undefined;
   for (const candidate of volume.byOffset.values()) {

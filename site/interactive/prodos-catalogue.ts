@@ -26,6 +26,7 @@ const types: Record<number, string> = {
 };
 
 export type ProdosBlock = { block: number; role: "Directory" | "Master index" | "Index" | "Data"; offset: number };
+type BlockOwner = { file: ProdosFile; allocation: ProdosBlock } | { conflict: Set<ProdosFile> };
 export interface ProdosFile {
   path: string;
   entryBlock: number;
@@ -71,22 +72,32 @@ export function prodosCatalogue(image: Bytes) {
   const bits = read(bitmap);
   const free = Array.from({ length: total }, (_, i) => !!(bits[i >> 3]! & (0x80 >> (i & 7))));
   const root: number[] = [], files: ProdosFile[] = [], warnings: string[] = [];
-  const owners = new Map<number, { file: ProdosFile; allocation: ProdosBlock }>();
+  const owners = new Map<number, BlockOwner>();
   const visited = new Set([0, 1, bitmap]);
 
   // Claim once across the whole volume. A corrupt back-link or reused index cannot
   // recurse forever or turn a small image into an unbounded allocation table.
-  function claim(block: number, file?: ProdosFile): void {
+  function claim(block: number, file?: ProdosFile): boolean {
     if (block >= total) throw new Error(`Block ${block} is outside the disk.`);
+    // Keep a disputed block occupied. It cannot be a new, unflushed allocation.
+    const owner = owners.get(block);
+    if (owner && file) {
+      const conflict = "conflict" in owner ? owner.conflict : new Set([owner.file]);
+      conflict.add(file);
+      owners.set(block, { conflict });
+      file.warning = `Block ${block} is repeated.`;
+      return false;
+    }
     if (visited.has(block)) throw new Error(`Block ${block} is repeated or reserved.`);
     visited.add(block);
     if (free[block]) warnings.push(`Block ${block} is marked free but used by ${file?.path ?? path}.`);
+    return true;
   }
 
   function directory(first: number, parent: string, folder?: ProdosFile): void {
     let previous = 0, count = 0, expected = 0;
     for (let block = first; block; ) {
-      claim(block, folder);
+      if (!claim(block, folder)) return;
       const bytes = read(block);
       if (word(bytes, 0) !== previous) throw new Error(`Bad directory link at block ${block}.`);
       if (!previous) {
@@ -116,8 +127,7 @@ export function prodosCatalogue(image: Bytes) {
   }
 
   function allocate(file: ProdosFile, block: number, level: number, offset: number): void {
-    if (!block) return;
-    claim(block, file);
+    if (!block || !claim(block, file)) return;
     const role = level === 2 ? "Master index" : level === 1 ? "Index" : "Data";
     file.blocks.push({ block, role, offset });
     if (!level) return;
@@ -134,7 +144,7 @@ export function prodosCatalogue(image: Bytes) {
     try {
       if (!file.key) throw new Error("Missing key block.");
       action();
-      if (file.blocks.length !== file.used) throw new Error(`Found ${file.blocks.length} blocks, entry says ${file.used}.`);
+      if (!file.warning && file.blocks.length !== file.used) throw new Error(`Found ${file.blocks.length} blocks, entry says ${file.used}.`);
     } catch (error) {
       file.warning = (error as Error).message;
       warnings.push(`${file.path}: ${file.warning}`);
@@ -153,6 +163,16 @@ export function prodosCatalogue(image: Bytes) {
       allocate(file, file.key, level, 0);
     });
   }
-  return { path, total, bitmap, free, root, files, owners, warnings };
+  // Report all claimants together, regardless of directory order.
+  for (const [block, owner] of owners) {
+    if (!("conflict" in owner)) continue;
+    const message = `Block ${block} is repeated across ${Array.from(owner.conflict, file => file.path).join(", ")}.`;
+    for (const file of owner.conflict) file.warning = message;
+    warnings.push(message);
+  }
+  // A directory slot can still be inspected when its path is ambiguous.
+  const paths = new Map<string, ProdosFile | undefined>();
+  for (const file of files) paths.set(file.path, paths.has(file.path) || file.warning ? undefined : file);
+  return { path, total, bitmap, free, root, files, owners, warnings, fileAtPath: (path: string) => paths.get(path) };
 }
 export type ProdosCatalogue = NonNullable<ReturnType<typeof prodosCatalogue>>;

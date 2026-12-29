@@ -220,7 +220,7 @@ export function createApple2DiskInspector(root: HTMLElement, browseMemory: (addr
       if (pointer !== undefined) {
         browseImage(pointer);
         fileOffset.value = hex(offset, 2);
-        fileStops.select({ name: file.path, offset });
+        if (volume?.fileAtPath(file.path) === file) fileStops.select({ name: file.path, offset });
         return;
       }
       fileOffset.setCustomValidity(offset >= file.size ? "Offset is beyond the end of the file." : "No allocated block at this offset.");

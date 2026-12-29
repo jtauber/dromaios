@@ -64,7 +64,7 @@ export function softwareCheckpointMatches(machine: Machine | undefined, step: So
 export function softwareDiskLocation(machine: Machine | undefined, path: string, offset: number) {
   const image = machine?.disk.inspectMedium()?.snapshot();
   if (!image) return undefined;
-  const file = apple2Directory(image).volume?.files.find(item => item.path === path);
+  const file = apple2Directory(image).volume?.fileAtPath(path);
   return file && prodosFileLocation(file, offset);
 }
 

@@ -55,6 +55,33 @@ test("driver offsets resolve through a fragmented MFS fork and exclude metadata 
   assert.deepEqual(other.fileAt(6 * 512 + 2), { file: other.files[0], fork: "resource", offset: 1026 });
 });
 
+test("overlapping MFS forks remain readable but cannot identify or edit a shared byte", () => {
+  const disk = fragmentedDisk(), entry = 5 * 512;
+  disk.copyWithin(entry + 32, entry + 22, entry + 32);
+  const volume = inspectMfs(disk), file = volume.files[0]!;
+  assert.equal(volume.fileAt(0x1800), undefined);
+  assert.equal(volume.fileAt(0xc00), undefined);
+  assert.match(volume.conflicts.get(5)!, /Café.*data.*resource/);
+  for (const fork of [file.data, file.resource]) {
+    assert.equal(volume.locate(fork, 0, 1).spans[0]!.imageOffset, 0x1800);
+    assert.throws(() => volume.copyWithByte(fork, 0, 1), /shared/i);
+  }
+});
+
+test("MFS checks ownership of entire blocks across files, including a shared tail's padding", () => {
+  const disk = fragmentedDisk(), second = 5 * 512 + 56;
+  disk[second] = 0x80;
+  disk.set([1, 66], second + 50);
+  disk.writeUInt16BE(2, second + 22);
+  disk.writeUInt32BE(8, second + 24);
+  disk.writeUInt32BE(1024, second + 28);
+  const volume = inspectMfs(disk);
+  assert.equal(volume.fileAt(0xc00), undefined);
+  assert.equal(volume.fileAt(0xc06), undefined);
+  assert.match(volume.conflicts.get(2)!, /Café.*B/);
+  assert.deepEqual(volume.fileAt(0x1800), { file: volume.files[0], fork: "data", offset: 0 });
+});
+
 test("MFS compares both forks by name across disks independently of file number, layout and padding", () => {
   const source = fragmentedDisk(), copy = Buffer.from(source), entry = 5 * 512;
   const volume = inspectMfs(source), file = volume.files[0]!;

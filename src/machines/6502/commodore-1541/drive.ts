@@ -30,6 +30,7 @@ export class Drive1541 {
   trace?: (record: Cpu6502SampledRecord) => void;
   /** Passive observation of the resolved lines after either port changes. */
   cable?: (source: "c64" | "drive", attention: boolean, pins: number) => void;
+  mediaChanged?: () => void;
   sectorWritten?: (sector: D64Sector, record: Cpu6502SampledRecord) => void;
   /** Report signals in clock order with the instruction that spanned them. */
   channel?: { mount(): void; observe(signal: ChannelSignal, pc: number): void };
@@ -132,6 +133,7 @@ export class Drive1541 {
     this.#changing = this.clock === 6 ? 0 : phases * this.machine.board.changePhase();
     this.#disk = disk;
     this.#position = 0;
+    this.mediaChanged?.();
     this.channel?.mount();
     this.#loseSync();
   }

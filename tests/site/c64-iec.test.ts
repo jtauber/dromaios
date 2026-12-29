@@ -1,19 +1,20 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { D64, d64Size, sectorOffset } from "../../src/machines/6502/commodore-1541/disk.js";
 import { romImages } from "../../src/machines/generated/6502/commodore-1541.js";
 import { RomImage } from "../../src/machines/rom-image.js";
 import { IecMonitor, iecCommand, type IecSample } from "../../site/interactive/c64-iec.js";
+import { fileByte, inspectD64 } from "../../site/interactive/c64-files.js";
 import { decodeIecStops, iecByteStop, matchesIec } from "../../site/interactive/c64-iec-stops.js";
 import { createC64Session } from "../../site/interactive/c64-session.js";
 import { firmware } from "../helpers/c64-firmware.js";
 
 // Generate physical levels only. No value, direction or byte boundaries
 // are communicated to the decoder except through changes on the wires.
-function cable() {
-  const monitor = new IecMonitor(7, 0);
+function cable(monitor = new IecMonitor(7, 0), timestamp?: number) {
   let clock = 0, atn = 4;
   function change(source: IecSample[1], pair: number) {
-    monitor.change(++clock, source, atn | pair);
+    monitor.change(timestamp ?? ++clock, source, atn | pair);
   }
   function attention(asserted: boolean) {
     atn = asserted ? 0 : 4;
@@ -90,7 +91,11 @@ test("attention abandons a partial byte and unaddressed traffic stays visible as
 });
 
 test("IEC history stays bounded and replays across rollover in the middle of any handshake", () => {
-  const { monitor, talk, send } = cable();
+  const { monitor, talk, send, attention } = cable();
+  attention(true);
+  send("c64", 0x28); send("c64", 0xf0);
+  attention(false);
+  send("c64", 65, true);
   talk();
   for (let i = 0; i < 256; i++) send("drive", i);
   assert.ok(monitor.edges.length <= 4096);
@@ -101,6 +106,14 @@ test("IEC history stays bounded and replays across rollover in the middle of any
   const replay = new IecMonitor(monitor.state.lines, clock, JSON.parse(JSON.stringify(saved)));
   assert.deepEqual(replay.edges, monitor.edges);
   assert.deepEqual(replay.state, monitor.state);
+  assert.equal(replay.fileEdge("A", 255)?.byte?.value, 255);
+  assert.equal(replay.fileEdge("A", 0), undefined);
+  const legacy = new IecMonitor(4, clock, { initial: saved.initial, samples: saved.samples });
+  assert.deepEqual(legacy.edges, monitor.edges);
+  assert.equal(legacy.fileEdge("A", 255), undefined);
+  for (const fileStart of [-1, 0.5, saved.samples.length]) {
+    assert.throws(() => new IecMonitor(4, clock, { ...saved, fileStart }), /history/);
+  }
   assert.throws(() => new IecMonitor(7, clock, saved), /levels/);
   assert.throws(() => new IecMonitor(4, clock - 1, saved), /transition/);
   assert.throws(() => new IecMonitor(4, clock, { ...saved, initial: { ...saved.initial, bits: 9 } }), /history/);
@@ -115,6 +128,64 @@ test("saved IEC stop preferences reject invalid directions, levels, offsets, bit
   assert.deepEqual(decodeIecStops(JSON.stringify([byte, bit, edge, null, {}, { ...byte, direction: "other" },
     { ...byte, offset: -1 }, { ...byte, value: 256 }, { ...bit, bits: 0 }, { ...bit, bits: 9 },
     { ...edge, wire: "ATNA" }, { ...edge, high: 1 }])), [byte, bit, edge]);
+});
+
+test("IEC file links follow a fresh OPEN on this mount, even across a checkpoint at the same clock", async () => {
+  const drive = await RomImage.verify(new Uint8Array(0x4000), romImages.dos, async () => romImages.dos.sha256);
+  const roms = { ...firmware, drive };
+  function disk(value: number) {
+    const bytes = new Uint8Array(d64Size), slot = sectorOffset(18, 1) + 2;
+    bytes.set([18, 1, 65], sectorOffset(18, 0));
+    bytes.set([0, 255, 0x82, 17, 0, 80], slot - 2);
+    bytes.fill(0xa0, slot + 4, slot + 19);
+    bytes[slot + 28] = 1;
+    bytes.set([0, 4, 0, 0x40, value], sectorOffset(17, 0));
+    return new D64(bytes, "same.d64");
+  }
+  function receive(session: ReturnType<typeof createC64Session>, value: number) {
+    const lines = session.iec!.state.lines;
+    const { monitor, attention, send, talk } = cable(session.iec!, session.bus.clock);
+    attention(true);
+    send("c64", 0x28); send("c64", 0xf0);
+    attention(false);
+    send("c64", 80, true); // OPEN "P"
+    attention(true);
+    send("c64", 0x3f);
+    talk();
+    send("drive", 0); send("drive", 0x40); send("drive", value, true);
+    monitor.change(session.bus.clock, "drive", lines); // Match the pins before saving.
+  }
+  const restore = (session: ReturnType<typeof createC64Session>) =>
+    createC64Session(roms, JSON.parse(JSON.stringify(session.snapshot())));
+  const first = createC64Session(roms);
+  first.bus.drive!.mount(disk(0x55));
+  receive(first, 0x55);
+  for (const value of [0x99, 0x55]) {
+    const next = restore(first);
+    const old = next.iec!.fileEdge("P", 2)!;
+    assert.equal(old.byte?.value, 0x55);
+    assert.equal(next.iec!.fileTransfer(old), old.byte);
+    next.disks.exchange();
+    next.bus.drive!.mount(disk(value));
+    const directory = inspectD64(next.bus.drive!.disk!), file = directory.files[0]!;
+    assert.equal(file.name, "P");
+    assert.equal(directory.image[fileByte(file, 2)!.imageOffset], value);
+    assert.equal(next.iec!.fileTransfer(old), undefined);
+    assert.equal(next.iec!.fileEdge("P", 2), undefined);
+    const swapped = restore(next);
+    assert.equal(swapped.iec!.fileEdge("P", 2), undefined);
+    receive(swapped, value);
+    const replay = restore(swapped).iec!;
+    const bytes = replay.edges.filter(e => e.byte?.name === "P" && e.byte.offset === 2);
+    assert.deepEqual(bytes.map(e => e.byte!.value), [0x55, value]);
+    assert.equal(replay.fileTransfer(bytes[0]!), undefined);
+    assert.equal(replay.fileTransfer(bytes[1]!), bytes[1]!.byte);
+    assert.equal(replay.fileEdge("P", 2), bytes[1]);
+    const bits = replay.edges.filter(e => e.bit?.name === "P" && e.bit.offset === 2 && e.bit.bits === 4);
+    assert.equal(bits.length, 2);
+    assert.equal(replay.fileTransfer(bits[0]!), undefined);
+    assert.equal(replay.fileTransfer(bits[1]!), bits[1]!.bit);
+  }
 });
 
 test("IEC observes the resolved pins, leaves VIA interrupts untouched and accepts earlier checkpoints", async () => {

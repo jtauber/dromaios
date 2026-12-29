@@ -105,6 +105,7 @@ export function createIecView(root: HTMLElement, watches: ReturnType<typeof crea
 
   let session: C64Session | undefined;
   let active: IecEdge | undefined, latest: IecEdge | undefined;
+  let displayed: IecEdge | undefined;
   let bytes = true, page = 0;
   const pageSize = 24;
   const history = () => session?.iec?.edges ?? [];
@@ -115,6 +116,18 @@ export function createIecView(root: HTMLElement, watches: ReturnType<typeof crea
     control.title = describeIecStop(point);
     control.onclick = () => { list.add(point); revealStops(); };
     at("actions").append(control);
+  }
+  function showFileLink() {
+    const file = button("file"), disk = session?.bus.drive?.disk;
+    const data = displayed && session?.iec?.fileTransfer(displayed);
+    file.hidden = true;
+    file.onclick = null;
+    if (!data || !disk) return;
+    const matches = inspectD64(disk).files.filter(f => f.name === data.name);
+    if (matches.length !== 1 || !fileByte(matches[0]!, data.offset)) return;
+    file.hidden = false;
+    file.textContent = "Files ↗";
+    file.onclick = () => files(data.name, data.offset);
   }
   function draw() {
     const edges = history();
@@ -139,8 +152,8 @@ export function createIecView(root: HTMLElement, watches: ReturnType<typeof crea
     }
     output.scrollTop = scroll;
     const svg = at<SVGSVGElement>("scope");
-    const file = button("file");
-    file.hidden = true;
+    displayed = selected;
+    showFileLink();
     at("actions").replaceChildren();
     at("description").textContent = "";
     svg.replaceChildren();
@@ -150,13 +163,6 @@ export function createIecView(root: HTMLElement, watches: ReturnType<typeof crea
     at("description").textContent = data ? describe(data) + (selected.byte ? " · $" + hex(data.value, 2) + " ACK"
       : " · " + data.bits + "/8 bits") : endpoint(selected) + " · " + levels(selected.lines);
     if (data) {
-      const disk = session?.bus.drive?.disk;
-      const matches = data.name && disk ? inspectD64(disk).files.filter(f => f.name === data.name) : [];
-      if (matches.length === 1 && fileByte(matches[0]!, data.offset)) {
-        file.hidden = false;
-        file.textContent = "Files ↗";
-        file.onclick = () => files(data.name, data.offset);
-      }
       if (selected.byte) {
         action("Stop on this byte", iecByteStop(data));
         action("Stop halfway", iecByteStop(data, 4));
@@ -198,7 +204,7 @@ export function createIecView(root: HTMLElement, watches: ReturnType<typeof crea
         root.scrollTop = 0;
         const sample = watches.hit ?? (monitor?.state.bits ? last : monitor?.edges.filter(e => e.byte).at(-1) ?? last);
         select(sample);
-      }
+      } else showFileLink(); // A disk exchange can leave the entire cable trace unchanged.
     },
   };
 }

@@ -40,6 +40,8 @@ export interface Fat12Volume {
   readonly clusterCount: number;
   readonly fat: readonly number[];
   readonly entries: readonly Fat12Entry[];
+  /** Volume-wide checks only. Each entry must also have a valid chain. */
+  readonly allocationSafe: boolean;
   readonly warnings: readonly string[];
 }
 export interface Fat12Region {
@@ -112,13 +114,13 @@ function inspectVolume(bytes: Fat12Bytes, base: number, sectors: number, media: 
     return cluster & 1 ? pair >>> 4 : pair & 0xfff;
   });
   if (byte(base + 21) !== media || fat[0] !== (0xf00 | media) || fat[1]! < 0xff8) invalid(`missing media descriptor or reserved FAT entries.`);
-  const warnings: string[] = [];
+  const allocationWarnings: string[] = [];
   const copiesDiffer = fatOffsets.slice(1).some(offset => {
     for (let i = 0; i < fatBytes; i++) if (byte(offset + i) !== byte(fatOffsets[0]! + i)) return true;
     return false;
   });
   if (copiesDiffer) {
-    warnings.push("FAT copies differ; allocation chains below use FAT 1. A write may be incomplete.");
+    allocationWarnings.push("FAT copies differ; allocation chains below use FAT 1. A write may be incomplete.");
   }
   const owners = new Map<number, string>();
   function chain(first: number, path: string): { clusters: number[]; ending: string; issues: string[] } {
@@ -135,7 +137,7 @@ function inspectVolume(bytes: Fat12Bytes, base: number, sectors: number, media: 
       if (error) return { clusters, ending: `$${hex(cluster)}`, issues: [`${error} at $${hex(cluster)}.`] };
       const owner = owners.get(cluster);
       if (owner) {
-        warnings.push(`Cluster ${cluster} is shared by ${owner} and ${path}.`);
+        allocationWarnings.push(`Cluster ${cluster} is shared by ${owner} and ${path}.`);
         return { clusters, ending: `shared ${cluster}`, issues: ["Cross-linked allocation."] };
       }
       owners.set(cluster, path);
@@ -180,15 +182,18 @@ function inspectVolume(bytes: Fat12Bytes, base: number, sectors: number, media: 
       children.push(entry);
       byOffset.set(offset, entry);
       if (kind === "directory" && !entry.issues.length) {
-        if (path.length > 255) { warnings.push("Directory path too long to follow."); continue; }
+        if (path.length > 255) { allocationWarnings.push("Directory path too long to follow."); continue; }
         pending.push({ directory: path + "\\", slots: sectorsPerCluster * 16,
           starts: entry.clusters.map(cluster => dataOffset + (cluster - 2) * sectorsPerCluster * 512) });
       }
     }
   }
   const entries = directories.get("\\")!;
+  // Long-name slots describe a short entry. Skipping them loses no cluster claims.
+  const warnings = [...allocationWarnings];
   if (longNames) warnings.push(`${longNames} long-name entries omitted; DOS short names are shown.`);
-  return { offset: base, directories, byOffset, sectorsPerCluster, fatOffsets, fatBytes, rootOffset, dataOffset, clusterCount, fat, entries, warnings };
+  return { offset: base, directories, byOffset, sectorsPerCluster, fatOffsets, fatBytes, rootOffset, dataOffset,
+    clusterCount, fat, entries, allocationSafe: !allocationWarnings.length, warnings };
 }
 
 /** Byte ranges describe the selected snapshot's allocation, not ownership at an earlier transfer. */
@@ -236,7 +241,7 @@ export function fat12Locate(volume: Fat12Volume, offset: number): { entry: Fat12
   const slot = volume.byOffset.get(offset - offset % 32);
   if (slot) return { entry: slot };
   const relative = offset - volume.dataOffset, size = volume.sectorsPerCluster * 512;
-  if (relative < 0 || volume.warnings.length) return;
+  if (relative < 0 || !volume.allocationSafe) return;
   const cluster = 2 + Math.floor(relative / size);
   for (const entry of volume.byOffset.values()) {
     const index = entry.clusters.indexOf(cluster);

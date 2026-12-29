@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { Dos33Disk } from "../../src/components/devices/dos33-disk.js";
+import { softwareDiskLocation } from "../../site/interactive/apple2-software-walkthrough.js";
 import { prodosCatalogue, prodosFileLocation, prodosPosition, prodosSector, prodosSparsePointer } from "../../site/interactive/prodos-catalogue.js";
 import { prodosRows, prodosSelection } from "../../site/interactive/apple2-prodos.js";
 import { apple2FileAt } from "../../site/interactive/apple2-file-stops.js";
 import { createApple2Session } from "../../site/interactive/apple2-session.js";
 import { prodosOpenFile, prodosTransferRanges } from "../../site/interactive/apple2-prodos-transfer.js";
 
-function example() {
+function example(reverse = false) {
   const image = new Array<number>(143360).fill(0);
   function put(block: number, at: number, ...bytes: number[]) {
     for (const byte of bytes) {
@@ -23,8 +25,8 @@ function example() {
   put(2, 35, 39, 13, 3, 0, 6, 0, 24, 1);
   put(3, 0, 2);
   put(6, 1, 0x20); // Block 10 is free, most significant bit first.
-  entry(2, 43, "ONE", 1, 28, 1, 48);
-  entry(2, 238, "TWO", 2, 30, 3, 1024); // Straddles the two sectors.
+  entry(2, reverse ? 238 : 43, "ONE", 1, 28, 1, 48);
+  entry(2, reverse ? 43 : 238, "TWO", 2, 30, 3, 1024);
   put(30, 0, 29, 23);
   put(30, 257, 1); // The high byte of block 279.
   entry(3, 4, "SUB", 13, 7, 1, 512);
@@ -117,6 +119,41 @@ test("ProDOS file stops include the volume, subdirectory and logical offset, exc
   assert.equal(at(30, 0), undefined);
   assert.deepEqual(at(279, 511), { name: "/DISK/TWO", offset: 1023 });
   assert.deepEqual(at(14, 0), { name: "/DISK/SUB/THREE", offset: 0x20200 });
+});
+
+test("a shared ProDOS block has no unique owner in either directory order", () => {
+  for (const reverse of [false, true]) {
+    const { image, put } = example(reverse), { machine } = createApple2Session();
+    put(30, 0, 28); // TWO now points at ONE's seedling.
+    machine.disk.insert(new Dos33Disk(Uint8Array.from(image)));
+    const volume = prodosCatalogue(image)!, sector = prodosSector(28, 0);
+    assert.equal(apple2FileAt(image, sector, 0), undefined);
+    const selection = prodosSelection(volume, image, sector, 0);
+    assert.equal(selection.file, undefined);
+    assert.equal(selection.offset, undefined);
+    assert.match(selection.text, /ONE/);
+    assert.match(selection.text, /TWO/);
+    for (const file of volume.files.slice(0, 2)) {
+      assert.match(file.warning!, /28/);
+      assert.equal(softwareDiskLocation(machine, file.path, 0), undefined);
+    }
+    assert.equal(softwareDiskLocation(machine, "/DISK/SUB/THREE", 0x20200)?.block, 14);
+    assert.equal(apple2FileAt(image, prodosSector(14, 0), 0)?.name, "/DISK/SUB/THREE");
+  }
+});
+
+test("a duplicate ProDOS path disables walkthroughs and stops but each slot remains inspectable", () => {
+  const { image, put } = example(), { machine } = createApple2Session();
+  put(2, 239, 79, 78, 69); // Rename TWO to ONE without changing its allocation.
+  machine.disk.insert(new Dos33Disk(Uint8Array.from(image)));
+  assert.equal(softwareDiskLocation(machine, "/DISK/ONE", 0), undefined);
+  const volume = prodosCatalogue(image)!;
+  for (const [i, block] of [28, 29].entries()) {
+    const sector = prodosSector(block, 0);
+    assert.equal(apple2FileAt(image, sector, 0), undefined);
+    assert.equal(prodosSelection(volume, image, sector, 0).file, volume.files[i]);
+    assert.equal(prodosFileLocation(volume.files[i]!, 0)?.block, block);
+  }
 });
 
 test("seedlings expose only the logical bytes, even though a full block is committed", () => {

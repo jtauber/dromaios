@@ -53,13 +53,13 @@ export function inspectMfs(image: DiskBytes) {
     }
   }
 
-  function allocationChain(fork: MfsFork): number[] {
+  function allocationChain(fork: MfsFork) {
     const blocks: number[] = [];
     if (fork.firstBlock !== 0) {
       const seen = new Set<number>();
       let block = fork.firstBlock;
       for (;;) {
-        if (block < 2 || block >= blockCount + 2 || seen.has(block)) throw new Error("Invalid MFS allocation chain.");
+        if (block < 2 || block >= blockCount + 2 || seen.has(block)) return { blocks, error: "Invalid MFS allocation chain." };
         seen.add(block);
         blocks.push(block);
         const index = block - 2, pair = word(mdb + 64 + Math.floor(index * 3 / 2));
@@ -68,28 +68,46 @@ export function inspectMfs(image: DiskBytes) {
       }
     }
     if (blocks.length * blockSize !== fork.allocated || fork.length > fork.allocated) {
-      throw new Error("Fork length and allocation chain disagree.");
+      return { blocks, error: "Fork length and allocation chain disagree." };
     }
-    return blocks;
+    return { blocks };
   }
 
-  /** Resolve a driver byte through the allocation chain, excluding metadata and fork padding. */
-  function fileAt(imageOffset: number) {
-    const position = imageOffset - firstSector * sectorSize;
-    if (!Number.isInteger(imageOffset) || position < 0 || position >= blockCount * blockSize) return;
-    const block = 2 + Math.floor(position / blockSize);
-    for (const file of files) {
-      for (const fork of ["data", "resource"] as const) {
-        const index = allocationChain(file[fork]).indexOf(block);
-        if (index < 0) continue;
-        const offset = index * blockSize + position % blockSize;
-        if (offset < file[fork].length) return { file, fork, offset };
+  // A fork owns whole allocation blocks, including the padding beyond its EOF.
+  // A damaged chain can contest a block but cannot establish a reverse link.
+  type Claim = { file: MfsFile; fork: "data" | "resource"; index: number; error?: string };
+  const owners = new Map<number, Claim>(), conflicts = new Map<number, string>();
+  for (const file of files) {
+    for (const fork of ["data", "resource"] as const) {
+      const { blocks, error } = allocationChain(file[fork]);
+      for (const [index, block] of blocks.entries()) {
+        const owner = owners.get(block);
+        if (!owner) owners.set(block, { file, fork, index, error });
+        else conflicts.set(block, `Block ${block} is shared by ${owner.file.name} (${owner.fork}) and ${file.name} (${fork}).`);
       }
     }
   }
 
+  function blockAt(imageOffset: number) {
+    const position = imageOffset - firstSector * sectorSize;
+    if (!Number.isInteger(imageOffset) || position < 0 || position >= blockCount * blockSize) return;
+    return 2 + Math.floor(position / blockSize);
+  }
+
+  /** Resolve a driver byte through the allocation chain, excluding metadata and fork padding. */
+  function fileAt(imageOffset: number) {
+    const block = blockAt(imageOffset);
+    if (block === undefined || conflicts.has(block)) return;
+    const owner = owners.get(block);
+    if (!owner || owner.error) return;
+    const { file, fork, index } = owner;
+    const offset = index * blockSize + (imageOffset - firstSector * sectorSize) % blockSize;
+    if (offset < file[fork].length) return { file, fork, offset };
+  }
+
   function locate(fork: MfsFork, offset: number, count: number) {
-    const blocks = allocationChain(fork), spans: MfsSpan[] = [];
+    const { blocks, error } = allocationChain(fork), spans: MfsSpan[] = [];
+    if (error) throw new Error(error);
     if (!Number.isSafeInteger(offset) || offset < 0 || offset >= Math.max(1, fork.length)) {
       throw new RangeError("Offset is outside this fork.");
     }
@@ -117,11 +135,13 @@ export function inspectMfs(image: DiskBytes) {
     if (!Number.isInteger(value) || value < 0 || value > 255) throw new RangeError("Choose a byte from 0 to 255.");
     const [span] = locate(fork, offset, 1).spans;
     if (!span) throw new RangeError("Cannot select a byte in an empty fork.");
+    const conflict = conflicts.get(span.block);
+    if (conflict) throw new Error(conflict);
     const copy = Uint8Array.from(image);
     copy[span.imageOffset] = value;
     return copy;
   }
-  return { name: name(mdb + 36), files, blockSize, firstSector, locate, fileAt, readFork, copyWithByte };
+  return { name: name(mdb + 36), files, blockSize, firstSector, conflicts, blockAt, locate, fileAt, readFork, copyWithByte };
 }
 
 /** Match by name across volumes. Each fork has its own allocation chain and logical end. */

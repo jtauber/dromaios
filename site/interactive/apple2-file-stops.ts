@@ -97,10 +97,10 @@ export function apple2FileAt(image: Image, index: number, byte: number, write?: 
     if (!owner && write?.flushing) {
       return pendingProdosByte(write.machine, disk.volume, write.flushing, block, offset);
     }
-    if (!owner || owner.file.warning || owner.allocation.role !== "Data") return;
+    if (!owner || "conflict" in owner || owner.allocation.role !== "Data") return;
     const at = owner.allocation.offset + offset;
     const { path, size } = owner.file;
-    if (disk.volume.files.filter(item => item.path === path).length !== 1) return;
+    if (disk.volume.fileAtPath(path) !== owner.file) return;
     if (at < size) return fileByte(path, at);
     // WRITE or CLOSE can write a seedling before its directory EOF. Require the
     // observed reference, block owner, source buffer and logical length.

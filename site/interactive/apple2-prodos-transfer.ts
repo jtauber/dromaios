@@ -11,9 +11,8 @@ type Machine = ReturnType<typeof createApple2Session>["machine"];
  */
 export function prodosOpenFile(machine: Machine, volume: ProdosCatalogue, open: OpenFile) {
   if (open.ref < 1 || open.ref > 8 || open.buffer + 1024 > 0xc000) return;
-  const matches = volume.files.filter(file => file.path === open.path);
-  const file = matches[0];
-  if (!file || matches.length !== 1 || file.warning || file.kind > 2) return;
+  const file = volume.fileAtPath(open.path);
+  if (!file || file.kind > 2) return;
   const record = 0xd800 + (open.ref - 1) * 32;
   const byte = (offset: number) => machine.bank1.read(record - 0xd000 + offset);
   const word = (offset: number) => byte(offset) | byte(offset + 1) << 8;
@@ -37,7 +36,7 @@ export function prodosOpenFile(machine: Machine, volume: ProdosCatalogue, open: 
     blocks.push(block);
     if (!block) continue; // Unallocated or sparse.
     const owner = volume.owners.get(block);
-    if (reserved(block) || seen.has(block) || owner && (owner.file !== file ||
+    if (reserved(block) || seen.has(block) || owner && ("conflict" in owner || owner.file !== file ||
         owner.allocation.role !== "Data" || owner.allocation.offset !== i * 512)) return;
     seen.add(block);
   }

@@ -81,6 +81,10 @@ export function createMacMfsView(panel: HTMLElement, stack: () => MacStack | und
       if (!match) throw new Error("Enter a hexadecimal fork offset.");
       const length = Math.min(Number(count.value), rangeLength ?? Infinity);
       const { blocks, spans } = volume.locate(selected, parseInt(match[1]!, 16), length);
+      for (const block of blocks) {
+        const warning = volume.conflicts.get(block);
+        if (warning) info.textContent += ` · ${warning}`;
+      }
       if (!spans.length) { result.textContent = "Empty fork."; return; }
       for (const span of spans) {
         const row = document.createElement("div"), data = document.createElement("code");
@@ -187,7 +191,9 @@ export function createMacMfsView(panel: HTMLElement, stack: () => MacStack | und
     try {
       const target = volume.fileAt(address);
       if (!target) {
-        status.textContent = `Image $${hex(address, 5)} is outside the contents of any file fork on ${volume.name}.`;
+        const block = volume.blockAt(address);
+        status.textContent = (block && volume.conflicts.get(block))
+          || `Image $${hex(address, 5)} is outside the contents of any file fork on ${volume.name}.`;
         return;
       }
       file.selectedIndex = volume.files.indexOf(target.file);

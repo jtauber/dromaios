@@ -43,6 +43,8 @@ export interface IecEdge {
 export interface IecSnapshot {
   readonly initial: Decoder;
   readonly samples: readonly IecSample[];
+  /** First retained sample eligible for file links on this mount, once OPEN is observed. */
+  readonly fileStart?: number;
 }
 
 const reset = { phase: "idle", bits: 0, value: 0, eoi: false } as const;
@@ -158,6 +160,7 @@ function valid(state: Decoder) {
 export class IecMonitor {
   #state: Decoder;
   readonly #edges: IecEdge[] = [];
+  #fileStart?: number;
   observe?: (edge: IecEdge) => void;
   constructor(lines: number, clock: number, saved?: IecSnapshot) {
     this.#state = idle(lines);
@@ -178,21 +181,49 @@ export class IecMonitor {
       previous = at;
     }
     if (this.#state.lines !== lines) throw new Error("IEC history and cable levels disagree.");
+    const start = saved.fileStart;
+    if (start !== undefined && (!Number.isInteger(start) || start < 0 || start >= this.#edges.length)) {
+      throw new Error("Invalid IEC file history boundary.");
+    }
+    // Older checkpoints have no mount information. Keep the trace and wait for a new OPEN.
+    this.#fileStart = start;
   }
   get state() { return this.#state; }
   get edges(): readonly IecEdge[] { return this.#edges; }
+  // Exchanging disks does not change the pins. An old channel may still be sending
+  // bytes, so wait for OPEN before linking either bits or bytes to the new disk.
+  mediaChanged() { this.#fileStart = undefined; }
+  fileTransfer(edge: IecEdge) {
+    if (this.#fileStart === undefined || !this.#edges.includes(edge, this.#fileStart)) return;
+    const data = edge.byte ?? edge.bit;
+    return data?.name ? data : undefined;
+  }
+  fileEdge(name: string, offset: number) {
+    if (this.#fileStart === undefined || !name) return;
+    for (let i = this.#edges.length - 1; i >= this.#fileStart; i--) {
+      const edge = this.#edges[i]!, data = edge.byte ?? edge.bit;
+      if (data?.name === name && data.offset === offset) return edge;
+    }
+  }
   change(clock: number, source: Source, lines: number) {
     if (this.#state.lines === lines) return;
     const edge = { clock, source, lines, before: this.#state };
     const { state, bit, byte } = decode(edge);
     this.#state = state;
     const event = { ...edge, bit, byte };
-    if (this.#edges.length === capacity) this.#edges.splice(0, capacity / 4);
+    if (this.#edges.length === capacity) {
+      this.#edges.splice(0, capacity / 4);
+      if (this.#fileStart !== undefined) this.#fileStart = Math.max(0, this.#fileStart - capacity / 4);
+    }
+    if (this.#fileStart === undefined && byte?.direction === "command" && byte.value >> 4 === 15 && state.opening) {
+      this.#fileStart = this.#edges.length;
+    }
     this.#edges.push(event);
     this.observe?.(event);
   }
   snapshot(): IecSnapshot {
     return { initial: { ...(this.#edges[0]?.before ?? this.#state) },
+      ...(this.#fileStart !== undefined && { fileStart: this.#fileStart }),
       samples: this.#edges.map(({ clock, source, lines }) => [clock, source, lines]) };
   }
 }
@@ -206,6 +237,7 @@ export function observeIec(bus: C64Bus, saved?: IecSnapshot) {
   const levels = (attention: boolean, pins: number) =>
     (attention ? 0 : wires.ATN) | (pins & 64 ? wires.CLK : 0) | (pins & 128 ? wires.DATA : 0);
   const monitor = new IecMonitor(levels(drive.machine.board.attention(), drive.computerPins), bus.clock, saved);
+  drive.mediaChanged = () => monitor.mediaChanged();
   drive.cable = (source, attention, pins) => monitor.change(bus.clock, source, levels(attention, pins));
   return monitor;
 }

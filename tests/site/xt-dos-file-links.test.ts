@@ -1,15 +1,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { dosBufferRegions, createXtDosFileLinks } from "../../site/interactive/xt-dos-file-links.js";
-import { fat12FileSectors, fat12FileRegions, inspectFat12 } from "../../site/interactive/fat12.js";
+import { fat12FileSectors, fat12FileRegions, fat12Locate, inspectFat12 } from "../../site/interactive/fat12.js";
+import { matchXtFile } from "../../site/interactive/xt-file-stops.js";
 import { createXtSession } from "../../site/interactive/xt-session.js";
 import { createXtDiskActivity } from "../../site/interactive/xt-disk-activity.js";
 import type { DosCall } from "../../site/interactive/xt-dos-services.js";
 import { xtRomGuide } from "./xt-inspection-fixture.js";
 import { xtFileRangeDisk } from "./xt-file-range-fixture.js";
 
-function fixture() {
-  const { disk } = xtFileRangeDisk(), session = createXtSession();
+function fixture(disk = xtFileRangeDisk().disk) {
+  const session = createXtSession();
   session.insertDisk("RANGES.IMG", disk, { writable: true });
   const activity = createXtDiskActivity(() => session.machine.io), links = createXtDosFileLinks(() => session.machine.io, activity);
   const service = xtRomGuide.dos.services.find(s => s.function === "3F")!;
@@ -43,6 +44,36 @@ test("connections use guarded directory identity, not basenames, and keep captur
   f.session.ejectDisk(); f.activity.reset();
   assert.equal(link.entry!.size, 2050); assert.equal(link.epoch !== f.activity.epoch, true);
   f.activity.dispose();
+});
+
+test("FAT12 long-name notices leave short-name lookups, DOS links and DMA stops usable", () => {
+  for (const problem of ["none", "copies", "shared"]) {
+    const { disk } = xtFileRangeDisk(), hello = 5 * 512 + 64;
+    disk.copyWithin(hello + 32, hello, hello + 32);
+    disk.fill(0, hello, hello + 32);
+    // One long-name slot, with the checksum of the HELLO.COM short entry.
+    disk[hello] = 0x41;
+    disk.write("Hello", hello + 1, "utf16le");
+    disk[hello + 11] = 0x0f;
+    disk[hello + 13] = 0xa2;
+    disk.write(" App.c", hello + 14, "utf16le");
+    disk.write("om", hello + 28, "utf16le");
+    if (problem === "copies") disk[1539] = 0xf8;
+    if (problem === "shared") disk.writeUInt16LE(2, hello + 32 + 26);
+    const volume = inspectFat12(disk), f = fixture(disk);
+    assert.match(volume.warnings.join(" "), /long-name/);
+    const point = { kind: "file", path: "A:\\README.TXT", offset: 1000, phase: "dma", direction: "read" } as const;
+    const dma = { channel: 2, address: 0x200, value: disk[7144]!, direction: "disk-to-memory", offset: 7144,
+      terminal: false, oscillatorTicks: 1 } as const;
+    f.links.observe(f.call);
+    const link = f.finish()!;
+    const expected = problem === "none" ? 7144 : undefined;
+    assert.equal(fat12Locate(volume, 7144)?.fileOffset, problem === "none" ? 1000 : undefined);
+    assert.equal(link.regions[0]?.offset, expected);
+    assert.equal(matchXtFile(point, f.session.machine.io, dma)?.imageOffset, expected);
+    assert.equal(matchXtFile({ ...point, phase: "dos" }, f.session.machine.io, undefined, link.call)?.imageOffset, expected);
+    f.activity.dispose();
+  }
 });
 
 test("changed media, wrong drives, invalid slots, mismatched names, and stale allocation do not acquire links", () => {

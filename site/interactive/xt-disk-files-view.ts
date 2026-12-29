@@ -88,10 +88,14 @@ export function createXtDiskFilesView(root: HTMLElement, activity: ReturnType<ty
       allocation.append(row);
     }
     output.append(allocation);
+    if (entry.issues.length || !volume.allocationSafe) {
+      transfers.textContent = "Cannot match transfers to an incomplete or inconsistent allocation.";
+      return;
+    }
     let activityRegions = regions;
     if (focus) {
       activityRegions = fat12FileSectors(regions, focus.offset, focus.length);
-      if (entry.issues.length || volume.warnings.length || activityRegions.reduce((n, r) => n + r.length, 0) !== focus.length) {
+      if (activityRegions.reduce((n, r) => n + r.length, 0) !== focus.length) {
         transfers.textContent = "Cannot locate these file bytes in the mounted disk’s allocation."; return;
       }
       const fields = document.createElement("div");

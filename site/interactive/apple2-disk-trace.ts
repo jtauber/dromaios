@@ -85,9 +85,9 @@ export function createApple2DiskTrace() {
       const delta = point.offset - call.mark;
       if (delta < 0 || delta >= actual || buffer + delta >= 0xc000) continue;
       const image = medium.snapshot(), volume = apple2Directory(image).volume;
-      const matches = volume?.files.filter(item => item.path === point.name);
-      if (!volume || matches?.length !== 1) continue;
-      const file = matches[0]!, location = prodosFileLocation(file, point.offset);
+      const file = volume?.fileAtPath(point.name);
+      if (!volume || !file) continue;
+      const location = prodosFileLocation(file, point.offset);
       const address = buffer + delta, value = machine.ram.read(address);
       const delivered = { point, value, record, pending: false, driver: "ProDOS", address };
       if (location && apple2FileAt(image, location.sector, location.byte)?.name === point.name) {
