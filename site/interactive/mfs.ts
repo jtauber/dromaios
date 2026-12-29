@@ -1,3 +1,5 @@
+import { splitBytes } from "./byte-ranges.js";
+
 /** Read-only Macintosh File System inspection. All disk offsets exclude Sony sector tags. */
 type DiskBytes = readonly number[] | Uint8Array;
 const sectorSize = 512, mdb = 2 * sectorSize;
@@ -112,15 +114,12 @@ export function inspectMfs(image: DiskBytes) {
       throw new RangeError("Offset is outside this fork.");
     }
     if (!Number.isSafeInteger(count) || count < 1) throw new RangeError("Choose a positive byte count.");
-    const end = Math.min(offset + count, fork.length);
-    for (let pos = offset; pos < end;) {
+    for (const { offset: pos, length } of splitBytes(offset, Math.min(count, fork.length - offset), sectorSize)) {
       const block = blocks[Math.floor(pos / blockSize)]!;
       const imageOffset = firstSector * sectorSize + (block - 2) * blockSize + pos % blockSize;
       const sectorOffset = imageOffset % sectorSize;
-      const length = Math.min(end - pos, sectorSize - sectorOffset);
       spans.push({ forkOffset: pos, block, sector: Math.floor(imageOffset / sectorSize), sectorOffset,
         imageOffset, bytes: bytes(imageOffset, length) });
-      pos += length;
     }
     return { blocks, spans };
   }
@@ -141,7 +140,8 @@ export function inspectMfs(image: DiskBytes) {
     copy[span.imageOffset] = value;
     return copy;
   }
-  return { name: name(mdb + 36), files, blockSize, firstSector, conflicts, blockAt, locate, fileAt, readFork, copyWithByte };
+  return { name: name(mdb + 36), created: long(mdb + 2), files, blockSize, firstSector, conflicts,
+    blockAt, locate, fileAt, readFork, copyWithByte };
 }
 
 /** Match by name across volumes. Each fork has its own allocation chain and logical end. */

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { inspectMacWindows } from "../../../site/interactive/mac128k-inspection.js";
 import { Mac128kSession } from "../../../site/interactive/mac128k-session.js";
+import { finderToolbox } from "../../site/mac128k-toolbox-fixture.js";
 import { advance, bootToFinder, click, drag, reach, screenRegion, typeMacKeys } from "./mac-128k-lab.js";
 import {
   documentForks, launchMacWrite, originalPage, readCopiedMemo, readMemo, verifyCopiedMemo, verifyMemoFlush,
@@ -79,7 +80,7 @@ test("MacWrite saves a revised Sample Memo and reopens both formatted pages from
 test("Finder copies Sample Memo between drives and MacWrite opens the internal copy after a cold boot", twoDiskMedia, async () => {
   const firmware = await originalFirmware(), external = writePaintDisk();
   function desktop(system: Buffer, writable: boolean) {
-    const lab = new Mac128kSession();
+    const lab = new Mac128kSession(finderToolbox);
     lab.rom = { name: "mac128.rom", image: firmware };
     lab.mount({ name: "system1.img", bytes: system });
     if (writable) lab.disk!.medium.enableWrites();

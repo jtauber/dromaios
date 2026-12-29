@@ -102,6 +102,16 @@ test("MLI ranges split an unaligned short read at the file boundary and exclude 
   assert.deepEqual(prodosTransferRanges({ ...call, result: { ...result, error: 0x4c } }, file), []);
 });
 
+test("a ProDOS write can cross the published EOF before the next block boundary", () => {
+  const file = prodosCatalogue(example().image)!.fileAtPath("/DISK/ONE")!;
+  const call = { pc: 0x200, sp: 0xff, command: 0xcb, params: 0x400, input: [4, 1, 0, 0x70, 0, 2, 0, 0],
+    path: file.path, mark: 46, sample: [] };
+  assert.deepEqual(prodosTransferRanges(call, file).map(r => [r.offset, r.length, r.address, r.block]), [
+    [46, 2, 0x7000, 28], [48, 464, 0x7002, undefined], [512, 46, 0x71d2, undefined],
+  ]);
+  assert.deepEqual(prodosTransferRanges({ ...call, command: 0xca, mark: 48 }, file), []);
+});
+
 test("all 280 ProDOS blocks translate both ways in a DOS-order image", () => {
   assert.deepEqual(Array.from({ length: 16 }, (_, i) => prodosSector(i >> 1, i % 2)),
     [0, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 15]);

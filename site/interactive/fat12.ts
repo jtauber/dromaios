@@ -1,3 +1,5 @@
+import { intersectBytes, splitBytes } from "./byte-ranges.js";
+
 /** Read-only DOS 2+ BPB / FAT12 inspection for a diskette or primary DOS partition.
  * Layout and packed entries follow Microsoft's FAT on-disk format specification.
  * No filesystem operations are substituted for guest DOS or BIOS calls.
@@ -224,13 +226,12 @@ export function readFat12File(bytes: Fat12Bytes, volume: Fat12Volume, entry: Fat
 export function fat12FileSectors(regions: readonly Fat12Region[], offset: number, length: number): Fat12Region[] {
   return regions.flatMap(region => {
     if (region.fileOffset === undefined) return [];
-    let start = Math.max(offset, region.fileOffset);
-    const end = Math.min(offset + length, region.fileOffset + region.fileBytes!);
+    const range = intersectBytes(offset, length, region.fileOffset, region.fileBytes!);
+    if (!range) return [];
+    const image = region.offset + range.offset - region.fileOffset;
     const result: Fat12Region[] = [];
-    while (start < end) {
-      const image = region.offset + start - region.fileOffset, bytes = Math.min(end - start, 512 - image % 512);
-      result.push({ ...region, offset: image, length: bytes, fileOffset: start, fileBytes: bytes });
-      start += bytes;
+    for (const part of splitBytes(image, range.length, 512)) {
+      result.push({ ...region, ...part, fileOffset: range.offset + part.offset - image, fileBytes: part.length });
     }
     return result;
   });

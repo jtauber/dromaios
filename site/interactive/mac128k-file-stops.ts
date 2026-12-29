@@ -1,0 +1,103 @@
+import { Mac400kDisk } from "../../src/components/devices/mac-400k-disk.js";
+import { checkUnsigned } from "../../src/components/validation.js";
+import type { Mac128k } from "../../src/machines/68000/mac-128k/board.js";
+import type { MacDrive } from "../../src/machines/68000/mac-128k/floppy.js";
+import { intersectBytes } from "./byte-ranges.js";
+import { hex } from "./hex.js";
+import type { DiskRequest } from "./mac128k-disk-io.js";
+import { macRamOffset, mountedMacDisk } from "./mac128k-inspection.js";
+import { inspectMfs } from "./mfs.js";
+
+type Volume = ReturnType<typeof inspectMfs>;
+export interface MacFileByte {
+  readonly drive: MacDrive;
+  readonly volume: string;
+  readonly created: number;
+  readonly number: number;
+  readonly name: string;
+  readonly fork: "data" | "resource";
+  readonly offset: number;
+}
+type Condition = MacFileByte & { readonly direction: "read" | "write" };
+type Point = Condition & { readonly enabled: boolean };
+export interface MacFileHit {
+  readonly point: Condition;
+  readonly imageOffset: number;
+  readonly address: number;
+  readonly value: number;
+}
+
+export function macFileLabel(point: Condition) {
+  return `${point.direction} · ${point.drive} · ${point.volume} / ${point.name} · ${point.fork} +$${hex(point.offset, 4)}`;
+}
+
+function key({ drive, volume, created, number, name, fork, offset, direction }: Condition) {
+  return JSON.stringify([drive, volume, created, number, name, fork, offset, direction]);
+}
+
+function validate(values: readonly Point[]): Point[] {
+  if (!Array.isArray(values) || values.length > 64) throw new RangeError("Keep at most 64 file stops.");
+  const seen = new Set<string>();
+  return values.map(({ drive, volume, created, number, name, fork, offset, direction, enabled }) => {
+    checkUnsigned("Volume creation date", created, 0xffffffff);
+    checkUnsigned("MFS file number", number, 0xffffffff);
+    checkUnsigned("Fork offset", offset, Mac400kDisk.size - 1);
+    if ((drive !== "internal" && drive !== "external") || (fork !== "data" && fork !== "resource")
+      || (direction !== "read" && direction !== "write") || typeof enabled !== "boolean"
+      || typeof volume !== "string" || volume.length > 27 || typeof name !== "string" || !name || name.length > 255) {
+      throw new TypeError("Invalid MFS file stop.");
+    }
+    const point = { drive, volume, created, number, name, fork, offset, direction, enabled };
+    const id = key(point);
+    if (seen.has(id)) throw new Error("File stops must be distinct.");
+    seen.add(id);
+    return point;
+  });
+}
+
+/** Re-resolve the logical byte after a restore or a write. Neither a saved sector nor a filename is an identity. */
+export function macFileLocation(volume: Volume, point: MacFileByte) {
+  if (volume.name !== point.volume || volume.created !== point.created) return;
+  const matches = volume.files.filter(file => file.number === point.number || file.name === point.name);
+  const file = matches[0];
+  if (matches.length !== 1 || !file || file.name !== point.name || file.number !== point.number) return;
+  const fork = file[point.fork];
+  if (point.offset >= fork.length) return;
+  try {
+    const [span] = volume.locate(fork, point.offset, 1).spans;
+    if (span && volume.fileAt(span.imageOffset)?.file === file) return span.imageOffset;
+  } catch { /* An incomplete chain cannot establish ownership. */ }
+}
+
+export function createMacFileStops() {
+  let points: readonly Point[] = [];
+  return {
+    key, describe: macFileLabel, values: () => points,
+    set(values: readonly Point[]) { points = validate(values); },
+    decode(saved: string | null): Point[] {
+      try { return validate(JSON.parse(saved ?? "[]")); }
+      catch { return []; }
+    },
+    /** Only a successful Sony completion proves a transfer. The enclosing file call can still be pending. */
+    match(board: Mac128k, request: DiskRequest, status: number, count: number): MacFileHit[] {
+      const { drive, medium, call, buffer, offset, requested } = request;
+      if (!points.length || status !== 0 || !count || count > requested || !medium || offset + count > Mac400kDisk.size) return [];
+      if (medium !== mountedMacDisk(board, drive)) return [];
+      const direction = call.opcode === 0xa402 ? "read" : call.opcode === 0xa403 ? "write" : undefined;
+      const active = points.filter(p => p.enabled && p.drive === drive && p.direction === direction);
+      if (!active.length) return [];
+      const image = medium.snapshot();
+      let volume: Volume;
+      try { volume = inspectMfs(image); }
+      catch { return []; } // Blank or between directory updates.
+      const hits: MacFileHit[] = [];
+      for (const point of active) {
+        const imageOffset = macFileLocation(volume, point);
+        if (imageOffset === undefined || !intersectBytes(offset, count, imageOffset, 1)) continue;
+        const address = macRamOffset(board, buffer + imageOffset - offset, 1, false);
+        if (address !== undefined) hits.push({ point, imageOffset, address, value: image[imageOffset]! });
+      }
+      return hits;
+    },
+  };
+}

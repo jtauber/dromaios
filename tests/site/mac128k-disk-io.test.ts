@@ -2,9 +2,12 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { create68000Mac128k } from "../../src/machines/generated/68000/mac-128k.js";
 import { MacDiskIO } from "../../site/interactive/mac128k-disk-io.js";
+import { createMacFileStops, macFileLocation } from "../../site/interactive/mac128k-file-stops.js";
+import { inspectMfs } from "../../site/interactive/mfs.js";
 import { macStopMatches } from "../../site/interactive/mac128k-inspection.js";
 import { Mac128kSession } from "../../site/interactive/mac128k-session.js";
 import { finderToolbox as catalogue } from "./mac128k-toolbox-fixture.js";
+import { fragmentedDisk } from "./mfs-fixture.js";
 
 function driver() {
   const lab = new Mac128kSession(catalogue);
@@ -89,4 +92,106 @@ test("the halfway stop requires the right buffer pointer and all four disk offse
   assert.equal(macStopMatches(board, stop, { cpu: { ...cpu, a0: 0x1201 } }), false);
   words(0x122e, 2);
   assert.equal(macStopMatches(board, stop, { cpu }), false);
+});
+
+const point = { drive: "external", volume: "Test", created: 123, number: 8, name: "Café",
+  fork: "resource", offset: 5, direction: "write", enabled: true } as const;
+
+function twoForks() {
+  const bytes = fragmentedDisk(), entry = 5 * 512;
+  bytes.writeUInt32BE(123, 1026);
+  bytes.write("\x04Test", 1024 + 36);
+  bytes.writeUInt32BE(8, entry + 18);
+  // Data ends in block 2. Block 3 contains an eight-byte resource fork.
+  bytes[1024 + 66] = 1;
+  bytes.writeUInt16BE(3, entry + 32);
+  bytes.writeUInt32BE(8, entry + 34);
+  bytes.writeUInt32BE(1024, entry + 38);
+  bytes[0x1005] = 0x7b;
+  return { name: "Test.img", bytes };
+}
+
+test("Sony file stops clip a multi-sector write to the actual count and both logical fork ends", () => {
+  const { lab, board, words, submit } = driver();
+  lab.mount(twoForks(), "external");
+  words(0x1224, 0, 1536);
+  words(0x122e, 0, 0xc00);
+  words(0x20a, 1030); // Last byte is image $1005 inclusive.
+  words(0x210, 0);
+  const stops = lab.diskIO.fileStops;
+  const tail = { ...point, fork: "data", offset: 1027 } as const;
+  stops.set([tail, point, { ...tail, offset: 1028 }, { ...point, offset: 6 }, { ...point, offset: 4, enabled: false },
+    { ...point, drive: "internal" }, { ...point, direction: "read" }]);
+  submit();
+  lab.step(); lab.step();
+  assert.equal(lab.diskIO.recent.length, 0);
+  lab.step();
+  const { request, hits } = lab.diskIO.completed!;
+  assert.deepEqual(hits, [
+    { point: tail, imageOffset: 0xc03, address: 0x1403, value: 0xb4 },
+    { point, imageOffset: 0x1005, address: 0x1805, value: 0x7b },
+  ]);
+  for (const [status, count] of [[-44, 1536], [0, 0], [0, 3], [0, 1537]] as const) {
+    assert.deepEqual(stops.match(board, request, status, count), []);
+  }
+  stops.set([]);
+  lab.step();
+  assert.equal(lab.diskIO.completed, undefined);
+  assert.equal(lab.diskIO.recent[0]!.hits.length, 2);
+});
+
+test("a replacement disk with identical contents cannot inherit a pending file stop, even on restore", () => {
+  const { lab, board, words, submit } = driver();
+  lab.mount(twoForks(), "external");
+  words(0x122e, 0, 0x1000);
+  lab.diskIO.fileStops.set([point]);
+  submit();
+  const request = lab.diskIO.pending[0]!;
+  const stops = lab.diskIO.fileStops;
+  assert.equal(stops.match(board, request, 0, 512).length, 1);
+  lab.eject("external");
+  lab.mount(twoForks(), "external");
+  assert.deepEqual(stops.match(board, request, 0, 512), []);
+  const pending = lab.capture().pendingDiskCalls!;
+  const restored = new MacDiskIO(stops);
+  restored.restore(board, lab.calls, catalogue, pending);
+  assert.equal(restored.pending[0]!.medium, null);
+  assert.deepEqual(stops.match(board, restored.pending[0]!, 0, 512), []);
+});
+
+test("MFS file stops require a unique current file, volume and allocation, and follow a relocated fork", () => {
+  const { bytes } = twoForks(), entry = 5 * 512;
+  const volume = inspectMfs(bytes);
+  for (const wrong of [{ volume: "Other" }, { created: 456 }, { number: 9 }, { name: "Renamed" }, { offset: 8 }]) {
+    assert.equal(macFileLocation(volume, { ...point, ...wrong }), undefined);
+  }
+  assert.equal(macFileLocation(volume, point), 0x1005);
+  bytes[1024 + 66] = 0;
+  assert.equal(macFileLocation(inspectMfs(bytes), point), undefined);
+  bytes[1024 + 68] = 0x10; // Block 4 ends the relocated fork.
+  bytes.writeUInt16BE(4, entry + 32);
+  assert.equal(macFileLocation(inspectMfs(bytes), point), 0x1405);
+  bytes.writeUInt16BE(2, entry + 32);
+  assert.equal(macFileLocation(inspectMfs(bytes), point), undefined, "shared with the data fork");
+  bytes.writeUInt16BE(4, entry + 32);
+  const other = entry + 56;
+  bytes[other] = 0x80;
+  bytes.writeUInt32BE(8, other + 18);
+  bytes.write("\x01B", other + 50);
+  assert.equal(macFileLocation(inspectMfs(bytes), point), undefined, "duplicate file number");
+  bytes.writeUInt32BE(9, other + 18);
+  bytes.copyWithin(other + 50, entry + 50, entry + 55);
+  assert.equal(macFileLocation(inspectMfs(bytes), point), undefined, "duplicate name");
+});
+
+test("stored file stops distinguish forks, drives and operations and reject invalid preferences", () => {
+  const stops = createMacFileStops();
+  const saved = [point, { ...point, fork: "data" }, { ...point, drive: "internal" },
+    { ...point, direction: "read", enabled: false }];
+  assert.deepEqual(stops.decode(JSON.stringify(saved)), saved);
+  for (const wrong of [{ offset: -1 }, { enabled: 1 }, { fork: "other" }, { drive: 2 }, { direction: "seek" }]) {
+    assert.deepEqual(stops.decode(JSON.stringify([{ ...point, ...wrong }])), []);
+  }
+  assert.deepEqual(stops.decode(JSON.stringify([point, point])), []);
+  assert.deepEqual(stops.decode("{"), []);
 });

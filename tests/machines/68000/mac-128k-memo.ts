@@ -124,8 +124,13 @@ export function readCopiedMemo(lab: Mac128kSession, exported: Buffer, applicatio
     const fcb = table + ref;
     assert.deepEqual([long(fcb), word(fcb + 6), long(fcb + 20)], [file, block, volume]);
   }
+  const volume = inspectMfs(exported);
+  const point = { drive: "internal", volume: volume.name, created: volume.created, name: "Sample Memo",
+    number: 8, fork: "resource", offset: 7, direction: "read", enabled: true } as const;
+  lab.diskIO.fileStops.set([point, { ...point, fork: "data" }, { ...point, drive: "external" }]);
   sonyTransfer(lab, "read", 1, 454, buffer);
   reach(lab, 0x40deec);
+  assert.deepEqual(lab.diskIO.recent[0]!.hits, [{ point, imageOffset: 0x38c07, address: buffer + 7, value: 0x74 }]);
   assert.deepEqual(bytes(0xdb64, 16), exported.subarray(0x38c00, 0x38c10));
   const read = reach(lab, 0xcaca);
   assert.deepEqual([word(read.a0 + 24), long(read.a0 + 32), long(read.a0 + 36)], [92, 0x19e14, 20]);

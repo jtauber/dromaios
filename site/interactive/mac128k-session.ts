@@ -10,6 +10,7 @@ import type { DataReadObserver } from "../../src/components/cpus/word-memory.js"
 import { advanceMacPointer, checkPointer, idlePointer, type MacPointerState } from "./mac128k-pointer.js";
 import { MacEventDelivery } from "./mac128k-events.js";
 import { MacDiskIO, type PendingDiskCall } from "./mac128k-disk-io.js";
+import { mountedMacDisk } from "./mac128k-inspection.js";
 import { MacCallStack, type MacCall } from "./mac128k-call-stack.js";
 import type { MacTrapCatalogue } from "./mac128k-toolbox.js";
 
@@ -78,8 +79,7 @@ export class Mac128kSession {
 
   /** Before power-on, each chosen image is ready to insert. Afterward the IWM decides what's present. */
   diskIn(drive: MacDrive): LabDisk | undefined {
-    const iwm = this.board?.iwm;
-    if (iwm && !(drive === "internal" ? iwm.disk : iwm.externalDisk)) return;
+    if (this.board && !mountedMacDisk(this.board, drive)) return;
     return this.#disks[drive];
   }
 
@@ -104,7 +104,7 @@ export class Mac128kSession {
     this.pointer = idlePointer();
     this.events = new MacEventDelivery();
     this.calls = new MacCallStack();
-    this.diskIO = new MacDiskIO();
+    this.diskIO = new MacDiskIO(this.diskIO.fileStops);
   }
 
   mount(disk: MacDisk, drive: MacDrive = "internal"): void {
@@ -160,7 +160,7 @@ export class Mac128kSession {
       externalDiskName: this.#disks.external?.name ?? null,
       ...((ejected.internal || ejected.external) && { ejected }),
       ...((setAside.internal || setAside.external) && { setAside }),
-      ...(this.diskIO.pending.length && { pendingDiskCalls: this.diskIO.snapshot() }),
+      ...(this.diskIO.pending.length && { pendingDiskCalls: this.diskIO.snapshot(this.board!) }),
       pointer: structuredClone(this.pointer), calls: this.calls.snapshot() };
   }
 
@@ -171,7 +171,7 @@ export class Mac128kSession {
     checkPointer(state.pointer);
     const calls = new MacCallStack(state.calls);
     const board = restoreMac128k(this.rom.image, state.hardware);
-    const diskIO = new MacDiskIO();
+    const diskIO = new MacDiskIO(this.diskIO.fileStops);
     if (this.catalogue && state.pendingDiskCalls !== undefined) {
       diskIO.restore(board, calls, this.catalogue, state.pendingDiskCalls);
     }

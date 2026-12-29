@@ -1,8 +1,10 @@
+import { intersectBytes } from "./byte-ranges.js";
 import type { Fat12Region } from "./fat12.js";
 import type { XtDiskOperation } from "./xt-disk-activity.js";
 
 export function xtDiskActivityMatches(operation: XtDiskOperation, regions: readonly Fat12Region[]): boolean {
-  const overlaps = (start: number, length: number) => regions.some(region => region.drive === operation.drive && start < region.offset + region.length && start + length > region.offset);
+  const overlaps = (start: number, length: number) => regions.some(region =>
+    region.drive === operation.drive && intersectBytes(start, length, region.offset, region.length));
   if (operation.sectors.some(sector => overlaps(sector.offset + sector.firstByte, sector.bytes))) return true;
   // A rejected data command can have a meaningful target without a single DMA grant.
   if (operation.drive === "C" || operation.bytes || operation.parameters.length < 5 || operation.command === undefined) return false;
@@ -15,12 +17,12 @@ export function xtDiskActivityMatches(operation: XtDiskOperation, regions: reado
 export function xtFileTransfers(regions: readonly Fat12Region[], operations: readonly XtDiskOperation[]) {
   return operations.flatMap(operation => operation.sectors.flatMap(sector => regions.flatMap(region => {
     if (region.drive !== operation.drive) return [];
-    const start = Math.max(sector.offset + sector.firstByte, region.offset);
-    const end = Math.min(sector.offset + sector.lastByte + 1, region.offset + (region.fileBytes ?? region.length));
-    if (end <= start) return [];
+    const first = sector.offset + sector.firstByte;
+    const range = intersectBytes(first, sector.bytes, region.offset, region.fileBytes ?? region.length);
+    if (!range) return [];
     return [{ operation: operation.id, drive: operation.drive, kind: region.kind, label: region.label, direction: sector.direction,
-      offset: start, bytes: end - start, address: sector.firstAddress + start - sector.offset - sector.firstByte,
-      ...(region.fileOffset !== undefined && { fileOffset: region.fileOffset + start - region.offset }) }];
+      offset: range.offset, bytes: range.length, address: sector.firstAddress + range.offset - first,
+      ...(region.fileOffset !== undefined && { fileOffset: region.fileOffset + range.offset - region.offset }) }];
   })));
 }
 

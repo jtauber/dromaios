@@ -169,7 +169,7 @@ function mount(root: HTMLElement): void {
     if (!resource) throw new Error("No matching resource in the open maps on this drive.");
     heap.select(session.board!, resource);
     showHeap();
-  });
+  }, session.diskIO.fileStops);
   const mfsDrive = at<HTMLSelectElement>("mfs-drive");
   mfsDrive.onchange = () => refreshFiles();
   function refreshFiles(): void {
@@ -186,8 +186,8 @@ function mount(root: HTMLElement): void {
     refreshFiles();
   }
   const stopCompletion = at<HTMLInputElement>("stop-completion");
-  const showDiskIO = macDiskIOView(at("mac-disk-io"), names, browseRam, (drive, offset) => {
-    inspectDrive(drive); files.browseImageOffset(offset);
+  const showDiskIO = macDiskIOView(at("mac-disk-io"), names, browseRam, (drive, offset, expected) => {
+    inspectDrive(drive); files.browseImageOffset(offset, expected);
   });
   const showClipboard = macClipboardView(at("mac-clipboard"), browseRam, (file, offset) => {
     inspectDrive("internal"); files.browseData(file, offset);
@@ -210,7 +210,8 @@ function mount(root: HTMLElement): void {
       const pixelDetail = change && describeMacPixelChange(change, latest, names);
       const deliveryDetail = eventStops.hit(previousEvent, session.events.last);
       const completed = session.diskIO.completed;
-      const diskDetail = completed && stopCompletion.checked ? diskCompletionText(completed, names) : undefined;
+      const diskDetail = completed && (completed.hits.length || stopCompletion.checked)
+        ? diskCompletionText(completed, names) : undefined;
       const heapDetail = heapHistory.observe(session.board!, record);
       if (read || write) {
         const operation = macBoundaryText(record, names), details: string[] = [];

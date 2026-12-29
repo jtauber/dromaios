@@ -69,7 +69,7 @@ export function verifyMemoSteps(original: Mac128kSession, start: MacCheckpoint) 
 
 function verifySector450(lab: Mac128kSession) {
   const image = lab.disk!.medium.exportImage(), sector = Buffer.from(image.subarray(0x38400, 0x38600));
-  const target = inspectMfs(image).fileAt(0x38400)!;
+  const volume = inspectMfs(image), target = volume.fileAt(0x38400)!;
   assert.deepEqual([target.file.name, target.file.number, target.fork, target.offset], ["Sample Memo", 8, "data", 0]);
   const { word, long, bytes } = macSession(lab.board!);
   const stores: number[] = [];
@@ -82,6 +82,11 @@ function verifySector450(lab: Mac128kSession) {
   assert.deepEqual(bytes(0x12f8, 256), sector.subarray(0, 256));
   assert.deepEqual([word(0x3b4), long(0x3cc)], [1, 0]);
   const halfway = lab.capture();
+  // Arm after saving. The last header byte and the very next byte both reach
+  // the driver, but only the first will be copied into MacWrite's buffer.
+  const point = { drive: "internal", volume: "System Disk", created: volume.created, name: "Sample Memo",
+    number: 8, fork: "data", offset: 0x13, direction: "read", enabled: true } as const;
+  lab.diskIO.fileStops.set([point, { ...point, offset: 0x14 }, { ...point, fork: "resource" }, { ...point, direction: "write" }]);
 
   function finish() {
     const { bytes, word } = macSession(lab.board!);
@@ -90,17 +95,21 @@ function verifySector450(lab: Mac128kSession) {
     assert.deepEqual([request.drive, request.offset, request.buffer, request.requested, request.callback],
       ["internal", 0x38400, 0x12f8, 512, 0x4045e8]);
     assert.deepEqual(request.file, { caller: 0xcaca, name: "_Read", block: 0x18950, buffer: 0x19e14, requested: 20 });
-    for (let i = 0; i < 10_000 && !lab.diskIO.completed; i++) lab.step();
+    lab.calls.history.clear();
+    for (let i = 0; i < 10_000 && !lab.diskIO.completed?.hits.length; i++) lab.step();
     const done = lab.diskIO.completed!;
     assert.equal(done.request, request);
     assert.deepEqual([done.pc, done.status, done.count, lab.board!.cpu.snapshot().pc], [0x401170, 0, 512, 0x401174]);
     assert.deepEqual(done.instruction?.bytes, [0x31, 0x40, 0, 0x10]);
+    assert.deepEqual(done.hits.map(hit => [hit.point.offset, hit.imageOffset, hit.address, hit.value]), [
+      [0x13, 0x38413, 0x130b, 1], [0x14, 0x38414, 0x130c, 0],
+    ]);
     assert.deepEqual([word(0x3b4), word(0x18960)], [0, 1], "the enclosing file read is still pending");
     assert.deepEqual(bytes(0x12f8, 512), sector);
     return lab.board!.snapshot();
   }
   const completed = finish();
-  lab.restore(halfway);
+  lab.restore(JSON.parse(JSON.stringify(halfway)));
   assert.equal(lab.diskIO.recent.length, 0);
   assert.deepEqual(finish(), completed);
 
@@ -124,5 +133,6 @@ function verifySector450(lab: Mac128kSession) {
   stop();
   reach(lab, 0xcacc, 150);
   assert.deepEqual(copied(0x19e14, 20), sector.subarray(0, 20));
+  assert.equal(machine.ram.read(0x19e27), 1);
   assert.equal(lab.diskIO.recent.length, 1);
 }

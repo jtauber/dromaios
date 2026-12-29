@@ -1,18 +1,33 @@
 import type { Mac400kDisk } from "../../src/components/devices/mac-400k-disk.js";
 import { downloadDiskImage } from "./disk-download.js";
+import { createEventStopList } from "./event-stop-list.js";
 import { hex } from "./hex.js";
+import { macFileLocation, type createMacFileStops, type MacFileByte } from "./mac128k-file-stops.js";
 import { compareMfsForks, inspectMfs } from "./mfs.js";
 import { createResourceBrowser } from "./mac-resource-view.js";
 import { compareResidentResource, locateStackResource, type MacResourceKey, type MacResourceLocation, type MacStack } from "./mac-resources.js";
 
 export function createMacMfsView(panel: HTMLElement, stack: () => MacStack | undefined, browseRam: (address: number) => void,
-  follow: (fileNumber: number, key: MacResourceKey) => void) {
+  follow: (fileNumber: number, key: MacResourceKey) => void, stops: ReturnType<typeof createMacFileStops>) {
   const at = <T extends HTMLElement>(name: string) => panel.querySelector<T>(`[data-mfs-${name}]`)!;
   const file = at<HTMLSelectElement>("file"), fork = at<HTMLSelectElement>("fork");
   const offset = at<HTMLInputElement>("offset"), count = at<HTMLSelectElement>("count");
   const fields = at<HTMLFieldSetElement>("fields"), status = at("status"), info = at("info");
   const result = at("result"), chain = at<HTMLDetailsElement>("chain");
   const comparison = at("comparison"), match = at("match");
+  const drive = at<HTMLSelectElement>("drive"), byte = at("byte");
+  const read = at<HTMLButtonElement>("read"), write = at<HTMLButtonElement>("write");
+  const details = panel.querySelector<HTMLDetailsElement>("[data-file-stops]")!;
+  const list = createEventStopList(details, { ...stops, storageKey: "dromaios:debugger:mac128k:files:1" });
+  let target: MacFileByte | undefined;
+  function arm(direction: "read" | "write") {
+    if (!target || disk?.snapshot() !== image) return;
+    details.open = true;
+    try { list.add({ ...target, direction }); }
+    catch (error) { details.querySelector<HTMLElement>("[data-event-status]")!.textContent = (error as Error).message; }
+  }
+  read.onclick = () => arm("read");
+  write.onclick = () => arm("write");
   let disk: Mac400kDisk | undefined, image: readonly number[] | undefined;
   let volume: ReturnType<typeof inspectMfs> | undefined;
   const emptyDrive = "Insert a Macintosh disk to inspect its files.";
@@ -67,11 +82,15 @@ export function createMacMfsView(panel: HTMLElement, stack: () => MacStack | und
 
   function showRange(): void {
     result.replaceChildren();
+    target = undefined;
+    read.disabled = write.disabled = true;
+    byte.textContent = "";
     info.textContent = "";
     chain.hidden = true;
     const entry = volume?.files[file.selectedIndex];
     if (!volume || !entry) return;
-    const selected = fork.value === "data" ? entry.data : entry.resource;
+    const which = fork.value === "data" ? "data" : "resource";
+    const selected = entry[which];
     info.textContent = `Directory entry $${hex(entry.directoryOffset, 4)} · File ${entry.number} · Fork length ${selected.length.toLocaleString("en-US")} bytes`;
     offset.disabled = count.disabled = !selected.length;
     if (!selected.length) offset.value = "$0000";
@@ -86,6 +105,15 @@ export function createMacMfsView(panel: HTMLElement, stack: () => MacStack | und
         if (warning) info.textContent += ` · ${warning}`;
       }
       if (!spans.length) { result.textContent = "Empty fork."; return; }
+      const first = spans[0]!;
+      const point: MacFileByte = { drive: drive.value === "external" ? "external" : "internal",
+        volume: volume.name, created: volume.created, name: entry.name, number: entry.number,
+        fork: which, offset: first.forkOffset };
+      if (macFileLocation(volume, point) === first.imageOffset) {
+        target = point;
+        byte.textContent = `+$${hex(point.offset, 4)} = $${hex(first.bytes[0]!, 2)}`;
+        read.disabled = write.disabled = false;
+      } else byte.textContent = "Ambiguous file byte";
       for (const span of spans) {
         const row = document.createElement("div"), data = document.createElement("code");
         row.className = "mac-mfs-range";
@@ -186,8 +214,12 @@ export function createMacMfsView(panel: HTMLElement, stack: () => MacStack | und
       resources.showComparison(context, live, "heap");
     } catch (error) { status.textContent = (error as Error).message; }
   }
-  function browseImageOffset(address: number): void {
+  function browseImageOffset(address: number, expected?: MacFileByte): void {
     if (!volume) return;
+    if (expected && macFileLocation(volume, expected) !== address) {
+      status.textContent = "The selected fork byte no longer maps to this disk location.";
+      return;
+    }
     try {
       const target = volume.fileAt(address);
       if (!target) {

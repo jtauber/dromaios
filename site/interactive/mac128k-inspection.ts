@@ -1,4 +1,5 @@
 import type { Mac128k, stepMac128k } from "../../src/machines/68000/mac-128k/board.js";
+import type { MacDrive } from "../../src/machines/68000/mac-128k/floppy.js";
 import type { Cpu68000Snapshot } from "../../src/components/cpus/generated/68000-cpu.js";
 import { decodeCaptured68000 } from "./68000-disassembly.js";
 import { hex } from "./hex.js";
@@ -80,6 +81,10 @@ export function macRamOffset(board: Mac128k, address: number, length: number, al
   if (macStorage(address, board.via.overlay()).space !== "ram" || (aligned && address % 2 !== 0)) return undefined;
   const offset = (address & 0xffffff) % board.ram.size;
   return offset + length <= board.ram.size ? offset : undefined;
+}
+
+export function mountedMacDisk(board: Mac128k, drive: MacDrive) {
+  return drive === "internal" ? board.iwm.disk : board.iwm.externalDisk;
 }
 
 export function macWindowList(board: Mac128k): number | undefined {

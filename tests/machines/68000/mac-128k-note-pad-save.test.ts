@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { inspectMfs } from "../../../site/interactive/mfs.js";
+import { Mac128kSession } from "../../../site/interactive/mac128k-session.js";
 import { bootToFinder, reach } from "./mac-128k-lab.js";
 import { checkPageTwo, checkPageWrite, clickCloseBox, openNotePad, typeHello } from "./mac-128k-note-pad.js";
 import { macSession, originalFirmware, systemDisk, systemMedia } from "./mac-128k-session.js";
@@ -11,6 +13,10 @@ test("Note Pad saves page two through the File Manager and displays it from the 
     const { word, long, bytes } = macSession(lab.board!);
     const pad = openNotePad(lab, disk, true);
     const { driver, start, cache } = pad;
+    const volume = inspectMfs(disk);
+    const point = { drive: "internal", volume: volume.name, created: volume.created, name: "Note Pad File",
+      number: 5, fork: "data", offset: 256, direction: "write", enabled: true } as const;
+    lab.diskIO.fileStops.set([point]);
     const original = disk.subarray(start, start + 512);
     checkPageTwo(lab, false);
     typeHello(lab, driver, true);
@@ -27,6 +33,7 @@ test("Note Pad saves page two through the File Manager and displays it from the 
     const drive = lab.board!.iwm;
     const onDisk = () => Buffer.from(drive.exportImage().subarray(start, start + 512));
     assert.deepEqual(onDisk(), original);
+    assert.deepEqual(lab.diskIO.recent.flatMap(done => done.hits), []);
 
     // FlushVol sends the whole cache block to the Sony driver, then flushes the MFS directory.
     const flush = reach(lab, driver + 0xbc);
@@ -40,10 +47,22 @@ test("Note Pad saves page two through the File Manager and displays it from the 
     assert.deepEqual(bytes(cache, 512), merged);
     reach(lab, 0x4023e6);
     assert.equal(drive.snapshot().drive.track, 38);
+    for (let i = 0; i < 1500; i++) lab.step();
+    const writing = lab.capture();
+    assert.ok(writing.hardware.iwm.shifted!.length > 0 && writing.hardware.iwm.shifted!.length < 717);
     reach(lab, 0x402504); // The ROM lowers Q7 to finish the encoded field.
     assert.deepEqual(onDisk(), original);
     lab.step();
     assert.deepEqual(onDisk(), merged);
+    reach(lab, 0x401174);
+    assert.deepEqual(lab.diskIO.completed!.hits, [{ point, imageOffset: start + 256, address: cache + 256, value: 0x68 }]);
+    const replay = new Mac128kSession(lab.catalogue);
+    replay.rom = lab.rom;
+    replay.diskIO.fileStops.set([point]);
+    replay.restore(writing);
+    reach(replay, 0x401174);
+    assert.deepEqual(replay.diskIO.completed!.hits, lab.diskIO.completed!.hits);
+    assert.deepEqual(replay.board!.snapshot(), lab.board!.snapshot());
     sonyWrite(4 * 512);
     assert.equal(reach(lab, driver + 0xbe).d0, 0);
     assert.equal(reach(lab, driver + 0x1fc).d0, 0); // Back from closing Note Pad File.

@@ -1,5 +1,6 @@
 import type { createApple2Session } from "./apple2-session.js";
 import { mliFields, type MliCall, type OpenFile } from "./apple2-mli.js";
+import { splitBytes } from "./byte-ranges.js";
 import { prodosFileLocation, type ProdosCatalogue, type ProdosFile } from "./prodos-catalogue.js";
 
 type Machine = ReturnType<typeof createApple2Session>["machine"];
@@ -62,11 +63,10 @@ export function prodosTransferRanges(call: MliCall, file?: ProdosFile, live?: Li
   if (!count || buffer === undefined || call.result?.error || !call.path) return rows;
   // READ can ask for more bytes than exist (for example the SYS launcher).
   const limit = !call.result && call.command === 0xca ? live?.eof ?? file?.size : undefined;
-  const end = Math.min(call.mark + (actual ?? count), limit ?? Infinity);
-  for (let offset = call.mark; offset < end;) {
+  const bytes = Math.min(actual ?? count, (limit ?? Infinity) - call.mark);
+  // A write can extend the published file within its last block.
+  for (const { offset, length } of splitBytes(call.mark, bytes, 512, file?.size)) {
     const number = Math.floor(offset / 512);
-    const published = file && offset < file.size ? file.size : Infinity;
-    const length = Math.min(end - offset, published - offset, 512 - (offset & 511));
     const address = buffer + offset - call.mark;
     const committed = file && !file.warning && prodosFileLocation(file, offset);
     if (committed) {
@@ -78,7 +78,6 @@ export function prodosTransferRanges(call: MliCall, file?: ProdosFile, live?: Li
         rows.push({ offset, address, length, sparse: true, index: file.key });
       } else rows.push({ offset, address, length });
     }
-    offset += length;
   }
   return rows;
 }

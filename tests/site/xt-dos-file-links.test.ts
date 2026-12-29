@@ -32,6 +32,10 @@ test("DOS byte ranges split at sectors and fragmented clusters without including
     [[6644, 500, 12, 2], [6656, 512, 512, 2], [9216, 1024, 16, 5]]);
   assert.deepEqual(fat12FileSectors(fat12FileRegions(volume, file), 2048, 50).map(r => [r.offset, r.length]), [[8192, 2]]);
   assert.deepEqual(fat12FileSectors(fat12FileRegions(volume, file), 0, 0), []);
+  const clipped = fat12FileSectors(fat12FileRegions(volume, file), 500, 540);
+  assert.deepEqual(fat12FileSectors(clipped, 511, 514).map(r => [r.fileOffset, r.offset, r.fileBytes]),
+    [[511, 6655, 1], [512, 6656, 512], [1024, 9216, 1]]);
+  assert.deepEqual(fat12FileSectors(clipped, 1040, 1), []);
   assert.deepEqual(dosBufferRegions(0xffff, 8, 1000, 40), [{ address: 0xffff8, length: 8, fileOffset: 1000 }, { address: 0, length: 32, fileOffset: 1008 }]);
   assert.deepEqual(dosBufferRegions(0x1000, 0xfffe, 4, 4), [{ address: 0x1fffe, length: 2, fileOffset: 4 }, { address: 0x10000, length: 2, fileOffset: 6 }]);
 });

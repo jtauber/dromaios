@@ -1,10 +1,10 @@
-import type { Mac400kDisk } from "../../src/components/devices/mac-400k-disk.js";
 import { checkUnsigned } from "../../src/components/validation.js";
 import type { Mac128k, stepMac128k } from "../../src/machines/68000/mac-128k/board.js";
 import type { MacDrive } from "../../src/machines/68000/mac-128k/floppy.js";
 import type { MacCallStack } from "./mac128k-call-stack.js";
 import { fileBlockOffset, type MacFileTrap } from "./mac128k-file-manager.js";
-import { ramLong, ramPointer, ramSignedWord, ramWord } from "./mac128k-inspection.js";
+import { createMacFileStops, type MacFileHit } from "./mac128k-file-stops.js";
+import { mountedMacDisk, ramLong, ramPointer, ramSignedWord, ramWord } from "./mac128k-inspection.js";
 import type { MacTrapCatalogue } from "./mac128k-toolbox.js";
 
 type Boundary = ReturnType<typeof stepMac128k>;
@@ -12,6 +12,7 @@ export interface PendingDiskCall {
   readonly opcode: number;
   readonly caller: number;
   readonly pointer: number;
+  readonly detached?: true;
 }
 
 function transfer(board: Mac128k, trap: MacFileTrap, pointer: number) {
@@ -53,7 +54,7 @@ function pendingRequest(board: Mac128k, stack: MacCallStack, catalogue: MacTrapC
   const number = ramWord(board, driveNumber);
   if (number !== 1 && number !== 2) return;
   const drive: MacDrive = number === 1 ? "internal" : "external";
-  const medium: Mac400kDisk | null = number === 1 ? board.iwm.disk : board.iwm.externalDisk;
+  const medium = call.detached ? null : mountedMacDisk(board, drive);
   return { call, name: trap.name, drive, medium, block, buffer, requested, result, actual,
     callback: ramPointer(board, completion), offset: ramLong(board, position),
     file: enclosingTransfer(board, stack, catalogue) };
@@ -64,6 +65,7 @@ export interface DiskCompletion {
   readonly request: DiskRequest;
   readonly status: number;
   readonly count: number;
+  readonly hits: readonly MacFileHit[];
   readonly instruction: Boundary["instruction"];
   readonly pc: number;
 }
@@ -76,17 +78,23 @@ export class MacDiskIO {
   get recent(): readonly DiskCompletion[] { return this.#recent; }
   completed?: DiskCompletion;
 
-  snapshot(): PendingDiskCall[] {
-    return this.#pending.map(({ call }) => ({ ...call }));
+  constructor(readonly fileStops = createMacFileStops()) {}
+
+  snapshot(board: Mac128k): PendingDiskCall[] {
+    // A replacement in the same drive cannot inherit the original request on restore.
+    return this.#pending.map(({ call, drive, medium }) => {
+      return medium === mountedMacDisk(board, drive) ? { ...call } : { ...call, detached: true };
+    });
   }
 
   restore(board: Mac128k, stack: MacCallStack, catalogue: MacTrapCatalogue, saved: readonly PendingDiskCall[]): void {
     if (!Array.isArray(saved)) throw new TypeError("Invalid pending Macintosh disk requests.");
-    for (const { opcode, caller, pointer } of saved) {
+    for (const { opcode, caller, pointer, detached } of saved) {
       checkUnsigned("Disk trap opcode", opcode, 0xffff);
       checkUnsigned("Disk caller", caller, 0xffffffff);
       checkUnsigned("Disk parameter block", pointer, 0xffffff);
-      const request = pendingRequest(board, stack, catalogue, { opcode, caller, pointer });
+      if (detached !== undefined && detached !== true) throw new TypeError("Invalid pending Macintosh disk identity.");
+      const request = pendingRequest(board, stack, catalogue, { opcode, caller, pointer, ...(detached && { detached }) });
       if (!request || this.#pending.some(other => other.block === request.block)) {
         throw new TypeError("Invalid pending Macintosh disk request.");
       }
@@ -101,7 +109,8 @@ export class MacDiskIO {
       const status = ramSignedWord(board, request.result);
       if (status === 1) continue;
       this.#pending.splice(i, 1);
-      this.completed = { request, status, count: ramLong(board, request.actual),
+      const count = ramLong(board, request.actual);
+      this.completed = { request, status, count, hits: this.fileStops.match(board, request, status, count),
         instruction: record.instruction, pc: record.before.physicalPc };
       this.#recent.unshift(this.completed);
       if (this.#recent.length > 32) this.#recent.pop();

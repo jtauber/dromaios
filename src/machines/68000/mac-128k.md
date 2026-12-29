@@ -1499,27 +1499,54 @@ updates that count only after it has decoded and checked the sector.
    The stop leaves the PC at `$401174`, before the ROM calls the
    completion routine at `$4045E8`. Restore the halfway checkpoint and
    repeat. Both runs fill `$0012F8–$0014F7` with the same sector.
-2. Choose **Find in MFS**. Sector 450 starts at image offset `$38400`,
-   the first byte of allocation block 219 and of Sample Memo's data
-   fork on System Disk. Follow **ioBuffer** to compare the bytes in RAM.
-3. Turn off **Stop on completion**. Run to **Copy the memo header**.
+2. Turn off **Stop on completion** and choose **Find in MFS**. Sector
+   450 starts at image offset `$38400`, the first byte of allocation
+   block 219 and of Sample Memo’s data fork on System Disk. Enter
+   `0013` in **Offset (hex)** and choose **Stop on read**. This selects
+   the last byte of the 20-byte header. **Bytes** controls the preview.
+3. Restore the halfway checkpoint and choose **Run**. The stop catches
+   the same completion at `$401170`. In **Disk I/O**, the **File stop**
+   row links image `$38413` to driver RAM `$00130B`. Its value is `$01`.
+   The enclosing `_Read` still has a result of 1 (in progress). Try
+   arming offset `0014` too. Both bytes arrive in the sector, but the
+   second one falls just outside the header.
+4. Run to **Copy the memo header**.
    Step once. `MOVE.L -(A0),-(A1)` copies the last four bytes first,
    from `$001308` to `$019E24`. Four more visits to the same instruction
    work back to the start. In **Disk I/O**, watch **Caller RAM now**
    from right to left. The first two moves write values already in RAM,
    so the preview first changes on the third move.
-4. Run to **See the memo header** at `$00CACC`. The 20 bytes at
+5. Run to **See the memo header** at `$00CACC`. The 20 bytes at
    `$019E14` now match the start of the data fork, in five groups of four.
 
    ```text
    00 03 01 DA   00 19 00 02   00 02 00 00   00 00 00 00   00 00 00 01
    ```
 
+The last byte reached `$019E27` in the first move. For the other fork,
+select **Resource** and offset `0007` on the same file. Arm **Stop on
+read** before opening the document. MacWrite reads the resource header
+first. Its `$74` comes from sector 454, image `$38C07`. The two forks
+have independent offsets even when the File Manager reuses the buffer.
+
+To catch a write, select **Note Pad File** on a writable System Disk,
+choose **Data** and offset `0100`, then **Stop on write**. Type `hello`
+on the second page and close Note Pad. The file write first changes
+the cache. The stop catches the later flush of sector 430, which puts
+the `h` (`$68`) at image `$35D00`.
+
 The inspector follows asynchronous reads and writes to driver −5 with
 absolute disk offsets on drives 1 and 2. A request enters the panel
-when its trap returns in progress. The stop catches both success and
-error results. The panel retains the last 32 completions. A checkpoint
-keeps pending requests and starts a fresh completion history. The byte
+when its trap returns in progress. **Stop on completion** catches both
+success and error results. **File stops** require a successful transfer
+whose actual byte count covers the selected offset. The lab checks the
+drive, volume name and creation date, file name and number, fork and
+current allocation. It skips ambiguous or unpublished bytes. A cached
+read alone cannot trigger a disk stop.
+
+The browser remembers file stops separately from checkpoints. The
+panel retains the last 32 completions and the bytes caught at each stop.
+A checkpoint keeps pending requests and starts a fresh completion history. The byte
 previews show up to 32 bytes at the start of each range as it stands
 now. Later transfers can reuse the same addresses.
 
