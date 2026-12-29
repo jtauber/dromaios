@@ -234,11 +234,17 @@
           <select data-files-choice aria-label="Drive 8 directory"></select>
           <input data-files-name aria-label="Filename to watch" placeholder="Filename" size="16" maxlength="64" hidden>
           <label>File +$<input data-files-offset value="0000" size="5" maxlength="6" spellcheck="false" aria-label="Hexadecimal file offset"></label>
+          <label>Bytes <input data-files-count type="number" min="1" max="512" value="8" required></label>
         </div>
         <div class="c64-line" data-files-entry></div>
         <div class="c64-line" data-files-chain aria-label="Data sectors in file order"></div>
         <div data-files-selection>
-          <div class="c64-line" data-files-bytes></div>
+          <div class="c64-line">
+            <button type="button" data-files-previous aria-label="Previous range">‹</button>
+            <span data-files-range></span>
+            <button type="button" data-files-next aria-label="Next range">›</button>
+          </div>
+          <div data-files-bytes role="group" aria-label="File bytes"></div>
           <div class="c64-line" data-files-location></div>
           <div class="c64-line">
             <button type="button" class="lab-memory-link" data-files-buffer></button>
@@ -255,7 +261,7 @@
         </div>
       </div>
       <div data-event-rows></div><p data-event-status class="lab-hint" role="status"></p>
-      <p class="lab-hint">Stops follow the name and hex offset on the mounted disk. The first two PRG bytes give the load address. Reads stop at the decoded 1541 buffer, writes when the sector reaches disk.</p>
+      <p class="lab-hint">Enter a hex offset and a decimal byte count. Each sector skips two link bytes. Select one byte for links and stops. A PRG’s first two bytes give a target address. The live RAM value can change before or after loading. Reads stop at the decoded 1541 buffer, writes when the sector reaches disk.</p>
     </section>
     <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="drive" data-panel-title="Drive 8" data-panel-detail="1541" data-panel-live="true">
       <div class="basic-controls">

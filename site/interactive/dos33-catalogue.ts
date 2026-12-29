@@ -52,7 +52,13 @@ export function dos33Catalogue(bytes: readonly number[]) {
   return volume;
 }
 
-export interface Dos33FileSector { readonly index: number; readonly label: string; readonly detail: string; readonly fileSector?: number }
+export interface Dos33FileSector {
+  readonly index: number;
+  readonly label: string;
+  readonly detail: string;
+  readonly fileSector?: number;
+  readonly listStart?: number;
+}
 
 /** Both BASIC file types prefix their tokenized program with a little-endian length. */
 export function dos33BasicLength(image: readonly number[], sector: number): number {
@@ -73,7 +79,7 @@ export function dos33FileSectors(bytes: readonly number[], file: Dos33File): Dos
   const result: Dos33FileSector[] = [{ index: catalog, label: "Catalogue entry", detail: `${file.name} starts at +$${offset.toString(16).toUpperCase()}. Its first two bytes point to the T/S list at ${sectorLabel(firstList)}.` }];
   for (const index of chain(bytes, firstList)) {
     const base = index * 256, first = word(bytes, base + 5);
-    result.push({ index, label: "T/S list", detail: `The next list pointer is at +$01. Pairs from +$0C describe file sectors starting at ${first}.` });
+    result.push({ index, listStart: first, label: "T/S list", detail: `The next list pointer is at +$01. Pairs from +$0C describe file sectors starting at ${first}.` });
     for (let at = 0x0c; at < 256; at += 2) {
       const data = pointer(bytes, base + at);
       if (data === undefined) continue;
@@ -99,30 +105,48 @@ export function dos33HeaderSize(file: Dos33File): number {
   return file.type === "B" ? 4 : file.type === "A" || file.type === "I" ? 2 : 0;
 }
 
+/** DOS counts the header in file offsets. Only BASIC and binary headers give an exact end. */
+export function dos33FileLayout(image: readonly number[], file: Dos33File) {
+  const sectors = dos33FileSectors(image, file);
+  const header = dos33HeaderSize(file);
+  const first = sectors.find(s => s.fileSector === 0);
+  const length = first && header ? word(image, first.index * 256 + header - 2) : undefined;
+  const allocatedEnd = 256 * Math.max(...sectors.map(s => (s.fileSector ?? -1) + 1));
+  const end = length !== undefined ? header + length : header ? 0 : allocatedEnd;
+
+  function locate(offset: number) {
+    if (!Number.isSafeInteger(offset) || offset < 0 || offset >= end) return;
+    const number = Math.floor(offset / 256);
+    const lists = sectors.filter(s => s.listStart !== undefined && number >= s.listStart && number < s.listStart + 122);
+    if (lists.length !== 1) return;
+    const data = sectors.find(s => s.fileSector === number);
+    if (data) return { sector: data, byte: offset % 256, hole: false };
+    // The pair is the only evidence on disk for this unallocated position.
+    const list = lists[0]!;
+    return { sector: list, byte: 0x0c + 2 * (number - list.listStart!), hole: true };
+  }
+  return { sectors, header, end, locate };
+}
+
 /** Resolve a byte in the mounted image using the logical sector numbers in each file's T/S lists. */
 export function dos33FileByteLookup(image: readonly number[], files: readonly Dos33File[]) {
-  type Allocation = { file: Dos33File; fileSector: number; header: number; length?: number };
+  type Allocation = { file: Dos33File; fileSector: number; header: number; end: number };
   const allocations = new Map<number, Allocation[]>();
   for (const file of files) {
-    let sectors: Dos33FileSector[];
-    try { sectors = dos33FileSectors(image, file); }
+    let layout: ReturnType<typeof dos33FileLayout>;
+    try { layout = dos33FileLayout(image, file); }
     catch { continue; } // A damaged file must not prevent inspection of the rest of the disk.
-    const first = sectors.find(s => s.fileSector === 0);
-    const header = dos33HeaderSize(file);
-    let length: number | undefined;
-    if (first && header === 4) length = dos33BinaryHeader(image, first.index).length;
-    if (first && header === 2) length = dos33BasicLength(image, first.index);
+    const { sectors, header, end } = layout;
     for (const { index, fileSector } of sectors) {
       if (fileSector === undefined) continue;
       const owners = allocations.get(index) ?? [];
-      owners.push({ file, fileSector, header, length });
+      owners.push({ file, fileSector, header, end });
       allocations.set(index, owners);
     }
   }
-  return (index: number, offset: number) => (allocations.get(index) ?? []).map(({ file, fileSector, header, length }) => {
-    const fileOffset = fileSector * 256 + offset, payload = fileOffset - header;
-    const payloadOffset = length !== undefined && payload >= 0 && payload < length ? payload : undefined;
-    const padding = header !== 0 && (length === undefined || payload >= length);
+  return (index: number, offset: number) => (allocations.get(index) ?? []).map(({ file, fileSector, header, end }) => {
+    const fileOffset = fileSector * 256 + offset, padding = fileOffset >= end;
+    const payloadOffset = header && !padding && fileOffset >= header ? fileOffset - header : undefined;
     return { name: file.name, fileOffset, payloadOffset, padding };
   });
 }

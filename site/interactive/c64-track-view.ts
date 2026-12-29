@@ -3,7 +3,7 @@ import { fields, locateByte, sectorOffset, trackByte, trackCell, trackLayout,
 import { hex } from "./6502-disassembly.js";
 import type { createDriveDebugger } from "./c64-drive-debugger.js";
 import { matchingBuffer, sectorBuffer } from "./c64-file-stops.js";
-import { inspectD64, sectorLabel } from "./c64-files.js";
+import { fileAt, inspectD64, sectorLabel } from "./c64-files.js";
 import { codePair, inspectSector } from "./c64-gcr.js";
 import type { C64Session } from "./c64-session.js";
 import { decodeTrackStops, describeTrackStop, trackEventDetail, type TrackCondition } from "./c64-track.js";
@@ -80,16 +80,11 @@ export function createTrackView(root: HTMLElement, stops: ReturnType<typeof crea
     const base = sectorOffset(track, block.sector);
     at("byte").textContent = sectorLabel(block) + " +" + byte(offset) + " = " + byte(value) + " · image $" + hex(base + offset, 5);
     const link = control("file"), buffer = control("buffer");
-    link.hidden = true;
-    for (const entry of directory.files) {
-      if (entry.issues.length || offset < 2) continue;
-      const part = entry.chain.find(b => b.imageOffset === base && offset - 2 < b.length);
-      if (!part || directory.files.filter(f => f.name === entry.name).length !== 1) continue;
-      const position = part.fileOffset + offset - 2;
-      link.textContent = entry.name + " +$" + hex(position);
-      link.hidden = false;
-      link.onclick = () => file(entry.name, position);
-      break;
+    const position = fileAt(directory, base + offset);
+    link.hidden = !position;
+    if (position) {
+      link.textContent = position.file.name + " +$" + hex(position.offset);
+      link.onclick = () => file(position.file.name, position.offset);
     }
     const job = sectorBuffer(session!.bus, directory.image, { ...block, imageOffset: base });
     const seen = session!.track?.activity.get(sectorLabel(block))?.reads;

@@ -1,6 +1,6 @@
 import { hex } from "./6502-disassembly.js";
 import type { createC64Debugger } from "./c64-debugger.js";
-import { fileByte, inspectD64 } from "./c64-files.js";
+import { fileByte, inspectD64, uniqueFile } from "./c64-files.js";
 import { iecCommand, wires, type IecDirection, type IecEdge, type IecTransfer } from "./c64-iec.js";
 import { decodeIecStops, describeIecStop, iecByteStop, iecDirection, type IecCondition, type IecWire } from "./c64-iec-stops.js";
 import type { C64Session } from "./c64-session.js";
@@ -123,8 +123,8 @@ export function createIecView(root: HTMLElement, watches: ReturnType<typeof crea
     file.hidden = true;
     file.onclick = null;
     if (!data || !disk) return;
-    const matches = inspectD64(disk).files.filter(f => f.name === data.name);
-    if (matches.length !== 1 || !fileByte(matches[0]!, data.offset)) return;
+    const entry = uniqueFile(inspectD64(disk), data.name);
+    if (!entry || !fileByte(entry, data.offset)) return;
     file.hidden = false;
     file.textContent = "Files ↗";
     file.onclick = () => files(data.name, data.offset);

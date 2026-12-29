@@ -13,16 +13,18 @@ observation. The guest still runs its own filesystem and disk driver.
 
 All five attribution problems [found in the audit](#file-ownership-regressions)
 now have fixes and regression tests. [Macintosh fork stops][mac-stops]
-use the first [shared byte-range operations][ranges] alongside FAT12 and ProDOS.
+use the first [shared byte-range operations][ranges] alongside FAT12,
+ProDOS and D64. The Apple II and Commodore 64 inspectors now follow
+[a DOS file offset][door] and [a linked range][gma3] respectively.
 
 ## What can I follow today?
 
 | Laboratory and filesystem | From file to disk and back | RAM and debugger evidence | Most useful missing capability |
 | --- | --- | --- | --- |
-| Apple II Plus · [DOS 3.3][dos] | Catalogue → track/sector lists → sector → byte. Reverse lookup distinguishes file header, payload and padding. | [Disk II trace][trace] links recognized reads to buffers, catches data-field checks and committed writes, and can recognize an unpublished list entry. | Enter a file offset directly, including across holes in a list. Today the [offset control][disk] is specific to ProDOS. |
+| Apple II Plus · [DOS 3.3][dos] | [File offsets][disk] select a sector byte or an empty track/sector pair. Reverse lookup distinguishes header, payload and padding. | [Disk II trace][trace] links recognized reads to buffers, catches data-field checks and committed writes, and can recognize an unpublished list entry. | Trace the copy from the DOS buffer into the caller's destination when BLOAD overrides the header address. |
 | Apple II Plus · [ProDOS][prodos] | Paths, subdirectories, seedling, sapling and tree blocks, index links, DOS-order and `.po` offsets. | [MLI][mli] shows marks, requested and returned lengths, caller RAM and live allocation. File stops include cached reads and verified sapling holes. | Keep the allocation observed at return available alongside the current directory. Distinguish a logical read from a sector read when arming a stop. |
 | IBM PC/XT · [FAT12][fat] | Drive A and primary partitions on C, short paths, chains, directory and FAT entries, sector ranges, slack and reverse lookup. | [DOS links][dos-links] connect returned ranges to program RAM and observed DMA. [Stops][xt-stops] distinguish DOS and DMA, including buffered writes and publication by rename. | Localize allocation conflicts where possible. A skipped long name is informational, while cross-linked clusters still disable data links across the volume. |
-| Commodore 64 · [1541 DOS on D64][d64] | File chains and individual bytes link to [GCR track data][track] and back. PRG load bytes are separate from payload. | [Read stops][c64-stops] check the completed DOS job and drive buffer. Writes stop at sector commit. [Files][c64-view] links IEC activity and distinguishes PRG, relocated LOAD and user-supplied RAM bases. | Follow a range across linked sectors. Keep a predicted C64 address distinct from an observed 1541 buffer or IEC byte. |
+| Commodore 64 · [1541 DOS on D64][d64] | Ranges cross linked sectors, separating PRG load bytes from payload. Selected bytes link to [GCR track data][track] and back. | [Read stops][c64-stops] check the completed DOS job and drive buffer. Writes stop at sector commit. [Files][c64-view] links [IEC activity][iec] and distinguishes predicted C64 targets from verified drive buffers. | Link a received IEC byte to the KERNAL store that actually put it in C64 RAM. |
 | Macintosh 128K · [MFS][mfs] | Both forks, fragmented allocation, byte ranges, resources and [comparison][mac-view]. | [Sony requests][sony] track pending and completed I/O. [File stops][mac-stops] link each selected byte to the driver buffer at read or write completion. | Identify logical File Manager transfers satisfied entirely from the cache. |
 | BBC Micro · [Acorn DFS][dfs] | Two catalogue sectors yield the file start, length, track, sector and SSD offset. | [Drive 0][bbc] links the load address and can compare a whole file with RAM. Elite has guided stops. | Select a byte within a file and follow an 8271 transfer back to the file. The load address alone cannot establish that transfer. |
 | CoCo · [Disk BASIC][coco] | Drive 0 shows media and controller state. The [granule walker][granules] lives in the tests. | BASIC runs `DIR`, loads and saves. The [binary round trip][span] checks the actual sector sequence. | A directory and file inspector, starting with granules, final-sector length and the machine-code file header. |
@@ -57,7 +59,6 @@ in the callers that turn allocation into a selection, link or stop.
 | --- | --- | --- |
 | Which ProDOS byte is this? | [`prodosSelection`][selection] and [`apple2FileAt`][apple-stops] each combine the block owner, allocation offset and EOF. Catalogue, selection and [live OPEN buffer][transfer] each decode the split low/high index pages. | Resolve the stored byte once, including metadata, padding and conflicts. Keep pending writes in the live observer. Use one pointer decoder with separate sources for RAM and disk. |
 | Where does this FAT12 offset land? | [`fat12FileRegions`][fat] and [`fileByte`][xt-stops] calculate cluster positions separately. `identifies` and [`createXtDosFileLinks`][dos-links] both check drive, directory slot, short name and first cluster. | Put the cluster calculation in FAT12. Share the slot check, keeping the stop's allowance for a pending first cluster explicit. Avoid constructing a whole region list per DMA byte. |
-| Does this D64 byte belong to a file? | [`fileByte`][d64] skips two link bytes. [`linkPayload`][track] reverses the arithmetic in the view. Track, [IEC][iec] and file stops each test name uniqueness. | Add reverse lookup beside `fileByte`. Let the directory answer unique-name queries. Reuse the same payload-to-RAM calculation in Files and the stop description. |
 | How do we save a stop or export a disk? | Apple II, C64 and XT already use [`createEventStopList`][stops]. Apple II and C64 repeat JSON filtering. [CoCo][coco] builds a download link that [`downloadDiskImage`][download] already handles. | Reuse the exporter. Keep direction, name rules and storage keys local. A shared JSON reader is worthwhile only if it simplifies the existing decoders. |
 
 The [Mystery House][mystery] and six Ultima IV test suites repeat the same
@@ -72,8 +73,9 @@ verify.
 [DMA matching][dma] clips the physical transfer, and [MFS stops][mac-stops]
 test a single image byte against the actual transfer. Clipping the
 front advances both offsets by the same amount. [`splitBytes`][ranges]
-divides MFS and FAT12 ranges at sector boundaries and [ProDOS][transfer]
-ranges at file blocks and the published EOF.
+divides MFS and FAT12 ranges at sector boundaries, [ProDOS][transfer]
+ranges at file blocks and the published EOF, and [D64][d64] ranges at
+the PRG header and every 254 file bytes.
 Keep drive, fork, block, sector and memory bank with the owning inspector.
 Only a mapped piece has an image address. A sparse zero, an unknown mapping
 and a byte beyond EOF must remain distinguishable.
@@ -138,12 +140,9 @@ A disk swap or reused slot must never relabel an earlier transfer.
 
 ## Suggested order of work
 
-1. **Close the navigation gaps.** Give DOS 3.3 direct offset entry.
-   [`BLOCK1`][mystery] file `+$72` must select payload `+$6E`, image
-   `$22072` and byte `$DC`. Its matching read leads to `$98C5`. For D64
-   ranges, distinguish the drive buffer from a predicted load destination.
-2. **Broaden coverage.** Start DFS with `E.BEEB` at track 45 sector 1,
-   SSD `$1C300` on the saved Elite disk. For CoCo, verify `SPAN.BIN`
+1. **BBC Micro.** Start DFS with `E.BEEB` at track 45 sector 1,
+   SSD `$1C300` on the saved Elite disk.
+2. **CoCo.** Verify `SPAN.BIN`
    through granules 32, 33 and 34, skipping track 17 between sectors
    305 and 324 and consuming only ten bytes of the last sector.
 
@@ -192,6 +191,8 @@ read and the views and stops can no longer disagree about the same byte.
 [stops]: ../../site/interactive/event-stop-list.ts
 [download]: ../../site/interactive/disk-download.ts
 [mystery]: ../../tests/site/apple2-mystery-house.test.ts
+[door]: ../software/mystery-house.md#trace-block1-from-a-cold-boot
+[gma3]: ../../src/machines/6510/commodore-64.md#across-a-sector-link
 [forks]: ../../tests/machines/68000/mac-128k-mfs.ts
 [random]: ../software/prodos-random-access.md
 [io-view]: ../../site/interactive/mac128k-disk-io-view.ts

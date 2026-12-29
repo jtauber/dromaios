@@ -339,6 +339,33 @@ commander](#follow-one-tonne-of-food), X is zero and the KERNAL uses
 the caller's address in `$C3–$C4` instead. Files remembers that choice
 across a checkpoint.
 
+### Across a sector link
+
+At **Locate the operand**, open **Files** and select `GMA3`. Enter
+`00FA` in **File +$** and leave **Bytes** at 8. The PRG starts with
+`00 C8`, so its first instruction goes to `$C800`. The eight bytes
+in this range have consecutive destinations, even though their disk
+sectors are ten sectors apart.
+
+| File offsets | Track/sector | Image start | Bytes | C64 target |
+| --- | --- | --- | --- | --- |
+| `$00FA–$00FD` | 17/5, `+$FC` | `$155FC` | `4C 69 F9 20` | `$C8F8–$C8FB` |
+| `$00FE–$0101` | 17/15, `+$02` | `$15F02` | `42 D0 A9 25` | `$C8FC–$C8FF` |
+
+Select `20`. Its **1541 buffer** link leads to `$04FF`. The first
+two bytes of that sector, `11 0F`, tell DOS to continue at 17/15.
+Select `42` and choose **Watch reads**. Save a checkpoint and press
+**Run**. **Inspect file byte** now leads to the second sector and
+buffer byte `$0502`. Restore and repeat. The link to the PRG target
+shows what is in C64 RAM **now**. To see the byte arrive, watch for
+a write at `$C8FC` and continue. The KERNAL instruction at `$F51C`
+changes `$00` to `$42`. Both loaders put the same eight bytes in RAM.
+The drive read stop uses the ordinary DOS path.
+
+The last sector starts with `00 29`. Zero ends the chain and `$29`
+counts through the last used byte, so this sector supplies 40 file
+bytes. Try file offset `0120` with eight bytes. Only six remain.
+
 ## Flying from Lave
 
 Start at the **docked** status screen above, with joystick control still

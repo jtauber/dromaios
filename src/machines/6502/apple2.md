@@ -1185,7 +1185,16 @@ while the MLI mark still reflects the last completed call.
 
 ### Stopping on a file byte
 
-In **Disk**, select a byte in a file's data sector and choose a stop.
+In **Disk**, select a file under **File or trace**. Enter a hexadecimal
+**File offset** and press Enter, or select a byte in the sector dump.
+On DOS 3.3, the first word at `+$05` in each track/sector list numbers
+its first file sector. Each of the 122 pairs from `+$0C` accounts for
+256 file positions, even when the pair is empty. In a hole the inspector
+selects the empty pair. There is no data byte there to watch. BASIC and
+binary headers supply an exact length. For text, the inspector can
+follow the allocation through the last stored sector.
+
+Choose a stop on the selected byte.
 Or open **File stops** to enter a DOS 3.3 filename or a full ProDOS path
 before the disk is mounted or the file exists. Offsets are hexadecimal
 and count from the start of the file, including the two-byte BASIC or

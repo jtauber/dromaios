@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { dos33Catalogue, dos33FileByteLookup, dos33FileSectors } from "../../site/interactive/dos33-catalogue.js";
+import { dos33Catalogue, dos33FileByteLookup, dos33FileLayout, dos33FileSectors } from "../../site/interactive/dos33-catalogue.js";
 import { apple2FileAt } from "../../site/interactive/apple2-file-stops.js";
 
 function example() {
@@ -43,6 +43,40 @@ test("the VTOC, catalogue and chained lists preserve logical file numbers across
   ]);
   assert.match(path[2]!.detail, /12 bytes/);
   assert.deepEqual(image, before);
+});
+
+test("direct DOS offsets follow logical T/S positions, including holes and a second list", () => {
+  const image = example();
+  image[0x810d] = 0; // Text has no length prefix.
+  const file = dos33Catalogue(image).files[0]!, layout = dos33FileLayout(image, file);
+  const at = (offset: number) => {
+    const { sector, byte, hole } = layout.locate(offset)!;
+    return [sector.index, byte, hole];
+  };
+  assert.deepEqual(at(255), [197, 255, false]);
+  assert.deepEqual(at(256), [198, 0x0e, true]);
+  assert.deepEqual(at(512), [74, 0, false]);
+  assert.deepEqual(at(122 * 256 - 1), [198, 0xfe, true]);
+  assert.deepEqual(at(122 * 256), [66, 0, false]);
+  assert.deepEqual(at(123 * 256 - 1), [66, 255, false]);
+  for (const invalid of [-1, NaN, 0.1, 123 * 256]) assert.equal(layout.locate(invalid), undefined);
+  image[0x3e05] = 0;
+  assert.equal(dos33FileLayout(image, file).locate(0), undefined, "overlapping lists");
+});
+
+test("DOS offsets count the header, stop at the declared length and never manufacture a data sector", () => {
+  const image = example(), file = dos33Catalogue(image).files[0]!;
+  const basic = dos33FileLayout(image, file);
+  assert.equal(basic.locate(0)?.byte, 0);
+  assert.equal(basic.locate(13)?.byte, 13);
+  assert.equal(basic.locate(14), undefined);
+  image.splice(0xc500, 4, 0, 0x44, 0, 2);
+  const binary = dos33FileLayout(image, { ...file, type: "B" });
+  assert.equal(binary.locate(0x100)?.hole, true);
+  assert.equal(binary.locate(0x203)?.byte, 3);
+  assert.equal(binary.locate(0x204), undefined);
+  image[0xc60c] = 0;
+  assert.equal(dos33FileLayout(image, file).locate(0), undefined, "missing length word");
 });
 
 test("the inspector accepts an empty list and rejects unsupported geometry, bad pointers and cycles", () => {

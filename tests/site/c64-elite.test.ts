@@ -11,6 +11,7 @@ import { instructionCatalogue6502 } from "../../site/6502-instruction-catalogue.
 import { createC64Debugger, type C64Target } from "../../site/interactive/c64-debugger.js";
 import { firstProgram } from "../../site/interactive/c64-prg.js";
 import { matchingBuffer } from "../../site/interactive/c64-file-stops.js";
+import { fileAt, fileRange, inspectD64, uniqueFile } from "../../site/interactive/c64-files.js";
 import { fileStop } from "../helpers/c64-file-stop.js";
 import { memoryStorage } from "../helpers/browser-storage.js";
 
@@ -83,6 +84,14 @@ for (const choice of ["Y", "N"]) {
 
     assert.equal(until(0x03b5).a, 4);
     assert.equal(digest(ram(0xc800, 292)), "d63ccb92be1fd045de45fb1efc7a374c7920f23612a4cc16bd073fb21b3b89ca", "GMA3");
+    const directory = inspectD64(session.bus.drive!.disk!), program = uniqueFile(directory, "GMA3")!;
+    const range = fileRange(program, 0xfa, 8);
+    assert.deepEqual(range.map(s => [s.offset, s.payloadOffset, s.block.track, s.block.sector, s.sectorOffset, s.imageOffset, s.length]),
+      [[0xfa, 0xf8, 17, 5, 0xfc, 0x155fc, 4], [0xfe, 0xfc, 17, 15, 2, 0x15f02, 4]]);
+    const joined = range.flatMap(s => [...image.subarray(s.imageOffset, s.imageOffset + s.length)]);
+    assert.deepEqual(joined, [0x4c, 0x69, 0xf9, 0x20, 0x42, 0xd0, 0xa9, 0x25]);
+    assert.deepEqual([...ram(0xc8f8, 8)], joined);
+    assert.equal(fileAt(directory, 0x15f02)?.offset, 0xfe);
     until(0x7596, 48_000_000);
     assert.equal(digest(ram(0x4000, 18016)), "74f7cf1ebb6d39e2c22e08bf5789179cf0f5ee4109899919769b9262f5603524", "GMA4");
     assert.equal(until(0x03b5).a, 5);
@@ -180,6 +189,15 @@ async function loaders(roms: C64Firmware, question: C64Checkpoint) {
   assert.match(debug.stop!.detail!, /KERNAL:F51C wrote \$FB/);
   const ordinary = operand();
   assert.deepEqual(ordinary, [0xa9, 0, 0x85, 0xfb]);
+
+  // The PRG target stays contiguous even though DOS uses two sector buffers.
+  const firstSector = session.snapshot();
+  for (const replay of [false, true]) {
+    if (replay) restore(firstSector);
+    run({ kind: "file", label: "Second GMA3 sector", condition: { ...file, offset: 0xfe, direction: "read" }, note: "" });
+    const second = debug.files.hit!;
+    assert.deepEqual([second.imageOffset, second.driveAddress, second.ramAddress, second.value], [0x15f02, 0x502, 0xc8fc, 0x42]);
+  }
 
   restore(question);
   session.keyboard.send(c64Text("Y"));

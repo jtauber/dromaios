@@ -2,7 +2,7 @@ import type { D64, D64Sector } from "../../src/machines/6502/commodore-1541/disk
 import type { Drive1541 } from "../../src/machines/6502/commodore-1541/drive.js";
 import type { C64Bus } from "../../src/machines/6510/commodore-64/bus.js";
 import { hex } from "./6502-disassembly.js";
-import { diskName, fileByte, inspectD64, maxFileOffset, sectorLabel, type C64File } from "./c64-files.js";
+import { diskName, fileByte, inspectD64, maxFileOffset, payloadAddress, sectorLabel, uniqueFile, type C64File } from "./c64-files.js";
 
 export interface C64FileCondition {
   readonly name: string;
@@ -103,9 +103,8 @@ export function createC64FileWatches(relocated = () => false) {
       if (directory.warnings.length) return;
       for (const point of active) {
         if (point.direction !== direction) continue;
-        const matches = directory.files.filter(file => file.name === point.name);
-        if (matches.length !== 1) continue;
-        const file = matches[0]!;
+        const file = uniqueFile(directory, point.name);
+        if (!file) continue;
         if (!file.closed && direction === "read") continue;
         const byte = fileByte(file, point.offset);
         if (!byte || byte.block.track !== sector.track || byte.block.sector !== sector.sector) continue;
@@ -113,9 +112,7 @@ export function createC64FileWatches(relocated = () => false) {
         if (job !== undefined && buffer === undefined) return;
         const driveAddress = buffer === undefined ? undefined : buffer + byte.sectorOffset;
         const destination = direction === "read" ? loadAddress(board, file, relocated()) : undefined;
-        const base = destination ?? file.address;
-        const ramAddress = base !== undefined && byte.payloadOffset !== undefined && base + byte.payloadOffset < 65536
-          ? base + byte.payloadOffset : undefined;
+        const ramAddress = payloadAddress(destination ?? file.address, byte.payloadOffset);
         const value = directory.image[byte.imageOffset]!;
         const detail = "1541 $" + hex(pc) + " · " + describeFileStop(point) + " = $" + hex(value, 2) +
           " · " + sectorLabel(sector) + " +$" + hex(byte.sectorOffset, 2) + " · image $" + hex(byte.imageOffset, 5) +

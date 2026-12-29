@@ -13,7 +13,8 @@ import { families } from "../../src/components/cpus/semantics/generated/6502.js"
 import { instructionCatalogue6502 } from "../../site/6502-instruction-catalogue.js";
 import { apple2HiresFrame } from "../../site/interactive/apple2-screen.js";
 import { encodeApple2SavedState, prepareApple2SavedState } from "../../site/interactive/apple2-saved-state.js";
-import { dos33BinaryHeader, dos33Catalogue, dos33FileSectors } from "../../site/interactive/dos33-catalogue.js";
+import { dos33BinaryHeader, dos33Catalogue, dos33FileLayout, dos33FileSectors } from "../../site/interactive/dos33-catalogue.js";
+import { apple2FileAt } from "../../site/interactive/apple2-file-stops.js";
 import { createDos33ReadTrace } from "../../site/interactive/dos33-reads.js";
 import { createApple2DiskTrace } from "../../site/interactive/apple2-disk-trace.js";
 import type { Cpu6502StepRecord } from "../../src/components/cpus/generated/6502-cpu.js";
@@ -146,16 +147,23 @@ test("Mystery House opens, replays a checkpoint, and restores a game from an exp
   await t.test("cold-start DOS supplies the BLOCK1 doorway bytes from track 34 sector 0 to the game buffer", () => {
     const image = [...disk.disk.exportImage()], block = dos33Catalogue(image).files.find(f => f.name === "BLOCK1");
     assert.ok(block && block.type === "B");
-    const sectors = dos33FileSectors(image, block), data = sectors.filter(s => s.fileSector !== undefined);
+    const layout = dos33FileLayout(image, block), data = layout.sectors.filter(s => s.fileSector !== undefined);
     assert.deepEqual(data.map(s => s.index), [34 * 16, 16 * 16 + 15, 16 * 16 + 14, 16 * 16 + 13]);
     const first = data[0]!.index, sector = image.slice(first * 256, (first + 1) * 256);
     const header = dos33BinaryHeader(image, first);
     assert.deepEqual(header, { address: 0x4400, length: 874 });
+    const selected = layout.locate(0x72)!;
+    assert.deepEqual([selected.sector.index, selected.byte, selected.hole], [34 * 16, 0x72, false]);
+    assert.equal(selected.sector.index * 256 + selected.byte, 0x22072);
+    assert.equal(layout.locate(0x100)?.sector.index, 16 * 16 + 15);
+    assert.equal(layout.locate(0x36e), undefined);
+    const point = apple2FileAt(image, selected.sector.index, selected.byte)!;
+    assert.equal(point.offset - layout.header, 0x6e);
     assert.deepEqual(sector.slice(0x72, 0x76), [220, 43, 220, 113]);
 
     const files = createApple2DiskTrace(), transfer = { track: 34, sector: 0, buffer: 0x9853 };
     files.connect(session.machine);
-    files.setPoints([{ name: "BLOCK1", offset: 0x72, direction: "read", enabled: true }]);
+    files.setPoints([{ name: point.name, offset: point.offset, direction: "read", enabled: true }]);
     const trace = files.rwts, hits: number[][] = [];
     let midway: ReturnType<typeof session.snapshot> | undefined;
     const milestones: string[] = [], copied: number[][] = [];

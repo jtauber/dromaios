@@ -71,7 +71,9 @@
 .c64-files select { min-width: 15ch; }
 .c64-files [data-files-chain] { max-height: 92px; overflow: auto; }
 .c64-files [data-files-selection] { margin: 6px 0; }
-.c64-files :is([data-files-chain], [data-files-bytes]) { gap: 3px; }
+.c64-files [data-files-count] { width: 5em; }
+.c64-files [data-files-bytes] { max-height: 15em; overflow-y: auto; font: 12px/1.6 var(--mono); color: var(--muted); }
+.c64-files [data-files-chain], .c64-files [data-files-bytes] .c64-line { gap: 3px; margin-bottom: 5px; }
 .c64-files :is([data-files-chain], [data-files-bytes]) button { font: inherit; padding: 1px 5px; }
 .c64-files [aria-pressed=true] { color: #ffda7a; background: #413928; border-color: #b2894b; }
 .c64-files .lab-hint { margin: 6px 0; }

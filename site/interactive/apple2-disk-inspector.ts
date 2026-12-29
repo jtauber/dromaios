@@ -1,6 +1,6 @@
 import type { Apple2DiskII } from "../../src/components/devices/apple2-disk-ii.js";
 import { dos33LogicalSectors } from "../../src/components/devices/dos33-disk.js";
-import { type dos33Catalogue, type dos33FileByteLookup, dos33FileSectors, sectorLabel, vtoc } from "./dos33-catalogue.js";
+import { type dos33Catalogue, type dos33FileByteLookup, dos33FileLayout, sectorLabel, vtoc } from "./dos33-catalogue.js";
 import { createApple2DiskTrace } from "./apple2-disk-trace.js";
 import { apple2Directory, apple2FileAt } from "./apple2-file-stops.js";
 import { createApple2FileStopsView } from "./apple2-file-stops-view.js";
@@ -23,11 +23,12 @@ export function createApple2DiskInspector(root: HTMLElement, browseMemory: (addr
   const summary = panel.querySelector<HTMLElement>("[data-prodos-summary]")!;
   const help = panel.querySelector<HTMLElement>("[data-prodos-help]")!;
   const block = panel.querySelector<HTMLInputElement>("[data-prodos-block]")!;
-  const fileOffset = panel.querySelector<HTMLInputElement>("[data-prodos-offset]")!;
+  const fileOffset = panel.querySelector<HTMLInputElement>("[data-disk-file-offset]")!;
   const openFile = panel.querySelector<HTMLButtonElement>("[data-prodos-file]")!;
   const entry = panel.querySelector<HTMLButtonElement>("[data-prodos-entry]")!;
   const target = panel.querySelector<HTMLButtonElement>("[data-prodos-target]")!;
   let volume: ProdosCatalogue | undefined, file: ProdosFile | undefined;
+  let dosFile: ReturnType<typeof dos33FileLayout> | undefined;
   let trackNumber = 0, blockNumber = 2;
   const encoded = createApple2DiskTrackInspector(panel);
   const detail = panel.querySelector<HTMLElement>("[data-dos-detail]")!;
@@ -65,8 +66,10 @@ export function createApple2DiskInspector(root: HTMLElement, browseMemory: (addr
       parts.push(`${hit.point.name} file offset $${hex(hit.point.offset, 2)} · ${hit.driver === "ProDOS" ? "Directory EOF pending" : "T/S link pending in RAM"}`);
       fileStops.select(hit.point);
     } else fileStops.select(apple2FileAt(image, row.index, offset));
+    const logical = dosFile?.sectors[sector.selectedIndex]?.fileSector;
     for (const match of fileBytes?.(row.index, offset) ?? []) {
       parts.push(`${match.name} file offset $${hex(match.fileOffset, 2)}`);
+      if (!match.padding && logical === Math.floor(match.fileOffset / 256)) fileOffset.value = hex(match.fileOffset, 2);
       if (match.payloadOffset !== undefined) parts.push(`payload offset $${hex(match.payloadOffset, 2)}`);
       if (match.padding) parts.push("outside the declared length");
     }
@@ -133,7 +136,7 @@ export function createApple2DiskInspector(root: HTMLElement, browseMemory: (addr
     summary.hidden = help.hidden = !volume;
     if (volume) summary.textContent = prodosSummary(volume, file);
     block.closest("label")!.hidden = source.value !== "blocks";
-    fileOffset.closest("label")!.hidden = !file || file.kind > 3;
+    dosFile = undefined;
     if (image && source.value === "writes") {
       detail.textContent = "No completed writes in this trace.";
       rows = writes.map(({ number, write, buffer, driver }) => ({ key: String(number), index: write.track * 16 + write.sector,
@@ -157,10 +160,13 @@ export function createApple2DiskInspector(root: HTMLElement, browseMemory: (addr
     } else if (image && catalogue) {
       const file = catalogue.files.find(file => String(file.entry) === source.value);
       if (file) {
-        try { rows = dos33FileSectors(image, file).map(row => ({ ...row, key: `${row.label} ${row.index}` })); }
-        catch (error) { detail.textContent = `${file.name}: ${(error as Error).message}`; }
+        try {
+          dosFile = dos33FileLayout(image, file);
+          rows = dosFile.sectors.map(row => ({ ...row, key: `${row.label} ${row.index}` }));
+        } catch (error) { detail.textContent = `${file.name}: ${(error as Error).message}`; }
       }
     }
+    fileOffset.closest("label")!.hidden = !dosFile && (!file || file.kind > 3);
     sector.replaceChildren(...rows.map(row => new Option(`${row.label} · ${sectorLabel(row.index)}`, row.key)));
     sector.size = Math.min(7, Math.max(2, rows.length));
     sector.disabled = !rows.length;
@@ -212,8 +218,27 @@ export function createApple2DiskInspector(root: HTMLElement, browseMemory: (addr
   };
   fileOffset.oninput = () => fileOffset.setCustomValidity("");
   fileOffset.onchange = () => {
-    if (!file || !fileOffset.reportValidity()) return;
-    const offset = parseInt(fileOffset.value, 16), location = prodosFileLocation(file, offset);
+    fileStops.select();
+    if (!fileOffset.reportValidity()) return;
+    const offset = parseInt(fileOffset.value, 16);
+    if (dosFile) {
+      const location = dosFile.locate(offset);
+      if (!location) {
+        fileOffset.setCustomValidity("Offset outside the file or no unique T/S list for this position.");
+        fileOffset.reportValidity();
+        return;
+      }
+      sector.selectedIndex = dosFile.sectors.indexOf(location.sector);
+      dump.select(location.byte);
+      showBytes();
+      if (location.hole) {
+        fileOffset.value = hex(offset, 2);
+        selection.textContent += ` · No data sector for file offset $${fileOffset.value}. Selected its empty T/S pair.`;
+      }
+      return;
+    }
+    if (!file) return;
+    const location = prodosFileLocation(file, offset);
     if (location) { dump.select(location.byte); showSource(String(location.sector)); }
     else {
       const pointer = prodosSparsePointer(file, offset);

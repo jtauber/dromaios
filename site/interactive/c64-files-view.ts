@@ -2,7 +2,7 @@ import type { C64Session } from "./c64-session.js";
 import type { IecEdge } from "./c64-iec.js";
 import { hex } from "./6502-disassembly.js";
 import { decodeFileStops, describeFileStop, fileStopName, loadAddress, sectorBuffer, type C64FileCondition, type createC64FileWatches } from "./c64-file-stops.js";
-import { fileByte, inspectD64, maxFileOffset, sectorLabel, type C64Directory } from "./c64-files.js";
+import { fileByte, fileRange, inspectD64, maxFileOffset, payloadAddress, sectorLabel, uniqueFile, type C64Directory, type C64File } from "./c64-files.js";
 import { createEventStopList } from "./event-stop-list.js";
 import { parseMemoryAddress } from "./memory-window.js";
 import { encodedOffset } from "./c64-gcr.js";
@@ -30,6 +30,7 @@ export function createC64FilesView(root: HTMLElement, watches: ReturnType<typeof
   const button = (key: string) => at<HTMLButtonElement>(key);
   const select = at<HTMLSelectElement>("choice"), name = at<HTMLInputElement>("name");
   const offset = at<HTMLInputElement>("offset"), base = at<HTMLInputElement>("base");
+  const count = at<HTMLInputElement>("count");
   const read = button("read"), write = button("write"), ram = button("ram"), buffer = button("buffer");
   const list = createEventStopList<C64FileCondition>(root, {
     storageKey: "dromaios:c64:file-stops:1", key: describeFileStop, describe: describeFileStop,
@@ -45,19 +46,54 @@ export function createC64FilesView(root: HTMLElement, watches: ReturnType<typeof
   }
   read.onclick = () => watch("read");
   write.onclick = () => watch("write");
+  let rangeStart = 0;
   function jump(value: number) {
+    rangeStart = value;
     offset.value = hex(value);
     draw();
   }
   select.onchange = () => { base.value = ""; jump(selected()?.type === "PRG" ? 2 : 0); };
-  name.oninput = offset.oninput = base.oninput = draw;
+  name.oninput = base.oninput = draw;
+  offset.oninput = count.oninput = () => { rangeStart = address(offset, maxFileOffset) ?? 0; draw(); };
+
+  function drawRange(file: C64File, image: Uint8Array, cursor: number) {
+    const length = count.valueAsNumber;
+    const spans = fileRange(file, rangeStart, length);
+    const previous = button("previous"), next = button("next");
+    previous.disabled = !rangeStart;
+    previous.onclick = () => jump(Math.max(0, rangeStart - length));
+    next.disabled = rangeStart + length >= file.size;
+    next.onclick = () => jump(rangeStart + length);
+    const end = Math.min(file.size, rangeStart + length);
+    at("range").textContent = `+$${hex(rangeStart)}–$${hex(end - 1)}` + (end === file.size ? (file.closed ? " · EOF" : " · so far") : "");
+    const bytes = at("bytes");
+    const scroll = bytes.scrollTop;
+    bytes.replaceChildren();
+    for (const span of spans) {
+      const label = document.createElement("div"), row = document.createElement("div");
+      label.textContent = `+$${hex(span.offset)} · ${sectorLabel(span.block)} +$${hex(span.sectorOffset, 2)} · image $${hex(span.imageOffset, 5)}`
+        + (span.payloadOffset === undefined ? " · PRG header" : "");
+      row.className = "c64-line";
+      for (let i = 0; i < span.length; i++) {
+        const position = span.offset + i;
+        const cell = choice(hex(image[span.imageOffset + i]!, 2), "File +$" + hex(position), cursor === position, () => {
+          offset.value = hex(position);
+          draw();
+        });
+        row.append(cell);
+      }
+      bytes.append(label, row);
+    }
+    bytes.scrollTop = cursor === rangeStart ? 0 : scroll;
+  }
+
   function draw() {
     const bus = session?.bus;
     const file = selected(), start = address(offset, maxFileOffset);
     const byte = file && start !== undefined ? fileByte(file, start) : undefined;
-    const duplicate = file && directory!.files.some(f => f !== file && f.name === file.name);
+    const duplicate = file && uniqueFile(directory!, file.name) !== file;
     name.hidden = !!file;
-    read.disabled = write.disabled = start === undefined || !!duplicate || !!directory?.warnings.length ||
+    read.disabled = write.disabled = start === undefined || !count.validity.valid || !!duplicate || !!directory?.warnings.length ||
       (file ? !file.name || !!file.issues.length || file.closed && !byte : !fileStopName(name.value));
     at("entry").textContent = file ? "Entry " + sectorLabel(file.directory) + " #" + (file.slot + 1) +
       " · " + file.size + " bytes" + (file.closed ? "" : " so far") +
@@ -69,28 +105,17 @@ export function createC64FilesView(root: HTMLElement, watches: ReturnType<typeof
     else if (file?.closed && !file.issues.length && !byte) notes.push("Offset outside the file.");
     else if (!file) notes.push("Enter up to 16 PETSCII bytes to watch a future file.");
     if (file?.closed && file.chain.some(block => block.free)) notes.push("The allocation map still marks some sectors free.");
+    if (!count.validity.valid) notes.push("Choose 1 to 512 bytes.");
     at("note").textContent = notes.join(" ");
     at("chain").replaceChildren(...(file?.chain ?? []).map(block => choice(sectorLabel(block),
       "File +$" + hex(block.fileOffset) + " · " + block.length + " bytes · " + (block.free ? "free" : "allocated"),
       block === byte?.block, () => jump(block.fileOffset))));
-    at("selection").hidden = !byte;
-    if (!byte || !file || !directory || !bus || start === undefined) return;
+    at("selection").hidden = !byte || !count.validity.valid;
+    if (!byte || !file || !directory || !bus || start === undefined || !count.validity.valid) return;
     const { block, sectorOffset, imageOffset, payloadOffset } = byte;
     button("gcr").onclick = () => showTrack({ kind: "ready", track: block.track, sector: block.sector,
       field: "data", offset: encodedOffset(sectorOffset) });
-    const row = start - start % 8;
-    const bytes = at("bytes");
-    bytes.replaceChildren();
-    const previous = choice("‹", "Previous eight bytes", false, () => jump(row - 8));
-    previous.disabled = row === 0;
-    bytes.append(previous);
-    for (let i = row; i < row + 8 && i < file.size; i++) {
-      const value = directory.image[fileByte(file, i)!.imageOffset]!;
-      bytes.append(choice(hex(value, 2), "File +$" + hex(i), i === start, () => jump(i)));
-    }
-    const next = choice("›", "Next eight bytes", false, () => jump(row + 8));
-    next.disabled = row + 8 >= file.size;
-    bytes.append(next);
+    drawRange(file, directory.image, start);
     at("location").textContent = "$" + hex(directory.image[imageOffset]!, 2) + " · " +
       (payloadOffset === undefined ? "PRG header" : "payload +$" + hex(payloadOffset)) + " · " +
       sectorLabel(block) + " +$" + hex(sectorOffset, 2) + " · image $" + hex(imageOffset, 5);
@@ -100,7 +125,7 @@ export function createC64FilesView(root: HTMLElement, watches: ReturnType<typeof
     buffer.hidden = origin1541 === undefined;
     if (origin1541 !== undefined) {
       const driveAddress = origin1541 + sectorOffset;
-      buffer.textContent = "1541 $" + hex(driveAddress);
+      buffer.textContent = "1541 buffer $" + hex(driveAddress);
       buffer.onclick = () => browse(driveAddress, "drive");
     }
     const match = session?.iec?.fileEdge(file.name, start);
@@ -111,17 +136,16 @@ export function createC64FilesView(root: HTMLElement, watches: ReturnType<typeof
     const suggested = destination ?? file.address;
     base.placeholder = suggested === undefined ? "—" : hex(suggested);
     at("base-label").hidden = payloadOffset === undefined;
-    const origin = base.value ? address(base) : suggested;
     ram.hidden = true;
     if (payloadOffset === undefined) return;
-    if (origin === undefined || origin + payloadOffset > 0xffff) {
+    const target = payloadAddress(base.value ? address(base) : suggested, payloadOffset);
+    if (target === undefined) {
       at("note").textContent += " Choose a RAM base that puts this byte within 64 KiB.";
       return;
     }
-    const target = origin + payloadOffset;
     ram.hidden = false;
-    ram.textContent = (base.value ? "RAM" : destination === undefined ? "PRG" : "LOAD") +
-      " $" + hex(target) + " = $" + hex(bus.ram.read(target), 2);
+    ram.textContent = (base.value ? "User" : destination === undefined ? "PRG" : "LOAD") +
+      " target $" + hex(target) + " · live $" + hex(bus.ram.read(target), 2);
     ram.onclick = () => browse(target, "ram");
   }
   return {
@@ -148,6 +172,7 @@ export function createC64FilesView(root: HTMLElement, watches: ReturnType<typeof
         base.value = "";
         if (pending) offset.value = hex(pending.offset);
         else if (index < 0) offset.value = selected()?.type === "PRG" ? "0002" : "0000";
+        rangeStart = address(offset, maxFileOffset) ?? 0;
         pending = undefined;
       }
       at("disk").textContent = directory ? directory.name + " " + directory.id + " · " + directory.files.length +
