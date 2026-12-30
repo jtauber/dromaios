@@ -63,8 +63,9 @@ export function verifyMemoSteps(original: Mac128kSession, start: MacCheckpoint) 
   returned();
 
   lab.restore(start);
-  verifySector450(lab);
+  const header = verifySector450(lab);
   returned();
+  verifyCachedRead(lab, header);
 }
 
 function verifySector450(lab: Mac128kSession) {
@@ -86,7 +87,9 @@ function verifySector450(lab: Mac128kSession) {
   // the driver, but only the first will be copied into MacWrite's buffer.
   const point = { drive: "internal", volume: "System Disk", created: volume.created, name: "Sample Memo",
     number: 8, fork: "data", offset: 0x13, direction: "read", enabled: true } as const;
-  lab.diskIO.fileStops.set([point, { ...point, offset: 0x14 }, { ...point, fork: "resource" }, { ...point, direction: "write" }]);
+  const watch = { ...point, direction: "file-read" } as const;
+  lab.diskIO.fileStops.set([point, { ...point, offset: 0x14 }, { ...point, fork: "resource" }, { ...point, direction: "write" },
+    watch, { ...watch, offset: 0x14 }, { ...watch, fork: "resource" }]);
 
   function finish() {
     const { bytes, word } = macSession(lab.board!);
@@ -105,6 +108,7 @@ function verifySector450(lab: Mac128kSession) {
       [0x13, 0x38413, 0x130b, 1], [0x14, 0x38414, 0x130c, 0],
     ]);
     assert.deepEqual([word(0x3b4), word(0x18960)], [0, 1], "the enclosing file read is still pending");
+    assert.equal(lab.diskIO.reads.recent.length, 0);
     assert.deepEqual(bytes(0x12f8, 512), sector);
     return lab.board!.snapshot();
   }
@@ -116,6 +120,7 @@ function verifySector450(lab: Mac128kSession) {
   reach(lab, 0x4045e8, 20);
   const { machine, bytes: copied } = macSession(lab.board!);
   const writes: number[] = [];
+  let copying: MacCheckpoint | undefined;
   const stop = machine.ram.observeWrites(({ address }) => {
     if (address >= 0x19e14 && address < 0x19e28) writes.push(address);
   });
@@ -129,10 +134,38 @@ function verifySector450(lab: Mac128kSession) {
     assert.deepEqual(reads, range(0x12f8));
     assert.deepEqual(writes.splice(0).sort((a, b) => a - b), range(0x19e14));
     assert.deepEqual(copied(0x19e14 + offset, 4), sector.subarray(offset, offset + 4));
+    if (offset === 12) copying = lab.capture();
   }
   stop();
   reach(lab, 0xcacc, 150);
   assert.deepEqual(copied(0x19e14, 20), sector.subarray(0, 20));
   assert.equal(machine.ram.read(0x19e27), 1);
   assert.equal(lab.diskIO.recent.length, 1);
+  const header = lab.diskIO.reads.completed!;
+  assert.deepEqual(header.hits, [{ point: watch, imageOffset: 0x38413, address: 0x19e27, value: 1 }]);
+  assert.deepEqual(header.preview, [...sector.subarray(0, 20)]);
+  assert.deepEqual(header.ranges, [{ forkOffset: 0, sector: 450, imageOffset: 0x38400,
+    address: 0x19e14, length: 20, path: "Cache refill", source: 0x12f8, caller: 0x404780 }]);
+  lab.restore(JSON.parse(JSON.stringify(copying)));
+  reach(lab, 0xcacc, 150);
+  assert.deepEqual(lab.diskIO.reads.completed!.ranges, header.ranges);
+  assert.deepEqual(lab.diskIO.reads.completed!.hits, header.hits);
+  return { sector, watch };
+}
+
+function verifyCachedRead(lab: Mac128kSession, { sector, watch }: ReturnType<typeof verifySector450>) {
+  const copy = reach(lab, 0x404780, 500);
+  const { word } = macSession(lab.board!);
+  assert.deepEqual([word(copy.pc), word(0x12f6), copy.a0, copy.a1, copy.d0], [0xa02e, 450, 0x130c, 0x189cc, 120]);
+  reach(lab, 0x403454, 100);
+  const cached = lab.capture();
+  for (const replay of [false, true]) {
+    if (replay) lab.restore(JSON.parse(JSON.stringify(cached)));
+    reach(lab, 0xcb00, 250);
+    assert.equal(lab.diskIO.recent.length, 0);
+    const body = lab.diskIO.reads.completed!;
+    assert.deepEqual([body.caller, body.count, body.ranges[0]!.path, body.ranges[0]!.source], [0xcafe, 120, "Cache hit", 0x130c]);
+    assert.deepEqual(body.hits, [{ point: { ...watch, offset: 0x14 }, imageOffset: 0x38414, address: 0x189cc, value: 0 }]);
+    assert.deepEqual(macSession(lab.board!).bytes(0x189cc, 120), sector.subarray(20, 140));
+  }
 }

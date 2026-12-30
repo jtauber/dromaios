@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { create68000Mac128k } from "../../src/machines/generated/68000/mac-128k.js";
 import { MacDiskIO } from "../../site/interactive/mac128k-disk-io.js";
+import { macFileCache } from "../../site/interactive/mac128k-file-reads.js";
 import { createMacFileStops, macFileLocation } from "../../site/interactive/mac128k-file-stops.js";
 import { inspectMfs } from "../../site/interactive/mfs.js";
 import { macStopMatches } from "../../site/interactive/mac128k-inspection.js";
@@ -111,6 +112,74 @@ function twoForks() {
   return { name: "Test.img", bytes };
 }
 
+const watch = { ...point, direction: "file-read" } as const;
+
+/** Return the final three bytes of the resource fork after a short read at EOF. */
+function fileRead() {
+  const { lab, board, words } = driver();
+  lab.mount(twoForks(), "external");
+  words(0x200, 0xa002);
+  words(0x1210, -39);
+  words(0x1218, 2);
+  words(0x1220, 0, 0x1400, 0, 6, 0, 3, 1, 0, 8);
+  words(0x34e, 0, 0x1600);
+  words(0x1600, 32, 0, 8, 0x0200, 3, 0, 8, 0, 1024, 0, 8, 0, 0x1700);
+  words(0x1708, 0xd2d7, 0, 123);
+  words(0x1700 + 44, 0x0454, 0x6573, 0x7400);
+  words(0x1700 + 72, 2);
+  words(0x1700 + 84, 0, 0x1800);
+  words(0x17fe, 0x8008); // Dirty cache, sector 8.
+  words(0x1400, 0xabcd, 0xef00);
+  lab.diskIO.fileStops.set([watch]);
+  lab.step();
+  return { lab, board, words, finish() { lab.step(); lab.step(); return lab.diskIO.reads.completed; } };
+}
+
+test("Watch Read uses caller RAM, the actual count and returned mark, even at EOF", () => {
+  const { lab, board, words, finish } = fileRead();
+  assert.deepEqual(macFileCache(board, 0x1700), { buffer: 0x1800, sector: 8, dirty: true });
+  const last = { ...watch, offset: 7 };
+  lab.diskIO.fileStops.set([watch, last, { ...watch, offset: 4 }, { ...watch, offset: 8 },
+    { ...watch, fork: "data" }, { ...watch, drive: "internal" }, { ...watch, direction: "read" },
+    { ...watch, offset: 6, enabled: false }]);
+  const done = finish()!;
+  assert.deepEqual([done.status, done.start.offset, done.requested, done.count], [-39, 5, 6, 3]);
+  assert.deepEqual(done.hits, [
+    { point: watch, imageOffset: 0x1005, address: 0x1400, value: 0xab },
+    { point: last, imageOffset: 0x1007, address: 0x1402, value: 0xef },
+  ]);
+  assert.equal(done.ranges[0]!.path, "Source unconfirmed", "a matching cache tag alone proves no copy");
+  assert.equal(lab.diskIO.recent.length, 0);
+  words(0x1400, 0);
+  lab.step();
+  assert.equal(lab.diskIO.reads.completed, undefined);
+  assert.deepEqual(lab.diskIO.reads.recent[0]!.preview, [0xab, 0xcd, 0xef]);
+});
+
+test("Watch Read rejects errors, invalid counts, changed file references and mismatched volumes", () => {
+  for (const [at, value] of [[0x1210, -44], [0x122a, 0], [0x122a, 7], [0x1230, 2], [0x1218, 32],
+    [0x1606, 0], [0x1608, 2], [0x1614, 7], [0x170c, 124], [0x1748, 1]] as const) {
+    const { words, finish } = fileRead();
+    words(at, value);
+    assert.equal(finish(), undefined);
+  }
+});
+
+test("Watch Read cannot follow a replacement medium or attach saved transfers to another frame", () => {
+  const { lab, board, finish } = fileRead();
+  lab.eject("external"); lab.mount(twoForks(), "external");
+  const [saved] = lab.capture().pendingFileReads!;
+  assert.equal(saved!.detached, true);
+  for (const invalid of [{ frame: 1 }, { cached: -1 }, { detached: false },
+    { loads: [{ image: 0, address: 0x1ffff, length: 2 }] }, { copies: [{ image: 0, address: 1, length: 1 }] }]) {
+    const state = JSON.parse(JSON.stringify([{ ...saved, ...invalid }]));
+    assert.throws(() => new MacDiskIO().reads.restore(board, lab.calls, catalogue, state));
+  }
+  lab.diskIO = new MacDiskIO(lab.diskIO.fileStops);
+  lab.diskIO.reads.restore(board, lab.calls, catalogue, [saved!]);
+  assert.equal(finish(), undefined);
+});
+
 test("Sony file stops clip a multi-sector write to the actual count and both logical fork ends", () => {
   const { lab, board, words, submit } = driver();
   lab.mount(twoForks(), "external");
@@ -186,7 +255,7 @@ test("MFS file stops require a unique current file, volume and allocation, and f
 
 test("stored file stops distinguish forks, drives and operations and reject invalid preferences", () => {
   const stops = createMacFileStops();
-  const saved = [point, { ...point, fork: "data" }, { ...point, drive: "internal" },
+  const saved = [point, watch, { ...point, fork: "data" }, { ...point, drive: "internal" },
     { ...point, direction: "read", enabled: false }];
   assert.deepEqual(stops.decode(JSON.stringify(saved)), saved);
   for (const wrong of [{ offset: -1 }, { enabled: 1 }, { fork: "other" }, { drive: 2 }, { direction: "seek" }]) {

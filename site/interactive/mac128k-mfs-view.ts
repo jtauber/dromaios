@@ -17,10 +17,11 @@ export function createMacMfsView(panel: HTMLElement, stack: () => MacStack | und
   const comparison = at("comparison"), match = at("match");
   const drive = at<HTMLSelectElement>("drive"), byte = at("byte");
   const read = at<HTMLButtonElement>("read"), write = at<HTMLButtonElement>("write");
+  const watch = at<HTMLButtonElement>("watch-read");
   const details = panel.querySelector<HTMLDetailsElement>("[data-file-stops]")!;
   const list = createEventStopList(details, { ...stops, storageKey: "dromaios:debugger:mac128k:files:1" });
   let target: MacFileByte | undefined;
-  function arm(direction: "read" | "write") {
+  function arm(direction: "read" | "write" | "file-read") {
     if (!target || disk?.snapshot() !== image) return;
     details.open = true;
     try { list.add({ ...target, direction }); }
@@ -28,6 +29,7 @@ export function createMacMfsView(panel: HTMLElement, stack: () => MacStack | und
   }
   read.onclick = () => arm("read");
   write.onclick = () => arm("write");
+  watch.onclick = () => arm("file-read");
   let disk: Mac400kDisk | undefined, image: readonly number[] | undefined;
   let volume: ReturnType<typeof inspectMfs> | undefined;
   const emptyDrive = "Insert a Macintosh disk to inspect its files.";
@@ -83,7 +85,7 @@ export function createMacMfsView(panel: HTMLElement, stack: () => MacStack | und
   function showRange(): void {
     result.replaceChildren();
     target = undefined;
-    read.disabled = write.disabled = true;
+    read.disabled = write.disabled = watch.disabled = true;
     byte.textContent = "";
     info.textContent = "";
     chain.hidden = true;
@@ -112,7 +114,7 @@ export function createMacMfsView(panel: HTMLElement, stack: () => MacStack | und
       if (macFileLocation(volume, point) === first.imageOffset) {
         target = point;
         byte.textContent = `+$${hex(point.offset, 4)} = $${hex(first.bytes[0]!, 2)}`;
-        read.disabled = write.disabled = false;
+        read.disabled = write.disabled = watch.disabled = false;
       } else byte.textContent = "Ambiguous file byte";
       for (const span of spans) {
         const row = document.createElement("div"), data = document.createElement("code");

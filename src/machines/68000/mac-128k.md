@@ -1502,7 +1502,7 @@ updates that count only after it has decoded and checked the sector.
 2. Turn off **Stop on completion** and choose **Find in MFS**. Sector
    450 starts at image offset `$38400`, the first byte of allocation
    block 219 and of Sample Memo’s data fork on System Disk. Enter
-   `0013` in **Offset (hex)** and choose **Stop on read**. This selects
+   `0013` in **Offset (hex)** and choose **Stop on sector read**. This selects
    the last byte of the 20-byte header. **Bytes** controls the preview.
 3. Restore the halfway checkpoint and choose **Run**. The stop catches
    the same completion at `$401170`. In **Disk I/O**, the **File stop**
@@ -1523,14 +1523,61 @@ updates that count only after it has decoded and checked the sector.
    00 03 01 DA   00 19 00 02   00 02 00 00   00 00 00 00   00 00 00 01
    ```
 
-The last byte reached `$019E27` in the first move. For the other fork,
-select **Resource** and offset `0007` on the same file. Arm **Stop on
-read** before opening the document. MacWrite reads the resource header
-first. Its `$74` comes from sector 454, image `$38C07`. The two forks
-have independent offsets even when the File Manager reuses the buffer.
+### Following a File Manager read
+
+The last header byte reached `$019E27` in the first move. When can
+MacWrite use it? Disable the sector stops. In **MFS disk**, choose
+Sample Memo’s **Data** fork and arm **Watch Read** twice, once at
+`0013` and once at `0014`. Restore **Halfway through sector 450**.
+
+1. Choose **Run**. At `$00CACC` MacWrite has the header. In **Disk I/O**
+   the **File Manager** section shows the 20 bytes at return. Follow
+   `+$0013` from image `$38413` through cache byte `$00130B` to caller
+   RAM `$019E27`. All three hold `$01`. This was a **Cache refill**.
+2. Run to **Reuse sector 450**. Check **Pending** and **Cache now**,
+   then step once to see the copy request. Choose **Run**. The call
+   at `$00CAFE` returns to `$00CB00`
+   with 120 bytes, starting at `+$0014`. Its first byte, `$00`, went
+   from `$00130C` to `$0189CC`. The file mark is now `$8C`. This was
+   a **Cache hit**. The Sony driver has done no more work.
+3. Try `03FF` and `0400`. One read returns at `$00CD48` with both
+   bytes. It takes 76 bytes from sector 451 already in the cache
+   and refills the buffer with sector 452 for the remaining 56.
+4. For the other fork, arm **Watch Read** at **Resource** offset
+   `0007` before opening the document. MacWrite reads this header
+   first. At `$40DEEC` its `$74` has travelled from sector 454, image
+   `$38C07`, through `$0012FF` to `$00DB6B`. The file reference is
+   122. The data fork uses 92.
+
+| Laboratory stop | Code | Address | Instruction bytes | When | What to inspect |
+| --- | --- | --- | --- | --- | --- |
+| Reuse sector 450 | ROM | `$404780` | `A0 2E` | MacWrite, `A0 = $00130C`, `RAM word $0012F6 = $01C2` | A0 points 20 bytes into the cache. A1 points to RAM $0189CC. D0 holds $78. Step into _BlockMove and look in Disk I/O. |
+
+The file control block (FCB) names the file number, fork and volume.
+The ROM follows the volume control block (VCB) at offset 20 in the
+FCB. At VCB offset 84 it finds the sector buffer. The word immediately
+before the buffer holds the sector number in its low 15 bits. At
+`$40430E` the ROM reads that word and masks off the dirty bit.
+In this run `$0012F6` holds `$01C2` for sector 450.
+
+The lab follows `_BlockMove` at `$404780` from A0 to A1 for D0 bytes.
+It checks the tag and both addresses against the returned fork range.
+A hit requires evidence that the sector was already present. A refill
+requires a matching Sony read. **Source unconfirmed** means that the
+File Manager returned bytes but the lab could not establish their path.
+After a disk exchange the System can retry the same parameter block.
+Watch Read waits for the original caller to resume.
+
+To see this retry, save a checkpoint at the [MacWrite disk request](#opening-the-copied-memo-with-one-drive)
+for Write/Paint. Reinsert Write/Paint. In **MFS disk**, select **System**,
+**Resource**, offset `19794` and choose **Watch Read**. Restore the
+checkpoint, reinsert the same disk and run. The retry at `$001AE8`
+returns first. The stop comes at `$40DEEC` with `00 00 00 D0` in
+`$0187C2`, the length of PACK 7. System Disk also has a System file,
+but the watch belongs to Write/Paint.
 
 To catch a write, select **Note Pad File** on a writable System Disk,
-choose **Data** and offset `0100`, then **Stop on write**. Type `hello`
+choose **Data** and offset `0100`, then **Stop on sector write**. Type `hello`
 on the second page and close Note Pad. The file write first changes
 the cache. The stop catches the later flush of sector 430, which puts
 the `h` (`$68`) at image `$35D00`.
@@ -1538,17 +1585,19 @@ the `h` (`$68`) at image `$35D00`.
 The inspector follows asynchronous reads and writes to driver −5 with
 absolute disk offsets on drives 1 and 2. A request enters the panel
 when its trap returns in progress. **Stop on completion** catches both
-success and error results. **File stops** require a successful transfer
-whose actual byte count covers the selected offset. The lab checks the
+success and error results. Sector stops require success. **Watch Read**
+uses the synchronous `_Read` result, including a short read at end of
+file. Subtracting `ioActCount` from the returned file mark gives the
+first fork offset. Both kinds of stop check the actual count and the
 drive, volume name and creation date, file name and number, fork and
 current allocation. It skips ambiguous or unpublished bytes. A cached
-read alone cannot trigger a disk stop.
+read alone cannot trigger a sector stop.
 
 The browser remembers file stops separately from checkpoints. The
-panel retains the last 32 completions and the bytes caught at each stop.
-A checkpoint keeps pending requests and starts a fresh completion history. The byte
-previews show up to 32 bytes at the start of each range as it stands
-now. Later transfers can reuse the same addresses.
+panel retains the last 32 reads and 32 driver completions. A checkpoint
+keeps pending requests and their transfer evidence and starts fresh
+histories. **At return** captures up to 32 caller bytes. **Cache now**
+and the Memory links show live RAM, which later calls can reuse.
 
 ### From the F in File to one screen dot
 

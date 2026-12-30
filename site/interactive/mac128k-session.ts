@@ -10,6 +10,7 @@ import type { DataReadObserver } from "../../src/components/cpus/word-memory.js"
 import { advanceMacPointer, checkPointer, idlePointer, type MacPointerState } from "./mac128k-pointer.js";
 import { MacEventDelivery } from "./mac128k-events.js";
 import { MacDiskIO, type PendingDiskCall } from "./mac128k-disk-io.js";
+import type { PendingFileRead } from "./mac128k-file-reads.js";
 import { mountedMacDisk } from "./mac128k-inspection.js";
 import { MacCallStack, type MacCall } from "./mac128k-call-stack.js";
 import type { MacTrapCatalogue } from "./mac128k-toolbox.js";
@@ -58,6 +59,7 @@ export interface MacCheckpoint {
   /** Observed debugger frames, separate from the hardware snapshot. Older saves omit them. */
   calls?: readonly MacCall[];
   pendingDiskCalls?: readonly PendingDiskCall[];
+  pendingFileReads?: readonly PendingFileRead[];
 }
 
 export class Mac128kSession {
@@ -156,11 +158,13 @@ export class Mac128kSession {
       const other = this.#setAside[drive];
       if (other) setAside[drive] = { name: other.name, ...snapshotDisk(other) };
     }
+    const pendingFileReads = this.diskIO.reads.snapshot(this.board!, this.calls);
     return { version: 1, hardware: this.board!.snapshot(), diskName: this.#disks.internal?.name ?? null,
       externalDiskName: this.#disks.external?.name ?? null,
       ...((ejected.internal || ejected.external) && { ejected }),
       ...((setAside.internal || setAside.external) && { setAside }),
       ...(this.diskIO.pending.length && { pendingDiskCalls: this.diskIO.snapshot(this.board!) }),
+      ...(pendingFileReads.length && { pendingFileReads }),
       pointer: structuredClone(this.pointer), calls: this.calls.snapshot() };
   }
 
@@ -175,6 +179,7 @@ export class Mac128kSession {
     if (this.catalogue && state.pendingDiskCalls !== undefined) {
       diskIO.restore(board, calls, this.catalogue, state.pendingDiskCalls);
     }
+    if (this.catalogue) diskIO.reads.restore(board, calls, this.catalogue, state.pendingFileReads);
     if (state.ejected?.external && !state.hardware.iwm.external) throw new TypeError("Missing external drive for ejected disk.");
     const setAside: Partial<Record<MacDrive, LabDisk>> = {};
     for (const drive of ["internal", "external"] as const) {

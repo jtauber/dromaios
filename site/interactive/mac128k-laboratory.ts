@@ -39,7 +39,7 @@ import { MacHeapHistory, type PendingReload } from "./mac128k-heap-history.js";
 import { macHeapView } from "./mac128k-heap-view.js";
 import { macClipboardView } from "./mac128k-clipboard-view.js";
 import { createMacMfsView } from "./mac128k-mfs-view.js";
-import { diskCompletionText, macDiskIOView } from "./mac128k-disk-io-view.js";
+import { diskCompletionText, fileReadText, macDiskIOView } from "./mac128k-disk-io-view.js";
 import { createMacMemoryWatches } from "./mac128k-memory-watches.js";
 import type { DataReadObserver } from "../../src/components/cpus/word-memory.js";
 import { macBoundaryText, macStorage, macStopMatches, type MacLabStop } from "./mac128k-inspection.js";
@@ -209,9 +209,9 @@ function mount(root: HTMLElement): void {
       const change = pixelWatch?.observe();
       const pixelDetail = change && describeMacPixelChange(change, latest, names);
       const deliveryDetail = eventStops.hit(previousEvent, session.events.last);
-      const completed = session.diskIO.completed;
+      const { completed, reads } = session.diskIO;
       const diskDetail = completed && (completed.hits.length || stopCompletion.checked)
-        ? diskCompletionText(completed, names) : undefined;
+        ? diskCompletionText(completed, names) : reads.completed && fileReadText(reads.completed);
       const heapDetail = heapHistory.observe(session.board!, record);
       if (read || write) {
         const operation = macBoundaryText(record, names), details: string[] = [];

@@ -91,6 +91,16 @@ export function fileBlockOffset(board: Mac128k, pointer: number, fields: readonl
   return pointer ? macRamOffset(board, pointer, size) : undefined;
 }
 
+export function macFileTransfer(board: Mac128k, trap: MacFileTrap, pointer: number) {
+  const fields = [...trap.inputs, ...trap.outputs];
+  const block = fileBlockOffset(board, pointer, fields);
+  if (block === undefined) return;
+  const slots = new Map(fields.map(field => [field.name, block + field.offset]));
+  const buffer = slots.get("ioBuffer"), count = slots.get("ioReqCount");
+  if (buffer === undefined || count === undefined) return;
+  return { block, slots, buffer: ramPointer(board, buffer), requested: ramLong(board, count) };
+}
+
 function inspectBlock(board: Mac128k, address: number, fields: readonly FileField[]): TrapReading[] {
   const pointer = address & 0xffffff;
   const target = fileBlockOffset(board, pointer, fields);

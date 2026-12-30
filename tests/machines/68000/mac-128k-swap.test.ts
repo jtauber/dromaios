@@ -104,13 +104,14 @@ function macWriteRequest(lab: Mac128kSession, volume: number, image: Buffer, scr
   const { word, pascalString } = macSession(lab.board!);
   const request = reach(lab, 0x1aa4, 18_000_000); // Once per ejection, just before the disk-event loop.
   assert.deepEqual([word(request.pc), pascalString(0x910), request.a2], [0x9efc, "MacWrite", volume]);
+  lab.restore(JSON.parse(JSON.stringify(lab.capture())));
   verifyEmptyDrive(lab, screen);
   lab.reinsert("internal", "setAside");
   checkRemount(lab, volume, image);
 }
 
 function verifyPackageRead(lab: Mac128kSession, source: Buffer) {
-  const { long, word, bytes } = macSession(lab.board!);
+  const { long, word } = macSession(lab.board!);
   const disk = inspectMfs(source), file = disk.files.find(f => f.name === "System")!;
   const pack = inspectMacResources(disk.readFork(file.resource)).get("PACK")!.resources.get(7)!;
   assert.deepEqual([pack.payloadOffset, pack.payload.length], [0x19798, 208]);
@@ -120,15 +121,23 @@ function verifyPackageRead(lab: Mac128kSession, source: Buffer) {
   assert.deepEqual([word(pb + 24), long(pb + 46), long(pb + 36)], [2, pack.payloadOffset - 4, 4]);
   const fcb = long(0x34e) + 2;
   assert.deepEqual([long(fcb), long(fcb + 20)], [file.number, writePaint]);
+  const point = { drive: "internal", volume: disk.name, created: disk.created, name: file.name,
+    number: file.number, fork: "resource", offset: pack.payloadOffset - 4, direction: "file-read", enabled: true } as const;
+  const other = inspectMfs(lab.disk!.medium.snapshot());
+  lab.diskIO.fileStops.set([point, { ...point, volume: other.name, created: other.created }]);
   macWriteRequest(lab, writePaint, source, "906fe1db466ea9e68b46714c34adcc860b968a5acc98c06861511675e7104b90");
+  const resumed = macSession(lab.board!);
   sonyTransfer(lab, "read", 1, 239, 0x12f8);
   assert.equal(reach(lab, 0x40deec).d0, 0);
-  assert.equal(long(long(pb + 32)), pack.payload.length);
+  assert.equal(resumed.long(resumed.long(pb + 32)), pack.payload.length);
+  assert.deepEqual(lab.diskIO.reads.completed!.hits.map(h => h.point), [point]);
+  assert.equal(lab.diskIO.reads.completed!.ranges[0]!.path, "Cache refill");
+  assert.deepEqual(lab.diskIO.reads.recent.filter(r => r.hits.length).map(r => r.returnPc), [0x40deec]);
   sonyTransfer(lab, "read", 1, 240, 0x12f8);
   const loaded = reach(lab, 0x40deec);
-  assert.deepEqual([loaded.a0, loaded.d0, long(pb + 32), long(pb + 40), long(pb + 46)],
+  assert.deepEqual([loaded.a0, loaded.d0, resumed.long(pb + 32), resumed.long(pb + 40), resumed.long(pb + 46)],
     [0x18814, 0, 0x1009e, pack.payload.length, pack.payloadOffset + pack.payload.length]);
-  assert.deepEqual(bytes(0x1009e, pack.payload.length), Buffer.from(pack.payload));
+  assert.deepEqual(resumed.bytes(0x1009e, pack.payload.length), Buffer.from(pack.payload));
 }
 
 test("Finder copies Sample Memo through one drive and MacWrite opens the copy after a cold boot", twoDiskMedia, async () => {

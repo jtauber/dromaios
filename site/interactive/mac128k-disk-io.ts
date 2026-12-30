@@ -2,7 +2,8 @@ import { checkUnsigned } from "../../src/components/validation.js";
 import type { Mac128k, stepMac128k } from "../../src/machines/68000/mac-128k/board.js";
 import type { MacDrive } from "../../src/machines/68000/mac-128k/floppy.js";
 import type { MacCallStack } from "./mac128k-call-stack.js";
-import { fileBlockOffset, type MacFileTrap } from "./mac128k-file-manager.js";
+import { macFileTransfer } from "./mac128k-file-manager.js";
+import { MacFileReads } from "./mac128k-file-reads.js";
 import { createMacFileStops, type MacFileHit } from "./mac128k-file-stops.js";
 import { mountedMacDisk, ramLong, ramPointer, ramSignedWord, ramWord } from "./mac128k-inspection.js";
 import type { MacTrapCatalogue } from "./mac128k-toolbox.js";
@@ -15,16 +16,6 @@ export interface PendingDiskCall {
   readonly detached?: true;
 }
 
-function transfer(board: Mac128k, trap: MacFileTrap, pointer: number) {
-  const fields = [...trap.inputs, ...trap.outputs];
-  const block = fileBlockOffset(board, pointer, fields);
-  if (block === undefined) return;
-  const slots = new Map(fields.map(field => [field.name, block + field.offset]));
-  const buffer = slots.get("ioBuffer"), count = slots.get("ioReqCount");
-  if (buffer === undefined || count === undefined) return;
-  return { block, slots, buffer: ramPointer(board, buffer), requested: ramLong(board, count) };
-}
-
 /** Keep the enclosing file buffer distinct from the driver's sector buffer. */
 function enclosingTransfer(board: Mac128k, stack: MacCallStack, catalogue: MacTrapCatalogue) {
   for (let i = stack.frames.length - 1; i >= 0; i--) {
@@ -32,7 +23,7 @@ function enclosingTransfer(board: Mac128k, stack: MacCallStack, catalogue: MacTr
     if (trapOpcode === undefined || parameterBlock === undefined) continue;
     const trap = catalogue.files.get(trapOpcode);
     if (!trap) continue;
-    const file = transfer(board, trap, parameterBlock);
+    const file = macFileTransfer(board, trap, parameterBlock);
     if (!file || file.slots.has("ioCompletion")) return;
     return { caller, name: trap.name, block: file.block, buffer: file.buffer, requested: file.requested };
   }
@@ -41,7 +32,7 @@ function enclosingTransfer(board: Mac128k, stack: MacCallStack, catalogue: MacTr
 function pendingRequest(board: Mac128k, stack: MacCallStack, catalogue: MacTrapCatalogue, call: PendingDiskCall) {
   const trap = catalogue.files.get(call.opcode);
   if (!trap || !(call.opcode & 0x0400)) return;
-  const io = transfer(board, trap, call.pointer);
+  const io = macFileTransfer(board, trap, call.pointer);
   if (!io) return;
   const { slots, block, buffer, requested } = io;
   // Only the Sony driver's absolute byte positions identify offsets in a disk image.
@@ -78,7 +69,8 @@ export class MacDiskIO {
   get recent(): readonly DiskCompletion[] { return this.#recent; }
   completed?: DiskCompletion;
 
-  constructor(readonly fileStops = createMacFileStops()) {}
+  readonly reads: MacFileReads;
+  constructor(readonly fileStops = createMacFileStops()) { this.reads = new MacFileReads(fileStops); }
 
   snapshot(board: Mac128k): PendingDiskCall[] {
     // A replacement in the same drive cannot inherit the original request on restore.
@@ -115,6 +107,7 @@ export class MacDiskIO {
       this.#recent.unshift(this.completed);
       if (this.#recent.length > 32) this.#recent.pop();
     }
+    this.reads.observe(board, record, stack, catalogue, this.completed);
     const call = stack.returnedTrap;
     if (call?.parameterBlock === undefined || call.trapOpcode === undefined) return;
     const request = pendingRequest(board, stack, catalogue, {

@@ -25,7 +25,7 @@ ProDOS and D64. The Apple II and Commodore 64 inspectors now follow
 | Apple II Plus · [ProDOS][prodos] | Paths, subdirectories, seedling, sapling and tree blocks, index links, DOS-order and `.po` offsets. | [MLI][mli] shows marks, requested and returned lengths, caller RAM and live allocation. File stops include cached reads and verified sapling holes. | Keep the allocation observed at return available alongside the current directory. Distinguish a logical read from a sector read when arming a stop. |
 | IBM PC/XT · [FAT12][fat] | Drive A and primary partitions on C, short paths, chains, directory and FAT entries, sector ranges, slack and reverse lookup. | [DOS links][dos-links] connect returned ranges to program RAM and observed DMA. [Stops][xt-stops] distinguish DOS and DMA, including buffered writes and publication by rename. | Localize allocation conflicts where possible. A skipped long name is informational, while cross-linked clusters still disable data links across the volume. |
 | Commodore 64 · [1541 DOS on D64][d64] | Ranges cross linked sectors, separating PRG load bytes from payload. Selected bytes link to [GCR track data][track] and back. | [Read stops][c64-stops] check the completed DOS job. Writes stop at sector commit. [Watch LOAD][c64-load] follows the drive buffer and [IEC acknowledgement][iec] to a store by the KERNAL or a matching RAM loop. | Uploaded fast loaders use other protocols. Elite's two-bit transfer has its own walkthrough. |
-| Macintosh 128K · [MFS][mfs] | Both forks, fragmented allocation, byte ranges, resources and [comparison][mac-view]. | [Sony requests][sony] track pending and completed I/O. [File stops][mac-stops] link each selected byte to the driver buffer at read or write completion. | Identify logical File Manager transfers satisfied entirely from the cache. |
+| Macintosh 128K · [MFS][mfs] | Both forks, fragmented allocation, byte ranges, resources and [comparison][mac-view]. | [Sector stops][mac-stops] catch [Sony transfers][sony]. [Watch Read][mac-reads] follows both forks through cache hits and refills to the caller. | Distinguish the return of a buffered file write from the later flush to disk. |
 | BBC Micro · [Acorn DFS][dfs] | [Files][bbc] splits a byte range at sector boundaries, clips it to EOF and checks reverse ownership. | [Stops][bbc-stops] follow a DFS read through the RAM store and a write through the 8271 shifter to the surface. [Elite][beeb] supplies its own buffer. | Track copies between DFS's internal buffers and callers using byte-at-a-time I/O. |
 | CoCo · [Disk BASIC][coco] | [Files][coco-view] follows granules, excludes final-sector padding and distinguishes header addresses from observed LOADM destinations. | [Stops][coco-stops] follow reads into the buffer, writes to disk and [LOADM stores][loadm] into RAM. [SPAN.BIN][span-guide] covers relocation and sector refills. | Buffer and destination links depend on Disk BASIC 1.1 routines at their original addresses. |
 
@@ -129,7 +129,9 @@ still shows what travelled over the cable, even after a later write.
 
 In the [Sample Memo replay][memo], the 512-byte read of sector 450
 delivers offsets `+$13` and `+$14` into driver RAM. Only `+$13` belongs
-to the header that MacWrite receives. [Note Pad][pad] demonstrates the
+to the header that MacWrite receives. The next call takes 120 bytes
+starting at `+$14` from the same buffer without a second Sony request.
+[Note Pad][pad] demonstrates the
 other direction. Returning from the page write leaves the disk unchanged.
 Only the later flush reaches the selected byte in sector 430.
 
@@ -170,6 +172,7 @@ read and the views and stops can no longer disagree about the same byte.
 [c64-view]: ../../site/interactive/c64-files-view.ts
 [mfs]: ../../site/interactive/mfs.ts
 [mac-stops]: ../../site/interactive/mac128k-file-stops.ts
+[mac-reads]: ../../site/interactive/mac128k-file-reads.ts
 [ranges]: ../../site/interactive/byte-ranges.ts
 [mac-view]: ../../site/interactive/mac128k-mfs-view.ts
 [sony]: ../../site/interactive/mac128k-disk-io.ts

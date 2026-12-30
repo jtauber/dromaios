@@ -18,7 +18,7 @@ export interface MacFileByte {
   readonly fork: "data" | "resource";
   readonly offset: number;
 }
-type Condition = MacFileByte & { readonly direction: "read" | "write" };
+type Condition = MacFileByte & { readonly direction: "read" | "write" | "file-read" };
 type Point = Condition & { readonly enabled: boolean };
 export interface MacFileHit {
   readonly point: Condition;
@@ -28,7 +28,8 @@ export interface MacFileHit {
 }
 
 export function macFileLabel(point: Condition) {
-  return `${point.direction} · ${point.drive} · ${point.volume} / ${point.name} · ${point.fork} +$${hex(point.offset, 4)}`;
+  const action = point.direction === "file-read" ? "Watch Read" : "Sector " + point.direction;
+  return `${action} · ${point.drive} · ${point.volume} / ${point.name} · ${point.fork} +$${hex(point.offset, 4)}`;
 }
 
 function key({ drive, volume, created, number, name, fork, offset, direction }: Condition) {
@@ -43,7 +44,7 @@ function validate(values: readonly Point[]): Point[] {
     checkUnsigned("MFS file number", number, 0xffffffff);
     checkUnsigned("Fork offset", offset, Mac400kDisk.size - 1);
     if ((drive !== "internal" && drive !== "external") || (fork !== "data" && fork !== "resource")
-      || (direction !== "read" && direction !== "write") || typeof enabled !== "boolean"
+      || (direction !== "read" && direction !== "write" && direction !== "file-read") || typeof enabled !== "boolean"
       || typeof volume !== "string" || volume.length > 27 || typeof name !== "string" || !name || name.length > 255) {
       throw new TypeError("Invalid MFS file stop.");
     }
@@ -77,6 +78,20 @@ export function createMacFileStops() {
     decode(saved: string | null): Point[] {
       try { return validate(JSON.parse(saved ?? "[]")); }
       catch { return []; }
+    },
+    /** A File Manager read delivers just ioActCount bytes, possibly from a dirty cache. */
+    matchRead(board: Mac128k, volume: Volume, start: MacFileByte, buffer: number, count: number): MacFileHit[] {
+      const hits: MacFileHit[] = [];
+      for (const point of points) {
+        if (!point.enabled || point.direction !== "file-read" || point.drive !== start.drive
+          || point.number !== start.number || point.fork !== start.fork
+          || !intersectBytes(start.offset, count, point.offset, 1)) continue;
+        const imageOffset = macFileLocation(volume, point);
+        if (imageOffset === undefined) continue;
+        const address = buffer + point.offset - start.offset;
+        hits.push({ point, imageOffset, address, value: board.ram.read(address) });
+      }
+      return hits;
     },
     /** Only a successful Sony completion proves a transfer. The enclosing file call can still be pending. */
     match(board: Mac128k, request: DiskRequest, status: number, count: number): MacFileHit[] {
