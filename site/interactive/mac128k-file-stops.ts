@@ -18,7 +18,8 @@ export interface MacFileByte {
   readonly fork: "data" | "resource";
   readonly offset: number;
 }
-type Condition = MacFileByte & { readonly direction: "read" | "write" | "file-read" };
+export type MacFileAction = "read" | "write" | "file-read" | "file-write";
+type Condition = MacFileByte & { readonly direction: MacFileAction };
 type Point = Condition & { readonly enabled: boolean };
 export interface MacFileHit {
   readonly point: Condition;
@@ -28,7 +29,8 @@ export interface MacFileHit {
 }
 
 export function macFileLabel(point: Condition) {
-  const action = point.direction === "file-read" ? "Watch Read" : "Sector " + point.direction;
+  const action = point.direction === "file-read" ? "Watch Read"
+    : point.direction === "file-write" ? "Watch Write" : "Sector " + point.direction;
   return `${action} · ${point.drive} · ${point.volume} / ${point.name} · ${point.fork} +$${hex(point.offset, 4)}`;
 }
 
@@ -44,7 +46,7 @@ function validate(values: readonly Point[]): Point[] {
     checkUnsigned("MFS file number", number, 0xffffffff);
     checkUnsigned("Fork offset", offset, Mac400kDisk.size - 1);
     if ((drive !== "internal" && drive !== "external") || (fork !== "data" && fork !== "resource")
-      || (direction !== "read" && direction !== "write" && direction !== "file-read") || typeof enabled !== "boolean"
+      || !["read", "write", "file-read", "file-write"].includes(direction) || typeof enabled !== "boolean"
       || typeof volume !== "string" || volume.length > 27 || typeof name !== "string" || !name || name.length > 255) {
       throw new TypeError("Invalid MFS file stop.");
     }
@@ -79,11 +81,12 @@ export function createMacFileStops() {
       try { return validate(JSON.parse(saved ?? "[]")); }
       catch { return []; }
     },
-    /** A File Manager read delivers just ioActCount bytes, possibly from a dirty cache. */
-    matchRead(board: Mac128k, volume: Volume, start: MacFileByte, buffer: number, count: number): MacFileHit[] {
+    /** The caller's bytes can differ from the disk until the sector cache is flushed. */
+    matchFile(board: Mac128k, volume: Volume, start: MacFileByte, buffer: number, count: number,
+      direction: "file-read" | "file-write"): MacFileHit[] {
       const hits: MacFileHit[] = [];
       for (const point of points) {
-        if (!point.enabled || point.direction !== "file-read" || point.drive !== start.drive
+        if (!point.enabled || point.direction !== direction || point.drive !== start.drive
           || point.number !== start.number || point.fork !== start.fork
           || !intersectBytes(start.offset, count, point.offset, 1)) continue;
         const imageOffset = macFileLocation(volume, point);

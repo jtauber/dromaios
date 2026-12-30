@@ -130,9 +130,9 @@ function verifyPackageRead(lab: Mac128kSession, source: Buffer) {
   sonyTransfer(lab, "read", 1, 239, 0x12f8);
   assert.equal(reach(lab, 0x40deec).d0, 0);
   assert.equal(resumed.long(resumed.long(pb + 32)), pack.payload.length);
-  assert.deepEqual(lab.diskIO.reads.completed!.hits.map(h => h.point), [point]);
-  assert.equal(lab.diskIO.reads.completed!.ranges[0]!.path, "Cache refill");
-  assert.deepEqual(lab.diskIO.reads.recent.filter(r => r.hits.length).map(r => r.returnPc), [0x40deec]);
+  assert.deepEqual(lab.diskIO.files.completed!.hits.map(h => h.point), [point]);
+  assert.equal(lab.diskIO.files.completed!.ranges[0]!.path, "Cache refill");
+  assert.deepEqual(lab.diskIO.files.recent.filter(r => r.hits.length).map(r => r.returnPc), [0x40deec]);
   sonyTransfer(lab, "read", 1, 240, 0x12f8);
   const loaded = reach(lab, 0x40deec);
   assert.deepEqual([loaded.a0, loaded.d0, resumed.long(pb + 32), resumed.long(pb + 40), resumed.long(pb + 46)],

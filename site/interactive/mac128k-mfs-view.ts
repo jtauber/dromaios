@@ -2,7 +2,7 @@ import type { Mac400kDisk } from "../../src/components/devices/mac-400k-disk.js"
 import { downloadDiskImage } from "./disk-download.js";
 import { createEventStopList } from "./event-stop-list.js";
 import { hex } from "./hex.js";
-import { macFileLocation, type createMacFileStops, type MacFileByte } from "./mac128k-file-stops.js";
+import { macFileLocation, type createMacFileStops, type MacFileAction, type MacFileByte } from "./mac128k-file-stops.js";
 import { compareMfsForks, inspectMfs } from "./mfs.js";
 import { createResourceBrowser } from "./mac-resource-view.js";
 import { compareResidentResource, locateStackResource, type MacResourceKey, type MacResourceLocation, type MacStack } from "./mac-resources.js";
@@ -17,11 +17,11 @@ export function createMacMfsView(panel: HTMLElement, stack: () => MacStack | und
   const comparison = at("comparison"), match = at("match");
   const drive = at<HTMLSelectElement>("drive"), byte = at("byte");
   const read = at<HTMLButtonElement>("read"), write = at<HTMLButtonElement>("write");
-  const watch = at<HTMLButtonElement>("watch-read");
+  const watchRead = at<HTMLButtonElement>("watch-read"), watchWrite = at<HTMLButtonElement>("watch-write");
   const details = panel.querySelector<HTMLDetailsElement>("[data-file-stops]")!;
   const list = createEventStopList(details, { ...stops, storageKey: "dromaios:debugger:mac128k:files:1" });
   let target: MacFileByte | undefined;
-  function arm(direction: "read" | "write" | "file-read") {
+  function arm(direction: MacFileAction) {
     if (!target || disk?.snapshot() !== image) return;
     details.open = true;
     try { list.add({ ...target, direction }); }
@@ -29,7 +29,8 @@ export function createMacMfsView(panel: HTMLElement, stack: () => MacStack | und
   }
   read.onclick = () => arm("read");
   write.onclick = () => arm("write");
-  watch.onclick = () => arm("file-read");
+  watchRead.onclick = () => arm("file-read");
+  watchWrite.onclick = () => arm("file-write");
   let disk: Mac400kDisk | undefined, image: readonly number[] | undefined;
   let volume: ReturnType<typeof inspectMfs> | undefined;
   const emptyDrive = "Insert a Macintosh disk to inspect its files.";
@@ -85,7 +86,7 @@ export function createMacMfsView(panel: HTMLElement, stack: () => MacStack | und
   function showRange(): void {
     result.replaceChildren();
     target = undefined;
-    read.disabled = write.disabled = watch.disabled = true;
+    read.disabled = write.disabled = watchRead.disabled = watchWrite.disabled = true;
     byte.textContent = "";
     info.textContent = "";
     chain.hidden = true;
@@ -114,7 +115,7 @@ export function createMacMfsView(panel: HTMLElement, stack: () => MacStack | und
       if (macFileLocation(volume, point) === first.imageOffset) {
         target = point;
         byte.textContent = `+$${hex(point.offset, 4)} = $${hex(first.bytes[0]!, 2)}`;
-        read.disabled = write.disabled = watch.disabled = false;
+        read.disabled = write.disabled = watchRead.disabled = watchWrite.disabled = false;
       } else byte.textContent = "Ambiguous file byte";
       for (const span of spans) {
         const row = document.createElement("div"), data = document.createElement("code");

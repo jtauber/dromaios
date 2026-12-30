@@ -134,24 +134,24 @@ export function readCopiedMemo(lab: Mac128kSession, exported: Buffer, applicatio
   reach(lab, 0x40deec);
   assert.deepEqual(lab.diskIO.recent[0]!.hits, [{ point, imageOffset: 0x38c07, address: buffer + 7, value: 0x74 }]);
   assert.deepEqual(bytes(0xdb64, 16), exported.subarray(0x38c00, 0x38c10));
-  const header = lab.diskIO.reads.completed!;
+  const header = lab.diskIO.files.completed!;
   assert.deepEqual(header.hits, [{ point: watch, imageOffset: 0x38c07, address: 0xdb6b, value: 0x74 }]);
-  assert.deepEqual([header.reference, header.count, header.ranges[0]!.source, header.ranges[0]!.path],
+  assert.deepEqual([header.reference, header.count, header.ranges[0]!.cached, header.ranges[0]!.path],
     [122, 16, buffer, "Cache refill"]);
   const read = reach(lab, 0xcaca);
-  const prefix = lab.diskIO.reads.recent.filter(r => r.start.offset === 0x100 && r.count === 4);
+  const prefix = lab.diskIO.files.recent.filter(r => r.start.offset === 0x100 && r.count === 4);
   assert.ok(prefix.some(r => r.ranges[0]!.path === "Cache hit" && r.hits[0]?.imageOffset === 0x38d00));
   assert.deepEqual([word(read.a0 + 24), long(read.a0 + 32), long(read.a0 + 36)], [92, 0x19e14, 20]);
   const start = applicationDrive === 1 ? lab.capture() : undefined;
   sonyTransfer(lab, "read", 1, 450, buffer);
   assert.equal(reach(lab, 0xcacc).d0, 0);
   assert.deepEqual(bytes(0x19e14, 20), exported.subarray(0x38400, 0x38414));
-  assert.equal(lab.diskIO.reads.completed!.hits[0]!.address, 0x19e1b);
+  assert.equal(lab.diskIO.files.completed!.hits[0]!.address, 0x19e1b);
   if (start) verifyMemoSteps(lab, start);
   sonyTransfer(lab, "read", 1, 451, buffer);
   sonyTransfer(lab, "read", 1, 452, buffer);
   reach(lab, 0xcd48);
-  assert.deepEqual(lab.diskIO.reads.completed!.ranges.map(r => [r.sector, r.length, r.path]),
+  assert.deepEqual(lab.diskIO.files.completed!.ranges.map(r => [r.sector, r.length, r.path]),
     [[451, 76, "Cache hit"], [452, 56, "Cache refill"]]);
   sonyTransfer(lab, "read", 1, 453, buffer);
 }

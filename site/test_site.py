@@ -194,6 +194,10 @@ class PublishingTests(unittest.TestCase):
             ("Halfway through sector 450", "rom", 0x40224A, [0x10, 0xC2], "MacWrite"),
             ("Copy the memo header", "rom", 0x403454, [0x23, 0x20], "MacWrite"),
             ("Reuse sector 450", "rom", 0x404780, [0xA0, 0x2E], "MacWrite"),
+            ("Write Note Pad page two", "ram", 0x0140E6, [0xA0, 0x03], "Finder"),
+            ("Flush Note Pad", "ram", 0x0139CE, [0xA0, 0x13], "Finder"),
+            ("Commit sector 430", "rom", 0x402504, [0x4A, 0x39, 0, 0xDF, 0xFD, 0xFF], "Finder"),
+            ("Finish the Note Pad flush", "ram", 0x0139D0, [0x4E, 0x75], "Finder"),
             ("See the memo header", "ram", 0x00CACC, [0x1B, 0x5F, 0xFE, 0x28], "MacWrite"),
             ("Load PACK 7", "rom", 0x40DEEC, [0x60, 0x0A], "MacWrite"),
             ("MacWrite event loop", "ram", 0x00A12A, [0xA9, 0x70], "MacWrite"),
@@ -262,6 +266,8 @@ class PublishingTests(unittest.TestCase):
         self.assertEqual(stops["Flush System Disk on eject"]["ramWord"], dict(address=0x1204, value=1))
         self.assertEqual(stops["Check both memo forks"]["ramWord"], dict(address=0x10C6, value=8))
         self.assertEqual(stops["Reuse sector 450"]["ramWord"], dict(address=0x12F6, value=450))
+        self.assertEqual(stops["Commit sector 430"]["ramLong"], dict(address=0x3D2, value=0x35C00))
+        self.assertEqual(stops["Commit sector 430"]["ramWord"], dict(address=0x122A, value=0x81AE))
         for label, pointer in [("Halfway through sector 450", 0x13F8), ("Copy the memo header", 0x130C)]:
             self.assertEqual(stops[label]["pointer"], dict(register="a0", address=pointer))
             self.assertEqual(stops[label]["ramLong"], dict(address=0x3D2, value=0x38400))

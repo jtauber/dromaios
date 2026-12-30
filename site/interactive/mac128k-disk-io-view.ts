@@ -4,7 +4,7 @@ import { decodeCaptured68000 } from "./68000-disassembly.js";
 import { hex } from "./hex.js";
 import type { DiskCompletion, DiskRequest, MacDiskIO } from "./mac128k-disk-io.js";
 import { resultCode } from "./mac128k-file-manager.js";
-import { macFileCache, type MacFileRead } from "./mac128k-file-reads.js";
+import { macFileCache, type MacFileTransfer } from "./mac128k-file-transfers.js";
 import { macFileLabel, type MacFileByte } from "./mac128k-file-stops.js";
 import { macRamOffset, mountedMacDisk, ramLong } from "./mac128k-inspection.js";
 import { memoryLink } from "./memory-link.js";
@@ -34,19 +34,21 @@ function rowWriter(body: HTMLTableSectionElement) {
   };
 }
 
-function watchedByte(read: MacFileRead, hit: MacFileRead["hits"][number]) {
-  const range = read.ranges.find(r => hit.address >= r.address && hit.address < r.address + r.length)!;
-  const source = range.source === undefined ? undefined : range.source + hit.address - range.address;
-  return { path: range.path, source };
+function watchedByte(file: MacFileTransfer, hit: MacFileTransfer["hits"][number]) {
+  const range = file.ranges.find(r => hit.address >= r.address && hit.address < r.address + r.length)!;
+  const cached = range.cached === undefined ? undefined : range.cached + hit.address - range.address;
+  return { path: range.path, cached };
 }
 
-export function fileReadText(read: MacFileRead) {
-  const hit = read.hits[0];
+export function fileTransferText(file: MacFileTransfer) {
+  const hit = file.hits[0];
   if (!hit) return;
-  const { path, source } = watchedByte(read, hit);
-  const more = read.hits.length > 1 ? ` · ${read.hits.length - 1} more in Disk I/O` : "";
-  return `${macFileLabel(hit.point)} · ${path}${source === undefined ? "" : " " + address(source)}`
-    + ` → caller RAM ${address(hit.address)} = $${hex(hit.value, 2)} · _Read returned to ${address(read.returnPc)}${more}`;
+  const { path, cached } = watchedByte(file, hit);
+  const more = file.hits.length > 1 ? ` · ${file.hits.length - 1} more in Disk I/O` : "";
+  const caller = `caller RAM ${address(hit.address)} = $${hex(hit.value, 2)}`;
+  const route = cached === undefined ? caller : file.operation === "_Write"
+    ? caller + " → cache " + address(cached) : address(cached) + " → " + caller;
+  return `${macFileLabel(hit.point)} · ${path} · ${route} · ${file.operation} returned to ${address(file.returnPc)}${more}`;
 }
 
 type Inspect = (drive: MacDrive, offset: number, expected?: MacFileByte) => void;
@@ -60,11 +62,11 @@ function diskLink(inspect: Inspect, available: boolean, drive: MacDrive, label: 
   return button;
 }
 
-function fileReadView(panel: HTMLElement, browse: (address: number) => void, inspect: Inspect) {
+function fileTransferView(panel: HTMLElement, browse: (address: number) => void, inspect: Inspect) {
   const choice = panel.querySelector("select")!, body = panel.querySelector("tbody")!;
   const row = rowWriter(body);
   const link = (at: number) => memoryLink(at, browse, address(at));
-  type Item = MacFileRead | NonNullable<MacDiskIO["reads"]["pending"]>;
+  type Item = MacFileTransfer | NonNullable<MacDiskIO["files"]["pending"]>;
   let latest: Item | undefined;
   function showCache(board: Mac128k, vcb: number) {
     const cache = macFileCache(board, vcb);
@@ -72,59 +74,99 @@ function fileReadView(panel: HTMLElement, browse: (address: number) => void, ins
     const tag = cache.sector < 800 ? `sector ${cache.sector} · ${cache.dirty ? "dirty" : "clean"}` : "no sector";
     row("Cache now", "Tag ", link(cache.buffer - 2), ` · ${tag} · buffer `, link(cache.buffer));
   }
-  function display(board: Mac128k, read: Item) {
+  function display(board: Mac128k, file: Item) {
     body.replaceChildren();
-    if ("frame" in read) {
-      const { file, frame, reference, block, requested, buffer } = read;
-      row("Pending", `_Read at ${address(frame.call.caller)} · A0 `, link(block), ` · ref ${reference} · FCB `,
-        link(file.record), " · VCB ", link(file.vcb));
+    if ("frame" in file) {
+      const { file: fork, frame, reference, block, requested, buffer } = file;
+      row("Pending", `${file.operation} at ${address(frame.call.caller)} · A0 `, link(block), ` · ref ${reference} · FCB `,
+        link(fork.record), " · VCB ", link(fork.vcb));
       const target = macRamOffset(board, buffer, 1, false);
-      row("Requested", `${requested} bytes to `, target === undefined ? address(buffer) : link(target));
-      const copy = read.copies.at(-1);
+      row("Requested", `${requested} bytes ${file.operation === "_Write" ? "from" : "to"} `, target === undefined ? address(buffer) : link(target));
+      const copy = file.copies.at(-1);
       if (copy) row("_BlockMove", `${address(copy.caller)} · ${copy.length} bytes · `, link(copy.source), " → ", link(copy.address));
-      showCache(board, file.vcb);
+      showCache(board, fork.vcb);
       return;
     }
-    const { start, ranges, buffer, preview, count } = read;
-    const mounted = mountedMacDisk(board, start.drive) === read.medium;
+    const { start, ranges, buffer, preview, count } = file;
+    const writing = file.operation === "_Write";
+    const mounted = mountedMacDisk(board, start.drive) === file.medium;
     const disk = (offset: number, image: number) => diskLink(inspect, mounted, start.drive,
       `+$${hex(offset, 4)} · image $${hex(image, 5)}`, image, { ...start, offset });
     row("File", `${start.drive} · ${start.volume} / ${start.name} · ${start.fork} fork`);
-    for (const hit of read.hits) {
-      const { path, source } = watchedByte(read, hit);
-      row("Watch Read", disk(hit.point.offset, hit.imageOffset), ` = $${hex(hit.value, 2)} · ${path} `,
-        source === undefined ? "" : link(source), " → caller ", link(hit.address));
+    for (const hit of file.hits) {
+      const { path, cached } = watchedByte(file, hit);
+      const caller = ["caller ", link(hit.address)];
+      const route = cached === undefined ? caller : writing
+        ? [...caller, " → cache ", link(cached)] : [link(cached), " → ", ...caller];
+      row(writing ? "Watch Write" : "Watch Read", disk(hit.point.offset, hit.imageOffset),
+        ` · ${path} `, ...route, ` · $${hex(hit.value, 2)}`);
     }
-    row("_Read", `${address(read.caller)} → ${address(read.returnPc)} · A0 `, link(read.block),
-      ` · ref ${read.reference} · FCB `, link(read.record), " · VCB ", link(read.vcb));
-    row("Returned", `${count} of ${read.requested} bytes to `, link(buffer),
-      ` · mark $${hex(start.offset + count, 4)} · ioResult ${resultCode(read.status)}`);
+    row(file.operation, `${address(file.caller)} → ${address(file.returnPc)} · A0 `, link(file.block),
+      ` · ref ${file.reference} · FCB `, link(file.record), " · VCB ", link(file.vcb));
+    row("Returned", `${count} of ${file.requested} bytes ${writing ? "from" : "to"} `, link(buffer),
+      ` · mark $${hex(start.offset + count, 4)} · ioResult ${resultCode(file.status)}`);
     const code = document.createElement("code");
     code.textContent = preview.map(value => hex(value, 2)).join(" ") + (count > preview.length ? " …" : "");
     row("At return", code);
     for (const range of ranges) {
-      const { caller, source } = range;
+      const { caller, cached } = range;
+      const route = cached === undefined || caller === undefined ? [link(range.address)]
+        : [`_BlockMove at ${address(caller)} · `, link(writing ? range.address : cached), " → ", link(writing ? cached : range.address)];
       row(range.path, `Sector ${range.sector} · `, disk(range.forkOffset, range.imageOffset),
-        ` · ${range.length} bytes · `, ...(source !== undefined && caller !== undefined
-          ? [`_BlockMove at ${address(caller)} · `, link(source), " → "] : []), link(range.address));
+        ` · ${range.length} bytes · `, ...route);
     }
-    if (mounted) showCache(board, read.vcb);
+    if (mounted) showCache(board, file.vcb);
   }
-  return (board: Mac128k | undefined, { pending, recent }: MacDiskIO["reads"]) => {
+  return (board: Mac128k | undefined, { pending, recent }: MacDiskIO["files"]) => {
     panel.hidden = !board || (!pending && !recent.length);
     if (panel.hidden || !board) {
       choice.onchange = null;
       return;
     }
-    const reads = pending ? [pending, ...recent] : recent;
-    const previous = latest === reads[0] ? choice.selectedIndex : 0;
-    latest = reads[0];
-    choice.replaceChildren(...reads.map(r => new Option("frame" in r
-      ? `Pending · ${r.file.volume} · file ${r.file.number} · ${r.file.fork}`
-      : `${r.start.name} · ${r.start.fork} +$${hex(r.start.offset, 4)} · ${r.count} bytes`)));
+    const transfers = pending ? [pending, ...recent] : recent;
+    const previous = latest === transfers[0] ? choice.selectedIndex : 0;
+    latest = transfers[0];
+    choice.replaceChildren(...transfers.map(r => new Option("frame" in r
+      ? `Pending ${r.operation} · ${r.file.volume} · file ${r.file.number} · ${r.file.fork}`
+      : `${r.operation} · ${r.start.name} · ${r.start.fork} +$${hex(r.start.offset, 4)} · ${r.count} bytes`)));
     choice.selectedIndex = Math.max(0, previous);
-    choice.onchange = () => display(board, reads[choice.selectedIndex]!);
-    display(board, reads[choice.selectedIndex]!);
+    choice.onchange = () => display(board, transfers[choice.selectedIndex]!);
+    display(board, transfers[choice.selectedIndex]!);
+  };
+}
+
+function cacheWriteView(table: HTMLTableElement, browse: (address: number) => void, inspect: Inspect) {
+  const body = table.tBodies[0]!, row = rowWriter(body);
+  const link = (at: number) => memoryLink(at, browse, address(at));
+  function preview(bytes: readonly number[]) {
+    const code = document.createElement("code");
+    code.textContent = bytes.slice(0, 8).map(value => hex(value, 2)).join(" ") + (bytes.length > 8 ? " …" : "");
+    return code;
+  }
+  return (io: MacDiskIO, board?: Mac128k, selected?: DiskCompletion) => {
+    table.hidden = true;
+    if (!board) return;
+    const pending = io.cache.pending(board);
+    const last = io.recent.find(done => done.flushed.length);
+    const flush = pending.length ? undefined : selected?.flushed.length ? selected : last;
+    const writes = flush?.flushed ?? pending;
+    if (!writes.length) return;
+    table.hidden = false;
+    body.replaceChildren();
+    for (const write of writes) {
+      const { start, source, cache, imageOffset, bytes, previous } = write;
+      const medium = mountedMacDisk(board, start.drive);
+      const available = !!medium && (!flush || flush.request.medium === medium);
+      const file = `${start.drive} · ${start.name} · ${start.fork} +$${hex(start.offset, 4)}`;
+      const title = !flush ? "Dirty cache" : flush === last ? "Last flush" : "Selected flush";
+      row(title, diskLink(inspect, available, start.drive, file, imageOffset, start),
+        ` · ${sector(imageOffset)} · ${bytes.length} bytes`);
+      row("Write path", `_Write at ${address(write.caller)} · `, link(source), " → ", link(cache),
+        ` → image $${hex(imageOffset, 5)}`);
+      row("At _Write", "Disk ", preview(previous), " · cache ", preview(bytes));
+      if (available) row("Disk now", preview(medium.snapshot().slice(imageOffset, imageOffset + bytes.length)),
+        flush ? ` · verified ${bytes.length} bytes at Sony completion` : " · awaiting Sony completion");
+    }
   };
 }
 
@@ -134,12 +176,14 @@ export function macDiskIOView(panel: HTMLElement, names: readonly (string | null
   const choice = panel.querySelector<HTMLSelectElement>("[data-io-request]")!;
   const table = panel.querySelector<HTMLTableElement>("[data-io-fields]")!, body = table.tBodies[0]!;
   const row = rowWriter(body);
-  const showReads = fileReadView(panel.querySelector<HTMLElement>("[data-file-reads]")!, browse, inspect);
+  const showTransfers = fileTransferView(panel.querySelector<HTMLElement>("[data-file-transfers]")!, browse, inspect);
+  const showCache = cacheWriteView(panel.querySelector<HTMLTableElement>("[data-cache-fields]")!, browse, inspect);
   let selected: DiskRequest | undefined, latest: DiskRequest | undefined;
   return (io: MacDiskIO, board: Mac128k | undefined, paused: boolean) => {
     if (panel.hidden) return;
-    showReads(paused ? board : undefined, io.reads);
+    showTransfers(paused ? board : undefined, io.files);
     if (!paused || !board) {
+      showCache(io);
       table.hidden = choice.hidden = true;
       status.textContent = board ? "Pause to inspect disk requests." : "Load the Macintosh ROM to follow disk requests.";
       return;
@@ -147,6 +191,7 @@ export function macDiskIOView(panel: HTMLElement, names: readonly (string | null
     const requests = [...io.pending, ...io.recent.map(entry => entry.request)];
     table.hidden = choice.hidden = !requests.length;
     if (!requests.length) {
+      showCache(io, board);
       choice.onchange = null;
       selected = latest = undefined;
       body.replaceChildren();
@@ -171,6 +216,7 @@ export function macDiskIOView(panel: HTMLElement, names: readonly (string | null
       const request = requests[choice.selectedIndex]!;
       selected = request;
       const done = io.recent.find(entry => entry.request === request);
+      showCache(io, board, done);
       const { drive, medium, offset, call, file } = request;
       const mounted = mountedMacDisk(board, drive);
       body.replaceChildren();
@@ -178,6 +224,11 @@ export function macDiskIOView(panel: HTMLElement, names: readonly (string | null
       const position = `${sector(offset)} · image $${hex(offset, 5)}`;
       const available = !!medium && mounted === medium;
       row("Drive", drive + " · ", diskLink(inspect, available, drive, position, offset));
+      if (request.flush) {
+        const { call: flush, status } = request.flush;
+        const result = status === undefined ? "in progress" : `returned to ${address(flush.returnPc)} · D0 ${resultCode(status)}`;
+        row("_FlushVol", `${address(flush.caller)} · A0 `, link(flush.parameterBlock!), " · ", result);
+      }
       for (const hit of done?.hits ?? []) {
         row("File stop", diskLink(inspect, available, drive, macFileLabel(hit.point), hit.imageOffset, hit.point),
           ` · image $${hex(hit.imageOffset, 5)} = $${hex(hit.value, 2)} · driver RAM `,

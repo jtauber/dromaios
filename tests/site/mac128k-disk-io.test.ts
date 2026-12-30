@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { create68000Mac128k } from "../../src/machines/generated/68000/mac-128k.js";
 import { MacDiskIO } from "../../site/interactive/mac128k-disk-io.js";
-import { macFileCache } from "../../site/interactive/mac128k-file-reads.js";
+import { macFileCache } from "../../site/interactive/mac128k-file-transfers.js";
 import { createMacFileStops, macFileLocation } from "../../site/interactive/mac128k-file-stops.js";
 import { inspectMfs } from "../../site/interactive/mfs.js";
 import { macStopMatches } from "../../site/interactive/mac128k-inspection.js";
@@ -113,13 +113,14 @@ function twoForks() {
 }
 
 const watch = { ...point, direction: "file-read" } as const;
+const watchWrite = { ...point, direction: "file-write" } as const;
 
-/** Return the final three bytes of the resource fork after a short read at EOF. */
-function fileRead() {
+/** Transfer the final three bytes of the resource fork, with a short read at EOF. */
+function fileTransfer(operation: "_Read" | "_Write") {
   const { lab, board, words } = driver();
   lab.mount(twoForks(), "external");
-  words(0x200, 0xa002);
-  words(0x1210, -39);
+  words(0x200, operation === "_Read" ? 0xa002 : 0xa003);
+  words(0x1210, operation === "_Read" ? -39 : 0);
   words(0x1218, 2);
   words(0x1220, 0, 0x1400, 0, 6, 0, 3, 1, 0, 8);
   words(0x34e, 0, 0x1600);
@@ -130,13 +131,13 @@ function fileRead() {
   words(0x1700 + 84, 0, 0x1800);
   words(0x17fe, 0x8008); // Dirty cache, sector 8.
   words(0x1400, 0xabcd, 0xef00);
-  lab.diskIO.fileStops.set([watch]);
+  lab.diskIO.fileStops.set([watch, watchWrite]);
   lab.step();
-  return { lab, board, words, finish() { lab.step(); lab.step(); return lab.diskIO.reads.completed; } };
+  return { lab, board, words, finish() { lab.step(); lab.step(); return lab.diskIO.files.completed; } };
 }
 
 test("Watch Read uses caller RAM, the actual count and returned mark, even at EOF", () => {
-  const { lab, board, words, finish } = fileRead();
+  const { lab, board, words, finish } = fileTransfer("_Read");
   assert.deepEqual(macFileCache(board, 0x1700), { buffer: 0x1800, sector: 8, dirty: true });
   const last = { ...watch, offset: 7 };
   lab.diskIO.fileStops.set([watch, last, { ...watch, offset: 4 }, { ...watch, offset: 8 },
@@ -152,32 +153,88 @@ test("Watch Read uses caller RAM, the actual count and returned mark, even at EO
   assert.equal(lab.diskIO.recent.length, 0);
   words(0x1400, 0);
   lab.step();
-  assert.equal(lab.diskIO.reads.completed, undefined);
-  assert.deepEqual(lab.diskIO.reads.recent[0]!.preview, [0xab, 0xcd, 0xef]);
+  assert.equal(lab.diskIO.files.completed, undefined);
+  assert.deepEqual(lab.diskIO.files.recent[0]!.preview, [0xab, 0xcd, 0xef]);
 });
 
 test("Watch Read rejects errors, invalid counts, changed file references and mismatched volumes", () => {
   for (const [at, value] of [[0x1210, -44], [0x122a, 0], [0x122a, 7], [0x1230, 2], [0x1218, 32],
     [0x1606, 0], [0x1608, 2], [0x1614, 7], [0x170c, 124], [0x1748, 1]] as const) {
-    const { words, finish } = fileRead();
+    const { words, finish } = fileTransfer("_Read");
     words(at, value);
     assert.equal(finish(), undefined);
   }
 });
 
 test("Watch Read cannot follow a replacement medium or attach saved transfers to another frame", () => {
-  const { lab, board, finish } = fileRead();
+  const { lab, board, finish } = fileTransfer("_Read");
   lab.eject("external"); lab.mount(twoForks(), "external");
-  const [saved] = lab.capture().pendingFileReads!;
+  const [saved] = lab.capture().pendingFileTransfers!;
   assert.equal(saved!.detached, true);
   for (const invalid of [{ frame: 1 }, { cached: -1 }, { detached: false },
-    { loads: [{ image: 0, address: 0x1ffff, length: 2 }] }, { copies: [{ image: 0, address: 1, length: 1 }] }]) {
+    { sectors: [{ image: 0, address: 0x1ffff, length: 2 }] }, { copies: [{ image: 0, address: 1, length: 1 }] }]) {
     const state = JSON.parse(JSON.stringify([{ ...saved, ...invalid }]));
-    assert.throws(() => new MacDiskIO().reads.restore(board, lab.calls, catalogue, state));
+    assert.throws(() => new MacDiskIO().files.restore(board, lab.calls, catalogue, state));
   }
   lab.diskIO = new MacDiskIO(lab.diskIO.fileStops);
-  lab.diskIO.reads.restore(board, lab.calls, catalogue, [saved!]);
+  lab.diskIO.files.restore(board, lab.calls, catalogue, [saved!]);
   assert.equal(finish(), undefined);
+});
+
+test("Watch Write takes the actual caller bytes and distinguishes a resource edit from a sector write", () => {
+  const { lab, finish } = fileTransfer("_Write");
+  lab.diskIO.fileStops.set([watch, watchWrite, point, { ...watchWrite, fork: "data" },
+    { ...watchWrite, offset: 4 }, { ...watchWrite, offset: 8 }, { ...watchWrite, offset: 6, enabled: false }]);
+  const done = finish()!;
+  assert.deepEqual(done.hits, [{ point: watchWrite, imageOffset: 0x1005, address: 0x1400, value: 0xab }]);
+  assert.equal(done.medium.snapshot()[0x1005], 0x7b);
+  assert.equal(done.ranges[0]!.path, "Destination unconfirmed");
+  assert.equal(lab.capture().cachedWrites, undefined);
+  for (const [at, value] of [[0x1210, -39], [0x1210, -44], [0x122a, 0], [0x122a, 7], [0x170c, 124]] as const) {
+    const failed = fileTransfer("_Write");
+    failed.words(at, value);
+    assert.equal(failed.finish(), undefined);
+  }
+});
+
+test("a dirty write survives restore only with its original fork, tag and cached contents", () => {
+  const { lab, board, words, finish } = fileTransfer("_Write");
+  const [active] = lab.capture().pendingFileTransfers!;
+  const copy = { image: 0x1005, address: 0x1805, source: 0x1400, length: 3, caller: 0x404780 };
+  words(0x1804, 0x00ab, 0xcdef);
+  lab.diskIO = new MacDiskIO(lab.diskIO.fileStops);
+  lab.diskIO.files.restore(board, lab.calls, catalogue, [{ ...active!, copies: [copy] }]);
+  assert.equal(finish()!.ranges[0]!.path, "Buffered write");
+  const [saved] = lab.capture().cachedWrites!;
+  assert.deepEqual(saved!.bytes, [0xab, 0xcd, 0xef]);
+  assert.equal(saved!.previous[0], 0x7b);
+  for (const invalid of [{ cache: 0x1804 }, { bytes: [0, 0, 0] }, { source: -1 }, { previous: [] },
+    { imageOffset: 0x1004 }, { start: { ...saved!.start, fork: "data" as const } }]) {
+    assert.throws(() => new MacDiskIO().cache.restore(board, [{ ...saved!, ...invalid }]));
+  }
+  const { cache } = new MacDiskIO();
+  assert.throws(() => cache.restore(board, [saved!, saved!]));
+  cache.restore(board, [saved!]);
+  assert.deepEqual(cache.snapshot(board), [saved]);
+  const sony = driver();
+  sony.words(0x1220, 0, 0x1800);
+  sony.words(0x122e, 0, 0x1000);
+  sony.submit();
+  const request = { ...sony.lab.diskIO.pending[0]!, medium: lab.diskIn("external")!.medium };
+  assert.deepEqual(cache.complete(board, request, -44, 0), []);
+  assert.deepEqual(cache.complete(board, request, 0, 7), []);
+  assert.deepEqual(cache.complete(board, { ...request, buffer: 0x1400 }, 0, 512), []);
+  assert.deepEqual(cache.snapshot(board), [saved]);
+  assert.deepEqual(cache.complete(board, request, 0, 512), [], "the image still contains the old bytes");
+  cache.restore(board, [saved!]);
+  words(0x1748, 1);
+  assert.deepEqual(cache.pending(board), []);
+  words(0x1748, 2);
+  words(0x17fe, 8);
+  assert.deepEqual(cache.pending(board), []);
+  words(0x17fe, 0x8008);
+  lab.eject("external"); lab.mount(twoForks(), "external");
+  assert.deepEqual(cache.snapshot(board), [], "a replacement disk cannot inherit a pending write");
 });
 
 test("Sony file stops clip a multi-sector write to the actual count and both logical fork ends", () => {
@@ -255,7 +312,7 @@ test("MFS file stops require a unique current file, volume and allocation, and f
 
 test("stored file stops distinguish forks, drives and operations and reject invalid preferences", () => {
   const stops = createMacFileStops();
-  const saved = [point, watch, { ...point, fork: "data" }, { ...point, drive: "internal" },
+  const saved = [point, watch, watchWrite, { ...point, fork: "data" }, { ...point, drive: "internal" },
     { ...point, direction: "read", enabled: false }];
   assert.deepEqual(stops.decode(JSON.stringify(saved)), saved);
   for (const wrong of [{ offset: -1 }, { enabled: 1 }, { fork: "other" }, { drive: 2 }, { direction: "seek" }]) {

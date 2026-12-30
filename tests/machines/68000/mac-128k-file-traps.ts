@@ -108,7 +108,7 @@ function verifySector450(lab: Mac128kSession) {
       [0x13, 0x38413, 0x130b, 1], [0x14, 0x38414, 0x130c, 0],
     ]);
     assert.deepEqual([word(0x3b4), word(0x18960)], [0, 1], "the enclosing file read is still pending");
-    assert.equal(lab.diskIO.reads.recent.length, 0);
+    assert.equal(lab.diskIO.files.recent.length, 0);
     assert.deepEqual(bytes(0x12f8, 512), sector);
     return lab.board!.snapshot();
   }
@@ -141,15 +141,15 @@ function verifySector450(lab: Mac128kSession) {
   assert.deepEqual(copied(0x19e14, 20), sector.subarray(0, 20));
   assert.equal(machine.ram.read(0x19e27), 1);
   assert.equal(lab.diskIO.recent.length, 1);
-  const header = lab.diskIO.reads.completed!;
+  const header = lab.diskIO.files.completed!;
   assert.deepEqual(header.hits, [{ point: watch, imageOffset: 0x38413, address: 0x19e27, value: 1 }]);
   assert.deepEqual(header.preview, [...sector.subarray(0, 20)]);
   assert.deepEqual(header.ranges, [{ forkOffset: 0, sector: 450, imageOffset: 0x38400,
-    address: 0x19e14, length: 20, path: "Cache refill", source: 0x12f8, caller: 0x404780 }]);
+    address: 0x19e14, length: 20, path: "Cache refill", dirty: false, cached: 0x12f8, caller: 0x404780 }]);
   lab.restore(JSON.parse(JSON.stringify(copying)));
   reach(lab, 0xcacc, 150);
-  assert.deepEqual(lab.diskIO.reads.completed!.ranges, header.ranges);
-  assert.deepEqual(lab.diskIO.reads.completed!.hits, header.hits);
+  assert.deepEqual(lab.diskIO.files.completed!.ranges, header.ranges);
+  assert.deepEqual(lab.diskIO.files.completed!.hits, header.hits);
   return { sector, watch };
 }
 
@@ -163,8 +163,8 @@ function verifyCachedRead(lab: Mac128kSession, { sector, watch }: ReturnType<typ
     if (replay) lab.restore(JSON.parse(JSON.stringify(cached)));
     reach(lab, 0xcb00, 250);
     assert.equal(lab.diskIO.recent.length, 0);
-    const body = lab.diskIO.reads.completed!;
-    assert.deepEqual([body.caller, body.count, body.ranges[0]!.path, body.ranges[0]!.source], [0xcafe, 120, "Cache hit", 0x130c]);
+    const body = lab.diskIO.files.completed!;
+    assert.deepEqual([body.caller, body.count, body.ranges[0]!.path, body.ranges[0]!.cached], [0xcafe, 120, "Cache hit", 0x130c]);
     assert.deepEqual(body.hits, [{ point: { ...watch, offset: 0x14 }, imageOffset: 0x38414, address: 0x189cc, value: 0 }]);
     assert.deepEqual(macSession(lab.board!).bytes(0x189cc, 120), sector.subarray(20, 140));
   }

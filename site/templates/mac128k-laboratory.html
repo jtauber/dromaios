@@ -145,13 +145,14 @@
       </div>
     </section>
     <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="disk-io" data-mac-disk-io data-panel-title="Disk I/O">
-      <div data-file-reads hidden>
+      <div data-file-transfers hidden>
         <div class="basic-controls">
           <h2>File Manager</h2>
-          <select data-file-read aria-label="File Manager read"></select>
+          <select data-file-transfer aria-label="File Manager transfer"></select>
         </div>
-        <table class="lab-hardware-map" data-read-fields aria-label="File Manager read and cache"><tbody></tbody></table>
+        <table class="lab-hardware-map" data-transfer-fields aria-label="File Manager transfer"><tbody></tbody></table>
       </div>
+      <table class="lab-hardware-map" data-cache-fields hidden aria-label="Sector cache write and flush"><tbody></tbody></table>
       <div class="basic-controls">
         <h2>Sony driver</h2>
         <label><input type="checkbox" data-stop-completion> Stop on completion</label>
@@ -255,7 +256,7 @@
         <summary>File stops<span data-event-count></span></summary>
         <div data-event-rows></div>
         <p data-event-status class="lab-hint" role="status"></p>
-        <p class="lab-hint">Watch Read stops when the File Manager returns the byte to its caller, including cache hits. Sector stops catch the Sony driver transfer. <a href="{{ calc_url(mac_url) }}#following-sector-450">Follow Sample Memo</a>.</p>
+        <p class="lab-hint">Watch Read and Watch Write stop on return to the caller, including buffered transfers. Sector stops catch the Sony driver transfer. Follow <a href="{{ calc_url(mac_url) }}#following-sector-450">Sample Memo</a> or <a href="{{ calc_url(mac_url) }}#saving-a-note-pad-page-across-a-fresh-boot">Note Pad</a>.</p>
       </details>
       <fieldset aria-label="Inspect file bytes" data-mfs-fields disabled>
         <div class="basic-controls">
@@ -268,6 +269,7 @@
         <div class="basic-controls">
           <span data-mfs-byte></span>
           <button type="button" data-mfs-watch-read disabled>Watch Read</button>
+          <button type="button" data-mfs-watch-write disabled>Watch Write</button>
           <button type="button" data-mfs-read disabled>Stop on sector read</button>
           <button type="button" data-mfs-write disabled>Stop on sector write</button>
         </div>

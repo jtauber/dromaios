@@ -1576,26 +1576,25 @@ returns first. The stop comes at `$40DEEC` with `00 00 00 D0` in
 `$0187C2`, the length of PACK 7. System Disk also has a System file,
 but the watch belongs to Write/Paint.
 
-To catch a write, select **Note Pad File** on a writable System Disk,
-choose **Data** and offset `0100`, then **Stop on sector write**. Type `hello`
-on the second page and close Note Pad. The file write first changes
-the cache. The stop catches the later flush of sector 430, which puts
-the `h` (`$68`) at image `$35D00`.
+To follow bytes in the opposite direction, [save a Note Pad page](#saving-a-note-pad-page-across-a-fresh-boot).
+**Watch Write** catches the return to Note Pad. **Stop on sector
+write** catches the later transfer to the drive.
 
 The inspector follows asynchronous reads and writes to driver −5 with
 absolute disk offsets on drives 1 and 2. A request enters the panel
 when its trap returns in progress. **Stop on completion** catches both
 success and error results. Sector stops require success. **Watch Read**
 uses the synchronous `_Read` result, including a short read at end of
-file. Subtracting `ioActCount` from the returned file mark gives the
-first fork offset. Both kinds of stop check the actual count and the
+file. **Watch Write** uses a successful synchronous `_Write` result.
+Subtracting `ioActCount` from the returned file mark gives the
+first fork offset. All four stops check the actual count and the
 drive, volume name and creation date, file name and number, fork and
 current allocation. It skips ambiguous or unpublished bytes. A cached
 read alone cannot trigger a sector stop.
 
 The browser remembers file stops separately from checkpoints. The
-panel retains the last 32 reads and 32 driver completions. A checkpoint
-keeps pending requests and their transfer evidence and starts fresh
+panel retains the last 32 file transfers and 32 driver completions. A checkpoint
+keeps pending requests, copies awaiting a flush and their transfer evidence. It starts fresh
 histories. **At return** captures up to 32 caller bytes. **Cache now**
 and the Memory links show live RAM, which later calls can reuse.
 
@@ -2452,13 +2451,42 @@ bytes and reads the original sector. The native write test compares all
 
 ## Saving a Note Pad page across a fresh boot
 
-In the laboratory’s Media panel, insert `system1.img`, choose **Make writable copy**,
-then **Fresh power-on** and **Run**. The ROM samples write protection when it mounts
-the volume. Open Note Pad from the Apple menu and turn to page two.
-This time `_SetEOF` succeeds and the accessory leaves
-editing enabled. Type `hello` and click the close box. Note Pad sees one
-256-byte page to save. The Sony drive can write only whole 512-byte sectors.
-The File Manager bridges the two sizes using the sector it just read.
+When Note Pad returns from `_Write`, can you turn the power off yet?
+The answer depends on where the bytes are. Note Pad writes a 256-byte
+page. The Sony drive writes a whole 512-byte sector. The File Manager
+keeps the first page in the cache while it replaces the second.
+
+1. In **Media** insert `system1.img`, choose **Make writable copy**,
+   then **Fresh power-on** and **Run**. The ROM checks write protection
+   at mount time. Open Note Pad from the Apple menu. Turn the folded
+   corner, click on page two, type `hello` and pause before closing it.
+2. In **MFS disk**, select **Note Pad File**, **Data**, offset `0100`.
+   Arm **Watch Write** and **Stop on sector write**. Run to **Write
+   Note Pad page two** and click the close box while the machine runs.
+   The page starts at RAM `$00E1AE`. The top byte of the buffer pointer
+   is `$80`, outside the 68000’s 24 address lines.
+3. Choose **Run**. Watch Write stops at `$0140E8`. Open **Disk I/O**.
+   Follow `_BlockMove` at `$404780` from the caller to RAM `$00132C`.
+   The cache holds `68 65 6C 6C 6F`, but image `$35D00` still holds
+   zero. The ROM has set bit 15 of the tag at RAM `$00122A`, changing
+   `$01AE` (430) to `$81AE`. Save a checkpoint here. An export now
+   would lose the edit.
+4. Run to **Flush Note Pad** and then **Commit sector 430**. Step once
+   to lower the write gate. **Disk now** shows the new bytes. Choose
+   **Run** to catch Sony completion at `$401174`. **Last flush** links
+   the original page buffer to the cache and the image. All 256 bytes
+   match. The ROM still has to clear the dirty bit.
+5. Restore the checkpoint and choose **Run**. The sector stop should
+   repeat without another Watch Write. Run to **Finish the Note Pad
+   flush**. Select the sector 430 request again. Its enclosing
+   `_FlushVol` has returned zero after writing the directory too.
+
+| Laboratory stop | Code | Address | Instruction bytes | When | What to inspect |
+| --- | --- | --- | --- | --- | --- |
+| Write Note Pad page two | RAM | `$0140E6` | `A0 03` | Finder, `RAM word $00122A = $01AE` | The 256-byte page at RAM $00E1AE begins with hello. Watch Write at data offset $0100 catches the return to Note Pad. |
+| Flush Note Pad | RAM | `$0139CE` | `A0 13` | Finder, `RAM word $00122A = $81AE` | The high bit of the tag marks the sector dirty. Compare RAM $00132C with image $35D00 in Disk I/O. |
+| Commit sector 430 | ROM | `$402504` | `4A 39 00 DF FD FF` | Finder, `RAM long $0003D2 = $00035C00`, `RAM word $00122A = $81AE` | Step once. TST.B $DFFDFF lowers Q7. The image now contains the new page, before the driver reports completion. |
+| Finish the Note Pad flush | RAM | `$0139D0` | `4E 75` | Finder, `RAM word $00122A = $0004` | Check D0 and select sector 430 in Disk I/O. The same buffer now holds directory sector 4. |
 
 | Guest PC on the writable boot | What happens when the window closes |
 | --- | --- |
@@ -2466,6 +2494,13 @@ The File Manager bridges the two sizes using the sector it just read.
 | `$0140E8` | The call returns zero with `ioActCount = 256` and the file position advanced to `$0200`. Block 430 is in the volume’s sector buffer at `$00122C`. Its first half still holds page one. Its second half holds the edited page. The mounted image still contains a blank page two. |
 | `$0139CE`, `$40467A` | Note Pad calls `_FlushVol`. The File Manager issues a 512-byte asynchronous `_Write` to Sony driver −5 with that same buffer and disk offset `$35C00`. The driver selects track 38, sector 2. At `$402504` it lowers the IWM write gate and the new page appears at image offset `$35D00`. |
 | `$0139D0`, `$013B0E` | The flush also writes directory block 4. Both `_FlushVol` and `_Close` return zero and Finder regains the desktop. |
+
+The lab links a buffered write to a successful Sony request only while
+the same disk, fork allocation, cache address and copied bytes agree.
+It compares the whole copied range with the image at completion. A
+replacement disk or an overlapping edit breaks the earlier link.
+**At _Write** preserves the first eight bytes for comparison, even
+after the directory reuses the buffer. Memory links always show live RAM.
 
 The [save and reopen acceptance](../../../tests/machines/68000/mac-128k-note-pad-save.test.ts)
 compares the entire exported image with its source. The five letters appear

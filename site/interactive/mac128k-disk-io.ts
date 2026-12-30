@@ -1,9 +1,10 @@
 import { checkUnsigned } from "../../src/components/validation.js";
 import type { Mac128k, stepMac128k } from "../../src/machines/68000/mac-128k/board.js";
 import type { MacDrive } from "../../src/machines/68000/mac-128k/floppy.js";
-import type { MacCallStack } from "./mac128k-call-stack.js";
+import type { MacCall, MacCallStack } from "./mac128k-call-stack.js";
+import { MacCacheWrites, type CachedWrite } from "./mac128k-cache-writes.js";
 import { macFileTransfer } from "./mac128k-file-manager.js";
-import { MacFileReads } from "./mac128k-file-reads.js";
+import { MacFileTransfers } from "./mac128k-file-transfers.js";
 import { createMacFileStops, type MacFileHit } from "./mac128k-file-stops.js";
 import { mountedMacDisk, ramLong, ramPointer, ramSignedWord, ramWord } from "./mac128k-inspection.js";
 import type { MacTrapCatalogue } from "./mac128k-toolbox.js";
@@ -29,6 +30,11 @@ function enclosingTransfer(board: Mac128k, stack: MacCallStack, catalogue: MacTr
   }
 }
 
+interface VolumeFlush {
+  readonly call: MacCall;
+  status?: number;
+}
+
 function pendingRequest(board: Mac128k, stack: MacCallStack, catalogue: MacTrapCatalogue, call: PendingDiskCall) {
   const trap = catalogue.files.get(call.opcode);
   if (!trap || !(call.opcode & 0x0400)) return;
@@ -46,7 +52,11 @@ function pendingRequest(board: Mac128k, stack: MacCallStack, catalogue: MacTrapC
   if (number !== 1 && number !== 2) return;
   const drive: MacDrive = number === 1 ? "internal" : "external";
   const medium = call.detached ? null : mountedMacDisk(board, drive);
-  return { call, name: trap.name, drive, medium, block, buffer, requested, result, actual,
+  let flush: VolumeFlush | undefined;
+  for (const outer of stack.frames) {
+    if (outer.call.trapOpcode === 0xa013) flush = { call: outer.call };
+  }
+  return { call, name: trap.name, drive, medium, block, buffer, requested, result, actual, flush,
     callback: ramPointer(board, completion), offset: ramLong(board, position),
     file: enclosingTransfer(board, stack, catalogue) };
 }
@@ -57,6 +67,7 @@ export interface DiskCompletion {
   readonly status: number;
   readonly count: number;
   readonly hits: readonly MacFileHit[];
+  readonly flushed: readonly CachedWrite[];
   readonly instruction: Boundary["instruction"];
   readonly pc: number;
 }
@@ -69,8 +80,9 @@ export class MacDiskIO {
   get recent(): readonly DiskCompletion[] { return this.#recent; }
   completed?: DiskCompletion;
 
-  readonly reads: MacFileReads;
-  constructor(readonly fileStops = createMacFileStops()) { this.reads = new MacFileReads(fileStops); }
+  readonly files: MacFileTransfers;
+  readonly cache = new MacCacheWrites();
+  constructor(readonly fileStops = createMacFileStops()) { this.files = new MacFileTransfers(fileStops); }
 
   snapshot(board: Mac128k): PendingDiskCall[] {
     // A replacement in the same drive cannot inherit the original request on restore.
@@ -103,13 +115,20 @@ export class MacDiskIO {
       this.#pending.splice(i, 1);
       const count = ramLong(board, request.actual);
       this.completed = { request, status, count, hits: this.fileStops.match(board, request, status, count),
+        flushed: this.cache.complete(board, request, status, count),
         instruction: record.instruction, pc: record.before.physicalPc };
       this.#recent.unshift(this.completed);
       if (this.#recent.length > 32) this.#recent.pop();
     }
-    this.reads.observe(board, record, stack, catalogue, this.completed);
+    this.files.observe(board, record, stack, catalogue, this.completed);
+    if (this.files.completed) this.cache.remember(board, this.files.completed);
     const call = stack.returnedTrap;
     if (call?.parameterBlock === undefined || call.trapOpcode === undefined) return;
+    if (call.trapOpcode === 0xa013) {
+      for (const { request } of this.#recent) {
+        if (request.flush?.call === call) request.flush.status = record.after.d0 << 16 >> 16;
+      }
+    }
     const request = pendingRequest(board, stack, catalogue, {
       pointer: call.parameterBlock, opcode: call.trapOpcode, caller: call.caller,
     });
