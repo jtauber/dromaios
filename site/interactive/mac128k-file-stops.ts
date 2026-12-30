@@ -9,10 +9,13 @@ import { macRamOffset, mountedMacDisk } from "./mac128k-inspection.js";
 import { inspectMfs } from "./mfs.js";
 
 type Volume = ReturnType<typeof inspectMfs>;
-export interface MacFileIdentity {
+interface VolumeIdentity {
   readonly drive: MacDrive;
   readonly volume: string;
   readonly created: number;
+}
+export type MacBlockWatch = VolumeIdentity & { readonly direction: "block"; readonly block: number };
+export interface MacFileIdentity extends VolumeIdentity {
   readonly number: number;
   readonly name: string;
 }
@@ -25,7 +28,7 @@ type ByteCondition = MacFileByte & { readonly direction: MacFileAction };
 export type MacCreationWatch = Omit<MacFileByte, "number"> & { readonly direction: "create" };
 type ChangeWatch = (MacFileIdentity & { readonly direction: "changes" })
   | (Omit<MacFileIdentity, "number"> & { readonly direction: "filename" });
-type Condition = ByteCondition | MacCreationWatch | ChangeWatch;
+type Condition = ByteCondition | MacCreationWatch | ChangeWatch | MacBlockWatch;
 type Point = Condition & { readonly enabled: boolean };
 export interface MacFileHit {
   readonly point: ByteCondition;
@@ -35,6 +38,7 @@ export interface MacFileHit {
 }
 
 export function macFileLabel(point: Condition) {
+  if (point.direction === "block") return `Watch block ${point.block} · ${point.drive} · ${point.volume}`;
   if (point.direction === "filename") return `Watch filename · ${point.drive} · ${point.volume} / ${point.name} · both forks`;
   if (point.direction === "changes") return `Watch changes · ${point.drive} · ${point.volume} / ${point.name} · file ${point.number} · both forks`;
   const action = point.direction === "create" ? "Watch creation" : point.direction === "file-read" ? "Watch Read"
@@ -43,6 +47,7 @@ export function macFileLabel(point: Condition) {
 }
 
 function key(point: Condition) {
+  if (point.direction === "block") return JSON.stringify([point.drive, point.volume, point.created, point.block, point.direction]);
   if (point.direction === "filename") return JSON.stringify([point.drive, point.volume, point.created, point.name, point.direction]);
   if (point.direction === "changes") return JSON.stringify([point.drive, point.volume, point.created, point.number, point.direction]);
   const { drive, volume, created, name, fork, offset, direction } = point;
@@ -53,35 +58,44 @@ function validate(values: readonly Point[]): Point[] {
   if (!Array.isArray(values) || values.length > 64) throw new RangeError("Keep at most 64 file stops.");
   const seen = new Set<string>();
   return values.map(value => {
-    const { drive, volume, created, name, direction, enabled } = value;
+    const { drive, volume, created, direction, enabled } = value;
     checkUnsigned("Volume creation date", created, 0xffffffff);
-    if (direction === "create" || direction === "filename") {
-      if ("number" in value || !name?.trim() || name.includes(":")) throw new TypeError("Enter a Macintosh filename.");
-    } else checkUnsigned("MFS file number", value.number, 0xffffffff);
-    if ((drive !== "internal" && drive !== "external")
-      || !["read", "write", "file-read", "file-write", "create", "changes", "filename"].includes(direction) || typeof enabled !== "boolean"
-      || typeof volume !== "string" || volume.length > 27 || typeof name !== "string" || !name || name.length > 255) {
-      throw new TypeError("Invalid MFS file stop.");
-    }
-    const identity = { drive, volume, created, name, enabled };
+    if ((drive !== "internal" && drive !== "external") || typeof enabled !== "boolean"
+      || typeof volume !== "string" || volume.length > 27) throw new TypeError("Invalid MFS volume.");
+    const identity = { drive, volume, created, enabled };
     let point: Point;
-    if (direction === "filename") {
-      point = { ...identity, direction };
-    } else if (direction === "changes") {
-      if (!value.number) throw new TypeError("Select an existing file.");
-      point = { ...identity, number: value.number, direction };
+    if (direction === "block") {
+      checkUnsigned("Allocation block", value.block, Mac400kDisk.size / 512 + 1);
+      if (value.block < 2) throw new RangeError("MFS allocation blocks start at 2.");
+      point = { ...identity, direction, block: value.block };
     } else {
-      const { offset, fork } = value;
-      checkUnsigned("Fork offset", offset, Mac400kDisk.size - 1);
-      if (fork !== "data" && fork !== "resource") throw new TypeError("Invalid MFS fork.");
-      point = direction === "create" ? { ...identity, fork, offset, direction }
-        : { ...identity, fork, offset, number: value.number, direction };
+      point = validateFile(value);
     }
     const id = key(point);
     if (seen.has(id)) throw new Error("File stops must be distinct.");
     seen.add(id);
     return point;
   });
+}
+
+function validateFile(value: Exclude<Point, MacBlockWatch>): Point {
+  const { drive, volume, created, name, direction, enabled } = value;
+  if (!["read", "write", "file-read", "file-write", "create", "changes", "filename"].includes(direction)
+    || typeof name !== "string" || !name || name.length > 255) throw new TypeError("Invalid MFS file stop.");
+  if (direction === "create" || direction === "filename") {
+    if ("number" in value || !name.trim() || name.includes(":")) throw new TypeError("Enter a Macintosh filename.");
+  } else checkUnsigned("MFS file number", value.number, 0xffffffff);
+  const identity = { drive, volume, created, name, enabled };
+  if (direction === "filename") return { ...identity, direction };
+  if (direction === "changes") {
+    if (!value.number) throw new TypeError("Select an existing file.");
+    return { ...identity, number: value.number, direction };
+  }
+  const { offset, fork } = value;
+  checkUnsigned("Fork offset", offset, Mac400kDisk.size - 1);
+  if (fork !== "data" && fork !== "resource") throw new TypeError("Invalid MFS fork.");
+  return direction === "create" ? { ...identity, fork, offset, direction }
+    : { ...identity, fork, offset, number: value.number, direction };
 }
 
 /** Re-resolve the logical byte after a restore or a write. Neither a saved sector nor a filename is an identity. */
@@ -102,14 +116,17 @@ export function createMacFileStops() {
   let points: readonly Point[] = [];
   let creations: readonly MacCreationWatch[] = [];
   let changes: readonly ChangeWatch[] = [];
+  let blocks: readonly MacBlockWatch[] = [];
   return {
     key, describe: macFileLabel, values: () => points,
     get creations() { return creations; },
     get changes() { return changes; },
+    get blocks() { return blocks; },
     set(values: readonly Point[]) {
       points = validate(values);
       creations = points.flatMap(point => point.enabled && point.direction === "create" ? [point] : []);
       changes = points.flatMap(point => point.enabled && (point.direction === "changes" || point.direction === "filename") ? [point] : []);
+      blocks = points.flatMap(point => point.enabled && point.direction === "block" ? [point] : []);
     },
     decode(saved: string | null): Point[] {
       try { return validate(JSON.parse(saved ?? "[]")); }

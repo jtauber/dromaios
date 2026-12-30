@@ -2,13 +2,15 @@ import type { Mac400kDisk } from "../../src/components/devices/mac-400k-disk.js"
 import { downloadDiskImage } from "./disk-download.js";
 import { createEventStopList } from "./event-stop-list.js";
 import { hex } from "./hex.js";
-import { macFileLocation, type createMacFileStops, type MacFileAction, type MacFileByte } from "./mac128k-file-stops.js";
+import { createMacBlockView } from "./mac128k-block-view.js";
+import { macFileLocation, type MacFileAction, type MacFileByte } from "./mac128k-file-stops.js";
+import type { Mac128kSession } from "./mac128k-session.js";
 import { compareMfsForks, inspectMfs } from "./mfs.js";
 import { createResourceBrowser } from "./mac-resource-view.js";
 import { compareResidentResource, locateStackResource, type MacResourceKey, type MacResourceLocation, type MacStack } from "./mac-resources.js";
 
 export function createMacMfsView(panel: HTMLElement, stack: () => MacStack | undefined, browseRam: (address: number) => void,
-  follow: (fileNumber: number, key: MacResourceKey) => void, stops: ReturnType<typeof createMacFileStops>) {
+  follow: (fileNumber: number, key: MacResourceKey) => void, session: Mac128kSession) {
   const at = <T extends HTMLElement>(name: string) => panel.querySelector<T>(`[data-mfs-${name}]`)!;
   const file = at<HTMLSelectElement>("file"), fork = at<HTMLSelectElement>("fork");
   const offset = at<HTMLInputElement>("offset"), count = at<HTMLSelectElement>("count");
@@ -19,7 +21,14 @@ export function createMacMfsView(panel: HTMLElement, stack: () => MacStack | und
   const read = at<HTMLButtonElement>("read"), write = at<HTMLButtonElement>("write");
   const watchRead = at<HTMLButtonElement>("watch-read"), watchWrite = at<HTMLButtonElement>("watch-write");
   const details = panel.querySelector<HTMLDetailsElement>("[data-file-stops]")!;
+  const stops = session.diskIO.fileStops;
   const list = createEventStopList(details, { ...stops, storageKey: "dromaios:debugger:mac128k:files:1" });
+  const allocation = createMacBlockView(at("allocation"), browseRam, point => {
+    if (disk?.snapshot() !== image) return;
+    details.open = true;
+    try { list.add(point); }
+    catch (error) { details.querySelector<HTMLElement>("[data-event-status]")!.textContent = (error as Error).message; }
+  }, browseImageOffset);
   const creation = at<HTMLFieldSetElement>("creation");
   const creationName = at<HTMLInputElement>("name"), creationOffset = at<HTMLInputElement>("new-offset");
   const creationFork = at<HTMLSelectElement>("new-fork");
@@ -147,18 +156,19 @@ export function createMacMfsView(panel: HTMLElement, stack: () => MacStack | und
       for (const span of spans) {
         const row = document.createElement("div"), data = document.createElement("code");
         row.className = "mac-mfs-range";
-        for (const label of [`Fork $${hex(span.forkOffset, 4)}`, `Block ${span.block}`,
-          `Sector ${span.sector} +$${hex(span.sectorOffset, 3)}`, `Image $${hex(span.imageOffset, 5)}`]) {
-          const location = document.createElement("span");
-          location.textContent = label;
-          if (row.childElementCount) row.append(" · ");
-          row.append(location);
-        }
+        row.append(`Fork $${hex(span.forkOffset, 4)} · `,
+          allocation.button(span.block, `Block ${span.block}`, span.forkOffset % volume.blockSize),
+          ` · Sector ${span.sector} +$${hex(span.sectorOffset, 3)} · Image $${hex(span.imageOffset, 5)}`);
         data.textContent = Array.from(span.bytes, b => hex(b, 2)).join(" ");
         row.append("\n", data); result.append(row);
       }
       chain.hidden = false;
-      at("blocks").textContent = blocks.join(" → ");
+      const links = at("blocks");
+      links.replaceChildren();
+      for (const block of blocks) {
+        if (links.childElementCount) links.append(" → ");
+        links.append(allocation.button(block, String(block)));
+      }
     } catch (error) { result.textContent = (error as Error).message; }
   }
 
@@ -187,7 +197,9 @@ export function createMacMfsView(panel: HTMLElement, stack: () => MacStack | und
     fields.disabled = running || !medium || !volume?.files.length;
     creation.disabled = running || !medium || !volume;
     comparison.hidden = running || !medium || !(peers.otherDrive || peers.setAside);
-    if (running) { status.textContent = "Pause to inspect the mounted disk."; return; }
+    const refreshBlock = () => allocation.refresh(drive.value === "external" ? "external" : "internal", medium, volume,
+      ramAvailable ? session.board : undefined, session.diskIO.changes.blocks, running);
+    if (running) { refreshBlock(); status.textContent = "Pause to inspect the mounted disk."; return; }
     otherDrive(peers.otherDrive);
     setAside(peers.setAside);
     const next = medium?.snapshot(); // Stable identity until a complete sector write or a media change.
@@ -217,6 +229,7 @@ export function createMacMfsView(panel: HTMLElement, stack: () => MacStack | und
       creation.disabled = !volume;
       showFork(sameFile);
     }
+    refreshBlock();
     status.textContent = volumeStatus;
   }
   function browseResource(target: MacResourceLocation): boolean {
@@ -263,6 +276,7 @@ export function createMacMfsView(panel: HTMLElement, stack: () => MacStack | und
       const target = volume.fileAt(address);
       if (!target) {
         const block = volume.blockAt(address);
+        if (block !== undefined) allocation.select(block, (address - volume.firstSector * 512) % volume.blockSize);
         status.textContent = (block && volume.conflicts.get(block))
           || `Image $${hex(address, 5)} is outside the contents of any file fork on ${volume.name}.`;
         return;

@@ -6,6 +6,30 @@ import { inspectMacMenu } from "../../site/interactive/mac-menu.js";
 import { compareResidentResource, compareStackResource, inspectMacResources, locateStackResource } from "../../site/interactive/mac-resources.js";
 import { fragmentedDisk } from "./mfs-fixture.js";
 
+test("the MFS block view follows fragmented ownership through padding and both packed link positions", () => {
+  const image = fragmentedDisk(), disk = inspectMfs(image);
+  const head = disk.allocation(5)!, tail = disk.allocation(2)!;
+  assert.deepEqual([head.sector, head.imageOffset, head.mapIndex, head.link], [12, 6144, 4, 2]);
+  assert.deepEqual([head.owner!.offset, head.owner!.length], [0, 1024]);
+  assert.deepEqual([tail.sector, tail.imageOffset, tail.mapIndex, tail.link], [6, 3072, 0, 1]);
+  assert.deepEqual(tail.owner, { file: disk.files[0], fork: "data", offset: 1024, length: 4 });
+  assert.equal(tail.bytes()[4], 0xcd);
+  assert.equal(disk.fileAt(tail.imageOffset + 4), undefined);
+  assert.ok(disk.isFree(9));
+  assert.equal(disk.allocation(9)!.owner, undefined);
+  for (const n of [1, 2.5, 10, NaN]) assert.equal(disk.allocation(n), undefined);
+
+  image.writeUInt32BE(1024, 5 * 512 + 24);
+  assert.equal(inspectMfs(image).allocation(2)!.owner!.length, 0);
+  image[1089] = 0; // The chain still claims block 2 but the map says free.
+  const damaged = inspectMfs(image);
+  assert.equal(damaged.isFree(2), false);
+  assert.match(damaged.allocation(2)!.problem!, /chain/);
+  assert.equal(damaged.allocation(2)!.owner, undefined);
+  image[1089] = 0x10; image[1090] = 1;
+  assert.match(inspectMfs(image).allocation(3)!.problem!, /without a directory owner/);
+});
+
 test("MFS follows packed links across fragmented blocks, splitting at sectors and stopping at logical EOF", () => {
   const disk = fragmentedDisk(), volume = inspectMfs(disk), file = volume.files[0]!;
   assert.equal(file.name, "Café");
@@ -42,6 +66,8 @@ test("overlapping MFS forks remain readable but cannot identify or edit a shared
   assert.equal(volume.fileAt(0x1800), undefined);
   assert.equal(volume.fileAt(0xc00), undefined);
   assert.match(volume.conflicts.get(5)!, /Café.*data.*resource/);
+  assert.equal(volume.allocation(5)!.owner, undefined);
+  assert.match(volume.allocation(5)!.problem!, /shared/);
   for (const fork of [file.data, file.resource]) {
     assert.equal(volume.locate(fork, 0, 1).spans[0]!.imageOffset, 0x1800);
     assert.throws(() => volume.copyWithByte(fork, 0, 1), /shared/i);

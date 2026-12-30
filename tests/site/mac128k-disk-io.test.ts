@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { create68000Mac128k } from "../../src/machines/generated/68000/mac-128k.js";
 import { MacDiskIO } from "../../site/interactive/mac128k-disk-io.js";
+import { compareReleasedBlock, liveMacBlock } from "../../site/interactive/mac128k-blocks.js";
 import { previousOwner } from "../../site/interactive/mac128k-file-changes.js";
 import { macFileCache, openFork, workingMfs } from "../../site/interactive/mac128k-file-transfers.js";
 import { createMacFileStops, macFileLocation } from "../../site/interactive/mac128k-file-stops.js";
@@ -142,8 +143,10 @@ const changes = { drive: "external", volume: "Test", created: 123, name: "Café"
   direction: "changes", enabled: true } as const;
 const filename = { drive: "external", volume: "Test", created: 123, name: "Café",
   direction: "filename", enabled: true } as const;
+const allocation = { drive: "external", volume: "Test", created: 123, block: 3,
+  direction: "block", enabled: true } as const;
 
-function changeFile(opcode: number, watch: typeof changes | typeof filename = changes) {
+function changeFile(opcode: number, watch: typeof changes | typeof filename | typeof allocation = changes) {
   const { lab, board, words } = createFile();
   lab.diskIO.fileStops.set([watch]);
   words(0x200, opcode);
@@ -156,6 +159,90 @@ function changeFile(opcode: number, watch: typeof changes | typeof filename = ch
   lab.step();
   return { lab, board, words, finish() { lab.step(); lab.step(); return lab.diskIO.changes.hit; } };
 }
+
+test("Watch block retains the released resource bytes, excluding old padding from the comparison", () => {
+  const { lab, board, words, finish } = changeFile(0xa009, allocation);
+  const disk = lab.diskIn("external")!.medium;
+  words(0x1800, 0); words(0x1a00, 0, 0, 0);
+  assert.equal(finish()!.operation, "_Delete");
+  const { blocks } = lab.diskIO.changes;
+  assert.equal(blocks.hit?.action, "released");
+  const old = blocks.released(disk, 3)!;
+  assert.equal(old.fork, "resource");
+  assert.equal(old.length, 8);
+  const onDisk = inspectMfs(disk.snapshot());
+  assert.equal(liveMacBlock(board, "external", onDisk, 3)!.allocation.link, 0);
+  assert.equal(onDisk.allocation(3)!.owner!.file.number, 8);
+  const bytes = onDisk.allocation(3)!.bytes();
+  bytes[0] = bytes[5] = bytes[8] = 0x55;
+  assert.deepEqual(compareReleasedBlock(old, bytes, 2), { start: 2, length: 6, unchanged: 5 });
+  const saved = lab.capture().fileChanges!;
+  const restored = new MacDiskIO(lab.diskIO.fileStops);
+  restored.changes.restore(board, lab.calls, catalogue, JSON.parse(JSON.stringify(saved)));
+  assert.deepEqual(restored.changes.blocks.released(disk, 3), old);
+  const sample = saved.released![0]!;
+  for (const invalid of [{ bytes: [1] }, { length: 1025 }, { block: 10 }, { file: { ...old.file, created: 124 } }]) {
+    assert.throws(() => new MacDiskIO().changes.restore(board, lab.calls, catalogue,
+      { ...saved, released: [{ ...sample, ...invalid }] }));
+  }
+  lab.mount(twoForks(), "external");
+  assert.equal(blocks.released(lab.diskIn("external")!.medium, 3), undefined);
+  assert.equal(lab.capture().fileChanges!.released, undefined);
+});
+
+test("Watch block requires a verified new allocation, including after a checkpoint in _SetEOF", () => {
+  for (const situation of ["free", "already allocated", "failed", "different block", "wrong volume", "disabled"]) {
+    const { lab, board, words } = createFile();
+    const watch = { ...allocation, block: situation === "different block" ? 6 : 4,
+      created: situation === "wrong volume" ? 456 : 123, enabled: situation !== "disabled" };
+    const stops = lab.diskIO.fileStops;
+    stops.set([watch]);
+    assert.deepEqual(stops.decode(JSON.stringify(stops.values())), [watch]);
+    words(0x200, 0xa012); words(0x34e, 0, 0x1600);
+    words(0x1600, 32, 0, 9, 0x0100, 0, 0, 0, 0, 0, 0, 0, 0, 0x1700);
+    if (situation === "already allocated") words(0x1a02, 0x0100, 0x1002);
+    lab.step();
+    const saved = lab.capture().fileChanges;
+    if (saved) {
+      lab.diskIO = new MacDiskIO(stops);
+      lab.diskIO.changes.restore(board, lab.calls, catalogue, JSON.parse(JSON.stringify(saved)));
+    }
+    words(0x1a02, 0x0100, 0x1002);
+    words(0x1608, 4, 0, 14, 0, 1024);
+    if (situation === "failed") words(0x1210, -34);
+    lab.step(); lab.step();
+    const { hit, blocks } = lab.diskIO.changes;
+    if (situation === "free") {
+      assert.equal(hit?.operation, "_SetEOF");
+      assert.equal(blocks.hit?.action, "allocated");
+      const live = liveMacBlock(board, "external", inspectMfs(lab.diskIn("external")!.medium.snapshot()), 4)!;
+      assert.equal(live.record, 0x1602);
+      assert.equal(live.allocation.owner?.length, 14);
+    } else assert.deepEqual([hit, blocks.hit], [undefined, undefined], situation);
+  }
+});
+
+test("Watch block follows accepted fields inside the original Sony request on the chosen disk", () => {
+  const { lab, board, words, submit } = driver();
+  lab.mount(twoForks(), "external");
+  const stops = lab.diskIO.fileStops;
+  stops.set([allocation, filename]);
+  assert.throws(() => stops.set([{ ...allocation, block: 1 }]));
+  assert.throws(() => stops.set([allocation, allocation]));
+  words(0x1224, 0, 1024); words(0x122e, 0, 0x1000);
+  submit();
+  const request = lab.diskIO.pending[0]!, blocks = lab.diskIO.changes.blocks;
+  blocks.sector(board, request, 7, 0x402504);
+  blocks.sector(board, { ...request, requested: 512 }, 9, 0x402504);
+  blocks.sector(board, { ...request, call: { ...request.call, opcode: 0xa402 } }, 8, 0x402504);
+  assert.equal(blocks.hit, undefined);
+  blocks.sector(board, request, 9, 0x402504);
+  assert.deepEqual(blocks.hit, { action: "written", pc: 0x402504, block: 3, drive: "external", sector: 9 });
+  lab.step();
+  lab.mount(twoForks(), "external");
+  blocks.sector(board, request, 8, 0x402504);
+  assert.equal(blocks.hit, undefined);
+});
 
 test("Watch filename leaves a renamed file behind and catches the next owner on rename", () => {
   const { lab, words, finish } = changeFile(0xa00b, filename);

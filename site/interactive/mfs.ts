@@ -62,13 +62,16 @@ export function inspectMfs(image: DiskBytes, ...open: OpenFork[]) {
     }
   }
 
+  const mapIndex = (block: number) => Math.floor((block - 2) * 3 / 2);
+  const blockStart = (block: number) => firstSector * sectorSize + (block - 2) * blockSize;
+  const validBlock = (block: number) => Number.isInteger(block) && block >= 2 && block < blockCount + 2;
   function allocationLink(block: number) {
-    const index = block - 2, pair = word(mdb + 64 + Math.floor(index * 3 / 2));
-    return index % 2 === 0 ? pair >>> 4 : pair & 0xfff;
+    const pair = word(mdb + 64 + mapIndex(block));
+    return block % 2 === 0 ? pair >>> 4 : pair & 0xfff;
   }
 
   function isFree(block: number) {
-    return Number.isInteger(block) && block >= 2 && block < blockCount + 2 && allocationLink(block) === 0;
+    return validBlock(block) && !owners.has(block) && allocationLink(block) === 0;
   }
 
   function allocationChain(fork: MfsFork) {
@@ -77,7 +80,7 @@ export function inspectMfs(image: DiskBytes, ...open: OpenFork[]) {
       const seen = new Set<number>();
       let block = fork.firstBlock;
       for (;;) {
-        if (block < 2 || block >= blockCount + 2 || seen.has(block)) return { blocks, error: "Invalid MFS allocation chain." };
+        if (!validBlock(block) || seen.has(block)) return { blocks, error: "Invalid MFS allocation chain." };
         seen.add(block);
         blocks.push(block);
         block = allocationLink(block);
@@ -111,6 +114,18 @@ export function inspectMfs(image: DiskBytes, ...open: OpenFork[]) {
     return 2 + Math.floor(position / blockSize);
   }
 
+  /** A block can still belong to a fork when every byte in it lies beyond EOF. */
+  function allocation(block: number) {
+    if (!validBlock(block)) return;
+    const imageOffset = blockStart(block), link = allocationLink(block), claim = owners.get(block);
+    const problem = conflicts.get(block) ?? claim?.error ?? (link && !claim ? "Allocated without a directory owner." : undefined);
+    const offset = (claim?.index ?? 0) * blockSize;
+    const owner = claim && !problem ? { file: claim.file, fork: claim.fork, offset,
+      length: Math.max(0, Math.min(blockSize, claim.file[claim.fork].length - offset)) } : undefined;
+    return { block, imageOffset, sector: imageOffset / sectorSize, mapIndex: mapIndex(block), link, owner, problem,
+      bytes: () => bytes(imageOffset, blockSize) };
+  }
+
   /** Resolve a driver byte through the allocation chain, excluding metadata and fork padding. */
   function fileAt(imageOffset: number) {
     const block = blockAt(imageOffset);
@@ -118,7 +133,7 @@ export function inspectMfs(image: DiskBytes, ...open: OpenFork[]) {
     const owner = owners.get(block);
     if (!owner || owner.error) return;
     const { file, fork, index } = owner;
-    const offset = index * blockSize + (imageOffset - firstSector * sectorSize) % blockSize;
+    const offset = index * blockSize + imageOffset - blockStart(block);
     if (offset < file[fork].length) return { file, fork, offset };
   }
 
@@ -131,7 +146,7 @@ export function inspectMfs(image: DiskBytes, ...open: OpenFork[]) {
     if (!Number.isSafeInteger(count) || count < 1) throw new RangeError("Choose a positive byte count.");
     for (const { offset: pos, length } of splitBytes(offset, Math.min(count, fork.length - offset), sectorSize)) {
       const block = blocks[Math.floor(pos / blockSize)]!;
-      const imageOffset = firstSector * sectorSize + (block - 2) * blockSize + pos % blockSize;
+      const imageOffset = blockStart(block) + pos % blockSize;
       const sectorOffset = imageOffset % sectorSize;
       spans.push({ forkOffset: pos, block, sector: Math.floor(imageOffset / sectorSize), sectorOffset,
         imageOffset, bytes: bytes(imageOffset, length) });
@@ -155,8 +170,8 @@ export function inspectMfs(image: DiskBytes, ...open: OpenFork[]) {
     copy[span.imageOffset] = value;
     return copy;
   }
-  return { name: name(mdb + 36), created: long(mdb + 2), files, blockSize, firstSector, conflicts,
-    blockAt, isFree, locate, fileAt, readFork, copyWithByte };
+  return { name: name(mdb + 36), created: long(mdb + 2), files, blockCount, blockSize, firstSector, conflicts,
+    blockAt, allocation, isFree, locate, fileAt, readFork, copyWithByte };
 }
 
 /** Match by name across volumes. Each fork has its own allocation chain and logical end. */

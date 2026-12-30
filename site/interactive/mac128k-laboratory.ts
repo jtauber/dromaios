@@ -39,7 +39,7 @@ import { MacHeapHistory, type PendingReload } from "./mac128k-heap-history.js";
 import { macHeapView } from "./mac128k-heap-view.js";
 import { macClipboardView } from "./mac128k-clipboard-view.js";
 import { createMacMfsView } from "./mac128k-mfs-view.js";
-import { changeText, creationText, diskCompletionText, fileTransferText, macDiskIOView } from "./mac128k-disk-io-view.js";
+import { blockText, changeText, creationText, diskCompletionText, fileTransferText, macDiskIOView } from "./mac128k-disk-io-view.js";
 import { createMacMemoryWatches } from "./mac128k-memory-watches.js";
 import type { DataReadObserver } from "../../src/components/cpus/word-memory.js";
 import { macBoundaryText, macStorage, macStopMatches, type MacLabStop } from "./mac128k-inspection.js";
@@ -169,7 +169,7 @@ function mount(root: HTMLElement): void {
     if (!resource) throw new Error("No matching resource in the open maps on this drive.");
     heap.select(session.board!, resource);
     showHeap();
-  }, session.diskIO.fileStops);
+  }, session);
   const mfsDrive = at<HTMLSelectElement>("mfs-drive");
   mfsDrive.onchange = () => refreshFiles();
   function refreshFiles(): void {
@@ -210,7 +210,8 @@ function mount(root: HTMLElement): void {
       const pixelDetail = change && describeMacPixelChange(change, latest, names);
       const deliveryDetail = eventStops.hit(previousEvent, session.events.last);
       const { completed, files: transfers, creations, changes } = session.diskIO;
-      const diskDetail = changes.hit ? changeText(changes.hit) : creations.hit ? creationText(creations.hit)
+      const diskDetail = changes.blocks.hit ? blockText(changes.blocks.hit)
+        : changes.hit ? changeText(changes.hit) : creations.hit ? creationText(creations.hit)
         : completed && (completed.hits.length || stopCompletion.checked)
         ? diskCompletionText(completed, names) : transfers.completed && fileTransferText(transfers.completed);
       const heapDetail = heapHistory.observe(session.board!, record);

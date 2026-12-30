@@ -3176,6 +3176,51 @@ For a cold boot, insert the new **System Disk** internally and the
 MacWrite comes from the disk with Robert’s letter, but the internal
 copy shows Robin and the picture under the subject.
 
+### What survives in block 221?
+
+Restore the [replacement prompt](#replace-the-internal-copy) and pause.
+In **MFS disk**, choose the internal drive and turn off the other file
+stops. Select **Sample Memo**, choose its resource fork and click
+**Block 221** below the file controls. You can also expand **Allocation
+block** and enter `221` directly. MFS counts blocks from 2. On this disk
+the allocation area starts at sector 16 and each block spans two sectors.
+So block 221 starts at sector 16 + (221 − 2) × 2 = 454, image offset
+`$38C00`. File 8 uses the first 719 bytes of this block.
+
+Choose **Watch block**, resume and click **OK**. Follow the three stops
+with **Run**. If you want to replay the write itself, use the named stop
+below between the second and third stops.
+
+| Watch block | File Manager | On disk |
+| --- | --- | --- |
+| Released · `_Delete` at `$00D724` | Block 221 is free. Its packed 12-bit link in RAM at `$00157C` has changed from 1 to 0. | The directory still lists file 8. The inspector keeps a copy of the block at release. |
+| Allocated · `_Write` at `$0056FE` | Open record `$0010C4` assigns the block to file 9. Its data fork has 2,222 bytes. The last 174 start at fork offset `$0800` in the dirty sector buffer at `$00122C`. | Finder has written the empty entry for file 9. The disk map still marks 221 allocated, but the directory gives it no owner yet. All 1,024 bytes match the released block. |
+| Written · ROM `$402504` | During the resource fork write, the Sony driver commits **data** sector 454. | Of the 174 replacement bytes, 131 differ and 43 match by coincidence. Sector 455 was never written. |
+
+| Laboratory stop | Code | Address | Instruction bytes | When | What to inspect |
+| --- | --- | --- | --- | --- | --- |
+| Halfway through writing block 221 | ROM | `$402440` | `10 19` | Finder, `D4 = $00000102`, `RAM word $0003BA = $0001`, `RAM long $0003D2 = $00038C00` | The IWM has received 360 of 717 encoded bytes for sector 454. Save a checkpoint and run to the sector write. |
+
+Run to **Finish the memo copy** and export System Disk. Restore the
+checkpoint, repeat the last stop and compare exports. Once the directory
+and map reach disk, both views agree that file 9 owns block 221.
+
+The boundary between the new data and the old resource bytes is **inside**
+sector 454. In **Allocation block**, click `$00AE–$02CE` to see the 545
+bytes that survive past the new end of file. These comprise 338 bytes in
+sector 454 and 207 in sector 455. Try offset `$02C6` and switch between
+**At release** and **On disk**. The length byte `08` and the text
+`New York` survive in both. The final 305 bytes were already padding.
+Opening the new fork stops at its logical end, keeping those 850 bytes
+out of the document.
+
+The watch follows this block on the chosen drive and volume. It checks
+ownership on successful `_Delete`, `_SetEOF` and `_Write` returns and
+stops on sector writes accepted by the IWM during a Sony driver request.
+The comparison needs an observed release on this mounted disk. The
+checkpoint retains that evidence. An exported image contains only the
+sectors themselves.
+
 ## The Hobbit
 
 The [Macintosh edition](https://macintoshgarden.org/games/the-hobbit)

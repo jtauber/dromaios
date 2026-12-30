@@ -3,6 +3,7 @@ import type { MacDrive } from "../../src/machines/68000/mac-128k/floppy.js";
 import { decodeCaptured68000 } from "./68000-disassembly.js";
 import { hex } from "./hex.js";
 import type { DiskCompletion, DiskRequest, MacDiskIO } from "./mac128k-disk-io.js";
+import type { MacBlockWatches } from "./mac128k-blocks.js";
 import { publishedFile, type MacCreation } from "./mac128k-file-creations.js";
 import { previousOwner, type MacFileChange } from "./mac128k-file-changes.js";
 import { inspectMfs } from "./mfs.js";
@@ -60,6 +61,12 @@ export function creationText(trace: MacCreation) {
     ? `${sector(sample.image)} · image $${hex(sample.image, 5)} · RAM ${address(sample.source)}`
     : event.stage;
   return `Watch creation · ${watch.name} · file ${number} · ${action} at ${address(event.pc)}`;
+}
+
+export function blockText(hit: NonNullable<MacBlockWatches["hit"]>) {
+  const detail = hit.action === "written" ? `sector ${hit.sector}`
+    : `${hit.file.name} · file ${hit.file.number} · ${hit.fork}`;
+  return `Block ${hit.block} ${hit.action} at ${address(hit.pc)} · ${hit.drive} · ${detail}`;
 }
 
 export function changeText(change: MacFileChange) {

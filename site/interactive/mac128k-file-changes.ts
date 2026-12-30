@@ -2,6 +2,7 @@ import { Mac400kDisk } from "../../src/components/devices/mac-400k-disk.js";
 import { checkUnsigned } from "../../src/components/validation.js";
 import type { Mac128k, stepMac128k } from "../../src/machines/68000/mac-128k/board.js";
 import type { MacCallStack, MacFrame } from "./mac128k-call-stack.js";
+import { MacBlockWatches, type ReleasedBlock } from "./mac128k-blocks.js";
 import { fileBlockOffset, stringAt } from "./mac128k-file-manager.js";
 import type { createMacFileStops, MacFileIdentity } from "./mac128k-file-stops.js";
 import { openFork, volumeFor, watchedMedium, workingMfs, type MacFileTransfer } from "./mac128k-file-transfers.js";
@@ -34,6 +35,7 @@ interface Existing extends Call {
   operation: Exclude<Operation, "_Create">;
   file: MacFileIdentity;
   before: Layout;
+  freeBefore?: number[];
 }
 interface Creating extends Call {
   operation: "_Create";
@@ -47,6 +49,7 @@ export type MacFileChange = ((Existing & { after?: Layout })
 export interface MacChangesSnapshot {
   pending: (Entry & { frame: number })[];
   recent: MacFileChange[];
+  released?: ReleasedBlock[];
 }
 type Active = Entry & { frame: MacFrame; medium: Mac400kDisk };
 
@@ -71,7 +74,7 @@ function watched(stops: Stops, file: Filename & { number?: number }, newName?: s
 }
 
 /** Save the old chains before the ROM can free them or compact the directory. */
-function begin(board: Mac128k, frame: MacFrame, catalogue: MacTrapCatalogue, stops: Stops): Active | undefined {
+function begin(board: Mac128k, frame: MacFrame, catalogue: MacTrapCatalogue, stops: Stops, blocks: MacBlockWatches): Active | undefined {
   const { caller, parameterBlock, trapOpcode } = frame.call;
   if (parameterBlock === undefined || trapOpcode === undefined) return;
   const trap = catalogue.files.get(trapOpcode);
@@ -85,7 +88,8 @@ function begin(board: Mac128k, frame: MacFrame, catalogue: MacTrapCatalogue, sto
   if (!volume?.drive) return;
   const { vcb, drive, created } = volume;
   const identity = { drive, volume: volume.volume, created };
-  if (!stops.changes.some(point => point.drive === drive && point.volume === volume.volume
+  const selected = operation === "_Rename" || operation === "_Create" ? [] : blocks.watches(identity);
+  if (!selected.length && !stops.changes.some(point => point.drive === drive && point.volume === volume.volume
     && point.created === created && (point.direction === "filename" || !open || point.number === open.number))) return;
   const medium = watchedMedium(board, identity, vcb);
   const working = medium && workingMfs(board, medium, vcb, open);
@@ -104,25 +108,34 @@ function begin(board: Mac128k, frame: MacFrame, catalogue: MacTrapCatalogue, sto
   if (!before) return;
   const file = { ...identity, number, name: before.name };
   const newName = operation === "_Rename" ? stringAt(board, ramPointer(board, block + 28)) : undefined;
-  if (!watched(stops, file, newName)) return;
-  return { ...common, file, operation, fork: open?.fork, reference, before, newName };
+  const free = selected.filter(p => working.isFree(p.block)).map(p => p.block);
+  if (!watched(stops, file, newName) && !free.length
+    && !selected.some(p => forks.some(fork => before[fork].blocks.includes(p.block)))) return;
+  return { ...common, file, operation, fork: open?.fork, reference, before, newName,
+    ...(free.length && { freeBefore: free }) };
 }
 
-function finish(board: Mac128k, active: Active, transfer?: MacFileTransfer): MacFileChange | undefined {
+function finish(board: Mac128k, active: Active, blocks: MacBlockWatches, transfer?: MacFileTransfer): MacFileChange | undefined {
   const { frame, medium, ...entry } = active;
   const { vcb, fork, reference } = entry;
   if (watchedMedium(board, entry.file, vcb) !== medium) return;
   const open = reference === undefined ? undefined : openFork(board, reference);
   const volume = workingMfs(board, medium, vcb, open);
   if (!volume || volume.name !== entry.file.volume || volume.created !== entry.file.created) return;
+  if (entry.operation !== "_Create" && fork && (open?.number !== entry.file.number || open.vcb !== vcb || open.fork !== fork)) return;
+  const change = completedChange(entry, volume, medium, transfer);
+  if (change) blocks.change(medium, change, volume);
+  return change;
+}
+
+function completedChange(entry: Entry, volume: Volume, medium: Mac400kDisk, transfer?: MacFileTransfer): MacFileChange | undefined {
   if (entry.operation === "_Create") {
     const number = volume.files.find(file => file.name === entry.file.name)?.number;
     const after = number && layout(volume, number);
     if (number && after) return { ...entry, file: { ...entry.file, number }, after };
     return;
   }
-  const { operation, file, before } = entry;
-  if (fork && (open?.number !== file.number || open.vcb !== vcb || open.fork !== fork)) return;
+  const { operation, file, before, fork, reference } = entry;
   const after = layout(volume, file.number);
   if (operation === "_Delete") {
     if (volume.files.some(other => other.number === file.number || other.name === before.name)) return;
@@ -170,22 +183,22 @@ export class MacFileChanges {
   #recent: MacFileChange[] = [];
   get recent(): readonly MacFileChange[] { return this.#recent; }
   hit?: MacFileChange;
-  constructor(readonly stops: Stops) {}
+  readonly blocks: MacBlockWatches;
+  constructor(readonly stops: Stops) { this.blocks = new MacBlockWatches(stops); }
 
   observe(board: Mac128k, record: ReturnType<typeof stepMac128k>, stack: MacCallStack,
     catalogue: MacTrapCatalogue, transfer?: MacFileTransfer) {
     this.hit = undefined;
-    if (this.stops.changes.length && "exception" in record && record.exception?.source === "line-a") {
+    if ((this.stops.changes.length || this.stops.blocks.length) && "exception" in record && record.exception?.source === "line-a") {
       const frame = stack.frames.at(-1);
-      const entry = frame && begin(board, frame, catalogue, this.stops);
+      const entry = frame && begin(board, frame, catalogue, this.stops, this.blocks);
       if (entry) this.#pending.push(entry);
     }
     while (this.#pending.length && this.#pending.at(-1)!.frame.status !== "active") {
       const active = this.#pending.pop()!, { frame, file } = active;
-      if (frame.status !== "returned" || (record.after.d0 & 0xffff) || !watched(this.stops, file, active.newName)
-        || ramSignedWord(board, active.block + 16) !== 0) continue;
-      const change = finish(board, active, transfer);
-      if (!change) continue;
+      if (frame.status !== "returned" || (record.after.d0 & 0xffff) || ramSignedWord(board, active.block + 16) !== 0) continue;
+      const change = finish(board, active, this.blocks, transfer);
+      if (!change || (!this.blocks.hit && !watched(this.stops, file, active.newName))) continue;
       this.hit = change;
       this.#recent.unshift(change);
       if (this.#recent.length > 32) this.#recent.pop();
@@ -195,7 +208,10 @@ export class MacFileChanges {
   snapshot(board: Mac128k, stack: MacCallStack): MacChangesSnapshot | undefined {
     const pending = this.#pending.filter(e => watchedMedium(board, e.file, e.vcb) === e.medium)
       .map(({ medium, frame, ...entry }) => ({ ...entry, frame: stack.frames.indexOf(frame) }));
-    if (pending.length || this.#recent.length) return structuredClone({ pending, recent: this.#recent });
+    const released = this.blocks.snapshot(board);
+    if (pending.length || this.#recent.length || released) {
+      return { ...structuredClone({ pending, recent: this.#recent }), ...(released && { released }) };
+    }
   }
 
   restore(board: Mac128k, stack: MacCallStack, catalogue: MacTrapCatalogue, saved: MacChangesSnapshot) {
@@ -218,6 +234,7 @@ export class MacFileChanges {
       }
     }
     this.#recent = structuredClone(saved.recent);
+    if (saved.released !== undefined) this.blocks.restore(board, saved.released);
     let last = -1;
     for (const entry of saved.pending) {
       validateEntry(board, entry);
@@ -233,7 +250,9 @@ export class MacFileChanges {
         throw new TypeError("Invalid pending MFS change.");
       }
       last = entry.frame;
-      if (watched(this.stops, entry.file, entry.newName)) this.#pending.push({ ...structuredClone(entry), frame, medium });
+      if (watched(this.stops, entry.file, entry.newName) || this.blocks.watches(entry.file).length) {
+        this.#pending.push({ ...structuredClone(entry), frame, medium });
+      }
     }
   }
 }
@@ -248,6 +267,13 @@ function validateEntry(board: Mac128k, entry: Entry) {
   if (entry.operation !== "_Create") {
     checkUnsigned("MFS file number", entry.file.number, 0xffffffff);
     validateLayout(entry.before);
+    if (entry.freeBefore !== undefined) {
+      if (!Array.isArray(entry.freeBefore) || entry.freeBefore.length > 64) throw new TypeError("Invalid MFS block list.");
+      for (const block of entry.freeBefore) {
+        checkUnsigned("Free block", block, 801);
+        if (block < 2 || forks.some(fork => entry.before[fork].blocks.includes(block))) throw new TypeError("Invalid free block.");
+      }
+    }
     if (!entry.file.number || file.name !== entry.before.name) throw new TypeError("Invalid MFS file identity.");
   }
   if (!operations.includes(operation) || typeof file.name !== "string" || !file.name || file.name.length > 255

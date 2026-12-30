@@ -118,11 +118,13 @@ export class MacDiskIO {
   observe(board: Mac128k, record: Boundary, stack: MacCallStack, catalogue: MacTrapCatalogue): void {
     this.completed = undefined;
     this.creations.hit = undefined;
+    this.changes.blocks.hit = undefined;
     for (let i = this.#pending.length - 1; i >= 0; i--) {
       const request = this.#pending[i]!;
       const field = request.medium?.lastWrite;
       if (field && field !== request.lastWrite) {
         request.lastWrite = field;
+        this.changes.blocks.sector(board, request, field.sector, record.before.physicalPc);
         this.creations.sector(board, request, this.files, field.sector, record.before.physicalPc);
       }
       const status = ramSignedWord(board, request.result);

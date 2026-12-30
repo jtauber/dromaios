@@ -263,6 +263,26 @@
     <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="mfs" data-mac-mfs data-panel-title="MFS disk">
       <label>Drive <select data-mfs-drive><option value="internal">Internal</option><option value="external">External</option></select></label>
       <p class="lab-hint" data-mfs-status role="status"></p>
+      <details data-mfs-allocation>
+        <summary>Allocation block<span data-block-summary></span></summary>
+        <fieldset data-block-fields disabled aria-label="Inspect allocation block">
+          <div class="basic-controls">
+            <label>Block <input type="number" min="2" value="2" data-block-number></label>
+            <button type="button" data-block-watch>Watch block</button>
+            <span data-block-location></span>
+          </div>
+          <p class="lab-hint">Stop on allocation, release and sector writes. <a href="{{ calc_url(mac_url) }}#what-survives-in-block-221">Follow block 221</a>.</p>
+          <table class="lab-hardware-map" aria-label="Block ownership"><tbody data-block-owners></tbody></table>
+          <div class="basic-controls" data-block-controls>
+            <label>Offset (hex) <input data-block-offset value="$0000" size="6" spellcheck="false" autocomplete="off"></label>
+            <button type="button" data-block-prev>Previous</button>
+            <button type="button" data-block-next>Next</button>
+            <label>Bytes <select data-block-source><option value="disk">On disk</option><option value="release">At release</option></select></label>
+          </div>
+          <p data-block-info class="lab-hint" role="status"></p>
+          <pre data-block-bytes></pre>
+        </fieldset>
+      </details>
       <details data-file-stops>
         <summary>File stops<span data-event-count></span></summary>
         <fieldset data-mfs-creation disabled>

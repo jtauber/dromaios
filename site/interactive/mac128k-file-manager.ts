@@ -25,13 +25,30 @@ export function stringAt(board: Mac128k, address: number): string | undefined {
   if (start + 1 + length <= board.ram.size) return ramText(board, start + 1, length);
 }
 
+const recordSize = 30;
+function fileTable(board: Mac128k) {
+  const table = ramPointer(board, 0x34e);
+  if (!table) return;
+  const base = macRamOffset(board, table, 2);
+  if (base === undefined) return;
+  const size = ramWord(board, base);
+  if (base + size <= board.ram.size) return { base, size };
+}
+
+export function* macFileReferences(board: Mac128k) {
+  const table = fileTable(board);
+  if (!table) return;
+  for (let ref = 2; ref + recordSize <= table.size; ref += recordSize) {
+    if (ramLong(board, table.base + ref)) yield ref;
+  }
+}
+
 /** A file reference is a byte offset. Drivers use negative references and have no MFS record. */
 export function macOpenFile(board: Mac128k, ref: number) {
-  if (ref < 2 || (ref - 2) % 30) return;
-  const table = ramPointer(board, 0x34e);
-  const base = table ? macRamOffset(board, table, ref + 30) : undefined;
-  if (base === undefined || ref + 30 > ramWord(board, base)) return;
-  const record = base + ref, number = ramLong(board, record);
+  if (ref < 2 || (ref - 2) % recordSize) return;
+  const table = fileTable(board);
+  if (!table || ref + recordSize > table.size) return;
+  const record = table.base + ref, number = ramLong(board, record);
   if (!number) return;
   const volume = ramPointer(board, record + 20);
   return { record, number, volume };

@@ -3,7 +3,7 @@ import { checkUnsigned } from "../../src/components/validation.js";
 import type { Mac128k, stepMac128k } from "../../src/machines/68000/mac-128k/board.js";
 import type { MacCallStack, MacFrame } from "./mac128k-call-stack.js";
 import type { DiskCompletion } from "./mac128k-disk-io.js";
-import { macFileTransfer, macOpenFile } from "./mac128k-file-manager.js";
+import { macFileReferences, macFileTransfer, macOpenFile } from "./mac128k-file-manager.js";
 import type { createMacFileStops, MacFileByte } from "./mac128k-file-stops.js";
 import { macRamOffset, mountedMacDisk, ramLong, ramPointer, ramSignedWord, ramText, ramWord } from "./mac128k-inspection.js";
 import type { MacTrapCatalogue } from "./mac128k-toolbox.js";
@@ -73,8 +73,24 @@ export function openFork(board: Mac128k, ref: number) {
     length: ramLong(board, file.record + 8), allocated: ramLong(board, file.record + 12) };
 }
 
+export function openVolumeForks(board: Mac128k, vcb: number) {
+  const live = [];
+  for (const ref of macFileReferences(board)) {
+    const fork = openFork(board, ref);
+    if (fork?.vcb === vcb) live.push(fork);
+  }
+  return live;
+}
+
 /** Inspect the ROM's working metadata without changing the mounted image or its sector tags. */
 export function workingMfs(board: Mac128k, medium: Mac400kDisk, vcb: number, open?: NonNullable<ReturnType<typeof openFork>>) {
+  // Finder opens both forks before writing either one. Their directory lengths
+  // can both be zero even after the first fork has acquired several blocks.
+  const live = open ? [open, ...openVolumeForks(board, vcb).filter(f => f.number === open.number && f.fork !== open.fork)] : [];
+  return mfsWithOpenForks(board, medium, vcb, live);
+}
+
+export function mfsWithOpenForks(board: Mac128k, medium: Mac400kDisk, vcb: number, live: ReturnType<typeof openVolumeForks>) {
   if (!macFileVolume(board, vcb) || vcb + 90 > board.ram.size) return;
   const image = medium.exportImage();
   const word = (offset: number) => image[1024 + offset]! * 256 + image[1025 + offset]!;
@@ -89,22 +105,6 @@ export function workingMfs(board: Mac128k, medium: Mac400kDisk, vcb: number, ope
   const cache = macFileCache(board, vcb);
   if (cache?.dirty && cache.sector >= directory && cache.sector < directory + sectors) {
     copy(cache.sector * 512, cache.buffer, 512);
-  }
-  // Finder opens both forks before writing either one. Their directory lengths
-  // can both be zero even after the first fork has acquired several blocks.
-  const live = [];
-  if (open) {
-    live.push(open);
-    const table = macRamOffset(board, ramPointer(board, 0x34e), 2);
-    if (!table) return;
-    const size = ramWord(board, table);
-    for (let ref = 2; ref + 30 <= size; ref += 30) {
-      const other = openFork(board, ref);
-      if (other?.vcb === vcb && other.number === open.number && other.fork !== open.fork) {
-        live.push(other);
-        break;
-      }
-    }
   }
   try { return inspectMfs(image, ...live); }
   catch { return; }
