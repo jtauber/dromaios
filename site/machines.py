@@ -434,23 +434,28 @@ def mac_file_traps(source):
     """Resolve each routine's input and output fields against the shared A0 layout."""
     sizes = {"code pointer": 4, "result word": 2, "string pointer": 4, "signed word": 2, "file reference": 2,
              "buffer pointer": 4, "byte count": 4, "position mode": 2, "signed offset": 4}
-    fields, occupied = {}, set()
+    fields, occupied = {}, {}
     for row in _chapter_table(source, "| Parameter block field | Offset from A0 | Representation |"):
         match = re.fullmatch(r"\| `(io\w+)` \| \+(\d+) \| ([^|]+) \|", row)
         if not match or match[3] not in sizes:
             raise ValueError(f"Invalid parameter block field: {row}")
         name, offset, kind = match[1], int(match[2]), match[3]
         end = offset + sizes[kind]
-        if name in fields or offset % 2 or end > 50 or occupied.intersection(range(offset, end)):
+        # A slot can have different interpretations in different parameter blocks.
+        if name in fields or offset % 2 or end > 50 or any(
+                occupied.get(i, (offset, end)) != (offset, end) for i in range(offset, end)):
             raise ValueError(f"Duplicate, misaligned or overlapping parameter block field: {row}")
         fields[name] = dict(name=name, offset=offset, size=sizes[kind], representation=kind)
-        occupied.update(range(offset, end))
+        occupied.update({i: (offset, end) for i in range(offset, end)})
 
     def resolve(text):
         names = text.split(", ")
         if len(set(names)) != len(names) or any(name not in fields for name in names):
             raise ValueError(f"Unknown or repeated File Manager field: {text}")
-        return [fields[name] for name in names]
+        result = [fields[name] for name in names]
+        if len({field["offset"] for field in result}) != len(result):
+            raise ValueError(f"Conflicting File Manager fields: {text}")
+        return result
 
     traps, names = {}, set()
     for row in _chapter_table(source, "| File Manager trap | Opcode | Extra async inputs | Inputs | Outputs |"):

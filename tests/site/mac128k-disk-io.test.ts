@@ -137,6 +137,66 @@ function createFile() {
   return { lab, board, words, submit };
 }
 
+const changes = { drive: "external", volume: "Test", created: 123, name: "Café", number: 8,
+  direction: "changes", enabled: true } as const;
+
+function changeFile(opcode: number) {
+  const { lab, board, words } = createFile();
+  lab.diskIO.fileStops.set([changes]);
+  words(0x200, opcode);
+  words(0x121c, 0, 0x1510);
+  words(0x1500, 0x0443, 0x6166, 0x8e00); // Café
+  words(0x1510, 0x034e, 0x6577); // New
+  const image = lab.diskIn("external")!.medium.snapshot();
+  for (let i = 0; i < 512; i++) board.ram.write(0x1800 + i, image[5 * 512 + i]!);
+  words(0x17fe, 0x8005);
+  lab.step();
+  return { lab, board, words, finish() { lab.step(); lab.step(); return lab.diskIO.changes.hit; } };
+}
+
+test("Watch changes follows the file number through rename and a partially freed two-fork deletion", () => {
+  const { lab, board, words, finish } = changeFile(0xa00b);
+  words(0x1832, 0x034e, 0x6577, 0);
+  const rename = finish()!;
+  assert.deepEqual([rename.operation, rename.before.name, rename.after!.name], ["_Rename", "Café", "New"]);
+  assert.deepEqual(rename.after!.data.blocks, [5, 2]);
+  assert.deepEqual(rename.after!.resource.blocks, [3]);
+  const stops = lab.diskIO.fileStops;
+  assert.equal(stops.key(changes), stops.key({ ...changes, name: "New" }));
+  assert.deepEqual(stops.decode(JSON.stringify(stops.values())), [changes]);
+
+  words(0x202, 0xa009); words(0x304, 0x204);
+  words(0x1212, 0, 0x1510);
+  lab.step();
+  words(0x1a04, 0); // Free block 5 before taking the checkpoint.
+  const snapshot = JSON.parse(JSON.stringify(lab.capture().fileChanges));
+  assert.equal(snapshot.pending.length, 1);
+  lab.diskIO = new MacDiskIO(stops);
+  lab.diskIO.changes.restore(board, lab.calls, catalogue, snapshot);
+  words(0x1a00, 0, 0); words(0x1800, 0);
+  const deleted = finish()!;
+  assert.deepEqual([deleted.operation, deleted.before, deleted.after], ["_Delete", rename.after, undefined]);
+  assert.deepEqual(lab.diskIO.changes.recent.map(event => event.pc), [0x202, 0x200]);
+  assert.equal(inspectMfs(lab.diskIn("external")!.medium.snapshot()).files[0]!.name, "Café");
+  assert.equal(lab.capture().fileChanges!.pending.length, 0);
+  snapshot.pending[0].before.data.blocks = [-1];
+  assert.throws(() => new MacDiskIO(stops).changes.restore(board, lab.calls, catalogue, snapshot));
+});
+
+test("a failed, ambiguous or detached change does not become a successful file stop", () => {
+  for (const reason of ["error", "allocated", "detached", "disabled", "duplicate"]) {
+    const { lab, words, finish } = changeFile(0xa009);
+    words(0x1800, 0);
+    if (reason !== "allocated") words(0x1a00, 0, 0, 0);
+    if (reason === "error") words(0x1210, -47);
+    if (reason === "disabled") lab.diskIO.fileStops.set([{ ...changes, enabled: false }]);
+    if (reason === "detached") lab.mount(twoForks(), "external");
+    if (reason === "duplicate") words(0x1800, 0x8000); // The number is still present.
+    assert.equal(finish(), undefined, reason);
+    assert.deepEqual(lab.diskIO.changes.recent, []);
+  }
+});
+
 test("a name watch binds to the dirty directory entry before publication and follows its live allocation", () => {
   const { lab, board, words, submit } = createFile();
   submit();

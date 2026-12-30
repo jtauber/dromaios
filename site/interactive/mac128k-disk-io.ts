@@ -4,6 +4,7 @@ import type { MacDrive } from "../../src/machines/68000/mac-128k/floppy.js";
 import type { MacCall, MacCallStack } from "./mac128k-call-stack.js";
 import { MacCacheWrites, type CachedWrite } from "./mac128k-cache-writes.js";
 import { MacFileCreations } from "./mac128k-file-creations.js";
+import { MacFileChanges } from "./mac128k-file-changes.js";
 import { macFileTransfer } from "./mac128k-file-manager.js";
 import { MacFileTransfers } from "./mac128k-file-transfers.js";
 import { createMacFileStops, type MacFileHit } from "./mac128k-file-stops.js";
@@ -84,10 +85,12 @@ export class MacDiskIO {
 
   readonly files: MacFileTransfers;
   readonly creations: MacFileCreations;
+  readonly changes: MacFileChanges;
   readonly cache = new MacCacheWrites();
   constructor(readonly fileStops = createMacFileStops()) {
     this.files = new MacFileTransfers(fileStops);
     this.creations = new MacFileCreations(fileStops);
+    this.changes = new MacFileChanges(fileStops);
   }
 
   snapshot(board: Mac128k): PendingDiskCall[] {
@@ -133,6 +136,7 @@ export class MacDiskIO {
       if (this.#recent.length > 32) this.#recent.pop();
     }
     this.files.observe(board, record, stack, catalogue, this.completed);
+    this.changes.observe(board, record, stack, catalogue, this.files.completed);
     if (this.files.completed) this.cache.remember(board, this.files.completed);
     const call = stack.returnedTrap;
     if (call?.parameterBlock === undefined || call.trapOpcode === undefined) return;

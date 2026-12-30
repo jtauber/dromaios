@@ -5,7 +5,7 @@ import type { MacCall } from "./mac128k-call-stack.js";
 import type { DiskRequest } from "./mac128k-disk-io.js";
 import { fileBlockOffset, type MacFileTrap } from "./mac128k-file-manager.js";
 import { macFileLocation, type createMacFileStops, type MacCreationWatch } from "./mac128k-file-stops.js";
-import { macFileCache, macFileVolume, openFork, workingMfs, type MacFileTransfers } from "./mac128k-file-transfers.js";
+import { macFileCache, openFork, volumeFor, watchedMedium, workingMfs, type MacFileTransfers } from "./mac128k-file-transfers.js";
 import { macRamOffset, mountedMacDisk, ramPointer, ramSignedWord, ramText, ramWord } from "./mac128k-inspection.js";
 import { inspectMfs } from "./mfs.js";
 
@@ -27,33 +27,13 @@ export interface MacCreation {
 }
 type Trace = MacCreation & { readonly medium: Mac400kDisk };
 
-/** A zero volume reference denotes the default. Negative references identify mounted volumes. */
-function volumeFor(board: Mac128k, ref: number) {
-  const seen = new Set<number>();
-  let vcb = ramPointer(board, ref ? 0x358 : 0x352);
-  while (vcb && !seen.has(vcb)) {
-    seen.add(vcb);
-    const volume = macFileVolume(board, vcb);
-    if (!volume) return;
-    if (!ref || ramSignedWord(board, volume.vcb + (ref < 0 ? 78 : 72)) === ref) return volume;
-    vcb = ramPointer(board, volume.vcb);
-  }
-}
-
-function identity(board: Mac128k, watch: MacCreationWatch, vcb: number) {
-  const volume = macFileVolume(board, vcb);
-  if (volume?.drive === watch.drive && volume.volume === watch.volume && volume.created === watch.created) {
-    return mountedMacDisk(board, watch.drive);
-  }
-}
-
 function createdFile(board: Mac128k, watch: MacCreationWatch, block: number): Trace | undefined {
   const pointer = ramPointer(board, block + 18);
   const name = pointer && macRamOffset(board, pointer, watch.name.length + 1, false);
   if (!name || board.ram.read(name) !== watch.name.length || ramText(board, name + 1, watch.name.length) !== watch.name) return;
   const volume = volumeFor(board, ramSignedWord(board, block + 22));
   if (!volume) return;
-  const { vcb } = volume, medium = identity(board, watch, vcb);
+  const { vcb } = volume, medium = watchedMedium(board, watch, vcb);
   if (!medium) return;
   const working = workingMfs(board, medium, vcb);
   if (!working || working.name !== watch.volume || working.created !== watch.created) return;
@@ -130,7 +110,7 @@ export class MacFileCreations {
         continue;
       }
       const trace = this.#traces.get(this.stops.key(watch));
-      if (!trace || identity(board, watch, trace.vcb) !== trace.medium) continue;
+      if (!trace || watchedMedium(board, watch, trace.vcb) !== trace.medium) continue;
       if (trap.name === "_FlushVol") {
         if (trace.sample && !trace.events.some(event => event.stage === "_FlushVol")
           && volumeFor(board, ramSignedWord(board, block + 22))?.vcb === trace.vcb
@@ -159,7 +139,7 @@ export class MacFileCreations {
     for (const watch of this.stops.creations) {
       const trace = this.#traces.get(this.stops.key(watch));
       if (!trace || trace.events.at(-1)?.stage === "_Close" || trace.medium !== request.medium || trace.reference !== active.reference
-        || trace.medium !== identity(board, watch, trace.vcb)) continue;
+        || trace.medium !== watchedMedium(board, watch, trace.vcb)) continue;
       const working = allocation(board, trace, active.reference);
       const image = working && macFileLocation(working, { ...watch, number: trace.number });
       if (image === undefined || Math.floor(image / 512) !== sector) continue;
@@ -177,7 +157,7 @@ export class MacFileCreations {
   }
 
   snapshot(board: Mac128k): MacCreation[] {
-    return Array.from(this.#traces.values()).filter(trace => identity(board, trace.watch, trace.vcb) === trace.medium)
+    return Array.from(this.#traces.values()).filter(trace => watchedMedium(board, trace.watch, trace.vcb) === trace.medium)
       .map(({ medium, ...trace }) => structuredClone(trace));
   }
 
@@ -189,7 +169,7 @@ export class MacFileCreations {
       checkUnsigned("MFS file number", trace.number, 0xffffffff);
       checkUnsigned("MFS volume", trace.vcb, board.ram.size - 90);
       checkUnsigned("Directory offset", trace.directory, Mac400kDisk.size - 1);
-      const medium = identity(board, watch, trace.vcb);
+      const medium = watchedMedium(board, watch, trace.vcb);
       if (!medium || !trace.number || !Array.isArray(trace.events) || !trace.events.length || trace.events.length > 32) {
         throw new TypeError("Invalid Macintosh creation history.");
       }

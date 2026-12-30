@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { inspectMacWindows } from "../../../site/interactive/mac128k-inspection.js";
 import { renderMac128kScreen } from "../../../src/machines/68000/mac-128k/board.js";
 import { macSession, sha256 } from "./mac-128k-session.js";
 import type { RomImage } from "../../../src/machines/rom-image.js";
@@ -22,6 +23,18 @@ export function reach(lab: Mac128kSession, pc: number, limit = 5_000_000, when?:
     if (record.after.pc === pc && (!when || when(record.after))) return record.after;
   }
   assert.fail(`Macintosh did not reach $${pc.toString(16)}`);
+}
+
+/** Finder and MacWrite can load at different addresses when the clipboard is occupied. */
+export function waitForWindow(lab: Mac128kSession, application: string, title: string) {
+  const { pascalString } = macSession(lab.board!);
+  for (let i = 0; i < 40_000_000; i++) {
+    const { instruction, before } = lab.step();
+    if (instruction && before.pc < 0x20000 && (instruction.bytes[0]! & 0xfb) === 0xa9
+      && instruction.bytes[1] === 0x70 && pascalString(0x910) === application
+      && inspectMacWindows(lab.board!).windows[0]?.title === title) return; // _GetNextEvent
+  }
+  assert.fail(`${application} did not reach its event loop with ${title} open`);
 }
 
 export function click(lab: Mac128kSession, x: number, y: number, count = 1) {

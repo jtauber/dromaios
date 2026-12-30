@@ -4,6 +4,8 @@ import { decodeCaptured68000 } from "./68000-disassembly.js";
 import { hex } from "./hex.js";
 import type { DiskCompletion, DiskRequest, MacDiskIO } from "./mac128k-disk-io.js";
 import { publishedFile, type MacCreation } from "./mac128k-file-creations.js";
+import type { MacFileChange } from "./mac128k-file-changes.js";
+import { inspectMfs } from "./mfs.js";
 import { resultCode } from "./mac128k-file-manager.js";
 import { macFileCache, type MacFileTransfer } from "./mac128k-file-transfers.js";
 import { macFileLabel, type MacFileByte } from "./mac128k-file-stops.js";
@@ -58,6 +60,65 @@ export function creationText(trace: MacCreation) {
     ? `${sector(sample.image)} · image $${hex(sample.image, 5)} · RAM ${address(sample.source)}`
     : event.stage;
   return `Watch creation · ${watch.name} · file ${number} · ${action} at ${address(event.pc)}`;
+}
+
+export function changeText(change: MacFileChange) {
+  const { operation, pc, before, after, fork, file } = change;
+  const detail = fork ? ` · ${fork} · ${before[fork].length} → ${after![fork].length} bytes`
+    : after ? ` → ${after.name}` : " · deleted";
+  return `${operation} at ${address(pc)} · file ${file.number} · ${before.name}${detail}`;
+}
+
+function diskState(board: Mac128k, { file, before }: MacFileChange) {
+  const medium = mountedMacDisk(board, file.drive);
+  if (!medium) return "Disk unavailable";
+  try {
+    const volume = inspectMfs(medium.snapshot());
+    if (volume.name !== file.volume || volume.created !== file.created) return "Different volume";
+    const entry = volume.files.find(other => other.number === file.number);
+    if (entry) return `${entry.name} · directory $${hex(entry.directoryOffset, 4)} · ${entry.data.length} data bytes · ${entry.resource.length} resource bytes`;
+    const blocks = [...before.data.blocks, ...before.resource.blocks];
+    const free = blocks.filter(volume.isFree);
+    return `No entry for file ${file.number} · ${free.length} of ${blocks.length} former blocks free`;
+  } catch { return "Disk metadata unavailable"; }
+}
+
+function changeView(panel: HTMLElement, browse: (address: number) => void) {
+  const choice = panel.querySelector("select")!, body = panel.querySelector("tbody")!, row = rowWriter(body);
+  const link = (at: number) => memoryLink(at, browse, address(at));
+  let latest: MacFileChange | undefined;
+  return (io: MacDiskIO, board?: Mac128k) => {
+    const history = io.changes.recent;
+    panel.hidden = !board || !history.length;
+    if (!board || !history.length) return;
+    if (latest !== history[0]) {
+      latest = history[0];
+      choice.replaceChildren(...history.map((event, i) => new Option(changeText(event), String(i))));
+    }
+    function show() {
+      const change = history[choice.selectedIndex]!;
+      const { file, before, after, write, fork } = change;
+      body.replaceChildren();
+      row("File", `${file.drive} · ${file.volume} / ${file.name} · file ${file.number}`);
+      row("Caller", `${change.operation} at ${address(change.pc)} · parameters `, link(change.block), " · map ", link(change.map));
+      if (write) row("Write", `${fork} +$${hex(write.offset, 4)} · ${write.count} bytes`);
+      function describe(layout: typeof before) {
+        return `${layout.name} · directory $${hex(layout.directory, 4)}`;
+      }
+      row("Directory", describe(before), !after ? " → deleted" : describe(before) === describe(after) ? "" : " → " + describe(after));
+      for (const kind of ["data", "resource"] as const) {
+        const format = (state: typeof before) => `${state[kind].length} bytes · ${state[kind].blocks.join(" → ") || "no blocks"}`;
+        const old = before[kind].blocks, next = after?.[kind].blocks ?? [];
+        const released = old.filter(b => !next.includes(b)), added = next.filter(b => !old.includes(b));
+        row(kind === "data" ? "Data" : "Resource", format(before),
+          after && format(before) !== format(after) ? " ⇒ " + format(after) : "",
+          released.length ? " · freed " + released.join(", ") : "", added.length ? " · allocated " + added.join(", ") : "");
+      }
+      row("Disk now", diskState(board!, change));
+    }
+    choice.onchange = show;
+    show();
+  };
 }
 
 type Inspect = (drive: MacDrive, offset: number, expected?: MacFileByte) => void;
@@ -229,11 +290,13 @@ export function macDiskIOView(panel: HTMLElement, names: readonly (string | null
   const row = rowWriter(body);
   const showTransfers = fileTransferView(panel.querySelector<HTMLElement>("[data-file-transfers]")!, browse, inspect);
   const showCreation = creationView(panel.querySelector<HTMLElement>("[data-creation]")!, browse, inspect);
+  const showChanges = changeView(panel.querySelector<HTMLElement>("[data-file-changes]")!, browse);
   const showCache = cacheWriteView(panel.querySelector<HTMLTableElement>("[data-cache-fields]")!, browse, inspect);
   let selected: DiskRequest | undefined, latest: DiskRequest | undefined;
   return (io: MacDiskIO, board: Mac128k | undefined, paused: boolean) => {
     if (panel.hidden) return;
     showCreation(io, paused ? board : undefined);
+    showChanges(io, paused ? board : undefined);
     showTransfers(paused ? board : undefined, io.files);
     if (!paused || !board) {
       showCache(io);

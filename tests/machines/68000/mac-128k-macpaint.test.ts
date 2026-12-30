@@ -11,6 +11,7 @@ import { createMacMemoryWatches, type MacWatchMode } from "../../../site/interac
 import { accessStopHistoryActions } from "../../../site/interactive/mapped-access-stops.js";
 import { advance, bootToFinder, click, drag, reach, typeMacKeys } from "./mac-128k-lab.js";
 import { verifyIllustratedMemo } from "./mac-128k-clipboard.js";
+import { verifySecondSave } from "./mac-128k-file-changes.js";
 import { verifyMacPaintTitle } from "./mac-128k-heap.js";
 import { nameAt, readFork } from "./mac-128k-mfs.js";
 import { inspectMfs } from "../../../site/interactive/mfs.js";
@@ -362,7 +363,14 @@ test("Finder launches MacPaint and a pencil drag changes exactly 17 pixels on th
     assert.equal(macSession(fresh.board!).pascalString(0x910), "MacPaint");
     assert.equal(frontWindowTitle(fresh), "Pencil Test");
     assert.deepEqual(paperOnScreen(fresh), expectedScreen, "the reopened canvas matches all 416 × 240 pixels");
-    await t.test("MacWrite pastes the MacPaint picture and reopens Illustrated Memo after export",
-      () => verifyIllustratedMemo(fresh));
+    const first = fresh.capture();
+    await t.test("MacWrite pastes the MacPaint picture and reopens Illustrated Memo after export", async t => {
+      const memo = verifyIllustratedMemo(fresh);
+      await t.test("MacWrite rebuilds both forks before Finder renames and deletes the memo",
+        () => verifySecondSave(memo, "Illustrated Memo"));
+    });
+    fresh.restore(first);
+    await t.test("MacPaint overwrites the original blocks before Finder renames and deletes the drawing",
+      () => verifySecondSave(fresh, "Pencil Test"));
   });
 });

@@ -18,7 +18,7 @@ export interface MacFileTrap {
   readonly outputs: readonly FileField[];
 }
 
-function stringAt(board: Mac128k, address: number): string | undefined {
+export function stringAt(board: Mac128k, address: number): string | undefined {
   const start = macRamOffset(board, address, 1, false);
   if (start === undefined) return;
   const length = board.ram.read(start);

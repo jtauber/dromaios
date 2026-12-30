@@ -43,6 +43,26 @@ export function macFileVolume(board: Mac128k, pointer: number) {
     drive: drive === 1 ? "internal" as const : drive === 2 ? "external" as const : undefined };
 }
 
+/** A zero volume reference denotes the default. Negative references identify mounted volumes. */
+export function volumeFor(board: Mac128k, ref: number) {
+  const seen = new Set<number>();
+  let vcb = ramPointer(board, ref ? 0x358 : 0x352);
+  while (vcb && !seen.has(vcb)) {
+    seen.add(vcb);
+    const volume = macFileVolume(board, vcb);
+    if (!volume) return;
+    if (!ref || ramSignedWord(board, volume.vcb + (ref < 0 ? 78 : 72)) === ref) return volume;
+    vcb = ramPointer(board, volume.vcb);
+  }
+}
+
+export function watchedMedium(board: Mac128k, watch: Pick<MacFileByte, "drive" | "volume" | "created">, vcb: number) {
+  const volume = macFileVolume(board, vcb);
+  if (volume?.drive === watch.drive && volume.volume === watch.volume && volume.created === watch.created) {
+    return mountedMacDisk(board, watch.drive);
+  }
+}
+
 export function openFork(board: Mac128k, ref: number) {
   const file = macOpenFile(board, ref);
   if (!file?.volume) return;

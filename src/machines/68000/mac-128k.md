@@ -324,7 +324,9 @@ traps retain their hexadecimal words and can also be stepped through.
 | `_Read` | `$A002` | ioVRefNum, ioCompletion | ioRefNum, ioBuffer, ioReqCount, ioPosMode, ioPosOffset | ioResult, ioActCount, ioPosOffset, ioBuffer |
 | `_Write` | `$A003` | ioVRefNum, ioCompletion | ioRefNum, ioBuffer, ioReqCount, ioPosMode, ioPosOffset | ioResult, ioActCount, ioPosOffset |
 | `_Create` | `$A008` | — | ioNamePtr, ioVRefNum | ioResult |
+| `_Delete` | `$A009` | — | ioNamePtr, ioVRefNum | ioResult |
 | `_OpenRF` | `$A00A` | — | ioNamePtr, ioVRefNum | ioResult, ioRefNum |
+| `_Rename` | `$A00B` | — | ioNamePtr, ioVRefNum, ioNewName | ioResult |
 | `_MountVol` | `$A00F` | — | ioVRefNum | ioResult, ioVRefNum |
 | `_SetEOF` | `$A012` | — | ioRefNum, ioMisc | ioResult |
 | `_FlushVol` | `$A013` | — | ioNamePtr, ioVRefNum | ioResult |
@@ -338,6 +340,7 @@ traps retain their hexadecimal words and can also be stepped through.
 | `ioVRefNum` | +22 | signed word |
 | `ioRefNum` | +24 | file reference |
 | `ioMisc` | +28 | byte count |
+| `ioNewName` | +28 | string pointer |
 | `ioBuffer` | +32 | buffer pointer |
 | `ioReqCount` | +36 | byte count |
 | `ioActCount` | +40 | byte count |
@@ -352,6 +355,9 @@ The lab follows the file reference for that read.
 For `_SetEOF`, the four bytes at `ioMisc` are the desired length of
 that fork. The file mark and the number of allocated bytes are separate
 fields in its open file record.
+For `_Rename` that same slot instead points to the new Pascal string.
+The table calls this use `ioNewName`. The old name remains at the
+address in `ioNamePtr`, just as it does for `_Delete`.
 
 The low word of D0 reports the result at return. For an asynchronous
 request D0 can be zero while `ioResult` is still 1 (in progress).
@@ -3025,6 +3031,77 @@ During Quit, MacWrite calls `_PutScrap` at `$006A70` for `TEXT` and at
 `$006ACE` for `MWRT`. Each entry has an eight-byte header, bringing the
 total to 80 bytes. Follow either payload into Finder’s RAM, or inspect
 `Clipboard File` on disk at the corresponding offset.
+
+## Saving a document again
+
+What does **File → Save** replace? The directory can look identical
+before and after a save even if the ROM freed every block of a fork in
+between. Try these two experiments on separate writable copies of the
+**Write/Paint** exports made above. Start each from Finder.
+
+1. In **MFS disk**, select the document and choose **Watch changes**.
+   The watch follows the file number on this drive and volume, across
+   both forks and any change of name. A different file given the old
+   name has its own number.
+2. Double-click the document, make the edit below and choose **File →
+   Save**. In **Disk I/O → File changes**, compare the live chains with
+   **Disk now**. Choose **Run** to continue. The history keeps the last
+   32 changes. The address links open the parameter block and packed
+   allocation map in Memory. Their contents can change as you run.
+3. After the save, quit to Finder, export the disk and keep this version.
+   Insert the export, make a writable copy and choose **Fresh power-on**.
+   Open the document again to check the edit.
+
+### Pencil Test in MacPaint
+
+Select the pencil, then drag from (161,112) to (176,112). The existing
+line now has 33 dots. MacPaint tries `_Create` at `$00AC2E`. The ROM
+returns −48 because **Pencil Test** exists. The application opens file
+16 and writes 2,048 bytes from the beginning at `$00AD16`. Both before
+and after, the data fork owns blocks 353 → 354. Check row 184 in sector
+719 at fork offset `$0370`. The new bytes are `EF 00 FD FF 00 80 D0 00`.
+The run of four `FF` bytes gives 32 dots and the high bit of `80` adds one.
+The files **Paint1** and **Paint2** disappear on Quit. They are scratch
+files and neither becomes the drawing.
+
+### Illustrated Memo in MacWrite
+
+Double-click **Robert** at (111,179) and type `Robin`. Follow file 19.
+The two forks take different paths.
+
+| Caller | What changes in RAM |
+| --- | --- |
+| `_SetEOF` at `$011F50` | MacWrite truncates the data fork from 2,222 bytes to zero. Blocks 361, 362 and 363 become free. The old directory on disk still says 2,222. |
+| `_Write` at `$011F8E` | The first ten bytes reclaim block 361. |
+| `_Write` at `$0120BA` | Writes of 76 bytes at offset 1,008 and 34 bytes at 2,038 reclaim blocks 362 and 363. The data fork eventually reaches 2,222 bytes again. |
+| `_SetEOF` in the ROM | The resource fork keeps block 360. It borrows block 364 at lengths 1,319 and 1,055, releasing it at 707 and 719 bytes respectively. |
+
+After reopening, check the new recipient and the 17 dots under the
+subject. All 184 picture bytes at data offset `$0320` survive the rewrite.
+Neither application renamed its document during Save.
+
+### Renaming and emptying the Trash
+
+On a spare writable copy, arm the same watch in Finder. Select the icon,
+click at the end of its label, type a space and `2`, then click elsewhere.
+At `_Rename` (`$00D79A`) the two names point to the same file number
+in successive versions of the directory. Both chains stay intact. The
+old label remains on disk until Finder writes directory sector 5.
+
+Drag the renamed icon to the Trash. Its blocks are still occupied. Now
+choose **Special → Empty Trash**. At the return from `_Delete` (`$00D724`)
+the ROM has cleared the packed links for both forks and removed the
+directory entry in RAM. Save a checkpoint here. Run to **Finish the
+Trash flush**. Finder’s `_FlushVol` at `$00D098` publishes sectors 5,
+2 and 3. **Disk now**
+shows two freed blocks for the drawing or four for the memo. Restore
+the checkpoint and repeat the flush, then export and cold-boot this
+copy. The renamed document is gone and **Sample Memo** remains.
+
+The watch stops on successful synchronous calls that rename or delete
+the file, change its length with `_SetEOF`, or write at offset zero or
+across a new allocation boundary. Use **Watch Write** for a particular
+byte within an existing block.
 
 ## The Hobbit
 

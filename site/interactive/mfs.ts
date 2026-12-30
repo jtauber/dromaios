@@ -62,6 +62,15 @@ export function inspectMfs(image: DiskBytes, open?: OpenFork) {
     }
   }
 
+  function allocationLink(block: number) {
+    const index = block - 2, pair = word(mdb + 64 + Math.floor(index * 3 / 2));
+    return index % 2 === 0 ? pair >>> 4 : pair & 0xfff;
+  }
+
+  function isFree(block: number) {
+    return Number.isInteger(block) && block >= 2 && block < blockCount + 2 && allocationLink(block) === 0;
+  }
+
   function allocationChain(fork: MfsFork) {
     const blocks: number[] = [];
     if (fork.firstBlock !== 0) {
@@ -71,8 +80,7 @@ export function inspectMfs(image: DiskBytes, open?: OpenFork) {
         if (block < 2 || block >= blockCount + 2 || seen.has(block)) return { blocks, error: "Invalid MFS allocation chain." };
         seen.add(block);
         blocks.push(block);
-        const index = block - 2, pair = word(mdb + 64 + Math.floor(index * 3 / 2));
-        block = index % 2 === 0 ? pair >>> 4 : pair & 0xfff;
+        block = allocationLink(block);
         if (block === 1) break;
       }
     }
@@ -148,7 +156,7 @@ export function inspectMfs(image: DiskBytes, open?: OpenFork) {
     return copy;
   }
   return { name: name(mdb + 36), created: long(mdb + 2), files, blockSize, firstSector, conflicts,
-    blockAt, locate, fileAt, readFork, copyWithByte };
+    blockAt, isFree, locate, fileAt, readFork, copyWithByte };
 }
 
 /** Match by name across volumes. Each fork has its own allocation chain and logical end. */

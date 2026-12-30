@@ -46,7 +46,8 @@ class PublishingTests(unittest.TestCase):
         traps = {trap["opcode"]: trap for trap in mac_file_traps(source)}
         self.assertEqual({word: trap["name"] for word, trap in traps.items()}, {
             0xA000: "_Open", 0xA001: "_Close", 0xA002: "_Read", 0xA402: "_Read (async)",
-            0xA003: "_Write", 0xA403: "_Write (async)", 0xA008: "_Create", 0xA00A: "_OpenRF",
+            0xA003: "_Write", 0xA403: "_Write (async)", 0xA008: "_Create", 0xA009: "_Delete",
+            0xA00A: "_OpenRF", 0xA00B: "_Rename",
             0xA00F: "_MountVol", 0xA012: "_SetEOF", 0xA013: "_FlushVol", 0xA017: "_Eject",
         })
         for word in (0xA002, 0xA003):
@@ -55,6 +56,8 @@ class PublishingTests(unittest.TestCase):
                 dict(name="ioCompletion", offset=12, size=4, representation="code pointer"),
             ])
         self.assertEqual(traps[0xA003]["outputs"], traps[0xA403]["outputs"])
+        self.assertEqual(traps[0xA00B]["inputs"], traps[0xA009]["inputs"] + [
+            dict(name="ioNewName", offset=28, size=4, representation="string pointer")])
         for word, direction, expected in [
             (0xA000, "inputs", [(18, 4), (22, 2)]), (0xA000, "outputs", [(16, 2), (24, 2)]),
             (0xA002, "inputs", [(24, 2), (32, 4), (36, 4), (44, 2), (46, 4)]),
@@ -63,6 +66,7 @@ class PublishingTests(unittest.TestCase):
         ]:
             self.assertEqual([(field["offset"], field["size"]) for field in traps[word][direction]], expected)
         for field, invalid in [("$A003", "$A002"), ("$A002", "$A402"), ("$A002", "$A802"),
+                               ("ioRefNum, ioMisc", "ioRefNum, ioMisc, ioNewName"),
                                ("+46 | signed offset", "+42 | signed offset"), ("+32 | buffer pointer", "+31 | buffer pointer"),
                                ("ioBuffer, ioReqCount", "ioBuffer, ioBuffer"), ("ioResult, ioActCount", "ioActCount"),
                                ("ioResult, ioActCount", "ioResult, typo")]:

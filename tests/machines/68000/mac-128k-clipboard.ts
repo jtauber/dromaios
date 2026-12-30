@@ -1,25 +1,12 @@
 import assert from "node:assert/strict";
 import { inspectMacClipboard, scrapPreview } from "../../../site/interactive/mac128k-clipboard.js";
-import { inspectMacWindows } from "../../../site/interactive/mac128k-inspection.js";
 import { Mac128kSession } from "../../../site/interactive/mac128k-session.js";
 import { inspectMfs } from "../../../site/interactive/mfs.js";
 import { renderMac128kScreen } from "../../../src/machines/68000/mac-128k/board.js";
-import { advance, click, command, drag, reach, screenRegion, typeMacKeys } from "./mac-128k-lab.js";
+import { advance, click, command, drag, reach, screenRegion, typeMacKeys, waitForWindow } from "./mac-128k-lab.js";
 import { macSession } from "./mac-128k-session.js";
 
 type Step = ReturnType<Mac128kSession["step"]>;
-
-/** Finder and MacWrite can load at different addresses when the clipboard is occupied. */
-function waitForWindow(lab: Mac128kSession, application: string, title: string) {
-  const { pascalString } = macSession(lab.board!);
-  for (let i = 0; i < 40_000_000; i++) {
-    const { instruction, before } = lab.step();
-    if (instruction && before.pc < 0x20000 && (instruction.bytes[0]! & 0xfb) === 0xa9
-      && instruction.bytes[1] === 0x70 && pascalString(0x910) === application
-      && inspectMacWindows(lab.board!).windows[0]?.title === title) return; // _GetNextEvent
-  }
-  assert.fail(`${application} did not reach its event loop with ${title} open`);
-}
 
 function fileData(lab: Mac128kSession, name: string) {
   const volume = inspectMfs(lab.board!.iwm.exportImage());
@@ -146,7 +133,7 @@ export function verifyIllustratedMemo(lab: Mac128kSession) {
   const illustrated = fileData(lab, "Illustrated Memo");
   assert.deepEqual(illustrated.subarray(0x320, 0x320 + picture.length), picture);
 
-  const fresh = new Mac128kSession();
+  const fresh = new Mac128kSession(lab.catalogue);
   fresh.rom = lab.rom!;
   fresh.mount({ name: "illustrated.img", bytes: lab.board!.iwm.exportImage() });
   fresh.disk!.medium.enableWrites();
@@ -159,4 +146,5 @@ export function verifyIllustratedMemo(lab: Mac128kSession) {
   advance(fresh, 450_000);
   checkStroke(fresh);
   assert.equal(screenRegion(fresh, 48, 100, 440, 236), body, "the picture and surrounding memo after a fresh boot");
+  return fresh;
 }

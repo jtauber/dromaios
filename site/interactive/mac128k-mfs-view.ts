@@ -23,6 +23,15 @@ export function createMacMfsView(panel: HTMLElement, stack: () => MacStack | und
   const creation = at<HTMLFieldSetElement>("creation");
   const creationName = at<HTMLInputElement>("name"), creationOffset = at<HTMLInputElement>("new-offset");
   const creationFork = at<HTMLSelectElement>("new-fork");
+  at("watch-changes").onclick = () => {
+    const entry = volume?.files[file.selectedIndex];
+    if (!volume || !entry || disk?.snapshot() !== image) return;
+    details.open = true;
+    try {
+      list.add({ direction: "changes", drive: drive.value === "external" ? "external" : "internal",
+        volume: volume.name, created: volume.created, name: entry.name, number: entry.number });
+    } catch (error) { details.querySelector<HTMLElement>("[data-event-status]")!.textContent = (error as Error).message; }
+  };
   at("watch-creation").onclick = () => {
     if (!volume || disk?.snapshot() !== image) return;
     const name = creationName.value, offset = /^\$?([0-9a-f]+)$/i.exec(creationOffset.value.trim());
