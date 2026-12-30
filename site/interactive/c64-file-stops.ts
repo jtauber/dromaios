@@ -2,12 +2,13 @@ import type { D64, D64Sector } from "../../src/machines/6502/commodore-1541/disk
 import type { Drive1541 } from "../../src/machines/6502/commodore-1541/drive.js";
 import type { C64Bus } from "../../src/machines/6510/commodore-64/bus.js";
 import { hex } from "./6502-disassembly.js";
+import type { C64LoadStore } from "./c64-load.js";
 import { diskName, fileByte, inspectD64, maxFileOffset, payloadAddress, sectorLabel, uniqueFile, type C64File } from "./c64-files.js";
 
 export interface C64FileCondition {
   readonly name: string;
   readonly offset: number;
-  readonly direction: "read" | "write";
+  readonly direction: "read" | "write" | "load";
 }
 type Point = C64FileCondition & { readonly enabled: boolean };
 
@@ -25,12 +26,13 @@ export function decodeFileStops(saved: string | null): Point[] {
     const points = JSON.parse(saved ?? "[]");
     return Array.isArray(points) ? points.filter(p => p && typeof p.name === "string" && p.name.length > 0 &&
       p.name.length <= 64 && fileStopName(p.name) === p.name && Number.isInteger(p.offset) && p.offset >= 0 && p.offset <= maxFileOffset &&
-      (p.direction === "read" || p.direction === "write") && typeof p.enabled === "boolean") : [];
+      (p.direction === "read" || p.direction === "write" || p.direction === "load" && p.offset >= 2) &&
+      typeof p.enabled === "boolean") : [];
   } catch { return []; }
 }
 
 export function describeFileStop(point: C64FileCondition) {
-  return point.direction + " " + point.name + " +$" + hex(point.offset);
+  return (point.direction === "load" ? "LOAD" : point.direction) + " " + point.name + " +$" + hex(point.offset);
 }
 
 // During a secondary-address-zero KERNAL LOAD the requested destination
@@ -87,16 +89,17 @@ export function createC64FileWatches(relocated = () => false) {
   let target: C64FileCondition | undefined;
   let disconnect: (() => void) | undefined, bus: C64Bus | undefined;
   let hit: C64FileHit | undefined;
+  let active: C64FileCondition[] = [];
 
   function connect() {
     disconnect?.();
     disconnect = undefined;
     const board = bus, drive = board?.drive;
-    const active: C64FileCondition[] = points.filter(p => p.enabled);
+    active = points.filter(p => p.enabled);
     if (target) active.unshift(target);
     if (!board || !drive || !active.length) return;
 
-    const transfer = (direction: Point["direction"], sector: D64Sector, pc: number, job?: number) => {
+    const transfer = (direction: "read" | "write", sector: D64Sector, pc: number, job?: number) => {
       const disk = drive.disk;
       if (!disk || hit) return;
       const directory = inspectD64(disk);
@@ -138,6 +141,16 @@ export function createC64FileWatches(relocated = () => false) {
     };
   }
   return {
+    loaded(store: C64LoadStore) {
+      const disk = bus?.drive?.disk;
+      if (!disk || hit) return;
+      const point = active.find(p => p.direction === "load" && p.name === store.name && p.offset === store.offset);
+      if (!point) return;
+      const detail = describeFileStop(point) + " = $" + hex(store.value, 2) + " · " + sectorLabel(store) +
+        " · image $" + hex(store.imageOffset, 5) + " · 1541 $" + hex(store.drivePc) + " read $" + hex(store.driveAddress) +
+        " → IEC ACK → " + store.space + ":" + hex(store.pc) + " wrote $" + hex(store.value, 2) + " at $" + hex(store.ramAddress);
+      hit = { ...store, direction: "load", disk, detail };
+    },
     values: () => points,
     set(next: readonly Point[]) { points = next; connect(); },
     until(next?: C64FileCondition) {

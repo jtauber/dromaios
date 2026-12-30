@@ -108,6 +108,10 @@ and distinguishes instruction bytes from discarded bus reads.
 The [walkthrough](../src/machines/6510/commodore-64.md#follow-print-67)
 uses the KERNAL's keyboard scans to time input. The [session](interactive/c64-session.ts)
 saves the scan count and switch contacts with the partially drawn screen.
+The [LOAD observer](interactive/c64-load.ts) and drive debugger can inspect
+the same 1541 instructions. [Watch LOAD](../src/machines/6510/commodore-64.md#watch-load)
+connects buffer reads, IEC acknowledgements and CPU stores. The checkpoint
+keeps the byte in transit and the latest load's observed destinations.
 See the [reload check](../docs/machines/commodore-64.md#follow-the-first-digit-of-42)
 for a replay with the local ROMs. [SID tone](../src/machines/6510/commodore-64.md#play-a-tone-in-basic)
 types the BASIC lines from the chapter. The [mixer](../src/machines/6510/commodore-64/sound.ts)

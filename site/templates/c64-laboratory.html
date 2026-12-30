@@ -253,15 +253,24 @@
             <button type="button" class="lab-memory-link" data-files-iec>IEC</button>
             <label data-files-base-label>RAM base $<input data-files-base size="4" maxlength="5" aria-label="RAM base override"></label>
           </div>
+          <div class="c64-line" data-files-path hidden>
+            <button type="button" class="lab-memory-link" data-files-fetch></button>
+            <button type="button" class="lab-memory-link" data-files-source></button>
+            <span>→ IEC ACK →</span>
+            <button type="button" class="lab-memory-link" data-files-store></button>
+            <button type="button" class="lab-memory-link" data-files-loaded></button>
+          </div>
         </div>
         <p class="lab-hint" data-files-note role="status"></p>
         <div class="basic-controls">
           <button type="button" data-files-read>Watch reads</button><button type="button" data-files-write>Watch writes</button>
+          <button type="button" data-files-load title="Stop after the received PRG byte is stored in C64 RAM">Watch LOAD</button>
           <span>File stops<span data-event-count></span></span>
         </div>
       </div>
       <div data-event-rows></div><p data-event-status class="lab-hint" role="status"></p>
-      <p class="lab-hint">Enter a hex offset and a decimal byte count. Each sector skips two link bytes. Select one byte for links and stops. A PRG’s first two bytes give a target address. The live RAM value can change before or after loading. Reads stop at the decoded 1541 buffer, writes when the sector reaches disk.</p>
+      <p class="lab-hint">Enter a hex offset and a decimal byte count. Reads stop at the 1541 buffer, writes when the sector reaches disk. Watch LOAD follows a PRG payload byte through IEC to the C64 store. The RAM base changes only the suggested target. Live values can change after the transfer.</p>
+      <a href="{{ calc_url(c64_url) }}#watch-load" target="_blank" rel="noopener">Follow a LOAD byte ↗</a>
     </section>
     <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="drive" data-panel-title="Drive 8" data-panel-detail="1541" data-panel-live="true">
       <div class="basic-controls">

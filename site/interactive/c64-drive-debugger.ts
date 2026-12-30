@@ -43,6 +43,7 @@ export function createDriveDebugger(catalogue: InstructionCatalogue) {
   const recent: Cpu6502SampledRecord[] = [];
   let reads = new Set<number>(), writes = new Set<number>();
   let drive: Drive1541 | undefined, target: DriveTarget | undefined;
+  let disconnect: (() => void) | undefined;
   let entered = false;
   let points: readonly TrackPoint[] = [], enabled: readonly TrackPoint[] = [];
   let guided: TrackTarget | undefined;
@@ -114,9 +115,9 @@ export function createDriveDebugger(catalogue: InstructionCatalogue) {
       return !!drive && !!(target || guided || enabled.length || policy.request || reads.size || writes.size || policy.breakpoints.length);
     },
     reset(next?: Drive1541) {
-      if (drive?.trace === observe) drive.trace = undefined;
+      disconnect?.();
       drive = next;
-      if (drive) drive.trace = observe;
+      disconnect = drive?.observeSteps(observe);
       policy.reset();
       recent.length = 0;
       hit = guided = undefined;

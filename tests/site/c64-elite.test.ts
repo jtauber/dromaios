@@ -10,7 +10,7 @@ import { families } from "../../src/components/cpus/semantics/generated/6502.js"
 import { instructionCatalogue6502 } from "../../site/6502-instruction-catalogue.js";
 import { createC64Debugger, type C64Target } from "../../site/interactive/c64-debugger.js";
 import { firstProgram } from "../../site/interactive/c64-prg.js";
-import { matchingBuffer } from "../../site/interactive/c64-file-stops.js";
+import { matchingBuffer, type C64FileHit } from "../../site/interactive/c64-file-stops.js";
 import { fileAt, fileRange, inspectD64, uniqueFile } from "../../site/interactive/c64-files.js";
 import { fileStop } from "../helpers/c64-file-stop.js";
 import { memoryStorage } from "../helpers/browser-storage.js";
@@ -68,8 +68,9 @@ for (const choice of ["Y", "N"]) {
     until(vector);
     if (choice === "Y") {
       let uploaded = false;
-      session.bus.drive!.trace = record => { if (record.before.pc === 0x03b2) uploaded = true; };
+      const disconnect = session.bus.drive!.observeSteps(record => { if (record.before.pc === 0x03b2) uploaded = true; });
       for (const byte of [0x00, 0xc8, 0xa9, 0x00, 0x85]) assert.equal(until(0x050f).a, byte);
+      disconnect();
       assert.ok(uploaded, "Drive 8 ran the uploaded routine");
 
       // Two of the four pairs in byte six are already across the cable.
@@ -85,6 +86,9 @@ for (const choice of ["Y", "N"]) {
     assert.equal(until(0x03b5).a, 4);
     assert.equal(digest(ram(0xc800, 292)), "d63ccb92be1fd045de45fb1efc7a374c7920f23612a4cc16bd073fb21b3b89ca", "GMA3");
     const directory = inspectD64(session.bus.drive!.disk!), program = uniqueFile(directory, "GMA3")!;
+    if (choice === "N") {
+      for (let i = 2; i < program.size; i++) assert.equal(session.load!.destination("GMA3", i)?.ramAddress, 0xc800 + i - 2);
+    }
     const range = fileRange(program, 0xfa, 8);
     assert.deepEqual(range.map(s => [s.offset, s.payloadOffset, s.block.track, s.block.sector, s.sectorOffset, s.imageOffset, s.length]),
       [[0xfa, 0xf8, 17, 5, 0xfc, 0x155fc, 4], [0xfe, 0xfc, 17, 15, 2, 0x15f02, 4]]);
@@ -184,9 +188,18 @@ async function loaders(roms: C64Firmware, question: C64Checkpoint) {
     condition: { kind: "read", pc: 0xd151, address: 0x407, value: 0xfb } });
   run({ kind: "iec", label: "Accept the operand", note: "",
     condition: { ...file, direction: "receive", kind: "byte", value: 0xfb } });
-  debug.setWrites([0xc803]);
+  assert.equal(session.load!.destination("GMA3", 5), undefined);
+  const accepted = session.snapshot();
+  debug.files.set([{ ...file, direction: "load", enabled: true }]);
   run();
   assert.match(debug.stop!.detail!, /KERNAL:F51C wrote \$FB/);
+  assert.deepEqual(session.loadStore, { ...file, driveAddress: 0x407, drivePc: 0xd151, track: 17, sector: 5,
+    imageOffset: 0x15507, value: 0xfb, space: "KERNAL", pc: 0xf51c, ramAddress: 0xc803 });
+  const stored = session.snapshot();
+  restore(accepted);
+  run();
+  assert.equal(debug.files.hit?.direction, "load");
+  assert.deepEqual(session.snapshot(), stored);
   const ordinary = operand();
   assert.deepEqual(ordinary, [0xa9, 0, 0x85, 0xfb]);
 
@@ -195,11 +208,16 @@ async function loaders(roms: C64Firmware, question: C64Checkpoint) {
   for (const replay of [false, true]) {
     if (replay) restore(firstSector);
     run({ kind: "file", label: "Second GMA3 sector", condition: { ...file, offset: 0xfe, direction: "read" }, note: "" });
-    const second = debug.files.hit!;
+    const second: C64FileHit = debug.files.hit!;
     assert.deepEqual([second.imageOffset, second.driveAddress, second.ramAddress, second.value], [0x15f02, 0x502, 0xc8fc, 0x42]);
+    run({ kind: "file", label: "First byte from the second sector", condition: { ...file, offset: 0xfe, direction: "load" }, note: "" });
+    assert.equal(debug.files.hit!.ramAddress, 0xc8fc);
+    assert.equal(session.load!.destination("GMA3", 0xfd)?.ramAddress, 0xc8fb);
+    assert.equal(session.load!.destination("GMA3", 0xfe)?.drivePc, 0xd13f);
   }
 
   restore(question);
+  debug.setWrites([0xc803]);
   session.keyboard.send(c64Text("Y"));
   debug.drive.setBreakpoints([{ address: 0x03b2, enabled: true }]);
   run();
@@ -288,6 +306,7 @@ async function loaders(roms: C64Firmware, question: C64Checkpoint) {
     debug.drive.setWrites([]);
     run();
     assert.match(debug.stop!.detail!, /RAM:057F wrote \$FB/);
+    assert.equal(debug.files.hit, undefined, "the four-pair loader bypasses KERNAL LOAD");
     assert.deepEqual(operand(), ordinary);
     return session.snapshot();
   }
@@ -570,11 +589,15 @@ async function commander(roms: C64Firmware, docked: C64Checkpoint, game: D64) {
     function store(pc: number, address: number) {
       reach({ kind: "write", label: "Store at " + address, pc, address, ram: pc < 0xe000, value: 1, line: null, note: "" });
     }
-    store(0xf51c, 0xcf17);
+    reach({ kind: "file", label: "Read the cargo", condition: { ...food, direction: "load" }, note: "" });
+    assert.deepEqual(session.loadStore, { ...food, driveAddress: 0x41b, drivePc: 0xd13f, track: 17, sector: 0,
+      imageOffset: 0x1501b, value: 1, space: "KERNAL", pc: 0xf51c, ramAddress: 0xcf17 });
+    assert.equal(session.load!.destination("VIC", 1), undefined);
     assert.deepEqual(locations(), [1, 0, 0]);
     const result = until(0x8c19, 6_000_000);
     assert.deepEqual([result.flags.c, result.x, result.y], [false, 77, 0xcf]);
     assert.deepEqual(ram(0xcf00, 77), block);
+    for (let i = 0; i < block.length; i++) assert.equal(session.load!.destination("VIC", i + 2)?.ramAddress, 0xcf00 + i);
     checkWire("receive");
     debug.reset();
     store(0x8c4d, 0x25ca);

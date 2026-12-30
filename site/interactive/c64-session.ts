@@ -9,6 +9,7 @@ import { romImages } from "../../src/machines/generated/6510/commodore-64.js";
 import { checkMachineSnapshot } from "../../src/machines/snapshot.js";
 import { compressCheckpoint, expandCheckpoint, namedCheckpoints } from "./checkpoint-storage.js";
 import { observeIec, type IecSnapshot } from "./c64-iec.js";
+import { observeC64Load, type C64LoadState, type C64LoadStore } from "./c64-load.js";
 import { observeTrack, type TrackSnapshot } from "./c64-track.js";
 import { firmwareSockets } from "./firmware-sockets.js";
 import { createKeyboardTransport, type KeyboardTransportState } from "./keyboard-transport.js";
@@ -67,6 +68,7 @@ export interface C64Checkpoint {
   readonly board: C64Snapshot;
   readonly aside?: D64Snapshot;
   readonly iec?: IecSnapshot;
+  readonly load?: C64LoadState;
   readonly track?: TrackSnapshot;
   readonly relocatedLoad?: true;
   readonly keyboard: KeyboardTransportState<C64Key>;
@@ -145,6 +147,7 @@ export function createC64Session(roms: C64Firmware, saved?: C64Checkpoint) {
   if (saved !== undefined) {
     checkMachineSnapshot(saved, ["board", "keyboard", "scan", "stop", ...(saved.aside === undefined ? [] : ["aside"]),
       ...(saved.iec === undefined ? [] : ["iec"]),
+      ...(saved.load === undefined ? [] : ["load"]),
       ...(saved.track === undefined ? [] : ["track"]), ...(saved.relocatedLoad === true ? ["relocatedLoad"] : [])]);
     if (!saved.board || !saved.keyboard || typeof saved.stop !== "string" ||
         saved.scan !== null && saved.scan !== "boot" && saved.scan !== "typing" && !diskStep(saved.scan) &&
@@ -170,6 +173,8 @@ export function createC64Session(roms: C64Firmware, saved?: C64Checkpoint) {
   };
   if (diskStep(saved?.scan) && !bus.drive?.disk) throw new Error("Missing disk in the saved Drive 8 walkthrough.");
   const iec = observeIec(bus, saved?.iec);
+  const load = observeC64Load(bus, iec, saved?.load);
+  let store: C64LoadStore | undefined;
   const track = observeTrack(bus.drive, saved?.track);
   const contacts = saved?.board.hardware.board;
   const keyboard = createKeyboardTransport<C64Key>(40_000, {
@@ -228,6 +233,7 @@ export function createC64Session(roms: C64Firmware, saved?: C64Checkpoint) {
     const typing = scan !== "boot" && !keyboard.settled;
     if (typing && !bus.interrupted) keyboard.beforeStep();
     const record = bus.stepUntilDrive(stopDrive);
+    store = record && load?.observe(record);
     if (record) {
       // KERNAL LOAD copies the secondary address to X before replacing
       // $B9 with $60. Only X = 0 relocates the PRG to MEMUSS.
@@ -241,7 +247,8 @@ export function createC64Session(roms: C64Firmware, saved?: C64Checkpoint) {
     return record;
   }
   return {
-    bus, keyboard, iec, track, disks,
+    bus, keyboard, iec, track, disks, load,
+    get loadStore() { return store; },
     get relocatedLoad() { return relocatedLoad; },
     get stop() { return stop; },
     set stop(value: string) { stop = value; },
@@ -266,7 +273,9 @@ export function createC64Session(roms: C64Firmware, saved?: C64Checkpoint) {
     step: () => advance()!,
     stepUntilDrive: advance,
     snapshot(): C64Checkpoint {
+      const loaded = load?.snapshot();
       return { board: bus.snapshot(), keyboard: keyboard.snapshot(), scan, stop,
+        ...(loaded && { load: loaded }),
         ...(disks.aside && { aside: disks.aside.snapshot() }),
         ...(relocatedLoad && { relocatedLoad: true }), ...(iec && { iec: iec.snapshot() }),
         ...(track && bus.drive?.disk && { track: track.snapshot() }) };

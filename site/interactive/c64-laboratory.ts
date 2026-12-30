@@ -147,7 +147,10 @@ function mountC64(root: HTMLElement) {
   const directory = createC64FilesView(panel("files"), debug.files, browse, edge => {
     showIec();
     serial.select(edge);
-  }, showTrack);
+  }, showTrack, (address, drive) => {
+    if (drive) { unit.code.browse(address); showDrive(); }
+    else { code.browse(address); workspace.show("code"); refresh("code"); }
+  });
   const track = createTrackView(panel("gcr"), debug.drive.track, showFile, unitMemory);
   function showTrack(point?: TrackCondition) {
     workspace.show("gcr");

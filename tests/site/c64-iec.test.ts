@@ -130,18 +130,71 @@ test("saved IEC stop preferences reject invalid directions, levels, offsets, bit
     { ...edge, wire: "ATNA" }, { ...edge, high: 1 }])), [byte, bit, edge]);
 });
 
+function disk(value: number) {
+  const bytes = new Uint8Array(d64Size), slot = sectorOffset(18, 1) + 2;
+  bytes.set([18, 1, 65], sectorOffset(18, 0));
+  bytes.set([0, 255, 0x82, 17, 0, 80], slot - 2);
+  bytes.fill(0xa0, slot + 4, slot + 19);
+  bytes[slot + 28] = 1;
+  bytes.set([0, 4, 0, 0x40, value], sectorOffset(17, 0));
+  return new D64(bytes, "same.d64");
+}
+
+test("Watch LOAD needs the 1541 read, IEC acknowledgement and LOAD store on the same disk", async () => {
+  const code = new Uint8Array(0x4000);
+  code.set([0xad, 4, 4, 0x4c, 0x54, 0xd1], 0x1151); // Read $0404 once and loop.
+  code.set([0x51, 0xd1], 0x3ffc);
+  const drive = await RomImage.verify(code, romImages.dos, async () => romImages.dos.sha256);
+  const roms = { ...firmware, drive };
+  function receive(options: { corrupt?: boolean; byte?: number; unrelated?: boolean } = {}) {
+    const session = createC64Session(roms), { bus } = session, unit = bus.drive!;
+    const image = disk(0x55);
+    unit.mount(image);
+    unit.write(8, 17); unit.write(9, 0);
+    const sector = sectorOffset(17, 0), data = image.exportD64();
+    for (let i = 0; i < 256; i++) unit.write(0x400 + i, data[sector + i]!);
+    if (options.corrupt) unit.write(0x4ff, 42);
+    // Load into $6000 despite the $4000 header. The bytes already agree.
+    const pc = bus.cpu.snapshot().pc;
+    const loop = [0xaa, 0xa5, 0x90, 0x4a, 0x4a, 0xb0, 0, 0x8a, 0xa4, 0x93, 0xf0, 1, 0xea];
+    if (options.unrelated) loop[0] = 0xea;
+    [0xa9, 0x55, ...loop, 0x91, 0xae].forEach((value, i) => bus.ram.write(pc + i, value));
+    bus.ram.write(0x90, 0); bus.ram.write(0x93, 0);
+    bus.ram.write(0xae, 0); bus.ram.write(0xaf, 0x60); bus.ram.write(0x6000, 0x55);
+    const lines = session.iec!.state.lines;
+    const { monitor, attention, send, talk } = cable(session.iec!, bus.clock);
+    attention(true); send("c64", 0x28); send("c64", 0xf0); attention(false);
+    for (const byte of Buffer.from("@:P")) send("c64", byte);
+    talk(); send("drive", 0); send("drive", 0x40);
+    session.step(); // Both CPUs fetch their byte.
+    send("drive", options.byte ?? 0x55, true);
+    monitor.change(bus.clock, "drive", lines);
+    assert.equal(monitor.fileEdge("P", 2)?.byte?.name, "@:P");
+    assert.equal(session.load!.destination("P", 2), undefined);
+    return session;
+  }
+  function finish(session: ReturnType<typeof receive>) {
+    for (let i = 0; i < 9; i++) session.step();
+    return session.loadStore;
+  }
+  const session = receive(), acknowledged = session.snapshot();
+  const store = finish(session);
+  assert.equal(store?.driveAddress, 0x404);
+  assert.equal(store?.ramAddress, 0x6000);
+  assert.deepEqual(finish(createC64Session(roms, acknowledged)), store);
+  assert.throws(() => createC64Session(roms, { ...acknowledged, load: { ...acknowledged.load!,
+    pending: { ...acknowledged.load!.pending!, value: 0x56 } } }), /LOAD/);
+  const swapped = createC64Session(roms, acknowledged);
+  swapped.bus.drive!.mount(disk(0x55));
+  assert.equal(finish(swapped), undefined);
+  assert.equal(finish(receive({ corrupt: true })), undefined);
+  assert.equal(finish(receive({ byte: 0x56 })), undefined);
+  assert.equal(finish(receive({ unrelated: true })), undefined);
+});
+
 test("IEC file links follow a fresh OPEN on this mount, even across a checkpoint at the same clock", async () => {
   const drive = await RomImage.verify(new Uint8Array(0x4000), romImages.dos, async () => romImages.dos.sha256);
   const roms = { ...firmware, drive };
-  function disk(value: number) {
-    const bytes = new Uint8Array(d64Size), slot = sectorOffset(18, 1) + 2;
-    bytes.set([18, 1, 65], sectorOffset(18, 0));
-    bytes.set([0, 255, 0x82, 17, 0, 80], slot - 2);
-    bytes.fill(0xa0, slot + 4, slot + 19);
-    bytes[slot + 28] = 1;
-    bytes.set([0, 4, 0, 0x40, value], sectorOffset(17, 0));
-    return new D64(bytes, "same.d64");
-  }
   function receive(session: ReturnType<typeof createC64Session>, value: number) {
     const lines = session.iec!.state.lines;
     const { monitor, attention, send, talk } = cable(session.iec!, session.bus.clock);

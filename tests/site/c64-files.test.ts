@@ -117,6 +117,8 @@ test("incomplete or corrupt allocation cannot silently identify bytes of another
 const point = { name: "P", direction: "read", offset: 254, enabled: true } as const;
 
 test("saved Drive 8 stops reject invalid offsets, directions and preferences", () => {
+  const load = { ...point, direction: "load" };
+  assert.deepEqual(decodeFileStops(JSON.stringify([load, { ...load, offset: 0 }, { ...load, offset: 1 }])), [load]);
   assert.equal(fileStopName("pos1"), "POS1");
   assert.equal(fileStopName("test\\xa0"), "TEST\\xA0");
   assert.equal(fileStopName("A".repeat(17)), undefined);

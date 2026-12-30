@@ -67,6 +67,7 @@ export function createCodeView(panel: HTMLElement, decode: DecodeRow,
   }
   return {
     controls: mode.element,
+    browse(address: number) { mode.select("mem"); memory.browse(address); draw(); },
     draw,
     moved() { if (mode.value === "mem") draw(); },
     refresh(cpu: { pc: number; halted?: boolean }, captured: Int16Array, recent: readonly ExecutedInstruction[],

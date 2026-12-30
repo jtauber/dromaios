@@ -27,7 +27,7 @@ export type ChannelSignal = { readonly clock: number } & (
 /** The drive is a computer in its own right. Only the IEC pins cross the cable. */
 export class Drive1541 {
   readonly machine: Hardware;
-  trace?: (record: Cpu6502SampledRecord) => void;
+  readonly #observers = new Set<(record: Cpu6502SampledRecord) => void>();
   /** Passive observation of the resolved lines after either port changes. */
   cable?: (source: "c64" | "drive", attention: boolean, pins: number) => void;
   mediaChanged?: () => void;
@@ -258,6 +258,12 @@ export class Drive1541 {
     return { irq: !!(this.#interrupts & 1 << clock), nmi: false };
   };
 
+  /** The drive debugger and the host can follow the same completed step. */
+  observeSteps(observer: (record: Cpu6502SampledRecord) => void) {
+    this.#observers.add(observer);
+    return () => { this.#observers.delete(observer); };
+  }
+
   step() {
     const previous = this.sectorWritten && this.#disk?.lastWrite;
     this.#indexed.begin();
@@ -273,7 +279,7 @@ export class Drive1541 {
     if (this.sectorWritten && this.#disk?.lastWrite && this.#disk.lastWrite !== previous) {
       this.sectorWritten(this.#disk.lastWrite, record);
     }
-    this.trace?.(record);
+    for (const observe of this.#observers) observe(record);
     return record;
   }
 

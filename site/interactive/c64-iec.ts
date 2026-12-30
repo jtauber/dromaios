@@ -31,6 +31,11 @@ export interface IecTransfer {
   readonly eoi: boolean;
 }
 
+/** Drive 0 and replace prefixes belong to the OPEN string, not the directory. */
+export function iecFileName(name: string) {
+  return name.replace(/^@?0?:/, "");
+}
+
 export interface IecEdge {
   readonly clock: number;
   readonly source: Source;
@@ -162,6 +167,7 @@ export class IecMonitor {
   readonly #edges: IecEdge[] = [];
   #fileStart?: number;
   observe?: (edge: IecEdge) => void;
+  files?: { mount(): void; accept(byte: IecTransfer): void };
   constructor(lines: number, clock: number, saved?: IecSnapshot) {
     this.#state = idle(lines);
     if (saved === undefined) return;
@@ -192,7 +198,7 @@ export class IecMonitor {
   get edges(): readonly IecEdge[] { return this.#edges; }
   // Exchanging disks does not change the pins. An old channel may still be sending
   // bytes, so wait for OPEN before linking either bits or bytes to the new disk.
-  mediaChanged() { this.#fileStart = undefined; }
+  mediaChanged() { this.#fileStart = undefined; this.files?.mount(); }
   fileTransfer(edge: IecEdge) {
     if (this.#fileStart === undefined || !this.#edges.includes(edge, this.#fileStart)) return;
     const data = edge.byte ?? edge.bit;
@@ -202,7 +208,7 @@ export class IecMonitor {
     if (this.#fileStart === undefined || !name) return;
     for (let i = this.#edges.length - 1; i >= this.#fileStart; i--) {
       const edge = this.#edges[i]!, data = edge.byte ?? edge.bit;
-      if (data?.name === name && data.offset === offset) return edge;
+      if (data?.offset === offset && iecFileName(data.name) === name) return edge;
     }
   }
   change(clock: number, source: Source, lines: number) {
@@ -219,6 +225,7 @@ export class IecMonitor {
       this.#fileStart = this.#edges.length;
     }
     this.#edges.push(event);
+    if (byte && this.#fileStart !== undefined) this.files?.accept(byte);
     this.observe?.(event);
   }
   snapshot(): IecSnapshot {

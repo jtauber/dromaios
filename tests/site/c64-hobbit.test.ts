@@ -98,7 +98,7 @@ test("C64 Hobbit matches VICE from the hall through the exported POS1 disk", { s
 });
 
 test("C64 Hobbit cold-boots and restores the exported position, picture and inventory", { skip: !media }, async () => {
-  const { session, drive, pictures, play, checkPosition } = await opening();
+  const { session, roms, drive, pictures, play, checkPosition } = await opening();
   const saved = disk("hobbit-save.d64");
   assert.equal(digest(saved.exportD64()), savedDisk);
   play("LOAD\n", 1_200_000);
@@ -107,13 +107,31 @@ test("C64 Hobbit cold-boots and restores the exported position, picture and inve
   play("1", 20_200_000, "loaded", () => {
     const read = fileStop(session, "POS1", "read", 254);
     assert.deepEqual([read.imageOffset, read.ramAddress, read.value], [0x15a02, 0x4587, 0xad]);
+    const end = session.bus.clock + 100_000;
+    while (session.iec!.state.offset !== 254 || session.iec!.state.bits !== 4) {
+      if (session.bus.clock >= end) assert.fail("Missing POS1 half-byte");
+      session.step();
+    }
+    const half = session.snapshot();
+    assert.equal(session.iec!.state.filename, "@:POS1");
+    assert.equal(session.load!.destination("POS1", 253)?.ramAddress, 0x4586);
+    assert.equal(session.load!.destination("POS1", 254), undefined);
+    const store = fileStop(session, "POS1", "load", 254);
+    assert.equal(session.iec!.fileEdge("POS1", 254)!.byte!.value, 0xad);
+    assert.deepEqual(session.loadStore, { name: "POS1", offset: 254, driveAddress: 0x502, drivePc: 0xd151,
+      track: 17, sector: 10, imageOffset: 0x15a02, value: 0xad, space: "RAM", pc: 0x07f4, ramAddress: 0x4587 });
+    const replay = createC64Session(roms, half);
+    assert.equal(fileStop(replay, "POS1", "load", 254).detail, store.detail);
+    assert.deepEqual(replay.snapshot(), session.snapshot());
   });
   const directory = inspectD64(saved), position = directory.files[0]!;
   assert.equal(position.chain.length, 18);
+  for (let i = 2; i < position.size; i++) assert.equal(session.load!.destination("POS1", i)?.ramAddress, 0x448b + i - 2);
   assert.equal(digest(readC64File(directory, position).subarray(2)),
     digest(Uint8Array.from(session.bus.snapshot().hardware.ram.slice(0x448b, 0x5598))));
   checkPosition();
   drive.mount(pictures);
+  assert.equal(session.load!.destination("POS1", 254), undefined, "the picture disk also has a POS1");
   play("\n", 900_000);
   play("LOOK\n", 15_100_000, "look");
   play(" ", 3_550_000, "restored");

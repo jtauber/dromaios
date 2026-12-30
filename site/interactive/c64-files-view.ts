@@ -25,13 +25,14 @@ function choice(label: string, title: string, selected: boolean, action: () => v
 
 export function createC64FilesView(root: HTMLElement, watches: ReturnType<typeof createC64FileWatches>,
   browse: (address: number, view: "ram" | "drive") => void, showIec: (edge: IecEdge) => void,
-  showTrack: (point: TrackCondition) => void) {
+  showTrack: (point: TrackCondition) => void, code: (address: number, drive: boolean) => void) {
   const at = <T extends HTMLElement = HTMLElement>(key: string) => root.querySelector<T>(`[data-files-${key}]`)!;
   const button = (key: string) => at<HTMLButtonElement>(key);
   const select = at<HTMLSelectElement>("choice"), name = at<HTMLInputElement>("name");
   const offset = at<HTMLInputElement>("offset"), base = at<HTMLInputElement>("base");
   const count = at<HTMLInputElement>("count");
   const read = button("read"), write = button("write"), ram = button("ram"), buffer = button("buffer");
+  const load = button("load");
   const list = createEventStopList<C64FileCondition>(root, {
     storageKey: "dromaios:c64:file-stops:1", key: describeFileStop, describe: describeFileStop,
     values: watches.values, set: watches.set, decode: decodeFileStops,
@@ -46,6 +47,7 @@ export function createC64FilesView(root: HTMLElement, watches: ReturnType<typeof
   }
   read.onclick = () => watch("read");
   write.onclick = () => watch("write");
+  load.onclick = () => watch("load");
   let rangeStart = 0;
   function jump(value: number) {
     rangeStart = value;
@@ -95,6 +97,7 @@ export function createC64FilesView(root: HTMLElement, watches: ReturnType<typeof
     name.hidden = !!file;
     read.disabled = write.disabled = start === undefined || !count.validity.valid || !!duplicate || !!directory?.warnings.length ||
       (file ? !file.name || !!file.issues.length || file.closed && !byte : !fileStopName(name.value));
+    load.disabled = read.disabled || start === undefined || start < 2 || !!file && (file.type !== "PRG" || !file.closed || !byte);
     at("entry").textContent = file ? "Entry " + sectorLabel(file.directory) + " #" + (file.slot + 1) +
       " · " + file.size + " bytes" + (file.closed ? "" : " so far") +
       (file.address === undefined ? "" : " · PRG $" + hex(file.address)) : "";
@@ -121,7 +124,20 @@ export function createC64FilesView(root: HTMLElement, watches: ReturnType<typeof
       sectorLabel(block) + " +$" + hex(sectorOffset, 2) + " · image $" + hex(imageOffset, 5);
     const hit = watches.hit;
     const sameFile = hit?.disk === bus.drive?.disk && hit?.name === file.name;
-    const origin1541 = sectorBuffer(bus, directory.image, block);
+    const stored = session?.load?.destination(file.name, start);
+    at("path").hidden = !stored;
+    if (stored) {
+      const fetch = button("fetch"), source = button("source"), store = button("store"), loaded = button("loaded");
+      fetch.textContent = "1541 $" + hex(stored.drivePc);
+      fetch.onclick = () => code(stored.drivePc, true);
+      source.textContent = "Read $" + hex(stored.driveAddress);
+      source.onclick = () => browse(stored.driveAddress, "drive");
+      store.textContent = stored.space + ":" + hex(stored.pc);
+      store.onclick = () => code(stored.pc, false);
+      loaded.textContent = "Stored $" + hex(stored.ramAddress) + " · live $" + hex(bus.ram.read(stored.ramAddress), 2);
+      loaded.onclick = () => browse(stored.ramAddress, "ram");
+    }
+    const origin1541 = stored ? undefined : sectorBuffer(bus, directory.image, block);
     buffer.hidden = origin1541 === undefined;
     if (origin1541 !== undefined) {
       const driveAddress = origin1541 + sectorOffset;

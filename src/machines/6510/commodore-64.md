@@ -128,10 +128,59 @@ choose **Other filename…** and enter its name and offset. A stop follows
 that name on whichever disk is mounted, even across a checkpoint restore
 or page reload. Each stop covers the [sector containing that byte](../6502/commodore-1541.md#from-a-directory-to-a-program).
 The drive can read ahead or rewrite a sector without changing the selected
-byte. Use **Inspect file byte** in Execution at the stop. To follow the
-byte along the cable, open the C64 RAM link and watch that address
-separately. Disable or remove file stops in **Files** before resuming the
-guided examples.
+byte. Use **Inspect file byte** in Execution at the stop. For a PRG,
+**Watch LOAD** follows the selected payload byte to its store in the C64.
+Disable or remove file stops in **Files** before resuming the guided examples.
+
+### Watch LOAD
+
+The 1541 can finish reading a sector long before the C64 receives its
+contents. Try the following with [Elite's ordinary loader](#one-bit-at-a-time).
+
+1. Pause at the loader question. In **Files**, select `GMA3` and enter
+   `0005` in **File +$**. Choose **Watch reads** and **Watch LOAD**.
+   The offset includes the two PRG address bytes. Neither is stored as data.
+2. Choose **N** for ordinary loading and Run. At the read stop, **Inspect
+   file byte** shows `$FB` in the drive's buffer at `$0407`. The C64 target
+   comes from the header. Changing **RAM base** changes that suggestion only.
+3. Run again. At the LOAD stop the drive has read the byte at `$D151`,
+   the C64 has acknowledged all eight bits, and the KERNAL has executed
+   `STA ($AE),Y` at `$F51C`. The next instruction is at `$F51E`.
+   Follow **IEC** to the acknowledgement, **KERNAL:F51C** to Disassembly
+   and **Stored $C803** to physical RAM. A store counts even if the old
+   byte was also `$FB`.
+4. Try `00FE` to cross the [sector link](#across-a-sector-link).
+   DOS fetches the last byte of one sector before reading the next
+   sector's two link bytes. That byte reaches `$C8FB`. The first data
+   byte of the new sector comes from `$0502` and reaches `$C8FC`.
+
+Two other files illustrate why the lab follows the actual CPU store.
+
+| File and offset | 1541 read PC and buffer | IEC byte | C64 store PC and destination |
+| --- | --- | --- | --- |
+| `GMA3 +$0005` | `$D151` reads `$0407` | `$FB` | KERNAL `$F51C` writes `$C803` |
+| `VIC +$0019` | `$D13F` reads `$041B` | `$01` | KERNAL `$F51C` writes `$CF17` |
+| `POS1 +$00FE` | `$D151` reads `$0502` | `$AD` | RAM `$07F4` writes `$4587` |
+
+* **Elite**. At [Half the food byte](#follow-one-tonne-of-food), save a
+  checkpoint. Arm **Watch LOAD** on `VIC` at `0019`, restore and Run.
+  The header suggests `$25CA`. The caller chose `$CF00` as its base,
+  so the byte arrives at `$CF17`. The live cargo hold is still empty.
+* **The Hobbit**. During [LOAD](#the-hobbit-in-drive-8), mount the exported
+  save disk when asked and arm **Watch LOAD** on `POS1` at `00FE`. Press
+  Return and choose slot **1**. The cable carries the OPEN name `@:POS1`. The
+  directory name is `POS1`. The game's own RAM routine stores the byte
+  with `STA ($07),Y` at `$07F4`. After a disk exchange the picture
+  disk's file of the same name has no claim on this transfer.
+
+The lab checks a complete DOS buffer against the file's sector, follows
+the drive read through IEC channel 0, then watches the executed LOAD loop
+save the byte in X, check status, skip VERIFY and store it. This works
+with the KERNAL and RAM versions of that loop. Elite's fast loader uses
+its own two-bit protocol. Use its [drive walkthrough](#two-bits-at-a-time)
+to follow that path. The most recent named load retains up to 512 runs of
+consecutive stores. The IEC link is available while its edges remain in
+history. Checkpoints retain a byte in transit and the stores already seen.
 
 ### Three transfers to try
 
@@ -357,8 +406,8 @@ two bytes of that sector, `11 0F`, tell DOS to continue at 17/15.
 Select `42` and choose **Watch reads**. Save a checkpoint and press
 **Run**. **Inspect file byte** now leads to the second sector and
 buffer byte `$0502`. Restore and repeat. The link to the PRG target
-shows what is in C64 RAM **now**. To see the byte arrive, watch for
-a write at `$C8FC` and continue. The KERNAL instruction at `$F51C`
+shows what is in C64 RAM **now**. To see the byte arrive, choose
+**Watch LOAD** and continue. The KERNAL instruction at `$F51C`
 changes `$00` to `$42`. Both loaders put the same eight bytes in RAM.
 The drive read stop uses the ordinary DOS path.
 

@@ -186,6 +186,7 @@ export function createC64Debugger(current: () => C64Session, catalogue: Instruct
     files.clear();
     const record = drive.watching ? session.stepUntilDrive(drive.stopped) : session.step();
     if (!record) return;
+    if (session.loadStore) files.loaded(session.loadStore);
     const { before, after, instruction } = record;
     cpu = after;
     const from = { address: before.pc, space: bank };

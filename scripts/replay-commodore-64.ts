@@ -308,7 +308,7 @@ if (existsSync(join(capture, "drive.monlog"))) {
   // VICE converts between clocks with a fixed-point rate. Compare at the exact
   // drive instruction boundary in its capture, independently of the PAL stop.
   const boundary = 2_173_846;
-  unit.trace = record => {
+  const disconnect = unit.observeSteps(record => {
     if (record.outcome === "accepted") interrupts++;
     else {
       assert.equal(record.outcome, "executed");
@@ -318,14 +318,14 @@ if (existsSync(join(capture, "drive.monlog"))) {
     if (unit.clock < boundary) return;
     assert.equal(unit.clock, boundary);
     assert.equal(rows.next().done, true);
-    assert.deepEqual([count, interrupts, record.after.pc], [650_073, 77, 0xec2d]);
+    assert.equal(record.after.pc, 0xec2d);
     assert.deepEqual(Buffer.from(unit.snapshot().ram), file("drive-ready.bin"));
     for (const [name, base] of [["serial", 0x1800], ["controller", 0x1c00]] as const) {
       const via = Array.from({ length: 16 }, (_, i) => unit.peek(base + i));
       assert.deepEqual(via, Array.from(file(name + ".bin")), name);
     }
-    unit.trace = undefined;
-  };
+    disconnect();
+  });
   const reference = compare("drive", 2_141_788, host);
   const port: number[] = [];
   while (host.clock < 2_141_788) {
@@ -333,7 +333,7 @@ if (existsSync(join(capture, "drive.monlog"))) {
     if (record.before.pc === 0xee8e) port.push(record.after.a);
   }
   reference.finish();
-  assert.equal(unit.trace, undefined);
+  assert.deepEqual([count, interrupts], [650_073, 77]);
   assert.deepEqual(port, [0x47, 0x97]);
   const ready = host.snapshot();
   assert.deepEqual(Buffer.from(ready.hardware.ram), file("attached-ram.bin"));
@@ -424,12 +424,12 @@ function save(roms: C64Firmware, writable: boolean) {
   until(board, 0xffd8);
   board.releaseKeys();
   const writes: number[][] = [];
-  unit.trace = record => {
+  unit.observeSteps(record => {
     if (record.before.pc === 0xf5a7) {
       assert.equal(record.before.a, 0xff);
       writes.push([unit.track, unit.sector!]);
     }
-  };
+  });
   if (writable) {
     while (board.clock < 9_000_000 && !(unit.track === 17 && unit.writtenBits >= 1320)) board.step();
     assert.equal(unit.sector, 0);
