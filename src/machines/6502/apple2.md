@@ -1158,10 +1158,17 @@ including directory and bitmap updates.
 Try [saving a 1,025-byte binary](../../../docs/software/prodos-apple2.md#three-blocks-for-two-digits).
 Select a READ or WRITE to follow each part of the transfer from its
 caller address to a 512-byte block. For a sapling, **Low** and **High**
-locate the two bytes of each block pointer. The call parameters and
-return count are captured. The allocation links follow the current
-disk and open file, so you can reselect WRITE after CLOSE to see what
-changed.
+locate the two bytes of each block pointer. Reselect WRITE after CLOSE.
+**Directory at MLI return** still shows the seedling. **Directory now**
+shows a sapling. The links follow the current disk and memory.
+
+Checkpoints keep the last 64 returns, any call in progress and the open
+references. Each completed transfer records its actual ranges, split at
+block boundaries and the directory's end of file. For each known block
+the panel keeps up to eight bytes from the disk and, when that block
+occupies the open file's data buffer, the corresponding bytes from RAM.
+An allocated block can still contain old bytes. Matching samples alone
+cannot tell us whether the drive handled a request.
 
 In [Random access with ProDOS](../../../docs/software/prodos-random-access.md)
 the 6502 calls the MLI directly. Watch reference 2 seek across a block

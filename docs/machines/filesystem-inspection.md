@@ -22,7 +22,7 @@ ProDOS and D64. The Apple II and Commodore 64 inspectors now follow
 | Laboratory and filesystem | From file to disk and back | RAM and debugger evidence | Most useful missing capability |
 | --- | --- | --- | --- |
 | Apple II Plus · [DOS 3.3][dos] | [File offsets][disk] select a sector byte or an empty track/sector pair. Reverse lookup distinguishes header, payload and padding. | [Disk II trace][trace] links sector buffers, data-field checks, writes and unpublished list entries. [Watch BLOAD](../../src/machines/6502/apple2.md#watch-bload) follows relocated loads into main RAM and [Language Card RAM behind ROM](../../src/machines/6502/apple2.md#following-the-bank-boundary). | Link BASIC program bytes to their destination and first use by the interpreter during LOAD and RUN. |
-| Apple II Plus · [ProDOS][prodos] | Paths, subdirectories, seedling, sapling and tree blocks, index links, DOS-order and `.po` offsets. | [MLI][mli] shows marks, requested and returned lengths, caller RAM and live allocation. File stops include cached reads and verified sapling holes. | Keep the allocation observed at return available alongside the current directory. Distinguish a logical read from a sector read when arming a stop. |
+| Apple II Plus · [ProDOS][prodos] | Paths, subdirectories, seedling, sapling and tree blocks, index links, DOS-order and `.po` offsets. | [MLI][mli] compares allocation and buffered bytes at return with the [current directory](../software/prodos-random-access.md#leave-a-hole). File stops include cached reads and verified sapling holes. | Distinguish a logical read from a sector read when arming a stop. |
 | IBM PC/XT · [FAT12][fat] | Drive A and primary partitions on C, short paths, chains, directory and FAT entries, sector ranges, slack and reverse lookup. | [DOS links][dos-links] connect returned ranges to program RAM and observed DMA. [Stops][xt-stops] distinguish DOS and DMA, including buffered writes and publication by rename. | Localize allocation conflicts where possible. A skipped long name is informational, while cross-linked clusters still disable data links across the volume. |
 | Commodore 64 · [1541 DOS on D64][d64] | Ranges cross linked sectors, separating PRG load bytes from payload. Selected bytes link to [GCR track data][track] and back. | [Read stops][c64-stops] check the completed DOS job. Writes stop at sector commit. [Watch LOAD][c64-load] follows the drive buffer and [IEC acknowledgement][iec] to a store by the KERNAL or a matching RAM loop. | Uploaded fast loaders use other protocols. Elite's two-bit transfer has its own walkthrough. |
 | Macintosh 128K · [MFS][mfs] | Both forks, fragmented allocation, byte ranges, resources and [comparison][mac-view]. | [Watch Read and Watch Write][mac-transfers] follow both forks, including [buffered writes][mac-cache]. [Watch creation][mac-create] binds a name to its file number. [Watch changes][mac-changes] follows that number through [rewrites][mac-resave]. [Watch filename][mac-replace] follows successive owners and block reuse. [Watch block][mac-block] compares live ownership, committed sectors and bytes beyond EOF. | Show where the allocation map itself reaches disk during a flush. |
@@ -113,9 +113,8 @@ Keep three answers separate in the UI.
    checks the disk and its last write.
 2. **Transfer observed.** Record the event, actual count, offsets and
    known buffers at the time. The XT captures links on DOS return.
-   [Apple II MLI history][mli] explicitly shows the directory *now*.
-   A later FLUSH, rename or reused reference can change that answer.
-   Keep the small observed ranges alongside the live links.
+   [Apple II MLI history][mli] keeps the observed ranges and byte samples
+   alongside live links even after a FLUSH or CLOSE.
 3. **Evidence for the stop.** A cached read can succeed without DMA. A
    rename can publish bytes without writing them. [Mac Disk I/O][io-view]
    shows the driver and caller separately. A device completion can precede

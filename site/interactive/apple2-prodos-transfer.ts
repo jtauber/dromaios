@@ -1,7 +1,8 @@
 import type { createApple2Session } from "./apple2-session.js";
-import { mliFields, type MliCall, type OpenFile } from "./apple2-mli.js";
+import type { MliCall, OpenFile } from "./apple2-mli.js";
+import { mliFields } from "./apple2-mli-parameters.js";
 import { splitBytes } from "./byte-ranges.js";
-import { prodosFileLocation, type ProdosCatalogue, type ProdosFile } from "./prodos-catalogue.js";
+import { prodosFileLocation, prodosImageByte, type ProdosCatalogue, type ProdosFile } from "./prodos-catalogue.js";
 
 type Machine = ReturnType<typeof createApple2Session>["machine"];
 
@@ -22,7 +23,7 @@ export function prodosOpenFile(machine: Machine, volume: ProdosCatalogue, open: 
       4 + (byte(6) - 1) * 39 !== file.entryOffset) return;
   const kind = byte(7), key = word(12), data = word(16), mark = triple(18), eof = triple(21);
   if (!key || key >= volume.total || mark > eof || eof > 256 * 512) return;
-  const state = { file, record, key, data, mark, eof };
+  const state = { file, record, key, data, mark, eof, buffer: open.buffer };
   if (kind === 1 && file.kind === 1 && key === file.key) return { ...state, index: undefined, blocks: [key] };
 
   // During promotion the original seedling becomes pointer zero. The low
@@ -55,11 +56,15 @@ export function pendingProdosByte(machine: Machine, volume: ProdosCatalogue, ope
   if (offset >= 0 && offset < live.eof) return { name: open.path, offset, pending: true };
 }
 
+interface TransferRange {
+  offset: number; address: number; length: number;
+  block?: number; pending?: boolean; sparse?: boolean; index?: number; indexRam?: number;
+}
+
 /** Split a transfer at file block boundaries, never at caller page boundaries. */
 export function prodosTransferRanges(call: MliCall, file?: ProdosFile, live?: LiveFile) {
   const { count, actual, buffer } = mliFields(call);
-  const rows: { offset: number; address: number; length: number; block?: number; pending?: boolean; sparse?: boolean;
-    index?: number; indexRam?: number }[] = [];
+  const rows: TransferRange[] = [];
   if (!count || buffer === undefined || call.result?.error || !call.path) return rows;
   // READ can ask for more bytes than exist (for example the SYS launcher).
   const limit = !call.result && call.command === 0xca ? live?.eof ?? file?.size : undefined;
@@ -80,4 +85,78 @@ export function prodosTransferRanges(call: MliCall, file?: ProdosFile, live?: Li
     }
   }
   return rows;
+}
+
+export interface ProdosAllocation {
+  storage: string; key: number; size: number;
+  open?: { key: number; mark: number; eof: number; index?: number };
+  ranges: (TransferRange & {
+    disk?: number[];
+    buffer?: { address: number; bytes: number[] };
+  })[];
+}
+
+/** A block pointer says where bytes belong. Only a separate look at the
+ * medium and the resident data block tells us which bytes each holds. */
+export function prodosDiskSample(image: readonly number[], block: number, offset: number, length: number) {
+  return Array.from({ length: Math.min(length, 8) }, (_, i) => image[prodosImageByte(block, offset + i)]!);
+}
+
+export function prodosBufferAddress(live: LiveFile | undefined, block: number, offset: number) {
+  if (live && live.data === block && live.blocks[Math.floor(offset / 512)] === block) return live.buffer + offset % 512;
+}
+
+export function prodosAllocation(machine: Machine, image: readonly number[], volume: ProdosCatalogue,
+  call: MliCall, open?: OpenFile): ProdosAllocation | undefined {
+  const file = volume.fileAtPath(call.path);
+  if (!file) return;
+  const live = open && prodosOpenFile(machine, volume, open);
+  const allocation: ProdosAllocation = { storage: file.storage, key: file.key, size: file.size, ranges: [] };
+  if (live) {
+    const { key, mark, eof, index } = live;
+    allocation.open = { key, mark, eof, index };
+  }
+  for (const range of prodosTransferRanges(call, file, live)) {
+    const { block, offset, length } = range;
+    if (block === undefined) {
+      allocation.ranges.push(range);
+      continue;
+    }
+    const disk = prodosDiskSample(image, block, offset, length);
+    const address = prodosBufferAddress(live, block, offset);
+    if (address !== undefined) {
+      const bytes = disk.map((_, i) => machine.ram.read(address + i));
+      allocation.ranges.push({ ...range, disk, buffer: { address, bytes } });
+    } else allocation.ranges.push({ ...range, disk });
+  }
+  return allocation;
+}
+
+/** Validate saved evidence against the returned count and the old EOF.
+ * The disk in the checkpoint may already have a different allocation. */
+export function validProdosAllocation(call: MliCall, allocation: ProdosAllocation) {
+  const valid = (n: number, max: number) => Number.isInteger(n) && n >= 0 && n <= max;
+  const block = (n: number) => valid(n, 279) && n >= 2;
+  const index = (n: number) => valid(n, 0xbe00);
+  if (!allocation || !call.path || !["Seedling", "Sapling", "Tree", "Directory"].includes(allocation.storage) ||
+      !block(allocation.key) || !valid(allocation.size, 0xffffff) || !Array.isArray(allocation.ranges)) return false;
+  const { open, ranges } = allocation;
+  if (open !== undefined && (!open || !block(open.key) || !valid(open.eof, 256 * 512) || !valid(open.mark, open.eof) ||
+      open.index !== undefined && !index(open.index))) return false;
+  const { actual, buffer } = mliFields(call);
+  let i = 0;
+  for (const { offset, length } of splitBytes(call.mark, actual ?? 0, 512, allocation.size)) {
+    const row = ranges[i++];
+    const sample = (bytes?: number[]) => Array.isArray(bytes) && bytes.length === Math.min(length, 8) && bytes.every(b => valid(b, 255));
+    if (!row || row.offset !== offset || row.length !== length || row.address !== buffer! + offset - call.mark ||
+        row.index !== undefined && row.index !== allocation.key ||
+        row.indexRam !== undefined && row.indexRam !== open?.index ||
+        row.pending !== undefined && (row.pending !== true || !open || !row.block) ||
+        row.sparse !== undefined && (row.sparse !== true || row.block !== undefined || !row.index || offset >= allocation.size)) return false;
+    if (row.block === undefined) {
+      if (row.disk !== undefined || row.buffer !== undefined) return false;
+    } else if (!block(row.block) || !sample(row.disk) || row.buffer !== undefined &&
+        (!open || !row.buffer || !valid(row.buffer.address, 0xc000 - length) || !sample(row.buffer.bytes))) return false;
+  }
+  return i === ranges.length;
 }

@@ -359,9 +359,10 @@
       <select data-mli-history aria-label="ProDOS MLI calls" size="6"></select>
       <pre data-mli-detail></pre>
       <div class="basic-controls" data-mli-links></div>
+      <pre data-mli-return></pre>
       <pre data-mli-allocation></pre>
       <div data-mli-ranges></div>
-      <p class="lab-hint">The latest 64 returns belong to this mount. Saved states retain in-flight calls and open files. The history starts again on restore.</p>
+      <p class="lab-hint">Checkpoints keep the last 64 returns, open files and any call in progress. Each block sample shows up to eight bytes. Links open the current disk or memory.</p>
     </section>
     <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="disk" data-panel-live="true" data-panel-title="Disk">
       <h2>Drive 1</h2>

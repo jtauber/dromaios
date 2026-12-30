@@ -80,7 +80,8 @@ export function createApple2SavedStateView(root: HTMLElement, actions: {
     void action(async () => {
       const saved = store.read(choice.value);
       await actions.restore(saved); invalidate();
-      status.textContent = `Restored “${saved.name}”, paused. Execution histories cleared; layout and stop preferences retained.`;
+      const history = "mli" in saved && saved.mli?.history?.length ? " MLI history restored." : "";
+      status.textContent = `Restored “${saved.name}”, paused.${history} Instruction history cleared. Layout and stop preferences retained.`;
     });
   });
   remove.addEventListener("click", () => void action(() => {

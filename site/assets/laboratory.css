@@ -40,7 +40,11 @@
 [data-mli-history] { width: 100%; margin-bottom: .6rem; font: 12px/1.6 var(--mono); }
 [data-mli-ranges] > div { padding: .35rem 0; border-top: 1px solid var(--line); font: 12px var(--mono); }
 [data-mli-history] option { padding: .2rem .35rem; }
-.laboratory-page :is([data-mli-detail], [data-mli-allocation]) { white-space: pre-wrap; overflow-wrap: anywhere; margin-bottom: .6rem; }
+.laboratory-page :is([data-mli-detail], [data-mli-return], [data-mli-allocation]) { white-space: pre-wrap; overflow-wrap: anywhere; margin-bottom: .6rem; }
+.laboratory-page [data-mli-links]:not(:empty) { margin-bottom: .6rem; }
+.laboratory-page [data-mli-return] { border-left: 2px solid var(--accent); background: #101c30; padding: 6px 9px; }
+.laboratory-page :is([data-mli-return], [data-mli-allocation])::first-line { color: var(--accent); }
+[data-mli-return]:empty { display: none; }
 [data-dos-inspector] select { min-width: 0; }
 [data-prodos-summary], [data-dos-byte] { overflow-wrap: anywhere; }
 [data-file-stops] { margin: 8px 0 12px; }

@@ -72,9 +72,14 @@ test("MLI pairs inline calls with the right RTI, tracks short transfers and igno
   assert.equal([...mli.files][0]!.mark, 2);
   enter(0xcc, [1, 0]); finish();
   assert.deepEqual([...mli.files], []);
+  checkMliState(saved);
+  assert.throws(() => checkMliState({ ...saved, history: [saved.active!] }));
+  assert.throws(() => checkMliState({ ...saved, history: Array(65).fill(saved.history![0]) }));
+  mli.reset({ ...saved, history: undefined }); // Older checkpoints have only the active call.
+  assert.equal(mli.history.length, 0);
   mli.reset(saved);
   assert.equal(mli.active?.path, "/A/B");
-  assert.equal(mli.history.length, 0);
+  assert.deepEqual(mli.history.map(call => call.command), [0xc8]);
   put(0x406, [2, 0]); finish();
   // A new I/O buffer changes the evidence needed to recognize a flush.
   enter(0xd2, [2, 1, 0, 0x14]); finish();
@@ -116,6 +121,7 @@ async function laboratory(experiment: SoftwareGuide = guide) {
   };
   async function restore(saved: Awaited<ReturnType<typeof encodeApple2SavedState>>) {
     const decoded = JSON.parse(JSON.stringify(saved)) as typeof saved;
+    checkMliState(decoded.mli!);
     session = follow((await prepareApple2SavedState(decoded, rom.image, media)).session);
     trace.mli.reset(decoded.mli);
   }
@@ -213,6 +219,12 @@ test("BSAVE promotes a seedling during WRITE, then BLOAD and BRUN recover all th
     run("bsave", 5, 7);
     const write = trace.mli.history[0]!;
     assert.equal(mliFields(write).actual, 1025);
+    const observed = write.allocation!;
+    assert.deepEqual([observed.storage, observed.key, observed.size, observed.open?.key, observed.open?.eof],
+      ["Seedling", 254, 0, 255, 1025]);
+    assert.deepEqual(observed.ranges.map(r => [r.block, r.pending, r.indexRam]),
+      [[254, true, 0x9800], [256, true, 0x9800], [257, true, 0x9800]]);
+    assert.deepEqual(observed.ranges[2]!.buffer, { address: 0x9600, bytes: [0xb2] });
     assert.equal(machine.ram.read(0x9600), 0xb2);
     assert.equal(machine.ram.read(0x9802), 1);
     assert.equal(machine.ram.read(0x9902), 1);
@@ -306,7 +318,18 @@ test("direct MLI calls resume a split overwrite, seek past a sparse gap and relo
     assert.deepEqual([...partial.slice(0x1fffe, 0x20000)], [65, 66]);
     assert.deepEqual([...partial.slice(0x20200, 0x20202)], [0xaa, 0x55]);
     assert.deepEqual([...memory(0x8400, 2)], [67, 68]);
+    const allocation = (pc: number) => mli.history.find(c => c.pc === pc)!.allocation!;
+    const overwrite = allocation(0x40a2);
+    assert.deepEqual([overwrite.storage, overwrite.key, overwrite.size, overwrite.open],
+      ["Sapling", 256, 1024, { key: 256, mark: 514, eof: 1024, index: 0x8600 }]);
+    assert.deepEqual(overwrite.ranges, [
+      { offset: 510, length: 2, address: 0x6902, block: 255, index: 256, disk: [65, 66] },
+      { offset: 512, length: 2, address: 0x6904, block: 257, index: 256, disk: [0xaa, 0x55],
+        buffer: { address: 0x8400, bytes: [67, 68] } },
+    ]);
     run("random", 12);
+    assert.deepEqual([...exportApple2Disk("Flushed.po", machine.disk.exportImage()).slice(0x20200, 0x20202)], [67, 68]);
+    assert.deepEqual(allocation(0x40a2).ranges[1]!.disk, [0xaa, 0x55]);
     assert.deepEqual(hits.splice(0).map(h => [h.point.offset, h.address, h.value, h.record.after.pc]),
       [[510, 0x85fe, 65, 0xd5e2], [512, 0x8400, 67, 0xd5e2]]);
     run("sparse", 0, 1);
@@ -319,12 +342,19 @@ test("direct MLI calls resume a split overwrite, seek past a sparse gap and relo
     run("sparse", 4, 6);
     assert.equal(directory().files.find(f => f.path === path)?.size, 1024);
     assert.equal(mli.flushing(0x8400)?.eof, 2049);
+    const pending = allocation(0x40f6);
+    assert.deepEqual([pending.size, pending.open?.eof, pending.ranges[0]?.block, pending.ranges[0]?.pending,
+      pending.ranges[0]?.buffer], [1024, 2049, 258, true, { address: 0x8400, bytes: [33] }]);
     run("sparse", 6, 8);
     const [tail, hole] = hits.splice(0);
     assert.deepEqual([tail?.address, tail?.value, tail?.pending], [0x8400, 33, true]);
     assert.deepEqual([hole?.address, hole?.value, hole?.index, hole?.sparsePointer], [0x7204, 0, undefined, 0x20002]);
     const read = mli.history[0]!, binary = directory().files.find(f => f.path === path)!;
     assert.deepEqual([binary.key, binary.used, binary.size], [256, 4, 2049]);
+    assert.equal(allocation(0x4108).size, 2049);
+    assert.deepEqual(read.allocation!.ranges.map(r => [r.block, r.sparse, r.disk?.length]), [
+      [255, undefined, 4], [257, undefined, 8], [undefined, true, undefined], [undefined, true, undefined], [258, undefined, 1],
+    ]);
     assert.deepEqual([read.mark, mliFields(read).count, mliFields(read).actual], [508, 1552, 1541]);
     assert.deepEqual(prodosTransferRanges(read, binary).map(r => [r.address, r.length, r.sparse ? "hole" : r.block]), [
       [0x7000, 4, 255], [0x7004, 512, 257], [0x7204, 512, "hole"], [0x7404, 512, "hole"], [0x7604, 1, 258],
@@ -335,6 +365,8 @@ test("direct MLI calls resume a split overwrite, seek past a sparse gap and relo
     assert.deepEqual(marks(), [[1, side, 2]]);
     run("sparse", 9);
     assert.deepEqual(marks(), []);
+    assert.deepEqual(allocation(0x40a2).ranges[1]!.buffer?.bytes, [67, 68]);
+    assert.equal(allocation(0x40f6).size, 1024);
     assert.deepEqual(hits.splice(0).map(h => [h.point.name, h.address, h.value]), [[side, 0x8000, 79]]);
     const sectors = machine.disk.exportImage(), bytes = exportApple2Disk("Random.po", sectors);
     assert.equal(hash(sectors), random.apple2js);
@@ -345,9 +377,14 @@ test("direct MLI calls resume a split overwrite, seek past a sparse gap and relo
   }
 
   const bytes = finish(), completed = lab.session.snapshot();
+  const history = JSON.stringify(mli.history);
+  checkMliState(mli.snapshot()!);
   assert.equal(trace.writes.length, 60);
   await lab.restore(saved);
+  assert.ok(mli.history.some(c => c.pc === 0x4090 && c.allocation?.ranges.length === 2));
+  assert.ok(!mli.history.some(c => c.pc === 0x40a2));
   assert.deepEqual(finish(), bytes);
+  assert.equal(JSON.stringify(mli.history), history);
   assert.equal(trace.writes.length, 27);
   assert.deepEqual(lab.session.snapshot(), completed);
   await lab.coldBoot(bytes);

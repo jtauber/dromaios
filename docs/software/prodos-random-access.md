@@ -72,14 +72,18 @@ on the two pages of the index.
 
 1. At **Checkpoint during the overwrite**, save a state named **Mid-edit**.
    The 6502 is at `$D564`. Disk II has accepted 100 encoded bytes of
-   sector commit 34. Both files and the active WRITE belong to this state.
+   sector commit 34. **MLI** shows the active WRITE. Select the earlier
+   READ at `$4090` to see the original `AA 55` pair in both blocks.
 2. Continue through **Commit AB** to **Find CD in the buffer**. The first
    disk link now shows `41 42`. The second still shows `AA 55`. Compare
    it with `43 44` at `$8400`. The WRITE has returned a count of four.
 3. At **Compare the two marks**, check `$425E` and `$4279`. Reference 1
    is at `$0002` and reference 2 is at `$0202`.
-4. Continue through FLUSH to **Compare both pairs**. Now the second
-   disk link shows `43 44` too. Continue with **ProDOS · Leave a hole**.
+4. Continue through FLUSH to **Compare both pairs**. Select the WRITE
+   at `$40A2` again. Under **Directory at MLI return**, block 257 still
+   shows `AA 55` on disk and `43 44` in the buffer. Under **Directory now**
+   the same block shows `43 44` on disk. Block 255 shows `41 42` in both
+   views. Continue with **ProDOS · Leave a hole**.
 
 ## Leave a hole
 
@@ -92,6 +96,11 @@ At `$40DB`, SET_EOF changes the logical length to `$0801`. The very same
 seek now succeeds. WRITE puts a single `21`, the exclamation mark, at
 offset `$0800`. FLUSH commits that byte and the new index. The directory
 now reports 2,049 bytes but only four blocks in use, including the index.
+
+Select the WRITE at `$40F6` after the flush. When it returned, the
+directory still reported 1,024 bytes. The open file already reported
+2,049 and its buffered index pointed to block 258. That pending block
+now has a published pointer. Follow **Low** and **High** to check it.
 
 | File offsets | Index low | Index high | Data block | Cold BLOAD destination |
 | --- | --- | --- | --- | --- |
@@ -128,7 +137,8 @@ This is the end of the 60 sector commits.
 
 Open **Disk → File stops**. Add these three stops on
 `/PRODOS.2.4.3/RANDOM.DATA`. Reload the page, restore **Mid-edit** and
-press **Run** after each pause.
+press **Run** after each pause. Restoring brings back the earlier READ
+and the unfinished WRITE. The later FLUSH will reappear when it runs.
 
 | Operation | Hex offset | What to look for |
 | --- | --- | --- |
@@ -465,7 +475,7 @@ DOS-order image and the complete logical contents of RANDOM.DATA.
           "stop": "stops.buffered",
           "title": "Find CD in the buffer",
           "prepare": "Continue to the WRITE return.",
-          "observe": "AB is now on disk. CD is still at $8400. The file byte at +$0200 is still AA. Compare the two caller ranges in MLI.",
+          "observe": "In MLI, compare the two ranges at WRITE return. Block 255 holds 41 42. Block 257 still holds AA 55. Follow Buffer $8400 to see 43 44.",
           "inspect": [
             { "label": "AB on disk", "address": 510, "space": "prodos", "file": "/PRODOS.2.4.3/RANDOM.DATA" },
             { "label": "Old pair", "address": 512, "space": "prodos", "file": "/PRODOS.2.4.3/RANDOM.DATA" },
@@ -512,7 +522,7 @@ DOS-order image and the complete logical contents of RANDOM.DATA.
           "stop": "stops.published",
           "title": "Compare both pairs",
           "prepare": "Run to the FLUSH return.",
-          "observe": "The two file links now show AB and CD. Restore Mid-edit to replay the first commit, or continue with ProDOS · Leave a hole.",
+          "observe": "Reselect WRITE at $40A2 in MLI. Block 257 held AA 55 at return and holds 43 44 now. Restore Mid-edit to replay the first commit, or continue with ProDOS · Leave a hole.",
           "inspect": [
             { "label": "AB on disk", "address": 510, "space": "prodos", "file": "/PRODOS.2.4.3/RANDOM.DATA" },
             { "label": "CD on disk", "address": 512, "space": "prodos", "file": "/PRODOS.2.4.3/RANDOM.DATA" },
@@ -641,7 +651,7 @@ DOS-order image and the complete logical contents of RANDOM.DATA.
           "stop": "stops.shortRead",
           "title": "Read through both holes",
           "prepare": "Run a READ of $0610 bytes from offset $01FC.",
-          "observe": "Only $0605 bytes remain. Compare ABCD at $7002, the two runs of zeros and 21 EE at $7604. READ left the first byte beyond EOF untouched. Follow a zero pointer in MLI.",
+          "observe": "READ returned $0605 bytes. Follow the two zero pointers in MLI and check 21 EE at $7604. Reselect WRITE at $40F6 to see how block 258 went from pending to published.",
           "inspect": [
             { "label": "ABCD", "address": 28674, "space": "ram" },
             { "label": "First hole", "address": 29188, "space": "ram" },

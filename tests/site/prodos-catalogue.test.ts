@@ -6,7 +6,7 @@ import { prodosCatalogue, prodosFileLocation, prodosPosition, prodosSector, prod
 import { prodosRows, prodosSelection } from "../../site/interactive/apple2-prodos.js";
 import { apple2FileAt } from "../../site/interactive/apple2-file-stops.js";
 import { createApple2Session } from "../../site/interactive/apple2-session.js";
-import { prodosOpenFile, prodosTransferRanges } from "../../site/interactive/apple2-prodos-transfer.js";
+import { prodosAllocation, prodosOpenFile, prodosTransferRanges, validProdosAllocation } from "../../site/interactive/apple2-prodos-transfer.js";
 
 function example(reverse = false) {
   const image = new Array<number>(143360).fill(0);
@@ -110,6 +110,30 @@ test("a ProDOS write can cross the published EOF before the next block boundary"
     [46, 2, 0x7000, 28], [48, 464, 0x7002, undefined], [512, 46, 0x71d2, undefined],
   ]);
   assert.deepEqual(prodosTransferRanges({ ...call, command: 0xca, mark: 48 }, file), []);
+});
+
+test("return samples cross the sector interleave and survive remapping, truncation and a missing path", () => {
+  const { machine } = createApple2Session(), { image, put } = example();
+  const input = [4, 1, 0, 0x70, 6, 0, 0, 0];
+  const call = { pc: 0x200, sp: 0xff, command: 0xca, params: 0x400, input, path: "/DISK/TWO", mark: 255, sample: [],
+    result: { error: 0, output: [...input.slice(0, 6), 4, 0], sample: [1, 2, 3, 4] } };
+  const capture = () => prodosAllocation(machine, image, prodosCatalogue(image)!, call);
+  put(29, 255, 1, 2, 3, 4);
+  const then = capture()!;
+  put(29, 255, 9);
+  put(30, 0, 31);
+  put(2, 238 + 19, 2, 0, 1, 1, 0);
+  put(31, 255, 5, 6);
+  const now = capture()!;
+  assert.deepEqual(now.ranges.map(r => [r.block, r.length, r.disk]), [[31, 2, [5, 6]], [undefined, 2, undefined]]);
+  put(2, 239, 78);
+  assert.equal(capture(), undefined);
+  assert.deepEqual(then.ranges, [{ offset: 255, length: 4, address: 0x7000, block: 29, index: 30, disk: [1, 2, 3, 4] }]);
+  assert.ok(validProdosAllocation(call, then));
+  const row = then.ranges[0]!;
+  for (const change of [{ block: 280 }, { length: 5 }, { offset: 254 }, { disk: [1, 2, 3, -1] }, { sparse: true }]) {
+    assert.ok(!validProdosAllocation(call, { ...then, ranges: [{ ...row, ...change }] }));
+  }
 });
 
 test("all 280 ProDOS blocks translate both ways in a DOS-order image", () => {

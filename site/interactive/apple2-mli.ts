@@ -1,29 +1,18 @@
 import type { Cpu6502StepRecord } from "../../src/components/cpus/generated/6502-cpu.js";
 import type { createApple2Session } from "./apple2-session.js";
+import { apple2Directory } from "./apple2-file-stops.js";
+import { mliFields, mliServices, word } from "./apple2-mli-parameters.js";
+import { prodosAllocation, validProdosAllocation, type ProdosAllocation } from "./apple2-prodos-transfer.js";
 import { hex } from "./6502-disassembly.js";
+
+export { mliFields, mliServices };
 
 type Machine = ReturnType<typeof createApple2Session>["machine"];
 type Bytes = readonly number[];
-// Command number → name and size of the parameter list including its count.
-// See the ProDOS Technical Reference, chapter 4. Unknown calls show only the count.
-export const mliServices: Readonly<Record<number, readonly [name: string, size: number]>> = {
-  0x65: ["QUIT", 7],
-  0x80: ["READ_BLOCK", 6], 0x81: ["WRITE_BLOCK", 6],
-  0xc0: ["CREATE", 12], 0xc1: ["DESTROY", 3], 0xc2: ["RENAME", 5],
-  0xc3: ["SET_FILE_INFO", 14], 0xc4: ["GET_FILE_INFO", 18],
-  0xc5: ["ON_LINE", 4], 0xc6: ["SET_PREFIX", 3], 0xc7: ["GET_PREFIX", 3],
-  0xc8: ["OPEN", 6], 0xc9: ["NEWLINE", 4],
-  0xca: ["READ", 8], 0xcb: ["WRITE", 8], 0xcc: ["CLOSE", 2], 0xcd: ["FLUSH", 2],
-  0xce: ["SET_MARK", 5], 0xcf: ["GET_MARK", 5],
-  0xd0: ["SET_EOF", 5], 0xd1: ["GET_EOF", 5],
-  0xd2: ["SET_BUF", 4], 0xd3: ["GET_BUF", 4],
-};
 const errors: Record<number, string> = {
   0x27: "I/O error", 0x2b: "Write protected", 0x44: "Path not found", 0x45: "Volume not found",
   0x46: "File not found", 0x47: "Duplicate filename", 0x48: "Disk full", 0x4c: "End of file", 0x4d: "Position out of range",
 };
-const word = (bytes: Bytes, i: number) => bytes[i]! | bytes[i + 1]! << 8;
-const position = (bytes: Bytes) => word(bytes, 2) | bytes[4]! << 16;
 function capture(machine: Machine, address: number, length: number) {
   if (address + length > 0xc000) return [];
   return Array.from({ length }, (_, i) => machine.ram.read(address + i));
@@ -40,8 +29,12 @@ export interface OpenFile { ref: number; path: string; buffer: number; mark: num
 interface Request {
   pc: number; sp: number; command: number; params: number; input: Bytes; path: string; mark: number; sample: Bytes;
 }
-export interface MliState { active?: Request; files: OpenFile[]; prefix: string }
-export interface MliCall extends Request { result?: { error: number; output: Bytes; sample: Bytes } }
+const historyLimit = 64;
+export interface MliState { active?: Request; files: OpenFile[]; prefix: string; history?: MliCall[] }
+export interface MliCall extends Request {
+  result?: { error: number; output: Bytes; sample: Bytes };
+  allocation?: ProdosAllocation;
+}
 export type MliStop = { phase: "call" | "return" | "error"; command?: number; path?: string };
 
 type MliPoint = MliStop & { enabled: boolean };
@@ -64,15 +57,20 @@ export function checkMliState(state: MliState) {
   const valid = (value: number, max: number) => Number.isInteger(value) && value >= 0 && value <= max;
   const path = (value: string) => typeof value === "string" && /^[ -~]{0,129}$/.test(value);
   const bytes = (value: Bytes, length: number) => Array.isArray(value) && value.length <= length && value.every(b => valid(b, 255));
-  const call = state?.active;
+  const request = (call: Request) => call && valid(call.pc, 0xbffa) && valid(call.sp, 255) && valid(call.command, 255) &&
+    valid(call.params, 65535) && path(call.path) && valid(call.mark, 0xffffff) && bytes(call.input, 18) &&
+    (!call.input.length || call.input.length === (mliServices[call.command]?.[1] ?? 1)) && bytes(call.sample, 16);
+  const returned = (call: MliCall) => request(call) && call.result && valid(call.result.error, 255) &&
+    bytes(call.result.output, 18) && call.result.output.length === call.input.length && bytes(call.result.sample, 16) &&
+    (call.allocation === undefined || validProdosAllocation(call, call.allocation));
   if (!state || !path(state.prefix) || !Array.isArray(state.files) || state.files.length > 255 ||
     !state.files.every(f => f && f.ref !== 0 && valid(f.ref, 255) && path(f.path) && valid(f.buffer, 65535) &&
       valid(f.mark, 0xffffff) && (f.eof === undefined || valid(f.eof, 0xffffff))) ||
     new Set(state.files.map(f => f.ref)).size !== state.files.length ||
-    call !== undefined && (!call || !valid(call.pc, 0xbffa) || !valid(call.sp, 255) || !valid(call.command, 255) ||
-      !valid(call.params, 65535) || !path(call.path) || !valid(call.mark, 0xffffff) || !bytes(call.input, 18) ||
-      call.input.length !== 0 && call.input.length !== (mliServices[call.command]?.[1] ?? 1) ||
-      !bytes(call.sample, 16) || "result" in call)) throw new Error("Invalid ProDOS inspector state.");
+    state.active !== undefined && (!request(state.active) || "result" in state.active || "allocation" in state.active) ||
+    state.history !== undefined && (!Array.isArray(state.history) || state.history.length > historyLimit || !state.history.every(returned))) {
+    throw new Error("Invalid ProDOS inspector state.");
+  }
 }
 
 export function mliDescription(call: MliCall, showStatus = true) {
@@ -81,28 +79,6 @@ export function mliDescription(call: MliCall, showStatus = true) {
   const label = `${mliServices[command]?.[0] ?? "MLI"} $${hex(command, 2)}`;
   const { ref } = mliFields(call);
   return [label, ref ? `#${ref}` : "", path, showStatus && status].filter(Boolean).join(" · ");
-}
-
-// Decode only fields belonging to the command. The inline pointer, parameter
-// list and data buffers all belong to the guest and can be reused immediately.
-export function mliFields(call: MliCall) {
-  const { command: code, input, result } = call;
-  if (!input.length) return {};
-  const success = result && !result.error ? result.output : undefined;
-  const transfer = code === 0xca || code === 0xcb;
-  const block = code === 0x80 || code === 0x81;
-  const path = code >= 0xc0 && code <= 0xc4 || code === 0xc6 || code === 0xc8;
-  return {
-    pathAddress: path ? word(input, 1) : undefined,
-    ref: code === 0xc8 ? success?.[5] : code >= 0xc9 && code <= 0xd3 ? input[1] : undefined,
-    buffer: transfer || block || code === 0xc5 || code === 0xd2 ? word(input, 2) :
-      code === 0xc8 ? word(input, 3) : code === 0xd3 && success ? word(success, 2) : undefined,
-    block: block ? word(input, 4) : undefined,
-    count: transfer ? word(input, 4) : undefined,
-    actual: transfer && success ? word(success, 6) : undefined,
-    position: code === 0xce || code === 0xd0 ? position(input) :
-      (code === 0xcf || code === 0xd1) && success ? position(success) : undefined,
-  };
 }
 
 function mliEntry(machine: Machine, pc: number) {
@@ -184,11 +160,14 @@ export function createApple2Mli() {
       return matches.length === 1 ? matches[0] : undefined;
     },
     snapshot(): MliState | undefined {
-      if (active || files.size || prefix) return { active, files: Array.from(files.values(), f => ({ ...f })), prefix };
+      if (active || files.size || prefix || history.length) {
+        return { active, files: Array.from(files.values(), f => ({ ...f })), prefix, history: history.slice() };
+      }
     },
     reset(state?: MliState) {
       history.length = 0; files.clear(); reason = undefined; event = undefined; revision++;
       active = state?.active; prefix = state?.prefix ?? "";
+      history.push(...state?.history ?? []);
       for (const file of state?.files ?? []) files.set(file.ref, { ...file });
     },
     observe(machine: Machine, record: Cpu6502StepRecord): MliCall | undefined {
@@ -200,8 +179,16 @@ export function createApple2Mli() {
       } else if (active && after.pc === active.pc + 6 && after.sp === active.sp && record.instruction.bytes[0] === 0x40) {
         call = finish(machine, active, after.flags.c ? after.a : 0);
         active = undefined;
+        if (call.path) {
+          const image = machine.disk.inspectMedium()?.snapshot();
+          const volume = image && apple2Directory(image).volume;
+          if (image && volume) {
+            const { ref } = mliFields(call);
+            call.allocation = prodosAllocation(machine, image, volume, call, ref ? files.get(ref) : undefined);
+          }
+        }
         history.unshift(call);
-        if (history.length > 64) history.pop();
+        if (history.length > historyLimit) history.pop();
       } else return;
       event = call;
       revision++;

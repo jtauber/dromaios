@@ -5,10 +5,26 @@ import { decodeMliStops, describeMliStop, mliDescription, mliFields, mliServices
 import type { createApple2Session } from "./apple2-session.js";
 import { apple2Directory } from "./apple2-file-stops.js";
 import { prodosImageByte } from "./prodos-catalogue.js";
-import { prodosOpenFile, prodosTransferRanges } from "./apple2-prodos-transfer.js";
+import { prodosBufferAddress, prodosDiskSample, prodosOpenFile, prodosTransferRanges,
+  type ProdosAllocation } from "./apple2-prodos-transfer.js";
 import { softwareDiskLocation } from "./apple2-software-walkthrough.js";
 
 const dump = (bytes: readonly number[]) => bytes.map(byte => hex(byte, 2)).join(" ");
+const span = (offset: number, length: number) => `+$${hex(offset)}${length > 1 ? `–$${hex(offset + length - 1)}` : ""}`;
+const sample = (bytes: readonly number[], length: number) => dump(bytes) + (length > bytes.length ? " …" : "");
+
+function atReturn({ storage, key, size, open, ranges }: ProdosAllocation) {
+  const lines = [`Directory at MLI return · ${storage} · key ${key} · EOF ${size}`];
+  if (open) lines.push(`Open then · ${open.index ? "Sapling" : "Seedling"} · key ${open.key} · mark $${hex(open.mark)} · EOF ${open.eof}`);
+  for (const { offset, length, address, block, disk, pending, sparse, buffer } of ranges) {
+    const label = `${span(offset, length)} · RAM $${hex(address)}`;
+    if (disk) {
+      lines.push(`${label} · Block ${block}${pending ? " (pending)" : ""} · disk ${sample(disk, length)}`);
+      if (buffer) lines.push(`  Buffer $${hex(buffer.address)} · ${sample(buffer.bytes, length)}`);
+    } else lines.push(`${label} · ${sparse ? "Zero pointer · no data block" : "Allocation unknown"}`);
+  }
+  return lines.join("\n");
+}
 
 function button(root: HTMLElement, label: string, action: () => void) {
   const control = document.createElement("button");
@@ -33,19 +49,23 @@ export function createApple2MliView(root: HTMLElement, mli: Apple2Mli, machine: 
       path: name.value.toUpperCase() || undefined });
   };
 
-  const allocation = element("allocation"), ranges = element("ranges");
+  const observed = element("return"), allocation = element("allocation"), ranges = element("ranges");
   function showRanges(call: MliCall) {
+    if (!call.path) return;
+    if (call.allocation) observed.textContent = atReturn(call.allocation);
     const current = machine(), image = current.disk.inspectMedium()?.snapshot();
     const volume = image && apple2Directory(image).volume;
-    if (!volume || !image || !call.path) return;
-    const file = volume.fileAtPath(call.path);
-    if (!file) return;
+    const file = volume?.fileAtPath(call.path);
+    if (!volume || !image || !file) {
+      if (call.allocation) allocation.textContent = "Directory now · no verified entry for this path.";
+      return;
+    }
     const { ref } = mliFields(call);
     const open = Array.from(mli.files).find(item => item.path === call.path && item.ref === ref);
     const live = open && prodosOpenFile(current, volume, open);
     const lines = [`Directory now · ${file.storage} · key ${file.key} · EOF ${file.size}`];
     if (live) {
-      lines.push(`Open file · ${live.index ? "Sapling" : "Seedling"} · key ${live.key} · mark $${hex(live.mark, 4)} · EOF ${live.eof}`);
+      lines.push(`Open now · ${live.index ? "Sapling" : "Seedling"} · key ${live.key} · mark $${hex(live.mark, 4)} · EOF ${live.eof}`);
       if (current.language.ramRead() && !current.language.bank2()) {
         button(links, `File record $${hex(live.record)}`, () => browse("memory", live.record));
       }
@@ -55,13 +75,17 @@ export function createApple2MliView(root: HTMLElement, mli: Apple2Mli, machine: 
       const { offset, address, length, block, index, indexRam } = range;
       const row = document.createElement("div"), caption = document.createElement("span");
       row.className = "basic-controls";
-      const first = hex(offset, 4), last = hex(offset + length - 1, 4);
-      caption.textContent = `+$${first}${length > 1 ? `–$${last}` : ""} · ${length} B`;
+      caption.textContent = `${span(offset, length)} · ${length} B`;
       row.append(caption);
       if (address < 0xc000) button(row, `RAM $${hex(address)}`, () => browse("memory", address));
       if (block !== undefined) {
         const disk = prodosImageByte(block, offset);
         button(row, `Block ${block}${range.pending ? " (pending)" : ""}`, () => browseDisk(disk));
+        row.append(`disk ${sample(prodosDiskSample(image, block, offset, length), length)}`);
+        const at = prodosBufferAddress(live, block, offset);
+        if (at !== undefined) {
+          button(row, `Buffer $${hex(at)}`, () => browse("memory", at));
+        }
       } else if (range.sparse) row.append("Sparse · zero fill");
       if (index !== undefined || indexRam !== undefined) {
         const pointer = Math.floor(offset / 512);
@@ -86,7 +110,7 @@ export function createApple2MliView(root: HTMLElement, mli: Apple2Mli, machine: 
   }
 
   function show(call?: MliCall) {
-    links.replaceChildren(); ranges.replaceChildren(); allocation.textContent = "";
+    links.replaceChildren(); ranges.replaceChildren(); observed.textContent = ""; allocation.textContent = "";
     if (!call) { detail.textContent = "Waiting for JSR $BF00."; return; }
     const { pc, params, input, result, mark, path, command } = call;
     const { ref, pathAddress, buffer, block, count, actual, position } = mliFields(call);
@@ -100,7 +124,9 @@ export function createApple2MliView(root: HTMLElement, mli: Apple2Mli, machine: 
     };
     button(links, `Caller $${hex(pc)}`, () => browse("code", pc));
     link("Parameters", params); link("Path", pathAddress);
-    link(command === 0xc8 ? "I/O buffer" : "Buffer", buffer);
+    if (command === 0xca) link("Destination", buffer);
+    else if (command === 0xcb) link("Source", buffer);
+    else link(command === 0xc8 ? "I/O buffer" : "Buffer", buffer);
     if (ref !== undefined) lines.push(ref ? `Reference ${ref}` : "All references");
     if (block !== undefined) lines.push(`Unit $${hex(input[1]!, 2)} · block ${block}`);
     if (!input.length) lines.push("Parameter list outside main RAM.");
@@ -151,7 +177,11 @@ export function createApple2MliView(root: HTMLElement, mli: Apple2Mli, machine: 
       if (!files.childElementCount) files.textContent = "None observed.";
       const calls = mli.active ? [mli.active, ...mli.history] : [...mli.history];
       if (changed) {
-        history.replaceChildren(...calls.map(call => new Option(mliDescription(call))));
+        history.replaceChildren(...calls.map(call => {
+          const { actual } = mliFields(call);
+          const range = actual ? ` · ${span(call.mark, actual)}` : "";
+          return new Option(`$${hex(call.pc)} · ${mliDescription(call)}${range}`);
+        }));
         history.selectedIndex = calls.length ? 0 : -1;
         history.onchange = () => show(calls[history.selectedIndex]);
       }
