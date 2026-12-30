@@ -2,13 +2,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { inspectMacWindows } from "../../../site/interactive/mac128k-inspection.js";
 import { Mac128kSession } from "../../../site/interactive/mac128k-session.js";
-import { finderToolbox } from "../../site/mac128k-toolbox-fixture.js";
 import { advance, bootToFinder, click, drag, reach, screenRegion, typeMacKeys } from "./mac-128k-lab.js";
 import {
-  documentForks, launchMacWrite, originalPage, readCopiedMemo, readMemo, verifyCopiedMemo, verifyMemoFlush,
-  verifyMemoPage, writeMemo,
+  copySampleMemo, documentForks, launchMacWrite, memoDesktop, originalPage, readCopiedMemo, verifyMemoPage,
 } from "./mac-128k-memo.js";
-import { macSession, originalFirmware, systemDisk, twoDiskMedia, writePaintDisk } from "./mac-128k-session.js";
+import { macSession, originalFirmware, twoDiskMedia, writePaintDisk } from "./mac-128k-session.js";
 
 const diskPath = process.env.MAC128_MACPAINT_DISK; // Both applications are on Write/Paint.
 const revisedPage = "6ecfaa024e28db8accb66b11ad1d357806b5db9e37c6c9f00fd50dc75c5fb6d4";
@@ -79,28 +77,8 @@ test("MacWrite saves a revised Sample Memo and reopens both formatted pages from
 
 test("Finder copies Sample Memo between drives and MacWrite opens the internal copy after a cold boot", twoDiskMedia, async () => {
   const firmware = await originalFirmware(), external = writePaintDisk();
-  function desktop(system: Buffer, writable: boolean) {
-    const lab = new Mac128kSession(finderToolbox);
-    lab.rom = { name: "mac128.rom", image: firmware };
-    lab.mount({ name: "system1.img", bytes: system });
-    if (writable) lab.disk!.medium.enableWrites();
-    lab.mount({ name: "write-paint.img", bytes: external }, "external");
-    lab.powerOn();
-    const { word } = macSession(lab.board!);
-    reach(lab, 0x6576, 25_000_000, () => word(0x1bfba) === 0x00f9);
-    return lab;
-  }
-
-  const lab = desktop(systemDisk(), true);
-  const forks = readMemo(lab, external, 2);
-  writeMemo(lab, forks, 0x122c);
-  reach(lab, 0x539c, 12_000_000); // _FlushVol
-  verifyMemoFlush(lab, 0x122c);
-  assert.equal(reach(lab, 0x539e).d0, 0);
-  assert.deepEqual(Buffer.from(lab.board!.iwm.exportImage("external")), external);
-  const exported = Buffer.from(lab.board!.iwm.exportImage());
-  verifyCopiedMemo(exported, external);
-  const fresh = desktop(exported, false);
+  const exported = copySampleMemo(firmware, external);
+  const fresh = memoDesktop(firmware, exported, external, false);
   launchMacWrite(fresh, external, 2);
   readCopiedMemo(fresh, exported, 2);
   verifyMemoPage(fresh);

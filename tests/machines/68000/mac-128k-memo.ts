@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import { renderMac128kScreen } from "../../../src/machines/68000/mac-128k/board.js";
 import { inspectMacWindows } from "../../../site/interactive/mac128k-inspection.js";
-import type { Mac128kSession } from "../../../site/interactive/mac128k-session.js";
+import { finderToolbox } from "../../site/mac128k-toolbox-fixture.js";
+import type { RomImage } from "../../../src/machines/rom-image.js";
+import { Mac128kSession } from "../../../site/interactive/mac128k-session.js";
 import { compareMfsForks, inspectMfs } from "../../../site/interactive/mfs.js";
 import { verifyMemoSteps } from "./mac-128k-file-traps.js";
 import { advance, click, drag, reach, screenRegion } from "./mac-128k-lab.js";
 import { readFork, volumeCounts } from "./mac-128k-mfs.js";
-import { macSession, sha256 } from "./mac-128k-session.js";
+import { macSession, sha256, systemDisk } from "./mac-128k-session.js";
 
 // The visible paper from (4,100) through (493,335). Editing can leave a caret immediately after “Robin”.
 export const originalPage = "fb152b711228e8d3fc5f0e61b4b47c215deadd806b4593a28be7e8e645b9cb2d";
@@ -91,6 +93,31 @@ export function verifyCopiedMemo(exported: Buffer, source: Buffer) {
     number: 13, data: { length: 2018, otherLength: 2018, firstDifference: undefined },
     resource: { length: 719, otherLength: 719, firstDifference: undefined },
   });
+}
+
+export function memoDesktop(firmware: RomImage, system: Buffer, external: Buffer, writable: boolean) {
+  const lab = new Mac128kSession(finderToolbox);
+  lab.rom = { name: "mac128.rom", image: firmware };
+  lab.mount({ name: "system1.img", bytes: system });
+  if (writable) lab.disk!.medium.enableWrites();
+  lab.mount({ name: "write-paint.img", bytes: external }, "external");
+  lab.powerOn();
+  const { word } = macSession(lab.board!);
+  reach(lab, 0x6576, 25_000_000, () => word(0x1bfba) === 0x00f9);
+  return lab;
+}
+
+export function copySampleMemo(firmware: RomImage, external: Buffer) {
+  const lab = memoDesktop(firmware, systemDisk(), external, true);
+  const forks = readMemo(lab, external, 2);
+  writeMemo(lab, forks, 0x122c);
+  reach(lab, 0x539c, 12_000_000); // _FlushVol
+  verifyMemoFlush(lab, 0x122c);
+  assert.equal(reach(lab, 0x539e).d0, 0);
+  assert.deepEqual(Buffer.from(lab.board!.iwm.exportImage("external")), external);
+  const exported = Buffer.from(lab.board!.iwm.exportImage());
+  verifyCopiedMemo(exported, external);
+  return exported;
 }
 
 export function launchMacWrite(lab: Mac128kSession, source: Buffer, drive: 1 | 2) {

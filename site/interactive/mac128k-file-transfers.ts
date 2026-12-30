@@ -90,7 +90,23 @@ export function workingMfs(board: Mac128k, medium: Mac400kDisk, vcb: number, ope
   if (cache?.dirty && cache.sector >= directory && cache.sector < directory + sectors) {
     copy(cache.sector * 512, cache.buffer, 512);
   }
-  try { return inspectMfs(image, open); }
+  // Finder opens both forks before writing either one. Their directory lengths
+  // can both be zero even after the first fork has acquired several blocks.
+  const live = [];
+  if (open) {
+    live.push(open);
+    const table = macRamOffset(board, ramPointer(board, 0x34e), 2);
+    if (!table) return;
+    const size = ramWord(board, table);
+    for (let ref = 2; ref + 30 <= size; ref += 30) {
+      const other = openFork(board, ref);
+      if (other?.vcb === vcb && other.number === open.number && other.fork !== open.fork) {
+        live.push(other);
+        break;
+      }
+    }
+  }
+  try { return inspectMfs(image, ...live); }
   catch { return; }
 }
 

@@ -282,12 +282,13 @@
         <div class="basic-controls">
           <label>File <select data-mfs-file></select></label>
           <button type="button" data-mfs-watch-changes>Watch changes</button>
+          <button type="button" data-mfs-watch-filename>Watch filename</button>
           <label>Fork <select data-mfs-fork><option value="data">Data</option><option value="resource">Resource</option></select></label>
           <label>Offset (hex) <input data-mfs-offset size="7" value="$0000" spellcheck="false" autocomplete="off"></label>
           <label>Bytes <select data-mfs-count><option>8</option><option>16</option><option>32</option></select></label>
         </div>
         <p class="lab-hint" data-mfs-info></p>
-        <p class="lab-hint">Watch changes follows both forks through rewrites, allocation, renaming and deletion. Compare <a href="{{ calc_url(mac_url) }}#saving-a-document-again">two second saves</a> in Disk I/O.</p>
+        <p class="lab-hint">Watch changes follows the <a href="{{ calc_url(mac_url) }}#saving-a-document-again">file number</a> through renames. Watch filename follows the <a href="{{ calc_url(mac_url) }}#replacing-sample-memo-in-finder">exact name</a> through replacement. Inspect both forks in Disk I/O.</p>
         <div class="basic-controls">
           <span data-mfs-byte></span>
           <button type="button" data-mfs-watch-read disabled>Watch Read</button>

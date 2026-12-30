@@ -12,10 +12,11 @@ import { accessStopHistoryActions } from "../../../site/interactive/mapped-acces
 import { advance, bootToFinder, click, drag, reach, typeMacKeys } from "./mac-128k-lab.js";
 import { verifyIllustratedMemo } from "./mac-128k-clipboard.js";
 import { verifySecondSave } from "./mac-128k-file-changes.js";
+import { verifyMemoReplacement } from "./mac-128k-replacement.js";
 import { verifyMacPaintTitle } from "./mac-128k-heap.js";
 import { nameAt, readFork } from "./mac-128k-mfs.js";
 import { inspectMfs } from "../../../site/interactive/mfs.js";
-import { macSession, originalFirmware, sha256 } from "./mac-128k-session.js";
+import { macSession, originalFirmware, sha256, systemMedia } from "./mac-128k-session.js";
 
 const diskPath = process.env.MAC128_MACPAINT_DISK;
 const width = 416, height = 240;
@@ -366,8 +367,13 @@ test("Finder launches MacPaint and a pencil drag changes exactly 17 pixels on th
     const first = fresh.capture();
     await t.test("MacWrite pastes the MacPaint picture and reopens Illustrated Memo after export", async t => {
       const memo = verifyIllustratedMemo(fresh);
+      const illustrated = memo.capture();
       await t.test("MacWrite rebuilds both forks before Finder renames and deletes the memo",
         () => verifySecondSave(memo, "Illustrated Memo"));
+      await t.test("MacWrite Save As and Finder replacement give the same filename different owners", systemMedia, () => {
+        memo.restore(illustrated);
+        verifyMemoReplacement(memo);
+      });
     });
     fresh.restore(first);
     await t.test("MacPaint overwrites the original blocks before Finder renames and deletes the drawing",

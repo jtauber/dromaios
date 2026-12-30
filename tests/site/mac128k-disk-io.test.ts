@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { create68000Mac128k } from "../../src/machines/generated/68000/mac-128k.js";
 import { MacDiskIO } from "../../site/interactive/mac128k-disk-io.js";
-import { macFileCache } from "../../site/interactive/mac128k-file-transfers.js";
+import { previousOwner } from "../../site/interactive/mac128k-file-changes.js";
+import { macFileCache, openFork, workingMfs } from "../../site/interactive/mac128k-file-transfers.js";
 import { createMacFileStops, macFileLocation } from "../../site/interactive/mac128k-file-stops.js";
 import { inspectMfs } from "../../site/interactive/mfs.js";
 import { macStopMatches } from "../../site/interactive/mac128k-inspection.js";
@@ -139,10 +140,12 @@ function createFile() {
 
 const changes = { drive: "external", volume: "Test", created: 123, name: "Café", number: 8,
   direction: "changes", enabled: true } as const;
+const filename = { drive: "external", volume: "Test", created: 123, name: "Café",
+  direction: "filename", enabled: true } as const;
 
-function changeFile(opcode: number) {
+function changeFile(opcode: number, watch: typeof changes | typeof filename = changes) {
   const { lab, board, words } = createFile();
-  lab.diskIO.fileStops.set([changes]);
+  lab.diskIO.fileStops.set([watch]);
   words(0x200, opcode);
   words(0x121c, 0, 0x1510);
   words(0x1500, 0x0443, 0x6166, 0x8e00); // Café
@@ -154,11 +157,74 @@ function changeFile(opcode: number) {
   return { lab, board, words, finish() { lab.step(); lab.step(); return lab.diskIO.changes.hit; } };
 }
 
+test("Watch filename leaves a renamed file behind and catches the next owner on rename", () => {
+  const { lab, words, finish } = changeFile(0xa00b, filename);
+  words(0x1832, 0x034e, 0x6577, 0); // Café → New.
+  assert.equal(finish()!.file.number, 8);
+  words(0x202, 0xa009); words(0x304, 0x204);
+  words(0x1212, 0, 0x1510);
+  lab.step();
+  words(0x1800, 0); words(0x1a00, 0, 0, 0);
+  assert.equal(finish(), undefined, "deleting New is unrelated to Café");
+  words(0x1800, 0x8000); words(0x1812, 0, 9); // Another file called New.
+  words(0x1a00, 0x0010, 0x0100, 2);
+  words(0x204, 0xa00b); words(0x304, 0x206);
+  words(0x121c, 0, 0x1500); // New → Café.
+  lab.step();
+  words(0x1832, 0x0443, 0x6166, 0x8e00);
+  const renamed = finish()!;
+  assert.equal(renamed.file.number, 9);
+  assert.equal(renamed.after?.name, "Café");
+  assert.equal(previousOwner(lab.diskIO.changes.recent, renamed)?.file.number, 8);
+});
+
+test("a filename watch survives an empty directory and a checkpoint in _Create, unlike a number watch", () => {
+  for (const point of [filename, changes]) {
+    const { lab, board, words, finish } = changeFile(0xa009, point);
+    words(0x1800, 0); words(0x1a00, 0, 0, 0);
+    assert.equal(finish()!.file.number, 8);
+    words(0x202, 0xa008); words(0x304, 0x204);
+    lab.step();
+    const saved = JSON.parse(JSON.stringify(lab.capture().fileChanges));
+    const stops = lab.diskIO.fileStops;
+    assert.deepEqual(stops.decode(JSON.stringify(stops.values())), [point]);
+    lab.diskIO = new MacDiskIO(stops);
+    lab.diskIO.changes.restore(board, lab.calls, catalogue, saved);
+    words(0x1800, 0x8000); words(0x1812, 0, 9);
+    for (let i = 0; i < 20; i++) board.ram.write(0x1816 + i, 0);
+    const created = finish();
+    if (point.direction === "changes") { assert.equal(created, undefined); continue; }
+    assert.ok(created);
+    assert.equal(created.operation, "_Create");
+    assert.equal(created.file.number, 9);
+    assert.deepEqual(created.after.data.blocks, []);
+    assert.equal(previousOwner(lab.diskIO.changes.recent, created)?.file.number, 8);
+    words(0x204, 0xa008); words(0x304, 0x206);
+    lab.step(); words(0x1210, -48);
+    assert.equal(finish(), undefined, "duplicate-name probe is not a second creation");
+    assert.equal(lab.diskIO.changes.recent.length, 2);
+  }
+});
+
+test("two live fork records can supersede both empty directory descriptors", () => {
+  const { lab, board, words } = createFile();
+  words(0x34e, 0, 0x1600);
+  words(0x1600, 62, 0, 9, 0x0100, 4, 0, 3, 0, 1024, 0, 0, 0, 0x1700);
+  words(0x1620, 0, 9, 0x0200, 6, 0, 8, 0, 1024, 0, 0, 0, 0x1700);
+  words(0x1a02, 0x0100, 0x1002, 0x0010);
+  const disk = lab.diskIn("external")!.medium;
+  const live = () => workingMfs(board, disk, 0x1700, openFork(board, 32))!.files.find(f => f.number === 9)!;
+  assert.deepEqual([live().data.firstBlock, live().resource.firstBlock], [4, 6]);
+  words(0x1602, 0, 10); // An unrelated file cannot supply the sibling fork.
+  assert.equal(live().data.firstBlock, 0);
+});
+
 test("Watch changes follows the file number through rename and a partially freed two-fork deletion", () => {
   const { lab, board, words, finish } = changeFile(0xa00b);
   words(0x1832, 0x034e, 0x6577, 0);
   const rename = finish()!;
-  assert.deepEqual([rename.operation, rename.before.name, rename.after!.name], ["_Rename", "Café", "New"]);
+  assert.equal(rename.operation, "_Rename");
+  assert.deepEqual([rename.before.name, rename.after!.name], ["Café", "New"]);
   assert.deepEqual(rename.after!.data.blocks, [5, 2]);
   assert.deepEqual(rename.after!.resource.blocks, [3]);
   const stops = lab.diskIO.fileStops;

@@ -3103,6 +3103,79 @@ the file, change its length with `_SetEOF`, or write at offset zero or
 across a new allocation boundary. Use **Watch Write** for a particular
 byte within an existing block.
 
+## Replacing Sample Memo in Finder
+
+Does a filename still identify the same file after you click **Replace**?
+MFS gives each new file a number. The number survives a rename, while
+the name can pass to a new file. Try the two buttons beside **File** in
+**MFS disk** on separate runs.
+
+* **Watch changes** follows the selected number. It stops when Finder
+  deletes that file and ignores a new file with the same name.
+* **Watch filename** follows the exact spelling on this drive and volume.
+  It catches renames away from and back to the name, creation, deletion
+  and the same fork changes as **Watch changes**. Both use the last 32
+  events in **Disk I/O**. The inspector compares owners when it has seen
+  the name leave one file and arrive at another.
+
+### Try Save As first
+
+Make writable copies for these experiments. Choose **File → Save As…**
+in MacPaint with **Pencil Test** open, leave its name unchanged and
+answer **Yes**. The application tries `_Create` at `$00AC2E`, gets −48
+and writes file 16. Choosing **Sample Memo** instead brings up a warning
+that the existing file is not a MacPaint document.
+
+Now open **Illustrated Memo** on the [disk with the pasted picture](#copying-a-picture-from-macpaint-to-macwrite).
+Change Robert to Robin. In **MFS disk**, select **Sample Memo** and choose
+**Watch filename**. Choose **File → Save As…**, enter `Sample Memo`, keep
+**Entire Document**, click **Save** and confirm the replacement. MacWrite
+truncates the existing file 13 at `$011F50`, releasing data blocks 346
+and 347. The new data occupies blocks 364 → 365 → 366. The resource
+fork still starts at 348. **Illustrated Memo** remains file 19. Quit,
+export **Write/Paint** and keep the original application disk for the
+final check.
+
+### Replace the internal copy
+
+1. Use the [two-drive copy](#copying-sample-memo-between-disks) to put the
+   original **Sample Memo** on **System Disk**. Boot that export internally
+   as a writable copy. In **MFS disk**, select internal **Sample Memo**,
+   file 8, and choose **Watch filename**. Save a desktop checkpoint.
+2. Try renaming the memo to `Sample Memo 2` and back in Finder. Both
+   `_Rename` calls at `$00D79A` keep file 8. Restore the checkpoint.
+3. Insert the revised **Write/Paint** externally. Double-click its icon,
+   then drag its **Sample Memo** onto the **System Disk** icon. Save a
+   checkpoint at “Replace items with the same names”. **Cancel** leaves
+   file 8 alone. Restore and click **OK**. Run through the deletion and
+   creation, then pause inside the first write as described below.
+
+| Caller | What happens to the internal name |
+| --- | --- |
+| `_Delete` at `$00D724` | File 8 loses data blocks 219 → 220 and resource block 221. The ROM has removed the entry in its cached directory. The old file is still visible on disk. |
+| `_Create` at `$0056CC` | File 9 takes the same name and directory position, `$09B0`. Both forks are empty. A second attempt to create the file returns −48 and produces no extra stop. |
+| `_Write` at `$0056FE` | The 2,222 data bytes from `$006260` need three blocks. Block 221, formerly part of the resource fork, now holds the end of the data fork. |
+| `_Write` at `$0056FE` | The 719 resource bytes from `$006B0E` take block 222. Both open records show their lengths before the directory has caught up. |
+
+Finder made this exchange without a `_Rename`. After `_Create`, run to
+**Write the replacement memo** and save a second
+checkpoint. The Sony driver is [sending the first sector](#writing-one-sector-through-the-sony-driver)
+of the data fork. The IWM has received 359 of 717 encoded bytes. The
+sector at image offset `$38400` still holds the start of the old letter.
+
+| Laboratory stop | Code | Address | Instruction bytes | When | What to inspect |
+| --- | --- | --- | --- | --- | --- |
+| Write the replacement memo | ROM | `$40243C` | `16 B2 00 00` | Finder, `D4 = $00000102`, `RAM word $0003BA = $0001`, `RAM long $0003D2 = $00038400` | The next store sends byte 360 to the IWM. Save a checkpoint here. Disk I/O shows a pending write to sector 450 on the internal drive. |
+
+Choose **Run** twice for the two fork returns. Run to **Finish the memo
+copy** at `$00539E` and export **System Disk**. The directory, both fork
+lengths and the allocation map now agree. Restore the second checkpoint,
+finish the copy again and compare the two exports.
+For a cold boot, insert the new **System Disk** internally and the
+**original** Write/Paint externally. Open **System Disk → Sample Memo**.
+MacWrite comes from the disk with Robert’s letter, but the internal
+copy shows Robin and the picture under the subject.
+
 ## The Hobbit
 
 The [Macintosh edition](https://macintoshgarden.org/games/the-hobbit)

@@ -30,7 +30,7 @@ interface OpenFork extends MfsFork {
   readonly number: number;
   readonly fork: "data" | "resource";
 }
-export function inspectMfs(image: DiskBytes, open?: OpenFork) {
+export function inspectMfs(image: DiskBytes, ...open: OpenFork[]) {
   const word = (at: number) => image[at]! * 256 + image[at + 1]!;
   const long = (at: number) => word(at) * 65536 + word(at + 2);
   const bytes = (at: number, length: number) => Uint8Array.from(image.slice(at, at + length));
@@ -56,7 +56,7 @@ export function inspectMfs(image: DiskBytes, open?: OpenFork) {
       }
       const file = { name: name(at + 50), number: long(at + 18), directoryOffset: at,
         data: fork(at + 22), resource: fork(at + 32) };
-      if (open && file.number === open.number) file[open.fork] = open;
+      for (const fork of open) if (file.number === fork.number) file[fork.fork] = fork;
       files.push(file);
       at += (51 + image[at + 50]! + 1) & ~1;
     }

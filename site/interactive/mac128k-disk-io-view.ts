@@ -4,7 +4,7 @@ import { decodeCaptured68000 } from "./68000-disassembly.js";
 import { hex } from "./hex.js";
 import type { DiskCompletion, DiskRequest, MacDiskIO } from "./mac128k-disk-io.js";
 import { publishedFile, type MacCreation } from "./mac128k-file-creations.js";
-import type { MacFileChange } from "./mac128k-file-changes.js";
+import { previousOwner, type MacFileChange } from "./mac128k-file-changes.js";
 import { inspectMfs } from "./mfs.js";
 import { resultCode } from "./mac128k-file-manager.js";
 import { macFileCache, type MacFileTransfer } from "./mac128k-file-transfers.js";
@@ -64,9 +64,9 @@ export function creationText(trace: MacCreation) {
 
 export function changeText(change: MacFileChange) {
   const { operation, pc, before, after, fork, file } = change;
-  const detail = fork ? ` · ${fork} · ${before[fork].length} → ${after![fork].length} bytes`
+  const detail = !before ? " · created" : fork ? ` · ${fork} · ${before[fork].length} → ${after![fork].length} bytes`
     : after ? ` → ${after.name}` : " · deleted";
-  return `${operation} at ${address(pc)} · file ${file.number} · ${before.name}${detail}`;
+  return `${operation} at ${address(pc)} · file ${file.number} · ${file.name}${detail}`;
 }
 
 function diskState(board: Mac128k, { file, before }: MacFileChange) {
@@ -75,8 +75,10 @@ function diskState(board: Mac128k, { file, before }: MacFileChange) {
   try {
     const volume = inspectMfs(medium.snapshot());
     if (volume.name !== file.volume || volume.created !== file.created) return "Different volume";
-    const entry = volume.files.find(other => other.number === file.number);
-    if (entry) return `${entry.name} · directory $${hex(entry.directoryOffset, 4)} · ${entry.data.length} data bytes · ${entry.resource.length} resource bytes`;
+    const entry = volume.files.find(other => other.number === file.number) ?? volume.files.find(other => other.name === file.name);
+    if (entry) return `File ${entry.number} · ${entry.name} · directory $${hex(entry.directoryOffset, 4)}`
+      + ` · ${entry.data.length} data bytes · ${entry.resource.length} resource bytes`;
+    if (!before) return `No entry for file ${file.number}`;
     const blocks = [...before.data.blocks, ...before.resource.blocks];
     const free = blocks.filter(volume.isFree);
     return `No entry for file ${file.number} · ${free.length} of ${blocks.length} former blocks free`;
@@ -103,16 +105,24 @@ function changeView(panel: HTMLElement, browse: (address: number) => void) {
       row("Caller", `${change.operation} at ${address(change.pc)} · parameters `, link(change.block), " · map ", link(change.map));
       if (write) row("Write", `${fork} +$${hex(write.offset, 4)} · ${write.count} bytes`);
       function describe(layout: typeof before) {
-        return `${layout.name} · directory $${hex(layout.directory, 4)}`;
+        return layout ? `${layout.name} · directory $${hex(layout.directory, 4)}` : "No entry";
       }
       row("Directory", describe(before), !after ? " → deleted" : describe(before) === describe(after) ? "" : " → " + describe(after));
+      const prior = previousOwner(history, change);
+      if (prior) row("Filename", `${after!.name} · file ${prior.file.number} → file ${file.number}`);
       for (const kind of ["data", "resource"] as const) {
-        const format = (state: typeof before) => `${state[kind].length} bytes · ${state[kind].blocks.join(" → ") || "no blocks"}`;
-        const old = before[kind].blocks, next = after?.[kind].blocks ?? [];
+        const format = (state: NonNullable<typeof before>) => `${state[kind].length} bytes · ${state[kind].blocks.join(" → ") || "no blocks"}`;
+        const old = before?.[kind].blocks ?? [], next = after?.[kind].blocks ?? [];
         const released = old.filter(b => !next.includes(b)), added = next.filter(b => !old.includes(b));
-        row(kind === "data" ? "Data" : "Resource", format(before),
-          after && format(before) !== format(after) ? " ⇒ " + format(after) : "",
+        row(kind === "data" ? "Data" : "Resource", format(before ?? after!),
+          before && after && format(before) !== format(after) ? " ⇒ " + format(after) : "",
           released.length ? " · freed " + released.join(", ") : "", added.length ? " · allocated " + added.join(", ") : "");
+        if (prior?.operation === "_Delete") {
+          for (const source of ["data", "resource"] as const) {
+            const reused = prior.before[source].blocks.filter(b => next.includes(b));
+            if (reused.length) row("Reused", `${reused.join(", ")} · file ${prior.file.number} ${source} → file ${file.number} ${kind}`);
+          }
+        }
       }
       row("Disk now", diskState(board!, change));
     }

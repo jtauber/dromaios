@@ -23,7 +23,8 @@ export interface MacFileByte extends MacFileIdentity {
 export type MacFileAction = "read" | "write" | "file-read" | "file-write";
 type ByteCondition = MacFileByte & { readonly direction: MacFileAction };
 export type MacCreationWatch = Omit<MacFileByte, "number"> & { readonly direction: "create" };
-type ChangeWatch = MacFileIdentity & { readonly direction: "changes" };
+type ChangeWatch = (MacFileIdentity & { readonly direction: "changes" })
+  | (Omit<MacFileIdentity, "number"> & { readonly direction: "filename" });
 type Condition = ByteCondition | MacCreationWatch | ChangeWatch;
 type Point = Condition & { readonly enabled: boolean };
 export interface MacFileHit {
@@ -34,6 +35,7 @@ export interface MacFileHit {
 }
 
 export function macFileLabel(point: Condition) {
+  if (point.direction === "filename") return `Watch filename · ${point.drive} · ${point.volume} / ${point.name} · both forks`;
   if (point.direction === "changes") return `Watch changes · ${point.drive} · ${point.volume} / ${point.name} · file ${point.number} · both forks`;
   const action = point.direction === "create" ? "Watch creation" : point.direction === "file-read" ? "Watch Read"
     : point.direction === "file-write" ? "Watch Write" : "Sector " + point.direction;
@@ -41,6 +43,7 @@ export function macFileLabel(point: Condition) {
 }
 
 function key(point: Condition) {
+  if (point.direction === "filename") return JSON.stringify([point.drive, point.volume, point.created, point.name, point.direction]);
   if (point.direction === "changes") return JSON.stringify([point.drive, point.volume, point.created, point.number, point.direction]);
   const { drive, volume, created, name, fork, offset, direction } = point;
   return JSON.stringify([drive, volume, created, direction === "create" ? null : point.number, name, fork, offset, direction]);
@@ -52,16 +55,19 @@ function validate(values: readonly Point[]): Point[] {
   return values.map(value => {
     const { drive, volume, created, name, direction, enabled } = value;
     checkUnsigned("Volume creation date", created, 0xffffffff);
-    if (direction !== "create") checkUnsigned("MFS file number", value.number, 0xffffffff);
-    else if ("number" in value) throw new TypeError("A creation watch is armed by name.");
+    if (direction === "create" || direction === "filename") {
+      if ("number" in value || !name?.trim() || name.includes(":")) throw new TypeError("Enter a Macintosh filename.");
+    } else checkUnsigned("MFS file number", value.number, 0xffffffff);
     if ((drive !== "internal" && drive !== "external")
-      || !["read", "write", "file-read", "file-write", "create", "changes"].includes(direction) || typeof enabled !== "boolean"
+      || !["read", "write", "file-read", "file-write", "create", "changes", "filename"].includes(direction) || typeof enabled !== "boolean"
       || typeof volume !== "string" || volume.length > 27 || typeof name !== "string" || !name || name.length > 255) {
       throw new TypeError("Invalid MFS file stop.");
     }
     const identity = { drive, volume, created, name, enabled };
     let point: Point;
-    if (direction === "changes") {
+    if (direction === "filename") {
+      point = { ...identity, direction };
+    } else if (direction === "changes") {
       if (!value.number) throw new TypeError("Select an existing file.");
       point = { ...identity, number: value.number, direction };
     } else {
@@ -103,7 +109,7 @@ export function createMacFileStops() {
     set(values: readonly Point[]) {
       points = validate(values);
       creations = points.flatMap(point => point.enabled && point.direction === "create" ? [point] : []);
-      changes = points.flatMap(point => point.enabled && point.direction === "changes" ? [point] : []);
+      changes = points.flatMap(point => point.enabled && (point.direction === "changes" || point.direction === "filename") ? [point] : []);
     },
     decode(saved: string | null): Point[] {
       try { return validate(JSON.parse(saved ?? "[]")); }

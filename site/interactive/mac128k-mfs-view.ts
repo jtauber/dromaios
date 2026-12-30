@@ -23,15 +23,18 @@ export function createMacMfsView(panel: HTMLElement, stack: () => MacStack | und
   const creation = at<HTMLFieldSetElement>("creation");
   const creationName = at<HTMLInputElement>("name"), creationOffset = at<HTMLInputElement>("new-offset");
   const creationFork = at<HTMLSelectElement>("new-fork");
-  at("watch-changes").onclick = () => {
+  function watchFile(by: "changes" | "filename") {
     const entry = volume?.files[file.selectedIndex];
     if (!volume || !entry || disk?.snapshot() !== image) return;
     details.open = true;
     try {
-      list.add({ direction: "changes", drive: drive.value === "external" ? "external" : "internal",
-        volume: volume.name, created: volume.created, name: entry.name, number: entry.number });
+      const selected = { drive: drive.value === "external" ? "external" : "internal",
+        volume: volume.name, created: volume.created, name: entry.name } as const;
+      list.add(by === "filename" ? { ...selected, direction: by } : { ...selected, direction: by, number: entry.number });
     } catch (error) { details.querySelector<HTMLElement>("[data-event-status]")!.textContent = (error as Error).message; }
-  };
+  }
+  at("watch-changes").onclick = () => watchFile("changes");
+  at("watch-filename").onclick = () => watchFile("filename");
   at("watch-creation").onclick = () => {
     if (!volume || disk?.snapshot() !== image) return;
     const name = creationName.value, offset = /^\$?([0-9a-f]+)$/i.exec(creationOffset.value.trim());
@@ -189,7 +192,7 @@ export function createMacMfsView(panel: HTMLElement, stack: () => MacStack | und
     setAside(peers.setAside);
     const next = medium?.snapshot(); // Stable identity until a complete sector write or a media change.
     if (next !== image || medium !== disk) {
-      const previous = medium === disk ? volume?.files[file.selectedIndex]?.number : undefined;
+      const previous = medium === disk ? volume?.files[file.selectedIndex] : undefined;
       disk = medium; image = next; volume = undefined;
       file.replaceChildren(); volumeStatus = emptyDrive;
       try {
@@ -199,9 +202,16 @@ export function createMacMfsView(panel: HTMLElement, stack: () => MacStack | und
         }
       } catch (error) { volumeStatus = (error as Error).message; }
       for (const entry of volume?.files ?? []) file.add(new Option(entry.name, String(entry.number)));
-      if (previous !== undefined) file.value = String(previous);
+      if (previous) file.value = String(previous.number);
+      // Finder can reuse the directory slot for a new file number between pauses.
+      if (file.selectedIndex < 0 && previous && volume && stops.changes.some(point => point.direction === "filename"
+        && point.drive === drive.value && point.volume === volume?.name && point.created === volume.created
+        && point.name === previous.name)) {
+        const matches = volume.files.filter(entry => entry.name === previous.name);
+        if (matches.length === 1) file.value = String(matches[0]!.number);
+      }
       if (file.selectedIndex < 0 && file.options.length) file.selectedIndex = 0;
-      const sameFile = previous !== undefined && file.value === String(previous);
+      const sameFile = previous !== undefined && file.value === String(previous.number);
       if (!sameFile) chooseFile();
       fields.disabled = !volume?.files.length;
       creation.disabled = !volume;

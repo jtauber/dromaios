@@ -19,6 +19,7 @@ function saveAgain(lab: Mac128kSession, paint: boolean) {
   } else {
     reach(lab, 0x11f52);
     const truncate = lab.diskIO.changes.hit!;
+    assert.equal(truncate.operation, "_SetEOF");
     assert.deepEqual(truncate.before.data, { length: 2222, blocks: [361, 362, 363] });
     assert.deepEqual(truncate.after!.data, { length: 0, blocks: [] });
     assert.equal(readFork(exportImage(lab), 0xafe, "data").bytes.length, 2222);
@@ -43,7 +44,7 @@ function saveAgain(lab: Mac128kSession, paint: boolean) {
       : [[0x11f8e, 0, 10, [361]], [0x120ba, 1008, 76, [361, 362]], [0x120ba, 2038, 34, [361, 362, 363]]]);
     if (paint) assert.deepEqual(writes[0]!.before, writes[0]!.after);
     else {
-      const resize = changes.filter(c => c.fork === "resource"
+      const resize = changes.filter(c => c.operation === "_SetEOF" && c.fork === "resource"
         && c.before.resource.blocks.length !== c.after!.resource.blocks.length);
       assert.deepEqual(resize.map(c => [c.after!.resource.length, c.after!.resource.blocks]),
         [[1319, [360, 364]], [707, [360]], [1055, [360, 364]], [719, [360]]]);
@@ -66,7 +67,8 @@ function renameAndDelete(lab: Mac128kSession, saved: Buffer, name: string, x: nu
   typeMacKeys(lab, [[false, [0x63, 0x27]]]); // Append “ 2” at the end of the label.
   click(lab, 206, 149); reach(lab, 0xd79c);
   const rename = lab.diskIO.changes.hit!;
-  assert.deepEqual([rename.operation, rename.pc, rename.before.name, rename.after!.name], ["_Rename", 0xd79a, name, name + " 2"]);
+  assert.equal(rename.operation, "_Rename");
+  assert.deepEqual([rename.pc, rename.before.name, rename.after!.name], [0xd79a, name, name + " 2"]);
   const { number } = rename.file, entry = rename.after!.directory;
   assert.equal(nameAt(exportImage(lab), rename.before.directory), name, "the directory change is still buffered");
   advance(lab, 2_600_000);

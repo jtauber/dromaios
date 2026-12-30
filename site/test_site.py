@@ -188,6 +188,7 @@ class PublishingTests(unittest.TestCase):
             ("Read a memo fork", "ram", 0x005636, [0x66, 0x00, 0x00, 0x2E], "Finder"),
             ("Write a memo fork", "ram", 0x0056FE, [0xA0, 0x03], "Finder"),
             ("Finish the memo copy", "ram", 0x00539E, [0x42, 0x68, 0, 0x1C], "Finder"),
+            ("Write the replacement memo", "rom", 0x40243C, [0x16, 0xB2, 0, 0], "Finder"),
             ("Find the source memo", "ram", 0x00657C, [0x48, 0x6E, 0xFF, 0xF0], "Finder"),
             ("Hold both memo forks in RAM", "ram", 0x001AAC, [0x20, 0x4F], "Finder"),
             ("Flush System Disk on eject", "ram", 0x001BD8, [0x61, 0x72], "Finder"),
@@ -272,6 +273,10 @@ class PublishingTests(unittest.TestCase):
         self.assertEqual(stops["Flush System Disk on eject"]["ramWord"], dict(address=0x1204, value=1))
         self.assertEqual(stops["Check both memo forks"]["ramWord"], dict(address=0x10C6, value=8))
         self.assertEqual(stops["Reuse sector 450"]["ramWord"], dict(address=0x12F6, value=450))
+        replacement = stops["Write the replacement memo"]
+        self.assertEqual(replacement["ramLong"], dict(address=0x3D2, value=0x38400))
+        self.assertEqual(replacement["ramWord"], dict(address=0x3BA, value=1))
+        self.assertEqual(replacement["dataRegister"], dict(register="d4", value=0x102))
         self.assertEqual(stops["Commit sector 430"]["ramLong"], dict(address=0x3D2, value=0x35C00))
         self.assertEqual(stops["Commit sector 430"]["ramWord"], dict(address=0x122A, value=0x81AE))
         self.assertEqual(stops["Commit the packed row"]["ramLong"], dict(address=0x3D2, value=0x59C00))
