@@ -336,10 +336,22 @@ class PublishingTests(unittest.TestCase):
         self.assertEqual(binary["file"], dict(name="BEACON", type="B", address=0x6000, length=300))
         self.assertEqual(handoff["expect"], dict(jumpFrom=0xa394, indirect=0xaa72, target=0x6000))
         self.assertIn("queue BRUN BEACON", handoff["prepare"])
-        request, store, integer, floating = boot["steps"]
+        request, store, last_bank, first_upper, last_upper, ram, integer, retry, rom, floating = boot["steps"]
         self.assertTrue(boot["fromPowerOn"])
         self.assertEqual(request["expect"], dict(dosCommand="BLOAD INTBASIC,A$D000"))
         self.assertEqual(store["expect"], dict(bank="bank2", address=0xd000, value=0xa9))
+        self.assertEqual(last_bank["expect"], dict(bank="bank2", address=0xdfff, value=0xe0))
+        self.assertEqual(first_upper["expect"], dict(bank="upper", address=0xe000, value=0x20))
+        self.assertEqual(last_upper["expect"], dict(bank="upper", address=0xffff, value=0xfa))
+        for step in (store, last_bank, first_upper, last_upper):
+            self.assertEqual((step["address"], step["inspect"]), ("ACA5", step["expect"]["address"]))
+        for step, pc, switch, value in [(ram, "A5BA", 0xc080, 0x20), (retry, "A5BA", 0xc080, 0x4c), (rom, "A5C2", 0xc081, 0x4c)]:
+            self.assertEqual((step["address"], step["inspect"]), (pc, 0xe000))
+            self.assertEqual(step["expect"], dict(kind="write", address=switch, value=value))
+        self.assertIn("queue INT", ram["prepare"])
+        self.assertIn("queue FP", retry["prepare"])
+        for step in (integer, rom, floating):
+            self.assertIn("without entering another command", step["prepare"])
         self.assertEqual(integer["expect"], floating["expect"])
         self.assertEqual((integer["space"], floating["space"]), ("lc-upper", "rom"))
         catalogue, token, screen, gr, first, mirror = demo["steps"]
@@ -395,7 +407,8 @@ class PublishingTests(unittest.TestCase):
             ("00BA", 0x0801, dict(kind="read", address=0x0805, value=0xb2)),
         ])
         self.assertTrue(all(s["limit"] >= 15_249_533 for s in hello["steps"]))
-        for old, new in [("S0–S9 in RAM", "S0–S16 in RAM"), ("in RAM at $3600", "in RAM at $BF00"),
+        for old, new in [("write upper RAM $E000", "write upper RAM $DFFF"), ("write bank 2 $DFFF", "write bank 2 $E000"),
+                         ("S0–S9 in RAM", "S0–S16 in RAM"), ("in RAM at $3600", "in RAM at $BF00"),
                          ("T0 S10–T2 S4", "T2 S10–T2 S4"), ("T0 S10–T2 S4", "T0 S10–T35 S4"),
                          ("ID 12 into", "ID 16 into")]:
             with self.assertRaisesRegex(ValueError, "Invalid observation"):

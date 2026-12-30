@@ -5,7 +5,9 @@ import { romCheckpointPosition } from "./rom-guide.js";
 import { createRomWalkthrough } from "./rom-walkthrough-view.js";
 import { dos33BasicLength, dos33BinaryHeader, dos33Catalogue, dos33FileSectors, sectorLabel } from "./dos33-catalogue.js";
 import { hasDos33Rwts } from "./dos33-reads.js";
-import type { createDos33ReadTrace, LoadObservation } from "./dos33-reads.js";
+import type { LoadObservation } from "./dos33-reads.js";
+import type { Apple2DiskTrace } from "./apple2-disk-trace.js";
+import { describeLanguageByte } from "./apple2-inspection.js";
 import type { Cpu6502StepRecord } from "../../src/components/cpus/generated/6502-cpu.js";
 import { hex, type InstructionCatalogue } from "./apple2-explorer.js";
 import { softwareWalkthroughAvailable, softwareCheckpointMatches, softwareInspectionAvailable, softwareDiskLocation } from "./apple2-software-walkthrough.js";
@@ -28,6 +30,8 @@ const keyNames: Readonly<Record<string, string>> = {
 const softwareStep = (step: RomCheckpoint): step is SoftwareCheckpoint => "when" in step;
 const softwareTour = (tour: RomWalkthrough): tour is SoftwareWalkthrough => "requires" in tour;
 const space = (step: LoadCheckpoint) => step.space ?? (parseInt(step.address, 16) < 0xc000 ? "ram" : "rom");
+// The upper 8 KiB are common to both banks, even when ROM supplies reads.
+const inspectedBank = (step: LoadCheckpoint) => "bank" in step.expect ? step.expect.bank : step.inspect >= 0xe000 ? "upper" : undefined;
 
 /** Check the boot bytes or DOS file layout the selected tour depends on. */
 function matchesDisk(image: readonly number[], tour: LoadTour): boolean {
@@ -53,13 +57,14 @@ function matchesDisk(image: readonly number[], tour: LoadTour): boolean {
 }
 
 export function createApple2Walkthrough(root: HTMLElement, guide: RomGuide & { instructions: InstructionCatalogue }, machine: () => Machine | undefined,
-  trace: ReturnType<typeof createDos33ReadTrace> | undefined, actions: {
+  disk: Apple2DiskTrace | undefined, actions: {
     runTo(address: string, space: string, when?: () => boolean, limit?: number, key?: string | readonly string[]): void;
     browse(tool: "code" | "memory" | "rom", address: number): void;
     browseDiskByte(address: number): void;
     inspectPixel(x: number, y: number): void;
     latestInstruction(): Cpu6502StepRecord | undefined;
   }) {
+  const trace = disk?.rwts;
   const source = root.querySelector("[data-load-walkthroughs]");
   const tours: LoadTour[] = source ? JSON.parse(source.textContent!) : [];
   const softwareSource = root.querySelector("[data-software-walkthroughs]");
@@ -121,7 +126,15 @@ export function createApple2Walkthrough(root: HTMLElement, guide: RomGuide & { i
         const [x, y] = step.expect.loresPixel;
         return [{ label: `Inspect pixel (${x},${y})`, show: () => actions.inspectPixel(x * 7, y * 4) }];
       }
-      return [{ label: `Inspect ${step.inspect >= 0xd000 ? "mapped memory" : "RAM"} $${hex(step.inspect)}`, show: () => actions.browse("memory", step.inspect) }];
+      const memory = { label: `Inspect ${step.inspect >= 0xd000 ? "mapped memory" : "RAM"} $${hex(step.inspect)}`,
+        show: () => actions.browse("memory", step.inspect) };
+      const bank = inspectedBank(step);
+      if (!bank) return [memory];
+      const loaded = () => disk?.bload.source(bank, step.inspect);
+      return [memory, { label: "Inspect loaded file byte", available: () => !!loaded(), show() {
+        const store = loaded();
+        if (store) actions.browseDiskByte(store.index * 256 + store.byte);
+      } }];
     },
     position(step, location: DebugLocation | undefined, available, running) {
       if (softwareStep(step)) {
@@ -143,10 +156,11 @@ export function createApple2Walkthrough(root: HTMLElement, guide: RomGuide & { i
           const range = bootSectors === 1 ? sectorLabel(firstSector) : `${sectorLabel(firstSector)} through ${sectorLabel(firstSector + bootSectors - 1)}`;
           return `${hit} All ${(256 * bootSectors).toLocaleString("en-US")} bytes match ${range}.`;
         }
-        if ("bank" in step.expect) {
-          const offset = step.expect.address - 0xd000, selected = machine()!;
-          const rom = selected.firmware.read(offset), byte = selected[step.expect.bank].read(offset);
-          return `${hit} At $${hex(step.expect.address)} · bank ${step.expect.bank === "bank2" ? 2 : 1} $${hex(byte, 2)} · ROM $${typeof rom === "number" ? hex(rom, 2) : "??"}.`;
+        const bank = inspectedBank(step);
+        if (bank) {
+          const store = disk?.bload.source(bank, step.inspect);
+          const from = store ? `${store.name} +$${hex(store.offset, 2)} → ` : "";
+          return `${hit} ${from}${describeLanguageByte(machine()!, bank, step.inspect)}.`;
         }
         return hit;
       }

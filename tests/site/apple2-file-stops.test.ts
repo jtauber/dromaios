@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { Cpu6502 } from "../../src/components/cpus/generated/6502-cpu.js";
 import { Dos33Disk } from "../../src/components/devices/dos33-disk.js";
 import { apple2DebugLocation } from "../../site/interactive/apple2-debugger.js";
+import { createApple2ChangeLog } from "../../site/interactive/apple2-change-log.js";
 import { createApple2DiskActivity } from "../../site/interactive/apple2-disk-activity.js";
 import { createApple2DiskTrace } from "../../site/interactive/apple2-disk-trace.js";
 import { apple2FileAt, decodeFileStops, describeFileStop } from "../../site/interactive/apple2-file-stops.js";
@@ -86,6 +87,60 @@ test("Watch BLOAD requires the completed sector, its buffer read and a matching 
       assert.equal(files.bload.destination(16, 4), undefined);
     }
   }
+});
+
+test("Watch BLOAD follows physical Language Card writes even behind ROM and ignores discarded stores", () => {
+  const image = example("PICTURE");
+  image[0x11f0d] = 4;
+  image.set([0, 0x44, 2, 0, 0xdc, 0x20], 0x1000);
+  const { machine } = createApple2Session(), files = createApple2DiskTrace();
+  const log = createApple2ChangeLog(machine);
+  log.recording = false;
+  machine.disk.install(new Uint8Array(256));
+  machine.disk.insert(new Dos33Disk(image));
+  files.connect(machine);
+  files.setPoints([4, 5].map(offset => ({ name: "PICTURE", offset, direction: "bload", enabled: true })));
+  const { ram, memory } = machine;
+  // Resume with a two-byte binary in the file buffer, relocated to $DFFF.
+  const start = { name: "PICTURE", header: 0x4400, length: 2, runs: [], sector: { index: 16, buffer: 0x9600, offset: 0 } };
+  image.slice(0x1000, 0x1100).forEach((value, i) => ram.write(0x9600 + i, value));
+  ram.write(0x42, 0); ram.write(0x43, 0x96);
+  ram.write(0xaa72, 0xff); ram.write(0xaa73, 0xdf);
+  ram.write(0x48, 0xfb); ram.write(0x49, 0xdf);
+  [0xb1, 0x42, 0x91, 0x48].forEach((byte, i) => ram.write(0xbee8 + i, byte));
+  function step() {
+    const record = log.capture(() => machine.cpu.step());
+    return files.observe(machine, record, log.memoryWrites(record));
+  }
+  function copy(y: number) {
+    machine.cpu = new Cpu6502(memory, { ...machine.cpu.snapshot(), pc: 0xbee8, y });
+    assert.equal(step(), undefined);
+    return step();
+  }
+  for (const [bank, enable] of [["bank2", 0xc081], ["bank1", 0xc089]] as const) {
+    files.bload.reset(start);
+    memory.read(enable + 1); // ROM reads, RAM protected.
+    machine[bank].write(0xfff, 0xdc);
+    assert.equal(copy(4), undefined);
+    assert.equal(files.bload.destination(16, 4), undefined);
+    memory.read(enable); memory.read(enable);
+    assert.equal(copy(4)?.bload?.bank, bank); // Accepted, even though the value was already there.
+    const saved = files.bload.snapshot()!;
+    checkBloadState(saved, [...image]);
+    files.bload.reset(saved);
+    assert.equal(copy(5)?.bload?.bank, "upper");
+    assert.equal(files.bload.source(bank, 0xdfff)?.offset, 4);
+    assert.equal(files.bload.source("upper", 0xe000)?.offset, 5);
+    assert.equal(apple2DebugLocation(machine, 0xe000).space, "rom");
+    const complete = files.bload.snapshot()!;
+    checkBloadState(complete, [...image]);
+    assert.equal(complete.runs.length, 2);
+    saved.runs[0]!.length = 2;
+    assert.throws(() => checkBloadState(saved, [...image]), /Invalid DOS 3.3 BLOAD/);
+    complete.runs[1]!.bank = bank;
+    assert.throws(() => checkBloadState(complete, [...image]), /Invalid DOS 3.3 BLOAD/);
+  }
+  log.dispose();
 });
 
 test("a field stop follows the name across disk changes, fires only at the checksum and has no inferred buffer", () => {

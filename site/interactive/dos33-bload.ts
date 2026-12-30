@@ -1,4 +1,5 @@
 import type { Cpu6502StepRecord } from "../../src/components/cpus/generated/6502-cpu.js";
+import type { Apple2MemoryChange, LanguageBank } from "./apple2-inspection.js";
 import type { createApple2Session } from "./apple2-session.js";
 import { apple2Directory, apple2FileAt } from "./apple2-file-stops.js";
 import { dos33BinaryHeader, dos33FileLayout } from "./dos33-catalogue.js";
@@ -8,7 +9,9 @@ type Machine = ReturnType<typeof createApple2Session>["machine"];
 type Image = readonly number[];
 type Sector = { index: number; offset: number; buffer: number };
 type Pending = { byte: number; pc: number; stage: number; sp: number };
-type Run = Sector & { byte: number; length: number; pc: number; address: number };
+// An absent bank denotes main RAM, including in checkpoints made before
+// the trace followed Language Card stores.
+type Run = Sector & { byte: number; length: number; pc: number; address: number; bank?: LanguageBank };
 
 export interface BloadState {
   name: string;
@@ -30,6 +33,17 @@ const bufferCopies = [
   { read: 0xbf4c, store: 0xbf4e }, // accelerated final partial sector
 ];
 const maximumRuns = 256;
+
+function fitsDestination({ address, length, bank }: Run) {
+  const end = address + length;
+  switch (bank) {
+    case undefined: return address >= 0 && end <= 0xc000;
+    case "bank1":
+    case "bank2": return address >= 0xd000 && end <= 0xe000;
+    case "upper": return address >= 0xe000 && end <= 0x10000;
+    default: return false;
+  }
+}
 
 function binarySector(image: Image, index: number, buffer: number) {
   const owner = apple2FileAt(image, index, 0);
@@ -54,7 +68,7 @@ export function checkBloadState(state: BloadState, image: Image | null) {
     if (!sector(r) || !valid(r.byte, 255) || !valid(r.length, 256 - r.byte) || !r.length) return false;
     const position = r.offset + r.byte - 4;
     return position >= 0 && position + r.length <= state.length &&
-      valid(r.address, 0xc000 - r.length) && r.address >= position &&
+      Number.isInteger(r.address) && r.address >= position && fitsDestination(r) &&
       (r.pc === directStore ? r.buffer + r.byte === r.address : bufferCopies.some(copy => copy.store === r.pc));
   }
   function inFlight(p: Pending) {
@@ -73,7 +87,7 @@ export function checkBloadState(state: BloadState, image: Image | null) {
 
 function describe(state: BloadState, run: Run, byte: number) {
   const address = run.address + byte - run.byte, offset = run.offset + byte;
-  return { name: state.name, offset, index: run.index, byte, address, pc: run.pc,
+  return { name: state.name, offset, index: run.index, byte, address, pc: run.pc, ...(run.bank && { bank: run.bank }),
     sourcePc: bufferCopies.find(copy => copy.store === run.pc)?.read,
     buffer: run.pc === directStore ? undefined : run.buffer + byte,
     header: state.header, base: address - (offset - 4) };
@@ -124,21 +138,22 @@ export function createBloadTrace() {
     }
   }
 
-  function remember(load: BloadState, sector: Sector, byte: number, pc: number, address: number) {
+  function remember(load: BloadState, sector: Sector, byte: number, pc: number, address: number, bank?: LanguageBank) {
     const { runs } = load;
     const last = runs.at(-1);
-    if (last && last.index === sector.index && last.buffer === sector.buffer && last.pc === pc &&
+    if (last && last.index === sector.index && last.buffer === sector.buffer && last.pc === pc && last.bank === bank &&
         last.byte + last.length === byte && last.address + last.length === address) {
       last.length++;
       return describe(load, last, byte);
     }
-    const run = { ...sector, byte, pc, address, length: 1 };
+    const run = { ...sector, byte, pc, address, length: 1, ...(bank && { bank }) };
     if (runs.length === maximumRuns) runs.shift();
     runs.push(run);
     return describe(load, run, byte);
   }
 
-  function observe(machine: Machine, record: Cpu6502StepRecord, request?: DosReadRequest, read?: DosRead): BloadStore | undefined {
+  function observe(machine: Machine, record: Cpu6502StepRecord, request?: DosReadRequest, read?: DosRead,
+    writes?: readonly Apple2MemoryChange[]): BloadStore | undefined {
     const { pc, y, a, sp } = record.before;
     if (pc === 0xb7b5 || read) {
       if (state) { delete state.sector; delete state.direct; delete state.pending; }
@@ -184,20 +199,45 @@ export function createBloadTrace() {
     const base = pc === alternateStore ? 0xaa6a : 0xaa72;
     const offset = sector.offset + byte, address = access.address;
     if (opcode !== 0x91 || access.kind !== "write" || offset < 4 || offset >= state.length + 4 ||
-        address >= 0xc000 || address !== ram.read(base) + ram.read(base + 1) * 256 + offset - 4 ||
-        a !== access.value || ram.read(address) !== a || machine.disk.inspectMedium()?.snapshot()[sector.index * 256 + byte] !== a) return;
-    return remember(state, sector, byte, pc, address);
+        address !== ram.read(base) + ram.read(base + 1) * 256 + offset - 4 ||
+        a !== access.value || machine.disk.inspectMedium()?.snapshot()[sector.index * 256 + byte] !== a) return;
+    if (address < 0xc000) {
+      if (ram.read(address) === a) return remember(state, sector, byte, pc, address);
+      return;
+    }
+    if (address < 0xd000) return;
+    // The bus records STA even when the card discards it. Require the
+    // physical write, including stores that leave a byte unchanged.
+    const bank = writes?.find(w => w.address === address && w.after === a)?.region;
+    if (bank && bank !== "ram") return remember(state, sector, byte, pc, address, bank);
+  }
+
+  function lookup(position: (run: Run) => number | undefined) {
+    if (!state) return;
+    for (let i = state.runs.length - 1; i >= 0; i--) {
+      const run = state.runs[i]!, delta = position(run);
+      if (delta !== undefined && delta >= 0 && delta < run.length) return describe(state, run, run.byte + delta);
+    }
   }
   return {
     observe,
     reset(saved?: BloadState) { state = saved && structuredClone(saved); },
     snapshot() { return state && structuredClone(state); },
-    destination(index: number, byte: number) {
+    // Report a total only when the trace accounts for every byte so far.
+    get progress() {
       if (!state) return;
-      for (let i = state.runs.length - 1; i >= 0; i--) {
-        const run = state.runs[i]!;
-        if (run.index === index && run.byte <= byte && byte < run.byte + run.length) return describe(state, run, byte);
+      let copied = 0;
+      for (const run of state.runs) {
+        if (run.offset + run.byte !== 4 + copied) return;
+        copied += run.length;
       }
+      return { copied, length: state.length };
+    },
+    source(bank: LanguageBank, address: number) {
+      return lookup(run => run.bank === bank ? address - run.address : undefined);
+    },
+    destination(index: number, byte: number) {
+      return lookup(run => run.index === index ? byte - run.byte : undefined);
     },
   };
 }

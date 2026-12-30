@@ -4,6 +4,7 @@ import { type dos33Catalogue, type dos33FileByteLookup, dos33FileLayout, sectorL
 import { createApple2DiskTrace } from "./apple2-disk-trace.js";
 import { apple2Directory, apple2FileAt } from "./apple2-file-stops.js";
 import { createApple2FileStopsView } from "./apple2-file-stops-view.js";
+import { describeLanguageByte } from "./apple2-inspection.js";
 import { hex } from "./apple2-explorer.js";
 import { createApple2DiskTrackInspector } from "./apple2-disk-track.js";
 import { createDiskSectorDump } from "./apple2-disk-bytes.js";
@@ -47,6 +48,7 @@ export function createApple2DiskInspector(root: HTMLElement, browse: (tool: "mem
   const path = panel.querySelector<HTMLElement>("[data-bload-path]")!;
   const base = path.querySelector<HTMLElement>("[data-bload-base]")!;
   const direct = path.querySelector<HTMLElement>("[data-bload-direct]")!;
+  const physical = path.querySelector<HTMLElement>("[data-bload-physical]")!;
   function link(key: string, label: string, tool: "memory" | "code", address?: number) {
     const button = path.querySelector<HTMLButtonElement>(`[data-bload-${key}]`)!;
     button.hidden = address === undefined;
@@ -63,7 +65,13 @@ export function createApple2DiskInspector(root: HTMLElement, browse: (tool: "mem
     link("read", "LDA at", "code", store.sourcePc);
     link("buffer", "Buffer", "memory", store.buffer);
     link("store", "STA at", "code", store.pc);
-    link("destination", "RAM", "memory", store.address);
+    physical.hidden = !store.bank;
+    if (store.bank) {
+      physical.textContent = describeLanguageByte(machine(), store.bank, store.address);
+      const progress = trace.bload.progress;
+      if (progress) base.textContent += ` · ${progress.copied.toLocaleString("en-US")} of ${progress.length.toLocaleString("en-US")} bytes traced`;
+    }
+    link("destination", store.bank ? "Mapped" : "RAM", "memory", store.address);
   }
   let fileBytes: ReturnType<typeof dos33FileByteLookup> | undefined;
   type Row = { buffer?: number; key: string; index: number; label: string; detail: string; bytes?: readonly number[] };
@@ -219,9 +227,19 @@ export function createApple2DiskInspector(root: HTMLElement, browse: (tool: "mem
     if (Array.from(source.options).some(option => option.value === selection)) source.value = selection;
     showSource(selectedSector);
   }
+  function browseBinary(name: string, index: number, byte: number): void {
+    const binary = catalogue?.files.find(f => f.type === "B" && f.name === name);
+    if (!binary) return;
+    source.value = String(binary.entry);
+    dump.select(byte);
+    showSource({ index });
+    path.scrollIntoView({ block: "nearest" });
+  }
   function browseImage(address: number): void {
     if (!image || address < 0 || address >= image.length) return;
     const index = address >> 8, offset = address & 255;
+    const store = trace.bload.destination(index, offset);
+    if (store) return browseBinary(store.name, index, offset);
     dump.select(offset);
     const owner = volume && prodosSelection(volume, image, index, offset).file;
     if (owner) {
@@ -328,13 +346,7 @@ export function createApple2DiskInspector(root: HTMLElement, browse: (tool: "mem
         return;
       }
       if (hit.bload) {
-        const binary = catalogue?.files.find(f => f.name === hit.point.name);
-        if (!binary) return;
-        source.value = String(binary.entry);
-        dump.select(hit.byte);
-        showSource({ index: hit.index });
-        path.scrollIntoView({ block: "nearest" });
-        return;
+        return browseBinary(hit.point.name, hit.index, hit.byte);
       }
       const read = hit.point.direction === "read";
       if (hit.number === undefined || !(read ? rwts.reads : writes).some(item => item.number === hit.number)) {

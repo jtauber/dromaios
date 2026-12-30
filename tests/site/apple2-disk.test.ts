@@ -6,19 +6,20 @@ import { create6502Apple2, romImages } from "../../src/machines/generated/6502/a
 import { Dos33Disk } from "../../src/components/devices/dos33-disk.js";
 import type { Dos33SectorWrite } from "../../src/components/devices/dos33-disk.js";
 import { readApple2Rom, readApple2Disk } from "../../site/interactive/apple2-media.js";
-import type { Apple2MemoryChange } from "../../site/interactive/apple2-inspection.js";
+import { describeLanguageByte, type Apple2MemoryChange } from "../../site/interactive/apple2-inspection.js";
 import { applesoftCursor, applesoftKeywords, createApplesoftListing } from "../../site/interactive/apple2-applesoft.js";
 import { applesoftBranches, resolveApplesoftBranch } from "../../site/interactive/apple2-applesoft-flow.js";
 import { apple2DebugLocation } from "../../site/interactive/apple2-debugger.js";
+import { createApple2ChangeLog } from "../../site/interactive/apple2-change-log.js";
 import { createIntegerPlotTrace } from "../../site/interactive/apple2-integer-plot.js";
 import { apple2LoresPixel, apple2RasterTarget, createApple2ScreenWrites, watchApple2LoresPixel } from "../../site/interactive/apple2-screen-inspection.js";
 import { compareApple2Screens } from "../../site/interactive/apple2-state-comparison.js";
-import type { Apple2Media } from "../../site/interactive/apple2-media.js";
+import type { Apple2Media, Apple2RomFile } from "../../site/interactive/apple2-media.js";
 import { createApple2Session, apple2Input } from "../../site/interactive/apple2-session.js";
 import { createDos33ReadTrace } from "../../site/interactive/dos33-reads.js";
 import { inspectDos33Track } from "../../site/interactive/dos33-track.js";
 import { createApple2DiskActivity } from "../../site/interactive/apple2-disk-activity.js";
-import { createApple2DiskTrace } from "../../site/interactive/apple2-disk-trace.js";
+import { createApple2DiskTrace, type Apple2DiskTrace } from "../../site/interactive/apple2-disk-trace.js";
 import type { LoadObservation } from "../../site/interactive/dos33-reads.js";
 import type { Cpu6502StepRecord } from "../../src/components/cpus/generated/6502-cpu.js";
 import { encodeApple2SavedState, prepareApple2SavedState } from "../../site/interactive/apple2-saved-state.js";
@@ -165,32 +166,41 @@ function traceAnswer(dos: ReturnType<typeof dosTerminal>, image: Uint8Array, com
 }
 
 /** Read INTBASIC from the pinned Master's catalogue entry and T/S list, independently of the laboratory parser. */
-function integerBasicPayload(disk: Uint8Array): Uint8Array {
+function integerBasicPayload(disk: Uint8Array) {
   const entry = 0x11d74;
   assert.equal(String.fromCharCode(...disk.slice(entry + 3, entry + 33).map(b => b & 0x7f)).trimEnd(), "INTBASIC");
   assert.deepEqual([...disk.slice(entry + 33, entry + 35)], [50, 0]);
   const sectorAt = (pointer: number) => (disk[pointer]! * 16 + disk[pointer + 1]!) * 256;
   const list = sectorAt(entry);
   assert.deepEqual([...disk.slice(list + 1, list + 3)], [0, 0], "One T/S list contains the whole file");
-  const file = new Uint8Array(49 * 256);
+  const file = new Uint8Array(49 * 256), sectors: number[] = [];
   for (let i = 0; i < 49; i++) {
     const base = sectorAt(list + 12 + 2 * i);
+    sectors.push(base / 256);
     assert.notEqual(base, 0); file.set(disk.subarray(base, base + 256), i * 256);
   }
   assert.deepEqual([...file.slice(0, 4)], [0, 0x10, 0, 0x30]);
-  return file.slice(4, 4 + 0x3000);
+  return { payload: file.slice(4, 4 + 0x3000), sectors };
 }
 
-function traceInterpreterBoot(dos: ReturnType<typeof dosTerminal>, disk: Uint8Array, rom: Uint8Array): void {
-  const { machine } = dos, payload = integerBasicPayload(disk), trace = createDos33ReadTrace();
+function traceInterpreterBoot(session: ReturnType<typeof createApple2Session>, disk: Uint8Array, rom: Uint8Array) {
+  const { machine } = session, { payload, sectors } = integerBasicPayload(disk);
+  const files = createApple2DiskTrace(), { rwts: trace, bload } = files;
+  const offsets = [4, 0x1003, 0x1004, 0x3003];
+  files.connect(machine);
+  files.setPoints(offsets.map(offset => ({ name: "INTBASIC", direction: "bload", offset, enabled: true })));
+  const hits: number[] = [];
+  const capture = () => ({ state: session.snapshot(), bload: bload.snapshot(), hit: files.hit });
+  let lower: ReturnType<typeof capture> | undefined, upper: ReturnType<typeof capture> | undefined;
   let copied = 0, requests = 0;
   const writes: Apple2MemoryChange[] = [];
   const detach = (["bank2", "upper"] as const).map(region => machine[region].observeWrites(w =>
     writes.push({ ...w, region, address: w.address + (region === "bank2" ? 0xd000 : 0xe000) })));
   try {
-    dos.bootToPrompt(record => {
+    dosTerminal(session).bootToPrompt(record => {
+      const hit = files.observe(machine, record, writes);
+      if (hit) hits.push(hit.point.offset);
       if (record.after.pc === 0xa35d) {
-        trace.observe(machine, record);
         assert.ok(trace.matches({ dosCommand: "BLOAD INTBASIC,A$D000" }));
         assert.ok(!trace.matches({ dosCommand: "BLOAD INTBASIC" })); // The override matters.
         requests++;
@@ -199,16 +209,24 @@ function traceInterpreterBoot(dos: ReturnType<typeof dosTerminal>, disk: Uint8Ar
         assert.equal(requests, 1);
         assert.equal(writes.length, 1);
         const write = writes[0]!;
-        assert.equal(write.region, copied < 4096 ? "bank2" : "upper");
+        const bank = copied < 4096 ? "bank2" : "upper";
+        assert.equal(write.region, bank);
         assert.equal(write.address, 0xd000 + copied);
         assert.equal(write.after, payload[copied]);
-        if (copied === 0) {
-          trace.observe(machine, record, writes);
+        const offset = copied + 4, index = sectors[offset >> 8]!, byte = offset & 255;
+        const store = bload.destination(index, byte);
+        assert.deepEqual(store, { name: "INTBASIC", offset, index, byte, address: write.address, bank, pc: 0xaca3,
+          sourcePc: 0xacad, buffer: 0x9600 + byte, header: 0x1000, base: 0xd000 });
+        if (offsets.includes(offset)) {
+          assert.deepEqual(hit?.bload, store);
           assert.equal(record.after.pc, 0xaca5);
-          assert.ok(trace.matches({ bank: "bank2", address: 0xd000, value: 0xa9 }));
-          assert.ok(!trace.matches({ bank: "bank1", address: 0xd000, value: 0xa9 }));
-          assert.equal(apple2DebugLocation(machine, 0xd000).space, "rom");
-          assert.equal(machine.firmware.read(0), 0x6f);
+          assert.ok(trace.matches({ bank, address: write.address, value: write.after }));
+          assert.ok(!trace.matches({ bank: "bank1", address: write.address, value: write.after }));
+          assert.equal(apple2DebugLocation(machine, write.address).space, "rom");
+          assert.equal(machine.firmware.read(copied), rom[copied]);
+          assert.deepEqual(bload.progress, { copied: copied + 1, length: 12288 });
+          if (write.address === 0xdfff) lower = capture();
+          if (write.address === 0xe000) upper = capture();
         }
         copied++;
       }
@@ -216,18 +234,69 @@ function traceInterpreterBoot(dos: ReturnType<typeof dosTerminal>, disk: Uint8Ar
     });
   } finally { detach.forEach(remove => remove()); }
   assert.equal(copied, 12288);
+  assert.deepEqual(hits, offsets);
+  assert.equal(bload.source("bank1", 0xdfff), undefined);
+  assert.deepEqual(bload.snapshot()!.runs.filter(run => run.index === 6 * 16 + 11)
+    .map(run => [run.bank, run.address, run.length]), [["bank2", 0xdffc, 4], ["upper", 0xe000, 252]]);
+  for (let i = 0; i < copied; i++) {
+    const stored = bload.source(i < 4096 ? "bank2" : "upper", 0xd000 + i);
+    assert.equal(stored?.offset, i + 4);
+    assert.equal(stored?.index, sectors[(i + 4) >> 8]);
+  }
   const state = machine.snapshot();
   assert.deepEqual(state.bank1, new Array(4096).fill(0));
   assert.deepEqual([...state.bank2, ...state.upper], [...payload]);
   assert.deepEqual(Array.from({ length: 12288 }, (_, i) => machine.firmware.read(i)), [...rom]);
+  assert.ok(lower && upper);
+  return { files, lower, upper };
 }
 
-function traceInterpreterSwitches(dos: ReturnType<typeof dosTerminal>): void {
-  const { machine } = dos, before = machine.snapshot(), trace = createDos33ReadTrace();
+/** Restore after $DFFF and before $E000. DOS still has both bytes in the same sector buffer. */
+async function replayInterpreterBoundary({ files, lower, upper }: ReturnType<typeof traceInterpreterBoot>, firmware: Apple2RomFile) {
+  const saved = await encodeApple2SavedState({ machine: "apple2-plus", name: "Last byte in bank 2", state: lower.state,
+    bload: lower.bload, diskName: "dos33-master.dsk", flash: false, savedAt: new Date().toISOString() });
+  const restored = JSON.parse(JSON.stringify(saved)) as typeof saved;
+  const { session: replay } = await prepareApple2SavedState(restored, firmware.image, media);
+  const debuggerTrace = createApple2DiskTrace(), log = createApple2ChangeLog(replay.machine);
+  log.recording = false;
+  debuggerTrace.connect(replay.machine, true);
+  debuggerTrace.bload.reset(restored.bload);
+  debuggerTrace.setPoints(files.points);
+  let steps = 0;
+  while (!debuggerTrace.hit && steps < 100) {
+    const step = log.capture(() => replay.step());
+    debuggerTrace.observe(replay.machine, step, log.memoryWrites(step));
+    steps++;
+  }
+  log.dispose();
+  assert.equal(steps, 70);
+  assert.deepEqual(debuggerTrace.rwts.reads, []);
+  assert.deepEqual(debuggerTrace.hit, upper.hit);
+  assert.deepEqual(debuggerTrace.bload.snapshot(), upper.bload);
+  assert.deepEqual(replay.snapshot(), upper.state);
+}
+
+function traceInterpreterSwitches(dos: ReturnType<typeof dosTerminal>, files: Apple2DiskTrace): void {
+  const { machine } = dos, before = machine.snapshot(), trace = files.rwts;
   const jump = { jumpFrom: 0x9de7, indirect: 0x9d5c, target: 0xe000 };
   function switchBasic(command: "INT" | "FP", mapping: string, first: number[], next: number): string {
     let entered = false, fetched = false;
+    const switches: number[] = [], comparisons: number[] = [];
     const text = dos.command(command, undefined, record => {
+      files.observe(machine, record);
+      const pc = record.before.pc;
+      if (pc === 0xa5b7 || pc === 0xa5bf) {
+        const address = pc === 0xa5b7 ? 0xc080 : 0xc081;
+        assert.ok(trace.matches({ kind: "write", address, value: first[0] }));
+        assert.equal(record.after.pc, pc + 3);
+        assert.equal(machine.language.ramRead(), address === 0xc080);
+        switches.push(address);
+      }
+      if (pc === 0xa5b2 || pc === 0xa5ba || pc === 0xa5c2) {
+        assert.deepEqual(record.instruction.bytes, [0xcd, 0x00, 0xe0]); // CMP $E000
+        assert.equal(record.before.a, first[0]);
+        comparisons.push(record.accesses.at(-1)!.value);
+      }
       if (entered && !fetched) {
         assert.equal(record.before.pc, 0xe000);
         assert.deepEqual(record.instruction.bytes, first);
@@ -235,12 +304,16 @@ function traceInterpreterSwitches(dos: ReturnType<typeof dosTerminal>): void {
         fetched = true;
       }
       if (record.before.pc === jump.jumpFrom && record.after.pc === jump.target) {
-        trace.observe(machine, record);
         assert.ok(trace.matches(jump)); assert.equal(entered, false);
         assert.equal(apple2DebugLocation(machine).space, mapping);
+        assert.equal(files.bload.source("upper", 0xe000)?.offset, 0x1004);
+        assert.equal(describeLanguageByte(machine, "upper", 0xe000),
+          "LC upper $E000 = $20 · ROM $4C · CPU reads " + (command === "INT" ? "LC upper" : "ROM"));
         entered = true;
       }
     });
+    assert.deepEqual(switches, command === "INT" ? [0xc080] : [0xc080, 0xc081]);
+    assert.deepEqual(comparisons, command === "INT" ? [0x4c, 0x20] : [0x20, 0x20, 0x4c]);
     assert.ok(fetched, `${command} must execute the first instruction in ${mapping}`);
     return text;
   }
@@ -524,7 +597,9 @@ test("native Disk II boots DOS, runs BASIC, and distinguishes protected and writ
     }
     assert.fail("The bootstrap never read the Disk II latch");
   });
-  traceInterpreterBoot(terminal, selected.disk.exportImage(), container.subarray(media.offset));
+  const interpreter = traceInterpreterBoot(session, selected.disk.exportImage(), container.subarray(media.offset));
+  await t.test("Watch BLOAD restores INTBASIC at the bank 2 to upper RAM boundary", () =>
+    replayInterpreterBoundary(interpreter, rom));
   await t.test("the queued Monitor example reads a System Master sector through the public RWTS entry", () => {
     const guest = createApple2Session(rom.image);
     guest.restore(session.snapshot());
@@ -638,7 +713,8 @@ test("native Disk II boots DOS, runs BASIC, and distinguishes protected and writ
     assert.match(dos.command("LIST 200"), /200 TEXT\s*:\s*CALL C/);
     assert.deepEqual(machine.disk.exportImage(), image);
   });
-  traceInterpreterSwitches(terminal);
+  await t.test("INT and FP select different instructions at $E000 while preserving the loaded bytes", () =>
+    traceInterpreterSwitches(terminal, interpreter.files));
   await t.test("BSAVE a 300-byte binary, cold-boot its export, BLOAD every byte and trace the BRUN handoff", async () => {
     // Fork the booted Master at its prompt. The experiment gets its own writable disk.
     const working = createApple2Session(rom.image);

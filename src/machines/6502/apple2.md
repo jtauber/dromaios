@@ -1204,7 +1204,7 @@ counts. A later CPU read from an already loaded buffer does not.
 | Stop | Instruction boundary |
 | --- | --- |
 | Read | DOS RWTS or Ultima V has returned the sector, or ProDOS READ has delivered the requested byte to main RAM, including on a cache hit. |
-| [Watch BLOAD](#watch-bload) | DOS 3.3 has stored the selected binary payload byte in main RAM during BLOAD or BRUN. |
+| [Watch BLOAD](#watch-bload) | DOS 3.3 has stored the selected binary payload byte in main RAM or Language Card RAM during BLOAD or BRUN. |
 | Write | The card has accepted the complete encoded data field and committed the sector to the writable copy. |
 | Field | The lab has verified the address and data checksum from bytes the CPU consumed. Keep **Record transfers** on. A driver scanning for another sector can pass this test without returning the data to a caller. |
 
@@ -1310,11 +1310,14 @@ into `$7DFC` and `$7EFC`, then copies the last 110 bytes at `$BF4E`.
 For a direct transfer, **Watch BLOAD** catches `STA ($3E),Y` at `$B8D4`
 before the sector returns. The destination itself is the RWTS buffer.
 
-The inspector recognizes these DOS routines and main RAM below `$C000`.
+The inspector recognizes these DOS routines, main RAM below `$C000` and
+the [Language Card behind ROM](#how-hello-loads-integer-basic). For the
+card it requires a physical RAM write. A protected write is discarded
+even if the bus carries the expected address and value.
 It keeps up to 256 consecutive ranges for the latest binary. Links open
 live memory, which can change as DOS reuses a buffer. Exchanging or
-writing the disk clears these links. Header bytes, padding, Language
-Card loads and unrelated stores do not trigger this stop.
+writing the disk clears these links. Header bytes, padding and unrelated
+stores do not trigger this stop.
 
 ### Following Disk II activity
 
@@ -1647,7 +1650,7 @@ On the DOS 3.3 System Master, the `HELLO` startup program prints
 `BLOAD INTBASIC,A$D000`. To follow it, insert the System Master read-only
 in the laboratory. Leave the CPU paused at fresh power-on, select
 **HELLO, INT and FP** in **Walkthrough**, and choose **Run to checkpoint**.
-No keyboard input is needed for the first two stops.
+The first five stops follow the boot without keyboard input.
 
 At the first stop DOS has reached its binary-load handler. The buffer at
 `$0200` holds Ctrl-D, the command, and Return, all with the high bit set.
@@ -1668,24 +1671,70 @@ Memory panel at this stop shows `6F` from ROM.
 | $0000–$0FFF | $D000–$DFFF | Language Card bank 2, starting with `A9 20` |
 | $1000–$2FFF | $E000–$FFFF | Shared upper RAM, starting with `20 00 F0` |
 
+### Following the bank boundary
+
+The boundary falls **inside one sector**. The four-byte header pushes the
+last byte of bank 2 and the first byte of upper RAM to positions 3 and 4
+of file sector 16. The buffer stays at `$9600`. For both bytes, DOS reads
+with `LDA ($42),Y` at `$ACAD` and stores with `STA ($42),Y` at `$ACA3`
+after changing the pointer.
+
+| INTBASIC file offset | Sector | Buffer | Physical store | ROM at the same address |
+| --- | --- | --- | --- | --- |
+| `$0004` | T15 S14 | `$9604` | Bank 2 `$D000 = $A9` | `$6F` |
+| `$1003` | T6 S11 | `$9603` | Bank 2 `$DFFF = $E0` | `$E0` |
+| `$1004` | T6 S11 | `$9604` | Upper RAM `$E000 = $20` | `$4C` |
+| `$3003` | T8 S11 | `$9603` | Upper RAM `$FFFF = $FA` | `$FF` |
+
+1. Run to **Last byte in bank 2**. Choose **Inspect loaded file byte**.
+   The Disk inspector shows 4,096 bytes traced. The two values at `$DFFF`
+   happen to agree. The write to bank 2 is what identifies the destination.
+2. Save a checkpoint here. In Disk select file offset `1004` and choose
+   **Watch BLOAD**. Run. After 70 instructions the next store takes the
+   count to 4,097. **Inspect file byte** shows `$20` in upper RAM.
+   **Show mapped byte** shows the `$4C` still visible to the CPU.
+3. Restore the checkpoint and run again. The watch stays armed and the
+   saved buffer supplies the same byte without another sector read.
+   Continue to **Last byte in upper RAM**. All 12,288 bytes have now
+   been traced, 4,096 in bank 2 and 8,192 in upper RAM.
+
+### Choosing the interpreter
+
 Resume with **Run**. When the Applesoft `]` prompt appears, DOS has
-finished the load and the card is write-protected. Pause and follow the
-`INT` stop. DOS writes to `$C080` to select RAM for reads, then jumps
-through the word at `$9D5C`. At `$E000` the 6502 is about to fetch
-`20 00 F0` (`JSR $F000`) from the freshly loaded upper RAM. Resume,
+finished the load and the card is write-protected. Pause and queue
+`INT` with Return. Follow the next two stops without typing again.
+
+DOS identifies the interpreter by its first opcode. It puts the desired
+opcode in A and executes `CMP $E000` at `$A5B2`. For `INT` it wants
+`$20` but finds `$4C` in ROM. At `$A5B7`, `STA $C080` selects RAM for
+reads. The address of the switch selects the mapping. The value in A
+is still available for the next comparison at `$A5BA`. This time it
+matches. DOS jumps through the word at `$9D5C`. At `$E000` the 6502
+is about to fetch `20 00 F0` (`JSR $F000`) from upper RAM. Resume,
 wait for Integer BASIC's `>` prompt, and enter `PRINT 6*7` to print `42`.
 
-For the final stop, pause and queue `FP` with Return. DOS now selects ROM
-for reads with a write to `$C081`. The same jump at `$9DE7` reaches the
-same address, `$E000`, where the first three ROM bytes are `4C 28 F1`
-(`JMP $F128`). Resume and enter `PRINT 3/2` at the Applesoft `]` prompt.
-It prints `1.5`. Switching back to ROM leaves the loaded RAM bytes intact.
+Pause and queue `FP` with Return for the last three stops. DOS wants
+`$4C` now. It tries `$C080` again, finds the same `$20` in RAM, then
+selects ROM with `STA $C081` at `$A5BF`. At `$A5C2` the comparison
+succeeds. The same jump at `$9DE7` reaches the same address, `$E000`,
+where the first three ROM bytes are `4C 28 F1` (`JMP $F128`). Resume
+and enter `PRINT 3/2` at the Applesoft `]` prompt. It prints `1.5`.
+Switching back to ROM leaves the loaded RAM bytes intact.
+At both interpreter stops, **Inspect loaded file byte** leads back to
+`INTBASIC` offset `$1004`. Compare the physical byte with **Inspect mapped
+memory** to see which instruction the processor will fetch.
 
 | Disk | Command | Stop | PC | Last observation | Inspect RAM | What to look for |
 | --- | --- | --- | --- | --- | --- | --- |
 | System Master | Boot | HELLO requests Integer BASIC | $A35D | DOS command `BLOAD INTBASIC,A$D000` | $0200 | Ctrl-D starts the DOS command. Compare its destination with the address in the disk header. |
 | System Master | Boot | First byte lands in bank 2 | $ACA5 | write bank 2 $D000 = $A9 | $D000 | The physical store put A9 in bank 2 while reads at D000 still return 6F from ROM. |
+| System Master | Boot | Last byte in bank 2 | $ACA5 | write bank 2 $DFFF = $E0 | $DFFF | Save a checkpoint. File offset $1003 and ROM both hold E0. The next byte goes to shared upper RAM. |
+| System Master | Boot | First byte in upper RAM | $ACA5 | write upper RAM $E000 = $20 | $E000 | DOS copied file offset $1004 from the same sector. Compare 20 in RAM with 4C in ROM. |
+| System Master | Boot | Last byte in upper RAM | $ACA5 | write upper RAM $FFFF = $FA | $FFFF | File offset $3003 completes the 12,288-byte load. ROM still supplies reads. |
+| System Master | INT | Select RAM for Integer BASIC | $A5BA | write $C080 = $20 | $E000 | STA at $A5B7 selected RAM. The next CMP will find the opcode in A, $20. |
 | System Master | INT | Enter Integer BASIC in upper RAM | $E000 in LC upper | JMP ($9D5C) at $9DE7 | $E000 | The loaded bytes 20 00 F0 are now visible. Step to execute JSR $F000. |
+| System Master | FP | Try RAM for Applesoft | $A5BA | write $C080 = $4C | $E000 | The same STA leaves RAM selected. The next CMP will compare $4C in A with $20 in RAM. |
+| System Master | FP | Select ROM for Applesoft | $A5C2 | write $C081 = $4C | $E000 | STA at $A5BF selected ROM. The next CMP will find $4C. Upper RAM still holds $20. |
 | System Master | FP | Return to Applesoft ROM | $E000 in ROM | JMP ($9D5C) at $9DE7 | $E000 | At the same address the processor now sees 4C 28 F1. Step to execute JMP $F128. |
 
 The [disk acceptance test](../../../tests/site/apple2-disk.test.ts) follows the

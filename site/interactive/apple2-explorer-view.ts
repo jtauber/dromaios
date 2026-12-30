@@ -61,7 +61,7 @@ export function createApple2Explorer(root: HTMLElement, machine: () => Machine |
   const disassembly = createApple2Disassembly(root, catalogue, address => { debuggerState.runTo(location(), address); run(); },
     (tool, address) => navigation.browse(tool, address, "code"), { address: navigation.memoryAddress, browse: navigation.browseMemory }, breakpoints);
   const reference = createApple2RomReference(root, catalogue, (tool, address) => navigation.browse(tool, address, "rom"));
-  const walkthrough = createApple2Walkthrough(root, catalogue, machine, disk?.rwts, {
+  const walkthrough = createApple2Walkthrough(root, catalogue, machine, disk, {
     runTo: (address, space, when, limit = 10_000_000, key) => {
       // BLOAD and BRUN each take about six million instructions on the selected disk.
       debuggerState.runTo(location(), parseApple2Address(address), space, when ? { when, limit } : {});

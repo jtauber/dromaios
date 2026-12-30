@@ -1,5 +1,6 @@
 import type { createApple2Session } from "./apple2-session.js";
 import { checkUnsigned } from "../../src/components/validation.js";
+import { hex } from "./6502-disassembly.js";
 
 type Machine = ReturnType<typeof createApple2Session>["machine"];
 export type MemoryRowWidth = 8 | 16;
@@ -13,6 +14,17 @@ export interface Apple2MemoryChange {
   readonly address: number;
   readonly before: number;
   readonly after: number;
+}
+
+export type LanguageBank = Exclude<Apple2MemoryChange["region"], "ram">;
+
+/** Reading the physical destination must never switch the CPU away from ROM. */
+export function describeLanguageByte(machine: Machine, bank: LanguageBank, address: number) {
+  const { base, label } = apple2RamRegions.find(r => r.part === bank)!;
+  const value = machine[bank].read(address - base), rom = machine.firmware.read(address - 0xd000);
+  const mapped = address >= 0xe000 ? "upper" : machine.language.bank2() ? "bank2" : "bank1";
+  const read = machine.language.ramRead() ? apple2RamRegions.find(r => r.part === mapped)!.label : "ROM";
+  return `${label} $${hex(address)} = $${hex(value, 2)} · ROM ${typeof rom === "number" ? "$" + hex(rom, 2) : "absent"} · CPU reads ${read}`;
 }
 
 /** Storage and pure device observations only; deliberately excludes the guest bus. */

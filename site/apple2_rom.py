@@ -47,6 +47,9 @@ def _dos_observation(text, pc):
     store = re.fullmatch(r"write bank ([12]) \$(D[0-9A-F]{3}) = \$([0-9A-F]{2})", text)
     if store:
         return dict(bank=f"bank{store[1]}", address=int(store[2], 16), value=int(store[3], 16))
+    upper = re.fullmatch(r"write upper RAM \$([EF][0-9A-F]{3}) = \$([0-9A-F]{2})", text)
+    if upper:
+        return dict(bank="upper", address=int(upper[1], 16), value=int(upper[2], 16))
     sector = re.fullmatch(r"(?:(?:JSR at \$(?P<caller>[0-9A-F]{4}) with )?request at \$(?P<io>[0-9A-F]{4}) for )?"
                           r"T(?P<track>\d+) S(?P<sector>\d+) → \$(?P<buffer>[0-9A-F]{4})", text)
     if sector and int(sector["track"]) < 35 and int(sector["sector"]) < 16 and int(sector["buffer"], 16) <= 0xbf00:
@@ -153,7 +156,7 @@ def dos_walkthroughs(source):
                     raise ValueError(f"Invalid disk, command or description for DOS checkpoint {title}.")
                 if command == "Boot":
                     prepare = "Continue the cold boot without entering a command."
-                elif disk == "System Master":
+                elif disk == "System Master" and previous.get(disk) != command:
                     prepare = boot_inputs[command]
                 elif command == "3":
                     prepare = ("Continue Kaleidoscope without entering another key." if previous.get(disk) == command else
@@ -171,7 +174,7 @@ def dos_walkthroughs(source):
                 if mapping:
                     step["space"] = {"ROM": "rom", "LC upper": "lc-upper", "slot 6": "device"}[mapping]
                 if disk == "System Master" and command == "Boot":
-                    step["limit"] = 25_000_000  # Cold boot reaches the first store after 20 million instructions.
+                    step["limit"] = 25_000_000  # Allow starting any INTBASIC store from power-on.
                 elif disk == "HELLO":
                     step["limit"] = 16_000_000  # The first line's token is fetched after 15,249,533 instructions from power-on.
                 elif command == "Boot" and (disk in {"DOS relocation", "RWTS"} or (disk == "Disk II" and address == "3741")):

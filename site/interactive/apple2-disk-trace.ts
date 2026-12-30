@@ -2,7 +2,7 @@ import type { Cpu6502StepRecord } from "../../src/components/cpus/generated/6502
 import { dos33LogicalSectors, type Dos33SectorWrite } from "../../src/components/devices/dos33-disk.js";
 import { disassemble6502, hex, type InstructionCatalogue } from "./6502-disassembly.js";
 import type { createApple2Session } from "./apple2-session.js";
-import type { Apple2MemoryChange } from "./apple2-inspection.js";
+import { apple2RamRegions, type Apple2MemoryChange } from "./apple2-inspection.js";
 import { createApple2Mli, mliFields, type MliCall } from "./apple2-mli.js";
 import { prodosFileLocation, prodosPosition, prodosSparsePointer } from "./prodos-catalogue.js";
 import { prodosOpenFile } from "./apple2-prodos-transfer.js";
@@ -43,10 +43,11 @@ export function describeFileHit(hit: Apple2FileHit, instructions: InstructionCat
     } else parts.push(`image $${image}`);
   }
   if (hit.bload) {
-    const { header, base, buffer, sourcePc, address } = hit.bload;
+    const { header, base, buffer, sourcePc, address, bank } = hit.bload;
     parts.push(`Header $${hex(header)} · loaded at $${hex(base)}`);
     const source = buffer === undefined ? "RWTS direct" : `$${hex(sourcePc!)} read $${hex(buffer)}`;
-    parts.push(`${source} → RAM $${hex(address)}`);
+    const target = apple2RamRegions.find(r => r.part === (bank ?? "ram"))!;
+    parts.push(`${source} → ${target.label} $${hex(address)}`);
   } else if (address !== undefined) parts.push(`${driver ?? "DOS"} ${address >= 0xd000 ? "LC bank 1" : "RAM"} $${hex(address)}`);
   if (hit.pending) parts.push(driver === "ProDOS" ? "Directory EOF pending" : "T/S link pending in RAM");
   return parts.join(" · ");
@@ -132,9 +133,9 @@ export function createApple2DiskTrace() {
       return true;
     },
     verified(data: Dos33ObservedField): void { field = data; },
-    observe(machine: Machine, record: Cpu6502StepRecord, changes?: readonly Apple2MemoryChange[]) {
-      const read = rwts.observe(machine, record, changes), call = mli.observe(machine, record);
-      const store = bload.observe(machine, record, rwts.request, read);
+    observe(machine: Machine, record: Cpu6502StepRecord, physicalWrites?: readonly Apple2MemoryChange[]) {
+      const read = rwts.observe(machine, record, physicalWrites), call = mli.observe(machine, record);
+      const store = bload.observe(machine, record, rwts.request, read, physicalWrites);
       hit = call && delivered(machine, record, call);
       if (store) {
         const point = points.find(p => p.enabled && p.direction === "bload" && p.name === store.name && p.offset === store.offset);

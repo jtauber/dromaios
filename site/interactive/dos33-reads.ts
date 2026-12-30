@@ -1,5 +1,5 @@
 import type { Cpu6502StepRecord } from "../../src/components/cpus/generated/6502-cpu.js";
-import type { Apple2MemoryChange } from "./apple2-inspection.js";
+import type { Apple2MemoryChange, LanguageBank } from "./apple2-inspection.js";
 import type { createApple2Session } from "./apple2-session.js";
 import { ultima5SectorRead } from "./apple2-disk-buffers.js";
 import type { Dos33SectorWrite } from "../../src/components/devices/dos33-disk.js";
@@ -21,7 +21,7 @@ export type LoadObservation = Sector | Jump
   | { readonly catalogueName: string; readonly address: number; readonly value: number }
   | { readonly textCell: readonly [number, number]; readonly page: number; readonly before: number; readonly after: number }
   | { readonly loresPixel: readonly [number, number]; readonly page: number; readonly before: number; readonly after: number }
-  | { readonly bank: "bank1" | "bank2"; readonly address: number; readonly value: number }
+  | { readonly bank: LanguageBank; readonly address: number; readonly value: number }
   | { readonly kind: "read" | "write"; readonly address: number; readonly value?: number };
 
 // The System Master uses the same RWTS wrapper during boot and after DOS is installed.

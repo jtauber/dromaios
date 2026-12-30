@@ -336,7 +336,7 @@ export function mountApple2(root: HTMLElement, showPanel: (id: string) => void =
     if (fileMemory) {
       const hit = diskInspector?.trace.hit;
       fileMemory.hidden = hit?.address === undefined;
-      fileMemory.textContent = hit?.bload ? "Show destination byte" : "Show buffer byte";
+      fileMemory.textContent = hit?.bload?.bank ? "Show mapped byte" : hit?.bload ? "Show destination byte" : "Show buffer byte";
     }
     if (fileHit) {
       const hit = diskInspector?.trace.hit;

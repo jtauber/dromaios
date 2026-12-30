@@ -432,7 +432,7 @@
           <p data-event-status class="lab-hint" role="status"></p>
           <p class="lab-hint" data-file-warning hidden>Turn on Record transfers in Disk II activity to catch field stops.</p>
           <p class="lab-hint">Enter a DOS 3.3 name or full ProDOS path. Count the hex offset from the start of the file, including any DOS header. Stops follow the name across disk swaps and restores.</p>
-          <p class="lab-hint">Read stops when DOS 3.3 or Ultima V returns the sector, or when ProDOS READ delivers the byte. <a href="{{ calc_url(apple2_url ~ '#watch-bload') }}" target="_blank" rel="noopener">Watch BLOAD</a> stops when BLOAD or BRUN stores the payload byte in main RAM. Write stops when the drive commits the sector. Field catches the checksum, even if the driver is scanning for another sector.</p>
+          <p class="lab-hint">Read stops when DOS 3.3 or Ultima V returns the sector, or when ProDOS READ delivers the byte. <a href="{{ calc_url(apple2_url ~ '#watch-bload') }}" target="_blank" rel="noopener">Watch BLOAD</a> stops when BLOAD or BRUN stores the payload byte in main RAM or Language Card RAM. Write stops when the drive commits the sector. Field catches the checksum, even if the driver is scanning for another sector.</p>
           <p><a href="{{ calc_url(apple2_url ~ '#stopping-on-a-file-byte') }}" target="_blank" rel="noopener">Follow a file byte ↗</a></p>
         </details>
         <label>File or trace <select data-dos-source aria-label="File or trace"></select></label>
@@ -454,6 +454,7 @@
             <button type="button" class="lab-memory-link" data-bload-store></button>
             <button type="button" class="lab-memory-link" data-bload-destination></button>
           </div>
+          <div class="basic-readout" data-bload-physical hidden></div>
         </div>
         <div data-file-actions hidden>
           <button type="button" data-file-read>Stop on read</button>
