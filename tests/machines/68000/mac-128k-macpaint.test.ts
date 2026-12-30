@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { renderMac128kScreen } from "../../../src/machines/68000/mac-128k/board.js";
 import { Mac128kSession } from "../../../site/interactive/mac128k-session.js";
+import { publishedFile } from "../../../site/interactive/mac128k-file-creations.js";
 import { queueMacButton } from "../../../site/interactive/mac128k-pointer.js";
 import { watchMacPixel } from "../../../site/interactive/mac128k-pixel.js";
 import { compareMacScreens } from "../../../site/interactive/mac128k-screen-comparison.js";
@@ -56,13 +57,51 @@ function traceRow184(lab: Mac128kSession) {
   assert.equal(buffer + 0x370, pack.a1);
   const submitted = bytes(buffer + 0x370, 8);
   assert.deepEqual(submitted, packedRow);
-  reach(lab, 0xad18);
+  // The driver starts at 718. Interrupt the second sector with only part of its field shifted out.
+  reach(lab, 0x4023e6, 500_000, () => long(0x3d2) === 0x59c00 && long(0x3cc) === 512);
+  advance(lab, 1500);
+  const halfway = lab.capture();
+  assert.ok(halfway.hardware.iwm.shifted!.length > 0 && halfway.hardware.iwm.shifted!.length < 717);
+  const replay = new Mac128kSession(lab.catalogue);
+  replay.rom = lab.rom;
+  replay.diskIO.fileStops.set(lab.diskIO.fileStops.values());
+  replay.restore(JSON.parse(JSON.stringify(halfway)));
+  for (const session of [lab, replay]) {
+    const disk = session.disk!.medium;
+    reach(session, 0x402504);
+    assert.deepEqual(disk.snapshot().slice(0x59f70, 0x59f78), Array(8).fill(0));
+    assert.equal(session.diskIO.creations.latest!.sample, undefined);
+    session.step();
+    const trace = session.diskIO.creations.hit!;
+    assert.deepEqual(trace.events.at(-1), { stage: "Sector", pc: 0x402504 });
+    assert.deepEqual(trace.allocation, { map: 0x1434, blocks: [353, 354], length: 2048 });
+    assert.deepEqual(trace.sample, { source: 0x12f9a, image: 0x59f70, bytes: [...submitted] });
+    assert.deepEqual(disk.snapshot().slice(0x59f70, 0x59f78), [...submitted]);
+    assert.deepEqual(publishedFile(trace, disk), { directory: 0xb34, length: 0, verified: false });
+    assert.equal(session.diskIO.pending[0]!.requested, 2048);
+    reach(session, 0xad18);
+    assert.equal(session.diskIO.creations.hit!.events.at(-1)!.stage, "_Write");
+    const transfer = session.diskIO.files.completed!;
+    assert.equal(transfer.provisional, true);
+    assert.deepEqual(transfer.ranges.map(r => r.sector), [718, 719, 720, 721]);
+    for (const [index, range] of transfer.ranges.entries()) {
+      assert.equal(range.address, buffer + index * 512);
+      assert.equal(range.path, "Sector written");
+    }
+  }
+  assert.deepEqual(replay.capture(), lab.capture());
   assert.equal(word(pb + 16), 0); // ioResult
   assert.equal(long(pb + 40), 2048); // ioActCount
-  return submitted;
+  return { submitted, replay };
 }
 
 function savePencilTest(lab: Mac128kSession) {
+  const disk = lab.disk!.medium, volume = inspectMfs(disk.snapshot());
+  assert.ok(!volume.files.some(file => file.name === "Pencil Test"));
+  const watch = { direction: "create", drive: "internal", volume: volume.name, created: volume.created,
+    name: "Pencil Test", fork: "data", offset: 0x370, enabled: true } as const;
+  lab.diskIO.fileStops.set([watch, { ...watch, name: "Pencil" }, { ...watch, drive: "external" },
+    { ...watch, created: 1 }, { ...watch, offset: 0, enabled: false }]);
   drag(lab, 52, 9, 62, 75); // File → Save.
   advance(lab, 1_200_000);
   // M0110 switch codes for “P”, “encil ”, “T”, “est”.
@@ -72,13 +111,38 @@ function savePencilTest(lab: Mac128kSession) {
   const { long, pascalString } = macSession(lab.board!);
   const create = reach(lab, 0xac2e);
   assert.equal(pascalString(long(create.a0 + 18) & 0xffffff), "Pencil Test"); // _Create parameter block.
-  const submitted = traceRow184(lab);
-  reach(lab, 0xaf4a, 10_000_000);
-  assert.equal(frontWindowTitle(lab), "Pencil Test");
-  drag(lab, 52, 9, 62, 155); // File → Quit releases MacPaint's scratch files.
-  reach(lab, 0x6570, 15_000_000);
+  reach(lab, 0xac30);
+  const created = lab.diskIO.creations.hit!;
+  assert.equal(created.number, 16);
+  assert.equal(created.cachedEntry, 0x1360);
+  assert.equal(publishedFile(created, disk), undefined);
+  reach(lab, 0xac8c);
+  assert.equal(lab.diskIO.creations.hit!.reference, 152);
+  assert.equal(created.record, 0x10e2);
+  assert.deepEqual(created.allocation!.blocks, []);
+  const { submitted, replay } = traceRow184(lab);
+  for (const session of [lab, replay]) {
+    reach(session, 0xacd4);
+    assert.equal(session.diskIO.creations.hit!.events.at(-1)!.stage, "_SetEOF");
+    reach(session, 0xa1d2);
+    const trace = session.diskIO.creations.hit!;
+    assert.equal(trace.events.at(-1)!.stage, "_FlushVol");
+    assert.deepEqual(publishedFile(trace, session.disk!.medium), { directory: 0xb34, length: 2048, verified: true });
+    reach(session, 0xacb2);
+    assert.deepEqual(session.diskIO.creations.hit!.events.map(event => [event.stage, event.pc]), [
+      ["_Create", 0xac2e], ["_Open", 0xac8a], ["Sector", 0x402504], ["_Write", 0xad16],
+      ["_SetEOF", 0xacd2], ["_FlushVol", 0xa1d0], ["_Close", 0xacb0],
+    ]);
+    assert.equal(macSession(session.board!).long(trace.record!), 0);
+    reach(session, 0xaf4a, 10_000_000);
+    assert.equal(frontWindowTitle(session), "Pencil Test");
+    drag(session, 52, 9, 62, 155); // File → Quit releases MacPaint's scratch files.
+    reach(session, 0x6570, 15_000_000);
+    assert.deepEqual(publishedFile(trace, session.disk!.medium), { directory: 0xac0, length: 2048, verified: true });
+  }
+  assert.deepEqual(replay.board!.iwm.exportImage(), lab.board!.iwm.exportImage());
   assert.equal(pascalString(0x910), "Finder");
-  return { image: Buffer.from(lab.board!.iwm.exportImage()), submitted };
+  return { image: Buffer.from(replay.board!.iwm.exportImage()), submitted };
 }
 
 /** Unpack each 576-pixel row independently, as specified by Apple's Technical Note PT24. */

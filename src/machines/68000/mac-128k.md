@@ -326,6 +326,7 @@ traps retain their hexadecimal words and can also be stepped through.
 | `_Create` | `$A008` | — | ioNamePtr, ioVRefNum | ioResult |
 | `_OpenRF` | `$A00A` | — | ioNamePtr, ioVRefNum | ioResult, ioRefNum |
 | `_MountVol` | `$A00F` | — | ioVRefNum | ioResult, ioVRefNum |
+| `_SetEOF` | `$A012` | — | ioRefNum, ioMisc | ioResult |
 | `_FlushVol` | `$A013` | — | ioNamePtr, ioVRefNum | ioResult |
 | `_Eject` | `$A017` | — | ioNamePtr, ioVRefNum | ioResult |
 
@@ -336,6 +337,7 @@ traps retain their hexadecimal words and can also be stepped through.
 | `ioNamePtr` | +18 | string pointer |
 | `ioVRefNum` | +22 | signed word |
 | `ioRefNum` | +24 | file reference |
+| `ioMisc` | +28 | byte count |
 | `ioBuffer` | +32 | buffer pointer |
 | `ioReqCount` | +36 | byte count |
 | `ioActCount` | +40 | byte count |
@@ -347,6 +349,9 @@ the pointer in `$034E`. Its record identifies the MFS file and volume.
 A negative reference selects a driver. The caller can reuse a block, so
 a name left behind by `_Open` would be misleading on a later `_Read`.
 The lab follows the file reference for that read.
+For `_SetEOF`, the four bytes at `ioMisc` are the desired length of
+that fork. The file mark and the number of allocated bytes are separate
+fields in its open file record.
 
 The low word of D0 reports the result at return. For an asynchronous
 request D0 can be zero while `ioResult` is still 1 (in progress).
@@ -2796,6 +2801,46 @@ whole document to the File Manager in one call. In the parameter block,
 `ioBuffer` (+32) points to `$012C2A`, `ioReqCount` (+36) is 2,048, and
 `ioPosOffset` (+46) is zero from the start of the fork. Follow the row
 link in Memory and read the eight bytes at `$012C2A + $0370 = $012F9A`.
+
+### Watch Pencil Test by name
+
+How can you follow a byte before its file has a number? Try the same save
+from the dialog, with the drawing still untitled. In **MFS disk → File
+stops**, enter `Pencil Test` exactly, choose **Data**, set the offset to
+`0370` and choose **Watch creation**. The watch belongs to the selected
+drive and volume. Choose **Run**, click **Save** and open **Disk I/O**.
+Choose **Run** after each stop unless you want to inspect a step more closely.
+
+| First save on Write/Paint | What the watch follows |
+| --- | --- |
+| `_Create` at `$00AC2E` | On return, file 16 has a directory entry at RAM `$001360` in the dirty copy of sector 5. The corresponding position in the image is `$0B34`. The disk still has no entry there. |
+| `_Open` at `$00AC8A` | Reference 152 points to the file control block at `$0010E2`. Both length and allocated space are zero. The first directory write publishes an empty file. |
+| Sector 719 at `$402504` | The Sony driver is writing four sectors beginning at 718. The second data field now contains the eight bytes from RAM `$012F9A` at image offset `$59F70`. The directory still says zero bytes. |
+| `_Write` at `$00AD16` | All four sectors have been written. The File Manager returns a count of 2,048 and advances the mark to `$0800`. |
+| `_SetEOF` at `$00ACD2` | MacPaint sets the logical length to 2,048. Both allocation blocks are already in use. |
+| `_FlushVol` at `$00A1D0` | Sector 5 publishes the length. Sectors 2 and 3 carry the volume header and allocation map. Only now can the on-disk chain verify the row. Choose **Find in MFS**. |
+| `_Close` at `$00ACB0` | The File Manager clears the open record. Disk I/O keeps the captured addresses, allocation and bytes. Memory links show the current contents. |
+
+After `_Open`, try **Run to stop** with the following stop selected.
+
+| Laboratory stop | Code | Address | Instruction bytes | When | What to inspect |
+| --- | --- | --- | --- | --- | --- |
+| Commit the packed row | ROM | `$402504` | `4A 39 00 DF FD FF` | MacPaint, `RAM long $0003D2 = $00059C00`, `RAM word $0003CE = $0200` | The driver has finished 512 bytes. Save a checkpoint and step once to lower the write gate for sector 719. Compare RAM $012F9A with image $59F70 in Disk I/O. |
+
+Restore that checkpoint and choose **Run**. The sector stop should repeat.
+In the open record, offsets +6, +8 and +12 give the first block, logical
+length and allocated length. The volume control block points to the
+live allocation map at `$001434`. Each pair of 12-bit entries occupies
+three bytes. Block 353 is the odd entry at index 351, so the low twelve
+bits at `$001642` give `$162` (354). The next entry is 1, the end of
+the chain. The inspector follows these links in RAM while the disk
+still describes an empty file.
+
+The watch follows the first matching open through close. It shows up
+to eight bytes from the selected offset within one directly written
+sector. A buffered file such as [Note Pad](#saving-a-note-pad-page-across-a-fresh-boot)
+has a separate cache path. Quit releases MacPaint’s scratch files and
+the directory entry moves to `$0AC0`. File 16 still identifies the drawing.
 
 ### Compare the exported drawing
 

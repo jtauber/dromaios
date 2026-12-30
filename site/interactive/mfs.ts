@@ -25,7 +25,12 @@ interface MfsSpan {
   readonly imageOffset: number;
   readonly bytes: Uint8Array;
 }
-export function inspectMfs(image: DiskBytes) {
+/** Provisional lengths and allocation come from the File Manager while a fork is open. */
+interface OpenFork extends MfsFork {
+  readonly number: number;
+  readonly fork: "data" | "resource";
+}
+export function inspectMfs(image: DiskBytes, open?: OpenFork) {
   const word = (at: number) => image[at]! * 256 + image[at + 1]!;
   const long = (at: number) => word(at) * 65536 + word(at + 2);
   const bytes = (at: number, length: number) => Uint8Array.from(image.slice(at, at + length));
@@ -49,8 +54,10 @@ export function inspectMfs(image: DiskBytes) {
       if (at + 51 > end || !image[at + 50] || at + 51 + image[at + 50]! > end) {
         throw new Error("Invalid MFS directory entry.");
       }
-      files.push({ name: name(at + 50), number: long(at + 18), directoryOffset: at,
-        data: fork(at + 22), resource: fork(at + 32) });
+      const file = { name: name(at + 50), number: long(at + 18), directoryOffset: at,
+        data: fork(at + 22), resource: fork(at + 32) };
+      if (open && file.number === open.number) file[open.fork] = open;
+      files.push(file);
       at += (51 + image[at + 50]! + 1) & ~1;
     }
   }

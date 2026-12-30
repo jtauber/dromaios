@@ -145,6 +145,10 @@
       </div>
     </section>
     <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="disk-io" data-mac-disk-io data-panel-title="Disk I/O">
+      <div data-creation hidden>
+        <h2>File creation</h2>
+        <table class="lab-hardware-map" aria-label="File creation and allocation"><tbody></tbody></table>
+      </div>
       <div data-file-transfers hidden>
         <div class="basic-controls">
           <h2>File Manager</h2>
@@ -254,6 +258,15 @@
       <p class="lab-hint" data-mfs-status role="status"></p>
       <details data-file-stops>
         <summary>File stops<span data-event-count></span></summary>
+        <fieldset data-mfs-creation disabled>
+          <div class="basic-controls">
+            <label>New file name <input data-mfs-name size="16" maxlength="255" spellcheck="false" autocomplete="off"></label>
+            <label>Fork <select data-mfs-new-fork><option value="data">Data</option><option value="resource">Resource</option></select></label>
+            <label>Offset (hex) <input data-mfs-new-offset size="7" value="$0000" spellcheck="false" autocomplete="off"></label>
+            <button type="button" data-mfs-watch-creation>Watch creation</button>
+          </div>
+          <p class="lab-hint">Enter the exact name before saving. Follow the new file and its allocation in Disk I/O. <a href="{{ calc_url(mac_url) }}#watch-pencil-test-by-name">Try Pencil Test</a>.</p>
+        </fieldset>
         <div data-event-rows></div>
         <p data-event-status class="lab-hint" role="status"></p>
         <p class="lab-hint">Watch Read and Watch Write stop on return to the caller, including buffered transfers. Sector stops catch the Sony driver transfer. Follow <a href="{{ calc_url(mac_url) }}#following-sector-450">Sample Memo</a> or <a href="{{ calc_url(mac_url) }}#saving-a-note-pad-page-across-a-fresh-boot">Note Pad</a>.</p>

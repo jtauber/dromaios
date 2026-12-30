@@ -3,6 +3,7 @@ import type { MacDrive } from "../../src/machines/68000/mac-128k/floppy.js";
 import { decodeCaptured68000 } from "./68000-disassembly.js";
 import { hex } from "./hex.js";
 import type { DiskCompletion, DiskRequest, MacDiskIO } from "./mac128k-disk-io.js";
+import { publishedFile, type MacCreation } from "./mac128k-file-creations.js";
 import { resultCode } from "./mac128k-file-manager.js";
 import { macFileCache, type MacFileTransfer } from "./mac128k-file-transfers.js";
 import { macFileLabel, type MacFileByte } from "./mac128k-file-stops.js";
@@ -51,6 +52,14 @@ export function fileTransferText(file: MacFileTransfer) {
   return `${macFileLabel(hit.point)} · ${path} · ${route} · ${file.operation} returned to ${address(file.returnPc)}${more}`;
 }
 
+export function creationText(trace: MacCreation) {
+  const { watch, number, sample } = trace, event = trace.events.at(-1)!;
+  const action = event.stage === "Sector" && sample
+    ? `${sector(sample.image)} · image $${hex(sample.image, 5)} · RAM ${address(sample.source)}`
+    : event.stage;
+  return `Watch creation · ${watch.name} · file ${number} · ${action} at ${address(event.pc)}`;
+}
+
 type Inspect = (drive: MacDrive, offset: number, expected?: MacFileByte) => void;
 
 function diskLink(inspect: Inspect, available: boolean, drive: MacDrive, label: string, offset: number, expected?: MacFileByte) {
@@ -90,8 +99,11 @@ function fileTransferView(panel: HTMLElement, browse: (address: number) => void,
     const { start, ranges, buffer, preview, count } = file;
     const writing = file.operation === "_Write";
     const mounted = mountedMacDisk(board, start.drive) === file.medium;
-    const disk = (offset: number, image: number) => diskLink(inspect, mounted, start.drive,
-      `+$${hex(offset, 4)} · image $${hex(image, 5)}`, image, { ...start, offset });
+    const disk = (offset: number, image: number) => {
+      const label = `+$${hex(offset, 4)} · image $${hex(image, 5)}`;
+      if (file.provisional) return label + " · RAM allocation at return";
+      return diskLink(inspect, mounted, start.drive, label, image, { ...start, offset });
+    };
     row("File", `${start.drive} · ${start.volume} / ${start.name} · ${start.fork} fork`);
     for (const hit of file.hits) {
       const { path, cached } = watchedByte(file, hit);
@@ -170,6 +182,45 @@ function cacheWriteView(table: HTMLTableElement, browse: (address: number) => vo
   };
 }
 
+function creationView(panel: HTMLElement, browse: (address: number) => void, inspect: Inspect) {
+  const body = panel.querySelector("tbody")!, row = rowWriter(body);
+  const link = (at: number) => memoryLink(at, browse, address(at));
+  return (io: MacDiskIO, board?: Mac128k) => {
+    const trace = io.creations.latest;
+    panel.hidden = !trace || !board;
+    if (!trace || !board) return;
+    body.replaceChildren();
+    const { watch, number, cachedEntry, vcb, record, reference, allocation, sample, medium } = trace;
+    const mounted = mountedMacDisk(board, watch.drive) === medium;
+    const disk = mounted && publishedFile(trace, medium);
+    row("Watching", `${watch.drive} · ${watch.volume} / ${watch.name} · ${watch.fork} +$${hex(watch.offset, 4)}`);
+    row("Created", `File ${number} · directory $${hex(trace.directory, 4)}`,
+      ...(cachedEntry ? [" · cached at ", link(cachedEntry)] : []));
+    if (record) row("Opened", `Ref ${reference} · FCB `, link(record), " · VCB ", link(vcb));
+    if (allocation) {
+      row("Allocation", `${allocation.length} bytes · ${allocation.blocks.join(" → ") || "no blocks"} · map `, link(allocation.map));
+    }
+    if (sample) {
+      const { source, image, bytes } = sample;
+      const code = document.createElement("code");
+      code.textContent = bytes.map(byte => hex(byte, 2)).join(" ");
+      const path = `${sector(image)} +$${hex(image % 512, 3)} · image $${hex(image, 5)}`;
+      row("Sector commit", link(source), " → ", disk && disk.verified
+        ? diskLink(inspect, true, watch.drive, path, image, { ...watch, number }) : path, " · ", code);
+    }
+    if (disk) {
+      let detail = `Directory $${hex(disk.directory, 4)} · ${disk.length} bytes`;
+      if (sample) {
+        if (disk.verified) detail += ` · ${sample.bytes.length} bytes verified`;
+        else if (disk.length <= watch.offset) detail += " · selected offset beyond EOF";
+        else detail += " · allocation or bytes differ";
+      }
+      row("On disk", detail);
+    } else row("On disk", mounted ? "No matching directory entry yet" : "Original disk unavailable");
+    row("History", trace.events.map(event => `${event.stage} ${address(event.pc)}`).join(" → "));
+  };
+}
+
 export function macDiskIOView(panel: HTMLElement, names: readonly (string | null)[],
   browse: (address: number) => void, inspect: Inspect) {
   const status = panel.querySelector<HTMLElement>("[data-io-status]")!;
@@ -177,10 +228,12 @@ export function macDiskIOView(panel: HTMLElement, names: readonly (string | null
   const table = panel.querySelector<HTMLTableElement>("[data-io-fields]")!, body = table.tBodies[0]!;
   const row = rowWriter(body);
   const showTransfers = fileTransferView(panel.querySelector<HTMLElement>("[data-file-transfers]")!, browse, inspect);
+  const showCreation = creationView(panel.querySelector<HTMLElement>("[data-creation]")!, browse, inspect);
   const showCache = cacheWriteView(panel.querySelector<HTMLTableElement>("[data-cache-fields]")!, browse, inspect);
   let selected: DiskRequest | undefined, latest: DiskRequest | undefined;
   return (io: MacDiskIO, board: Mac128k | undefined, paused: boolean) => {
     if (panel.hidden) return;
+    showCreation(io, paused ? board : undefined);
     showTransfers(paused ? board : undefined, io.files);
     if (!paused || !board) {
       showCache(io);

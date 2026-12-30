@@ -606,7 +606,9 @@ def mac_lab_stops(source):
             for other in stops:
                 if other["label"] == stop["label"]:
                     raise ValueError(f"Macintosh laboratory stops need distinct names: {row}")
-                # At the same PC, at least one inspected byte must distinguish the two stops.
+                # Different applications can reach the same instruction in a shared ROM routine.
+                if stop.get("application") and other.get("application") and stop["application"] != other["application"]:
+                    continue
                 if other["address"] == stop["address"] and all(a == b for a, b in zip(other["instruction"], stop["instruction"])):
                     raise ValueError(f"Macintosh laboratory stops need distinct instruction signatures: {row}")
             stops.append(stop)

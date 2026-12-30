@@ -43,13 +43,35 @@ export function macFileVolume(board: Mac128k, pointer: number) {
     drive: drive === 1 ? "internal" as const : drive === 2 ? "external" as const : undefined };
 }
 
-function openFork(board: Mac128k, ref: number) {
+export function openFork(board: Mac128k, ref: number) {
   const file = macOpenFile(board, ref);
   if (!file?.volume) return;
   const volume = macFileVolume(board, file.volume);
   if (!volume) return;
   const fork: MacFileByte["fork"] = board.ram.read(file.record + 4) & 2 ? "resource" : "data";
-  return { ...volume, record: file.record, number: file.number, fork, first: ramWord(board, file.record + 6) };
+  return { ...volume, record: file.record, number: file.number, fork, firstBlock: ramWord(board, file.record + 6),
+    length: ramLong(board, file.record + 8), allocated: ramLong(board, file.record + 12) };
+}
+
+/** Inspect the ROM's working metadata without changing the mounted image or its sector tags. */
+export function workingMfs(board: Mac128k, medium: Mac400kDisk, vcb: number, open?: NonNullable<ReturnType<typeof openFork>>) {
+  if (!macFileVolume(board, vcb) || vcb + 90 > board.ram.size) return;
+  const image = medium.exportImage();
+  const word = (offset: number) => image[1024 + offset]! * 256 + image[1025 + offset]!;
+  const directory = word(14), sectors = word(16), size = Math.ceil(word(18) * 3 / 2);
+  const map = macRamOffset(board, ramPointer(board, vcb + 80), size);
+  if (!map || !size || ramWord(board, vcb + 88) !== size || 1088 + size > directory * 512
+    || directory + sectors > image.length / 512) return;
+  const copy = (dest: number, source: number, count: number) => {
+    for (let i = 0; i < count; i++) image[dest + i] = board.ram.read(source + i);
+  };
+  copy(1088, map, size);
+  const cache = macFileCache(board, vcb);
+  if (cache?.dirty && cache.sector >= directory && cache.sector < directory + sectors) {
+    copy(cache.sector * 512, cache.buffer, 512);
+  }
+  try { return inspectMfs(image, open); }
+  catch { return; }
 }
 
 function begin(board: Mac128k, frame: MacFrame, catalogue: MacTrapCatalogue) {
@@ -96,7 +118,8 @@ function stillOpen(board: Mac128k, io: Active) {
   const current = openFork(board, reference);
   if (current && current.record === file.record && current.number === file.number
     && current.vcb === file.vcb && current.created === file.created && current.volume === file.volume
-    && current.fork === file.fork && current.first === file.first) return current;
+    && current.fork === file.fork && (current.firstBlock === file.firstBlock
+      || (io.operation === "_Write" && !file.firstBlock && !file.allocated))) return current;
 }
 
 function finish(board: Mac128k, io: Active, stops: Stops) {
@@ -113,9 +136,16 @@ function finish(board: Mac128k, io: Active, stops: Stops) {
   let volume: ReturnType<typeof inspectMfs>;
   try { volume = inspectMfs(medium.snapshot()); }
   catch { return; }
+  const onDisk = volume.files.find(e => e.number === file.number)?.[file.fork];
+  const provisional = writing && (!onDisk || onDisk.length < end || onDisk.firstBlock !== current.firstBlock);
+  if (provisional) {
+    const working = workingMfs(board, medium, file.vcb, current);
+    if (!working) return;
+    volume = working;
+  }
   const entry = volume.files.find(e => e.number === file.number);
   if (!entry || volume.created !== file.created || volume.name !== file.volume
-    || entry[file.fork].firstBlock !== file.first || entry[file.fork].length < end
+    || entry[file.fork].firstBlock !== current.firstBlock || entry[file.fork].length < end
     || volume.files.some(e => e !== entry && (e.number === entry.number || e.name === entry.name))) return;
   const start = { drive, volume: file.volume, created: file.created, number: file.number, name: entry.name, fork: file.fork, offset };
   let spans;
@@ -136,7 +166,7 @@ function finish(board: Mac128k, io: Active, stops: Stops) {
     return { forkOffset, sector, imageOffset, address, length, path, cached, caller: copy?.caller, dirty };
   });
   const preview = Array.from({ length: Math.min(count, 32) }, (_, i) => board.ram.read(buffer + i));
-  return { operation, start, medium, reference, record: file.record, vcb: file.vcb, block, buffer, requested, status, count,
+  return { operation, start, medium, reference, record: file.record, vcb: file.vcb, block, buffer, requested, status, count, provisional,
     caller: frame.call.caller, returnPc: frame.call.returnPc, ranges, preview,
     hits: stops.matchFile(board, volume, start, buffer, count, writing ? "file-write" : "file-read") };
 }

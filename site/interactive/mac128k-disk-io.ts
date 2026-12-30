@@ -3,6 +3,7 @@ import type { Mac128k, stepMac128k } from "../../src/machines/68000/mac-128k/boa
 import type { MacDrive } from "../../src/machines/68000/mac-128k/floppy.js";
 import type { MacCall, MacCallStack } from "./mac128k-call-stack.js";
 import { MacCacheWrites, type CachedWrite } from "./mac128k-cache-writes.js";
+import { MacFileCreations } from "./mac128k-file-creations.js";
 import { macFileTransfer } from "./mac128k-file-manager.js";
 import { MacFileTransfers } from "./mac128k-file-transfers.js";
 import { createMacFileStops, type MacFileHit } from "./mac128k-file-stops.js";
@@ -57,6 +58,7 @@ function pendingRequest(board: Mac128k, stack: MacCallStack, catalogue: MacTrapC
     if (outer.call.trapOpcode === 0xa013) flush = { call: outer.call };
   }
   return { call, name: trap.name, drive, medium, block, buffer, requested, result, actual, flush,
+    lastWrite: medium?.lastWrite,
     callback: ramPointer(board, completion), offset: ramLong(board, position),
     file: enclosingTransfer(board, stack, catalogue) };
 }
@@ -81,8 +83,12 @@ export class MacDiskIO {
   completed?: DiskCompletion;
 
   readonly files: MacFileTransfers;
+  readonly creations: MacFileCreations;
   readonly cache = new MacCacheWrites();
-  constructor(readonly fileStops = createMacFileStops()) { this.files = new MacFileTransfers(fileStops); }
+  constructor(readonly fileStops = createMacFileStops()) {
+    this.files = new MacFileTransfers(fileStops);
+    this.creations = new MacFileCreations(fileStops);
+  }
 
   snapshot(board: Mac128k): PendingDiskCall[] {
     // A replacement in the same drive cannot inherit the original request on restore.
@@ -108,8 +114,14 @@ export class MacDiskIO {
 
   observe(board: Mac128k, record: Boundary, stack: MacCallStack, catalogue: MacTrapCatalogue): void {
     this.completed = undefined;
+    this.creations.hit = undefined;
     for (let i = this.#pending.length - 1; i >= 0; i--) {
       const request = this.#pending[i]!;
+      const field = request.medium?.lastWrite;
+      if (field && field !== request.lastWrite) {
+        request.lastWrite = field;
+        this.creations.sector(board, request, this.files, field.sector, record.before.physicalPc);
+      }
       const status = ramSignedWord(board, request.result);
       if (status === 1) continue;
       this.#pending.splice(i, 1);
@@ -124,6 +136,8 @@ export class MacDiskIO {
     if (this.files.completed) this.cache.remember(board, this.files.completed);
     const call = stack.returnedTrap;
     if (call?.parameterBlock === undefined || call.trapOpcode === undefined) return;
+    const trap = catalogue.files.get(call.trapOpcode);
+    if (trap && !(record.after.d0 & 0xffff)) this.creations.returned(board, call, trap, this.files);
     if (call.trapOpcode === 0xa013) {
       for (const { request } of this.#recent) {
         if (request.flush?.call === call) request.flush.status = record.after.d0 << 16 >> 16;

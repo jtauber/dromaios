@@ -18,6 +18,10 @@ test("a complete GCR field replaces only its addressed sector and retains its tw
   assert.deepEqual(target.snapshotTags(), tags);
   assert.deepEqual(field, field.map((_, i) => target.read(track, start + i)));
   assert.deepEqual(Uint8Array.from(before), image);
+  const first = target.lastWrite;
+  assert.deepEqual(first, { sector: block });
+  target.writeDataField(track, start, field);
+  assert.notEqual(target.lastWrite, first, "writing identical bytes is still a new sector commit");
 });
 
 test("incomplete, corrupt, misplaced and write-protected sector fields leave the medium intact", () => {
@@ -37,8 +41,10 @@ test("incomplete, corrupt, misplaced and write-protected sector fields leave the
   ] as const) {
     disk.writeDataField(0, position, burst);
     assert.equal(disk.snapshot(), before);
+    assert.equal(disk.lastWrite, undefined);
   }
   const protectedDisk = new Mac400kDisk(image);
   protectedDisk.writeDataField(0, 58, field);
+  assert.equal(protectedDisk.lastWrite, undefined);
   assert.deepEqual(Uint8Array.from(protectedDisk.snapshot()), image);
 });

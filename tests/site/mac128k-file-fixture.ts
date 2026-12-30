@@ -20,7 +20,9 @@ export const fileTraps: readonly MacFileTrap[] = [
   { opcode: 0xa402, name: "_Read (async)", inputs: [...transfer, volume, completion], outputs: [result, actual, position, buffer] },
   { opcode: 0xa003, name: "_Write", inputs: transfer, outputs: [result, actual, position] },
   { opcode: 0xa403, name: "_Write (async)", inputs: [...transfer, volume, completion], outputs: [result, actual, position] },
+  { opcode: 0xa008, name: "_Create", inputs: [name, volume], outputs: [result] },
   { opcode: 0xa00a, name: "_OpenRF", inputs: [name, volume], outputs: [result, ref] },
   { opcode: 0xa00f, name: "_MountVol", inputs: [volume], outputs: [result, volume] },
+  { opcode: 0xa012, name: "_SetEOF", inputs: [ref, { name: "ioMisc", offset: 28, size: 4, representation: "byte count" }], outputs: [result] },
   { opcode: 0xa013, name: "_FlushVol", inputs: [name, volume], outputs: [result] },
 ];

@@ -20,6 +20,21 @@ export function createMacMfsView(panel: HTMLElement, stack: () => MacStack | und
   const watchRead = at<HTMLButtonElement>("watch-read"), watchWrite = at<HTMLButtonElement>("watch-write");
   const details = panel.querySelector<HTMLDetailsElement>("[data-file-stops]")!;
   const list = createEventStopList(details, { ...stops, storageKey: "dromaios:debugger:mac128k:files:1" });
+  const creation = at<HTMLFieldSetElement>("creation");
+  const creationName = at<HTMLInputElement>("name"), creationOffset = at<HTMLInputElement>("new-offset");
+  const creationFork = at<HTMLSelectElement>("new-fork");
+  at("watch-creation").onclick = () => {
+    if (!volume || disk?.snapshot() !== image) return;
+    const name = creationName.value, offset = /^\$?([0-9a-f]+)$/i.exec(creationOffset.value.trim());
+    try {
+      if (!name.trim() || name.includes(":")) throw new Error("Enter a new Macintosh file name.");
+      if (volume.files.some(file => file.name === name)) throw new Error("File already exists. Select it below to watch its bytes.");
+      if (!offset) throw new Error("Enter a hexadecimal fork offset.");
+      list.add({ direction: "create", drive: drive.value === "external" ? "external" : "internal",
+        volume: volume.name, created: volume.created, name, fork: creationFork.value === "resource" ? "resource" : "data",
+        offset: parseInt(offset[1]!, 16) });
+    } catch (error) { details.querySelector<HTMLElement>("[data-event-status]")!.textContent = (error as Error).message; }
+  };
   let target: MacFileByte | undefined;
   function arm(direction: MacFileAction) {
     if (!target || disk?.snapshot() !== image) return;
@@ -158,6 +173,7 @@ export function createMacMfsView(panel: HTMLElement, stack: () => MacStack | und
     if (panel.hidden) return;
     resources.refreshRam(ramAvailable, step);
     fields.disabled = running || !medium || !volume?.files.length;
+    creation.disabled = running || !medium || !volume;
     comparison.hidden = running || !medium || !(peers.otherDrive || peers.setAside);
     if (running) { status.textContent = "Pause to inspect the mounted disk."; return; }
     otherDrive(peers.otherDrive);
@@ -179,6 +195,7 @@ export function createMacMfsView(panel: HTMLElement, stack: () => MacStack | und
       const sameFile = previous !== undefined && file.value === String(previous);
       if (!sameFile) chooseFile();
       fields.disabled = !volume?.files.length;
+      creation.disabled = !volume;
       showFork(sameFile);
     }
     status.textContent = volumeStatus;

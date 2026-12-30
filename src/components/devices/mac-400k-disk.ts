@@ -80,6 +80,7 @@ export class Mac400kDisk {
   #tags?: Uint8Array;
   readonly #tracks = new Map<number, Uint8Array>();
   #snapshot?: readonly number[];
+  #lastWrite?: { readonly sector: number };
 
   constructor(bytes: Uint8Array | readonly number[], { writable = false, tags }: { writable?: boolean; tags?: readonly number[] } = {}) {
     if ((!(bytes instanceof Uint8Array) && !Array.isArray(bytes)) || bytes.length !== Mac400kDisk.size) {
@@ -99,6 +100,9 @@ export class Mac400kDisk {
   snapshot(): readonly number[] { return this.#snapshot ??= Object.freeze(Array.from(this.#bytes)); }
 
   get writable(): boolean { return this.#writable; }
+
+  /** A new observation for each accepted data field, even when the bytes are unchanged. */
+  get lastWrite() { return this.#lastWrite; }
 
   /** Release write protection on the disk's owned copy of the input bytes. */
   enableWrites(): void { this.#writable = true; }
@@ -128,6 +132,7 @@ export class Mac400kDisk {
       this.#tags.set(tags, block * tagBytes);
     }
     this.#bytes.set(data.subarray(tagBytes), block * sectorBytes);
+    this.#lastWrite = { sector: block };
     this.#tracks.delete(track);
     this.#snapshot = undefined;
   }

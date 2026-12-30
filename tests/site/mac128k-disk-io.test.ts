@@ -114,6 +114,67 @@ function twoForks() {
 
 const watch = { ...point, direction: "file-read" } as const;
 const watchWrite = { ...point, direction: "file-write" } as const;
+const creation = { drive: "external", volume: "Test", created: 123, name: "New", direction: "create",
+  fork: "data", offset: 5, enabled: true } as const;
+
+/** Sector four is empty on disk. A successful _Create has filled its cached copy. */
+function createFile() {
+  const { lab, board, words, submit } = driver();
+  const disk = twoForks();
+  lab.mount(disk, "external");
+  words(0x200, 0xa008);
+  words(0x1210, 0, 0, 0x1500, -2, 2);
+  words(0x1500, 0x034e, 0x6577);
+  words(0x358, 0, 0x1700);
+  words(0x1708, 0xd2d7, 0, 123);
+  words(0x172c, 0x0454, 0x6573, 0x7400);
+  words(0x1748, 2, -5, 0, -2, 0, 0x1a00, 0, 0x1800, 12);
+  words(0x17fe, 0x8004, 0x8000);
+  words(0x1812, 0, 9);
+  words(0x1832, 0x034e, 0x6577);
+  for (const [i, byte] of disk.bytes.subarray(1088, 1100).entries()) board.ram.write(0x1a00 + i, byte);
+  lab.diskIO.fileStops.set([creation]);
+  return { lab, board, words, submit };
+}
+
+test("a name watch binds to the dirty directory entry before publication and follows its live allocation", () => {
+  const { lab, board, words, submit } = createFile();
+  submit();
+  const trace = lab.diskIO.creations.hit!;
+  assert.deepEqual([trace.number, trace.directory, trace.cachedEntry], [9, 0x800, 0x1800]);
+  const disk = lab.diskIn("external")!.medium;
+  assert.equal(inspectMfs(disk.snapshot()).files.length, 1);
+  const saved = lab.capture().fileCreations!;
+  const restored = new MacDiskIO(lab.diskIO.fileStops);
+  restored.creations.restore(board, JSON.parse(JSON.stringify(saved)));
+  assert.deepEqual(restored.creations.snapshot(board), saved);
+  assert.throws(() => restored.creations.restore(board, [{ ...saved[0]!, number: -1 }]));
+  const unarmed = new MacDiskIO();
+  unarmed.creations.restore(board, saved);
+  assert.equal(unarmed.creations.latest, undefined);
+  // The new data fork claims block 4, marked as the final block in the RAM map only.
+  words(0x202, 0xa000);
+  words(0x304, 0x204);
+  words(0x34e, 0, 0x1600);
+  words(0x1600, 32, 0, 9, 0x0100, 4, 0, 8, 0, 1024, 0, 0, 0, 0x1700);
+  words(0x1a02, 0x0100, 0x1002);
+  submit();
+  assert.equal(lab.diskIO.creations.hit!.reference, 2);
+  assert.deepEqual(trace.allocation, { map: 0x1a00, blocks: [4], length: 8 });
+  assert.equal(inspectMfs(disk.snapshot()).fileAt(10 * 512 + 5), undefined);
+  lab.eject("external"); lab.mount(twoForks(), "external");
+  assert.equal(lab.capture().fileCreations, undefined);
+});
+
+test("a failed create, another name, mismatched volume or clean cache cannot trigger a name watch", () => {
+  for (const [at, value] of [[0x1210, -48], [0x1502, 0x6578], [0x1216, -1], [0x170c, 124],
+    [0x1748, 1], [0x1758, 0xffff], [0x17fe, 4], [0x1834, 0x6578], [0x1814, 8]] as const) {
+    const { lab, words, submit } = createFile();
+    words(at, value);
+    submit();
+    assert.equal(lab.diskIO.creations.hit, undefined);
+  }
+});
 
 /** Transfer the final three bytes of the resource fork, with a short read at EOF. */
 function fileTransfer(operation: "_Read" | "_Write") {
@@ -312,12 +373,13 @@ test("MFS file stops require a unique current file, volume and allocation, and f
 
 test("stored file stops distinguish forks, drives and operations and reject invalid preferences", () => {
   const stops = createMacFileStops();
-  const saved = [point, watch, watchWrite, { ...point, fork: "data" }, { ...point, drive: "internal" },
+  const saved = [point, watch, watchWrite, creation, { ...point, fork: "data" }, { ...point, drive: "internal" },
     { ...point, direction: "read", enabled: false }];
   assert.deepEqual(stops.decode(JSON.stringify(saved)), saved);
   for (const wrong of [{ offset: -1 }, { enabled: 1 }, { fork: "other" }, { drive: 2 }, { direction: "seek" }]) {
     assert.deepEqual(stops.decode(JSON.stringify([{ ...point, ...wrong }])), []);
   }
   assert.deepEqual(stops.decode(JSON.stringify([point, point])), []);
+  assert.deepEqual(stops.decode(JSON.stringify([{ ...creation, number: 9 }])), []);
   assert.deepEqual(stops.decode("{"), []);
 });

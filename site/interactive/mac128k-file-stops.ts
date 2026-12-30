@@ -19,38 +19,44 @@ export interface MacFileByte {
   readonly offset: number;
 }
 export type MacFileAction = "read" | "write" | "file-read" | "file-write";
-type Condition = MacFileByte & { readonly direction: MacFileAction };
+type ByteCondition = MacFileByte & { readonly direction: MacFileAction };
+export type MacCreationWatch = Omit<MacFileByte, "number"> & { readonly direction: "create" };
+type Condition = ByteCondition | MacCreationWatch;
 type Point = Condition & { readonly enabled: boolean };
 export interface MacFileHit {
-  readonly point: Condition;
+  readonly point: ByteCondition;
   readonly imageOffset: number;
   readonly address: number;
   readonly value: number;
 }
 
 export function macFileLabel(point: Condition) {
-  const action = point.direction === "file-read" ? "Watch Read"
+  const action = point.direction === "create" ? "Watch creation" : point.direction === "file-read" ? "Watch Read"
     : point.direction === "file-write" ? "Watch Write" : "Sector " + point.direction;
   return `${action} · ${point.drive} · ${point.volume} / ${point.name} · ${point.fork} +$${hex(point.offset, 4)}`;
 }
 
-function key({ drive, volume, created, number, name, fork, offset, direction }: Condition) {
-  return JSON.stringify([drive, volume, created, number, name, fork, offset, direction]);
+function key(point: Condition) {
+  const { drive, volume, created, name, fork, offset, direction } = point;
+  return JSON.stringify([drive, volume, created, direction === "create" ? null : point.number, name, fork, offset, direction]);
 }
 
 function validate(values: readonly Point[]): Point[] {
   if (!Array.isArray(values) || values.length > 64) throw new RangeError("Keep at most 64 file stops.");
   const seen = new Set<string>();
-  return values.map(({ drive, volume, created, number, name, fork, offset, direction, enabled }) => {
+  return values.map(value => {
+    const { drive, volume, created, name, fork, offset, direction, enabled } = value;
     checkUnsigned("Volume creation date", created, 0xffffffff);
-    checkUnsigned("MFS file number", number, 0xffffffff);
+    if (direction !== "create") checkUnsigned("MFS file number", value.number, 0xffffffff);
+    else if ("number" in value) throw new TypeError("A creation watch is armed by name.");
     checkUnsigned("Fork offset", offset, Mac400kDisk.size - 1);
     if ((drive !== "internal" && drive !== "external") || (fork !== "data" && fork !== "resource")
-      || !["read", "write", "file-read", "file-write"].includes(direction) || typeof enabled !== "boolean"
+      || !["read", "write", "file-read", "file-write", "create"].includes(direction) || typeof enabled !== "boolean"
       || typeof volume !== "string" || volume.length > 27 || typeof name !== "string" || !name || name.length > 255) {
       throw new TypeError("Invalid MFS file stop.");
     }
-    const point = { drive, volume, created, number, name, fork, offset, direction, enabled };
+    const identity = { drive, volume, created, name, fork, offset, enabled };
+    const point: Point = direction === "create" ? { ...identity, direction } : { ...identity, number: value.number, direction };
     const id = key(point);
     if (seen.has(id)) throw new Error("File stops must be distinct.");
     seen.add(id);
@@ -74,9 +80,14 @@ export function macFileLocation(volume: Volume, point: MacFileByte) {
 
 export function createMacFileStops() {
   let points: readonly Point[] = [];
+  let creations: readonly MacCreationWatch[] = [];
   return {
     key, describe: macFileLabel, values: () => points,
-    set(values: readonly Point[]) { points = validate(values); },
+    get creations() { return creations; },
+    set(values: readonly Point[]) {
+      points = validate(values);
+      creations = points.flatMap(point => point.enabled && point.direction === "create" ? [point] : []);
+    },
     decode(saved: string | null): Point[] {
       try { return validate(JSON.parse(saved ?? "[]")); }
       catch { return []; }
@@ -102,7 +113,8 @@ export function createMacFileStops() {
       if (!points.length || status !== 0 || !count || count > requested || !medium || offset + count > Mac400kDisk.size) return [];
       if (medium !== mountedMacDisk(board, drive)) return [];
       const direction = call.opcode === 0xa402 ? "read" : call.opcode === 0xa403 ? "write" : undefined;
-      const active = points.filter(p => p.enabled && p.drive === drive && p.direction === direction);
+      const active = points.filter((p): p is ByteCondition & { enabled: boolean } =>
+        p.enabled && p.drive === drive && p.direction === direction);
       if (!active.length) return [];
       const image = medium.snapshot();
       let volume: Volume;

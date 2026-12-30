@@ -12,6 +12,7 @@ import { MacEventDelivery } from "./mac128k-events.js";
 import { MacDiskIO, type PendingDiskCall } from "./mac128k-disk-io.js";
 import type { PendingFileTransfer } from "./mac128k-file-transfers.js";
 import type { CachedWrite } from "./mac128k-cache-writes.js";
+import type { MacCreation } from "./mac128k-file-creations.js";
 import { mountedMacDisk } from "./mac128k-inspection.js";
 import { MacCallStack, type MacCall } from "./mac128k-call-stack.js";
 import type { MacTrapCatalogue } from "./mac128k-toolbox.js";
@@ -62,6 +63,7 @@ export interface MacCheckpoint {
   pendingDiskCalls?: readonly PendingDiskCall[];
   pendingFileTransfers?: readonly PendingFileTransfer[];
   cachedWrites?: readonly CachedWrite[];
+  fileCreations?: readonly MacCreation[];
   /** Older checkpoints tracked reads only. */
   pendingFileReads?: readonly (Omit<PendingFileTransfer, "sectors"> & { loads: PendingFileTransfer["sectors"] })[];
 }
@@ -164,6 +166,7 @@ export class Mac128kSession {
     }
     const pendingFileTransfers = this.diskIO.files.snapshot(this.board!, this.calls);
     const cachedWrites = this.diskIO.cache.snapshot(this.board!);
+    const fileCreations = this.diskIO.creations.snapshot(this.board!);
     return { version: 1, hardware: this.board!.snapshot(), diskName: this.#disks.internal?.name ?? null,
       externalDiskName: this.#disks.external?.name ?? null,
       ...((ejected.internal || ejected.external) && { ejected }),
@@ -171,6 +174,7 @@ export class Mac128kSession {
       ...(this.diskIO.pending.length && { pendingDiskCalls: this.diskIO.snapshot(this.board!) }),
       ...(pendingFileTransfers.length && { pendingFileTransfers }),
       ...(cachedWrites.length && { cachedWrites }),
+      ...(fileCreations.length && { fileCreations }),
       pointer: structuredClone(this.pointer), calls: this.calls.snapshot() };
   }
 
@@ -189,6 +193,7 @@ export class Mac128kSession {
       diskIO.files.restore(board, calls, this.catalogue,
         state.pendingFileTransfers ?? state.pendingFileReads?.map(({ loads, ...read }) => ({ ...read, sectors: loads })));
       if (state.cachedWrites !== undefined) diskIO.cache.restore(board, state.cachedWrites);
+      if (state.fileCreations !== undefined) diskIO.creations.restore(board, state.fileCreations);
     }
     if (state.ejected?.external && !state.hardware.iwm.external) throw new TypeError("Missing external drive for ejected disk.");
     const setAside: Partial<Record<MacDrive, LabDisk>> = {};

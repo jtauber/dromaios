@@ -47,7 +47,7 @@ class PublishingTests(unittest.TestCase):
         self.assertEqual({word: trap["name"] for word, trap in traps.items()}, {
             0xA000: "_Open", 0xA001: "_Close", 0xA002: "_Read", 0xA402: "_Read (async)",
             0xA003: "_Write", 0xA403: "_Write (async)", 0xA008: "_Create", 0xA00A: "_OpenRF",
-            0xA00F: "_MountVol", 0xA013: "_FlushVol", 0xA017: "_Eject",
+            0xA00F: "_MountVol", 0xA012: "_SetEOF", 0xA013: "_FlushVol", 0xA017: "_Eject",
         })
         for word in (0xA002, 0xA003):
             self.assertEqual(traps[word | 0x400]["inputs"], traps[word]["inputs"] + [
@@ -59,6 +59,7 @@ class PublishingTests(unittest.TestCase):
             (0xA000, "inputs", [(18, 4), (22, 2)]), (0xA000, "outputs", [(16, 2), (24, 2)]),
             (0xA002, "inputs", [(24, 2), (32, 4), (36, 4), (44, 2), (46, 4)]),
             (0xA002, "outputs", [(16, 2), (40, 4), (46, 4), (32, 4)]),
+            (0xA012, "inputs", [(24, 2), (28, 4)]),
         ]:
             self.assertEqual([(field["offset"], field["size"]) for field in traps[word][direction]], expected)
         for field, invalid in [("$A003", "$A002"), ("$A002", "$A402"), ("$A002", "$A802"),
@@ -198,6 +199,7 @@ class PublishingTests(unittest.TestCase):
             ("Flush Note Pad", "ram", 0x0139CE, [0xA0, 0x13], "Finder"),
             ("Commit sector 430", "rom", 0x402504, [0x4A, 0x39, 0, 0xDF, 0xFD, 0xFF], "Finder"),
             ("Finish the Note Pad flush", "ram", 0x0139D0, [0x4E, 0x75], "Finder"),
+            ("Commit the packed row", "rom", 0x402504, [0x4A, 0x39, 0, 0xDF, 0xFD, 0xFF], "MacPaint"),
             ("See the memo header", "ram", 0x00CACC, [0x1B, 0x5F, 0xFE, 0x28], "MacWrite"),
             ("Load PACK 7", "rom", 0x40DEEC, [0x60, 0x0A], "MacWrite"),
             ("MacWrite event loop", "ram", 0x00A12A, [0xA9, 0x70], "MacWrite"),
@@ -268,6 +270,10 @@ class PublishingTests(unittest.TestCase):
         self.assertEqual(stops["Reuse sector 450"]["ramWord"], dict(address=0x12F6, value=450))
         self.assertEqual(stops["Commit sector 430"]["ramLong"], dict(address=0x3D2, value=0x35C00))
         self.assertEqual(stops["Commit sector 430"]["ramWord"], dict(address=0x122A, value=0x81AE))
+        self.assertEqual(stops["Commit the packed row"]["ramLong"], dict(address=0x3D2, value=0x59C00))
+        self.assertEqual(stops["Commit the packed row"]["ramWord"], dict(address=0x3CE, value=0x0200))
+        with self.assertRaisesRegex(ValueError, "distinct"):
+            mac_lab_stops(chapter.replace("MacPaint, `RAM long $0003D2", "Finder, `RAM long $0003D2"))
         for label, pointer in [("Halfway through sector 450", 0x13F8), ("Copy the memo header", 0x130C)]:
             self.assertEqual(stops[label]["pointer"], dict(register="a0", address=pointer))
             self.assertEqual(stops[label]["ramLong"], dict(address=0x3D2, value=0x38400))
