@@ -17,6 +17,7 @@ import { dos33BinaryHeader, dos33Catalogue, dos33FileLayout, dos33FileSectors } 
 import { apple2FileAt } from "../../site/interactive/apple2-file-stops.js";
 import { createDos33ReadTrace } from "../../site/interactive/dos33-reads.js";
 import { createApple2DiskTrace } from "../../site/interactive/apple2-disk-trace.js";
+import { watchBload } from "../helpers/apple2-bload.js";
 import type { Cpu6502StepRecord } from "../../src/components/cpus/generated/6502-cpu.js";
 
 interface Identity { readonly bytes: number; readonly sha256: string }
@@ -144,7 +145,7 @@ test("Mystery House opens, replays a checkpoint, and restores a game from an exp
   }
   await t.test("cold boot reaches the notice, then executes the loaded title program", bootToTitle);
   await checkpoint("title");
-  await t.test("cold-start DOS supplies the BLOCK1 doorway bytes from track 34 sector 0 to the game buffer", () => {
+  await t.test("cold-start DOS supplies the BLOCK1 doorway bytes from track 34 sector 0 to the game buffer", async () => {
     const image = [...disk.disk.exportImage()], block = dos33Catalogue(image).files.find(f => f.name === "BLOCK1");
     assert.ok(block && block.type === "B");
     const layout = dos33FileLayout(image, block), data = layout.sectors.filter(s => s.fileSector !== undefined);
@@ -164,12 +165,14 @@ test("Mystery House opens, replays a checkpoint, and restores a game from an exp
     const files = createApple2DiskTrace(), transfer = { track: 34, sector: 0, buffer: 0x9853 };
     files.connect(session.machine);
     files.setPoints([{ name: point.name, offset: point.offset, direction: "read", enabled: true }]);
+    const load = watchBload(session, { name: "BLOCK1", offset: 0x72, index: first, value: 0xdc, header: 0x4400,
+      base: 0x7d00, buffer: 0x98c5, sourcePc: 0xbee8, pc: 0xbeea }, files);
     const trace = files.rwts, hits: number[][] = [];
     let midway: ReturnType<typeof session.snapshot> | undefined;
     const milestones: string[] = [], copied: number[][] = [];
     enterGame(step => {
-      const hit = files.observe(session.machine, step);
-      if (hit) {
+      const hit = load.observe(step);
+      if (hit?.point.direction === "read") {
         assert.ok(hit.index !== undefined);
         hits.push([step.before.pc, step.after.pc, hit.index, hit.address!, hit.value]);
       }
@@ -199,6 +202,11 @@ test("Mystery House opens, replays a checkpoint, and restores a game from an exp
     });
     assert.deepEqual(milestones, ["request", "sector", "copy"]);
     assert.deepEqual(hits, [[0xb7be, 0xb093, first, 0x98c5, 0xdc]]);
+    const payload = data.flatMap(s => image.slice(s.index * 256, (s.index + 1) * 256)).slice(4, 4 + header.length);
+    await load.replay(rom.image, media, Uint8Array.from(payload));
+    assert.deepEqual(files.bload.snapshot()!.runs.map(r => [r.pc, r.address, r.length]), [
+      [0xbeea, 0x7d00, 252], [0xb8d4, 0x7dfc, 256], [0xb8d4, 0x7efc, 256], [0xbf4e, 0x7ffc, 110],
+    ]);
     assert.ok(midway);
     const replay = createApple2Session(rom.image);
     replay.restore(midway);
@@ -208,7 +216,6 @@ test("Mystery House opens, replays a checkpoint, and restores a game from an exp
     assert.ok(hit);
     assert.deepEqual([hit.record.before.pc, hit.record.after.pc, hit.index, hit.address, hit.value], hits[0]);
     assert.deepEqual(copied, [220, 43, 220, 113].flatMap((b, i) => [[0xbee8, 0x98c5 + i, b], [0xbeea, 0x7d6e + i, b]]));
-    const payload = data.flatMap(s => image.slice(s.index * 256, (s.index + 1) * 256)).slice(4, 4 + header.length);
     assert.deepEqual([...bytes(0x7d00, header.length)], payload);
   });
   await checkpoint("yard");

@@ -12,6 +12,7 @@ import { apple2StorageReader } from "../../site/interactive/apple2-inspection.js
 import { apple2HiresFrame } from "../../site/interactive/apple2-screen.js";
 import { Apple2DiskSet } from "../../site/interactive/apple2-disk-set.js";
 import { checkUltima4Save, ultima4Binary } from "../helpers/ultima-iv.js";
+import { watchBload } from "../helpers/apple2-bload.js";
 import type { Ultima4SaveFile } from "../helpers/ultima-iv.js";
 import type { Cpu6502StepRecord } from "../../src/components/cpus/generated/6502-cpu.js";
 
@@ -132,7 +133,11 @@ test("Ultima IV wins a bridge-troll encounter and reloads the resulting party fr
     for (let i = 0; i < combat.waits; i++) runTo(i + 1 === combat.waits ? stops.entry : guide.stops.command, 32);
     assert.deepEqual([...ram(0xc0, 4)], [0xa4, 228, 131, 0x17], "Bridge trolls at the party's world coordinates");
     await checkpoint("ultima-iv-combat-entry");
-    runTo(stops.mapLoaded); const map = ultima4Binary(session.machine.disk.medium!, "CONR");
+    const load = watchBload(session, { name: "CONR", offset: 4, index: 19 * 16 + 12, value: 6, header: 0x0840,
+      base: 0x0240, buffer: 0x9aaa, sourcePc: 0xaca5, pc: 0xac9b });
+    runTo(stops.mapLoaded, undefined, undefined, load.observe);
+    const map = ultima4Binary(session.machine.disk.medium!, "CONR");
+    await load.replay(rom.image, media, map);
     assert.equal(map.length, 192); assert.deepEqual(ram(0x240, map.length), map, "BLOAD overrides CONR's $0840 header with $0240");
     runTo(stops.command); assert.equal(session.machine.ram.read(0x0b), 0x80);
     assert.deepEqual(hero(), { health: combat.initial.health, experience: combat.initial.experience, magic: combat.initial.magic });

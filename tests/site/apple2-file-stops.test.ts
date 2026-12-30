@@ -7,6 +7,7 @@ import { createApple2DiskActivity } from "../../site/interactive/apple2-disk-act
 import { createApple2DiskTrace } from "../../site/interactive/apple2-disk-trace.js";
 import { apple2FileAt, decodeFileStops, describeFileStop } from "../../site/interactive/apple2-file-stops.js";
 import { createApple2Session } from "../../site/interactive/apple2-session.js";
+import { checkBloadState } from "../../site/interactive/dos33-bload.js";
 
 const point = { name: "ANSWER", offset: 6, direction: "field", enabled: true } as const;
 
@@ -17,6 +18,9 @@ test("saved stops retain exact file positions and enabled states, ignoring malfo
     { offset: -1 }, { offset: 1.1 }, { offset: 0x1000000 }, { enabled: 1 },
   ].map(item => ({ ...point, ...item }))])), [point, other]);
   assert.equal(describeFileStop(point), "field ANSWER +$06");
+  const load = { ...point, name: "PICTURE", offset: 4, direction: "bload" } as const;
+  assert.deepEqual(decodeFileStops(JSON.stringify([load, { ...load, offset: 3 }, { ...load, offset: 0x10003 },
+    { ...load, name: "/DISK/PICTURE" }])), [load]);
   assert.deepEqual(decodeFileStops("{"), []);
 });
 
@@ -29,6 +33,60 @@ function example(name: string) {
   image.set([12, 0, 11, 8, 10, 0, 0xba], 0x1000);
   return image;
 }
+
+test("Watch BLOAD requires the completed sector, its buffer read and a matching DOS store on the same disk", () => {
+  const image = example("PICTURE");
+  image[0x11f0d] = 4;
+  image.set([0, 0x44, 2, 0, 0xdc, 0], 0x1000);
+  const { machine } = createApple2Session(), files = createApple2DiskTrace();
+  machine.disk.install(new Uint8Array(256));
+  files.setPoints([{ name: "PICTURE", offset: 4, direction: "bload", enabled: true }]);
+  function put(address: number, ...bytes: number[]) {
+    bytes.forEach((value, i) => machine.ram.write(address + i, value));
+  }
+  function step(pc: number) {
+    const state = machine.cpu.snapshot();
+    machine.cpu = new Cpu6502(machine.memory, { ...state, pc, sp: 0xfd, y: 4, flags: { ...state.flags, c: false } });
+    return files.observe(machine, machine.cpu.step());
+  }
+  // Return from RWTS after restoring inside the driver. T1 S0 was read into $9600.
+  put(0x03d9, 0x4c, 0xb5, 0xb7);
+  put(0xb7b5, 8, 0x78, 0x20, 0, 0xbd, 0xb0, 3, 0x28, 0x18, 0x60, 0x28, 0x38, 0x60);
+  put(0xb090, 0x20, 0xb5, 0xb7);
+  put(0xb7e8, 1, 0x60, 1, 0, 1, 0, 0, 0, 0, 0x96, 0, 1, 1);
+  put(0xb5cb, 0, 0x96);
+  put(0x1fe, 0x92, 0xb0);
+  put(0x42, 0, 0x96);
+  put(0xaa72, 0, 0x7d);
+  put(0x7d00, 0xdc); // A real store counts even if RAM already contains the byte.
+  put(0xbee8, 0xb1, 0x42, 0x91, 0x48);
+  for (const scenario of ["incomplete", "remount", "different destination", "same value"]) {
+    machine.disk.insert(new Dos33Disk(image));
+    files.connect(machine, true);
+    put(0x48, 0xe8, 0xb7);
+    put(0x9600, ...image.slice(0x1000, 0x1100));
+    if (scenario === "incomplete") put(0x96ff, 1);
+    assert.equal(step(0xb7be), undefined);
+    put(0x48, 0xfc, scenario === "different destination" ? 0x7b : 0x7c);
+    assert.equal(step(0xbee8), undefined);
+    if (scenario === "remount") {
+      machine.disk.insert(new Dos33Disk(image));
+      files.connect(machine);
+    }
+    const hit = step(0xbeea);
+    if (scenario === "same value") {
+      assert.equal(hit?.address, 0x7d00);
+      assert.equal(hit?.bload?.buffer, 0x9604);
+      const saved = files.bload.snapshot()!;
+      checkBloadState(saved, [...image]);
+      saved.runs[0]!.length = 3; // Beyond EOF.
+      assert.throws(() => checkBloadState(saved, [...image]), /Invalid DOS 3.3 BLOAD/);
+    } else {
+      assert.equal(hit, undefined, scenario);
+      assert.equal(files.bload.destination(16, 4), undefined);
+    }
+  }
+});
 
 test("a field stop follows the name across disk changes, fires only at the checksum and has no inferred buffer", () => {
   const { machine } = createApple2Session();

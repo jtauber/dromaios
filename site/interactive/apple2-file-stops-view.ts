@@ -1,5 +1,5 @@
 import { createEventStopList } from "./event-stop-list.js";
-import { decodeFileStops, describeFileStop, fileByte, type Apple2FileByte, type Apple2FileStop } from "./apple2-file-stops.js";
+import { decodeFileStops, describeFileStop, fileByte, possibleBloadByte, type Apple2FileByte, type Apple2FileStop } from "./apple2-file-stops.js";
 import type { Apple2DiskTrace } from "./apple2-disk-trace.js";
 
 export function createApple2FileStopsView(panel: HTMLElement, trace: Apple2DiskTrace, record: HTMLInputElement) {
@@ -8,6 +8,7 @@ export function createApple2FileStopsView(panel: HTMLElement, trace: Apple2DiskT
   const offset = section.querySelector<HTMLInputElement>("[data-file-offset]")!;
   const direction = section.querySelector<HTMLSelectElement>("[data-file-direction]")!;
   const actions = panel.querySelector<HTMLElement>("[data-file-actions]")!;
+  const bload = actions.querySelector<HTMLButtonElement>("[data-file-bload]")!;
   const warning = section.querySelector<HTMLElement>("[data-file-warning]")!;
   function showWarning(): void {
     warning.hidden = record.checked || !trace.points.some(point => point.enabled && point.direction === "field");
@@ -19,7 +20,7 @@ export function createApple2FileStopsView(panel: HTMLElement, trace: Apple2DiskT
   record.addEventListener("change", showWarning);
   showWarning();
   let selected: Apple2FileByte | undefined;
-  for (const kind of ["read", "write", "field"] as const) {
+  for (const kind of ["read", "write", "field", "bload"] as const) {
     panel.querySelector<HTMLButtonElement>(`[data-file-${kind}]`)!.onclick = () => {
       if (!selected) return;
       list.add({ name: selected.name, offset: selected.offset, direction: kind });
@@ -27,7 +28,7 @@ export function createApple2FileStopsView(panel: HTMLElement, trace: Apple2DiskT
       section.scrollIntoView({ block: "nearest" });
     };
   }
-  name.oninput = offset.oninput = () => name.setCustomValidity("");
+  name.oninput = offset.oninput = direction.onchange = () => name.setCustomValidity("");
   section.querySelector<HTMLFormElement>("form")!.onsubmit = event => {
     event.preventDefault();
     const point = fileByte(name.value.trim().toUpperCase(), parseInt(offset.value, 16));
@@ -36,9 +37,19 @@ export function createApple2FileStopsView(panel: HTMLElement, trace: Apple2DiskT
       name.reportValidity();
       return;
     }
+    if (direction.value === "bload" && !possibleBloadByte(point)) {
+      name.setCustomValidity("BLOAD needs a DOS 3.3 binary name and a payload offset starting at $04.");
+      name.reportValidity();
+      return;
+    }
     list.add({ ...point, direction: direction.value as Apple2FileStop["direction"] });
   };
   return {
-    select(byte?: Apple2FileByte) { selected = byte; actions.hidden = !byte; },
+    select(byte?: Apple2FileByte, binary = false) {
+      selected = byte;
+      actions.hidden = !byte;
+      bload.hidden = !binary;
+      bload.disabled = !byte || !possibleBloadByte(byte);
+    },
   };
 }

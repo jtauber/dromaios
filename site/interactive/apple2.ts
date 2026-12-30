@@ -83,7 +83,7 @@ export function mountApple2(root: HTMLElement, showPanel: (id: string) => void =
   let requestedPanels: readonly string[] = [];
   const updates = createPanelUpdates(root, id => refreshPanels([id]));
   const shouldUpdate = (id: string) => requestedPanels.includes(id) || updates.shouldUpdate(id, execution.running);
-  const diskInspector = createApple2DiskInspector(root, address => navigation.browse("memory", address),
+  const diskInspector = createApple2DiskInspector(root, (tool, address) => navigation.browse(tool, address),
     () => session.machine, index => explorer.showDiskActivity(index));
   const navigation = createInspectorNavigation(root, tool => tool === "memory" ? inspection.memoryAddress : explorer.address(tool), location => {
     if (location.tool === "memory") inspection.browseMemory(location.address);
@@ -236,7 +236,8 @@ export function mountApple2(root: HTMLElement, showPanel: (id: string) => void =
   const savedStates = createApple2SavedStateView(root, {
     capture() {
       requirePaused();
-      return { state: session.snapshot(), diskName, flash, mli: diskInspector?.trace.mli.snapshot(), diskSet: diskSet.snapshot(session.machine.disk.medium) };
+      return { state: session.snapshot(), diskName, flash, diskSet: diskSet.snapshot(session.machine.disk.medium),
+        mli: diskInspector?.trace.mli.snapshot(), bload: diskInspector?.trace.bload.snapshot() };
     },
     restore: saved => withSavedState(saved, prepared => {
       session = prepared.session; diskName = prepared.diskName; flash = prepared.flash; nextFlash = 0;
@@ -247,6 +248,7 @@ export function mountApple2(root: HTMLElement, showPanel: (id: string) => void =
       explorer.reset(); resetExecutionHistory();
       diskInspector?.trace.connect(session.machine, true);
       if ("mli" in saved) diskInspector?.trace.mli.reset(saved.mli);
+      if ("bload" in saved) diskInspector?.trace.bload.reset(saved.bload);
       if (keyboard) keyboard.value = "";
       message.textContent = `Restored “${saved.name}”. Paused; CPU clocks restored, instruction count restarted.`;
     }),
@@ -331,7 +333,11 @@ export function mountApple2(root: HTMLElement, showPanel: (id: string) => void =
     }
     diskInspector?.refresh(session.machine.disk, shouldUpdate("disk"));
     if (shouldUpdate("mli")) mliView?.refresh(!execution.running);
-    if (fileMemory) fileMemory.hidden = diskInspector?.trace.hit?.address === undefined;
+    if (fileMemory) {
+      const hit = diskInspector?.trace.hit;
+      fileMemory.hidden = hit?.address === undefined;
+      fileMemory.textContent = hit?.bload ? "Show destination byte" : "Show buffer byte";
+    }
     if (fileHit) {
       const hit = diskInspector?.trace.hit;
       fileHit.hidden = execution.running || !hit;

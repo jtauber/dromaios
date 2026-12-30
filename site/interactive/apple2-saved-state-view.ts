@@ -1,6 +1,5 @@
-import type { MliState } from "./apple2-mli.js";
 import { apple2SavedStates, encodeApple2SavedState } from "./apple2-saved-state.js";
-import type { Apple2SavedState } from "./apple2-saved-state.js";
+import type { Apple2DiskObservations, Apple2SavedState } from "./apple2-saved-state.js";
 import type { Apple2SessionState } from "./apple2-session.js";
 import { compareApple2Screens, compareApple2States } from "./apple2-state-comparison.js";
 import { createScreenComparisonView } from "./screen-comparison-view.js";
@@ -13,7 +12,7 @@ import type { Apple2DiskSetSnapshot } from "./apple2-disk-set.js";
 
 /** Named browser states and explicit, paused comparisons; no execution or device access belongs here. */
 export function createApple2SavedStateView(root: HTMLElement, actions: {
-  capture(): { readonly mli?: MliState; readonly state: Apple2SessionState; readonly diskName: string | null; readonly flash: boolean; readonly diskSet?: Apple2DiskSetSnapshot };
+  capture(): Apple2DiskObservations & { readonly state: Apple2SessionState; readonly diskName: string | null; readonly flash: boolean; readonly diskSet?: Apple2DiskSetSnapshot };
   restore(saved: Apple2SavedState): Promise<void>;
   compare(saved: Apple2SavedState): Promise<{ saved: Apple2SessionState; current: Apple2SessionState; flash: boolean; monochrome: boolean }>;
   inspectPixel(x: number, y: number): void;

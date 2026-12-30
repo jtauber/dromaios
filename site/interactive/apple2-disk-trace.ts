@@ -10,6 +10,7 @@ import { prodosWriteBuffer, ultima5WriteBuffer } from "./apple2-disk-buffers.js"
 import { apple2Directory, apple2FileAt, describeFileStop, type Apple2FilePoint } from "./apple2-file-stops.js";
 import { sectorLabel } from "./dos33-catalogue.js";
 import { createDos33ReadTrace, dos33WriteBuffer } from "./dos33-reads.js";
+import { createBloadTrace, type BloadStore } from "./dos33-bload.js";
 import type { Dos33ObservedField } from "./dos33-stream.js";
 
 type Machine = ReturnType<typeof createApple2Session>["machine"];
@@ -23,6 +24,7 @@ export type Apple2FileHit = {
   readonly number?: number;
   readonly record: Cpu6502StepRecord;
   readonly driver?: string;
+  readonly bload?: BloadStore;
 } & ({ readonly index: number; readonly byte: number; readonly sparsePointer?: undefined }
   | { readonly index?: undefined; readonly byte?: undefined; readonly sparsePointer: number });
 
@@ -40,14 +42,19 @@ export function describeFileHit(hit: Apple2FileHit, instructions: InstructionCat
       parts.push(`block ${block} · .po $${hex(block * 512 + offset, 5)} · DOS order $${image}`);
     } else parts.push(`image $${image}`);
   }
-  if (address !== undefined) parts.push(`${driver ?? "DOS"} ${address >= 0xd000 ? "LC bank 1" : "RAM"} $${hex(address)}`);
+  if (hit.bload) {
+    const { header, base, buffer, sourcePc, address } = hit.bload;
+    parts.push(`Header $${hex(header)} · loaded at $${hex(base)}`);
+    const source = buffer === undefined ? "RWTS direct" : `$${hex(sourcePc!)} read $${hex(buffer)}`;
+    parts.push(`${source} → RAM $${hex(address)}`);
+  } else if (address !== undefined) parts.push(`${driver ?? "DOS"} ${address >= 0xd000 ? "LC bank 1" : "RAM"} $${hex(address)}`);
   if (hit.pending) parts.push(driver === "ProDOS" ? "Directory EOF pending" : "T/S link pending in RAM");
   return parts.join(" · ");
 }
 
 /** Mount-scoped histories, browser-scoped stop preferences. Delivery is after the CPU instruction. */
 export function createApple2DiskTrace() {
-  const mli = createApple2Mli();
+  const mli = createApple2Mli(), bload = createBloadTrace();
   const rwts = createDos33ReadTrace(), writes: Write[] = [];
   let medium: ReturnType<Machine["disk"]["inspectMedium"]> = null, detach: (() => void) | undefined;
   let points: readonly Apple2FilePoint[] = [], sequence = 0, pending: Write | undefined;
@@ -56,7 +63,7 @@ export function createApple2DiskTrace() {
   function clearWrites() { writes.length = 0; sequence = 0; }
   function interrupt(restored = false) {
     hit = pending = field = undefined;
-    rwts.interrupt(restored); mli.reset();
+    rwts.interrupt(restored); mli.reset(); bload.reset();
   }
   function match(machine: Machine, record: Cpu6502StepRecord, direction: Apple2FilePoint["direction"], transfer: Transfer) {
     if (!medium || !points.length) return;
@@ -102,7 +109,7 @@ export function createApple2DiskTrace() {
     }
   }
   return {
-    mli,
+    mli, bload,
     get points() { return points; },
     setPoints(next: readonly Apple2FilePoint[]) { points = next; },
     get hit() { return hit; },
@@ -114,6 +121,7 @@ export function createApple2DiskTrace() {
       if (medium === current && !restored) return false;
       detach?.(); medium = current; interrupt(restored); rwts.clear(); clearWrites();
       detach = medium?.observeWrites(write => {
+        bload.reset();
         const dos = dos33WriteBuffer(machine, write), prodos = prodosWriteBuffer(machine, write);
         const buffer = dos ?? prodos ?? ultima5WriteBuffer(machine, write);
         const driver = dos !== undefined ? "DOS" : prodos !== undefined ? "ProDOS" : buffer !== undefined ? "Ultima V" : undefined;
@@ -126,8 +134,13 @@ export function createApple2DiskTrace() {
     verified(data: Dos33ObservedField): void { field = data; },
     observe(machine: Machine, record: Cpu6502StepRecord, changes?: readonly Apple2MemoryChange[]) {
       const read = rwts.observe(machine, record, changes), call = mli.observe(machine, record);
+      const store = bload.observe(machine, record, rwts.request, read);
       hit = call && delivered(machine, record, call);
-      if (pending) {
+      if (store) {
+        const point = points.find(p => p.enabled && p.direction === "bload" && p.name === store.name && p.offset === store.offset);
+        if (point) hit = { point, index: store.index, byte: store.byte, value: record.before.a, address: store.address,
+          record, bload: store, pending: false };
+      } else if (pending) {
         const { number, write, buffer, driver } = pending;
         hit = match(machine, record, "write", { ...write, number, buffer, driver });
       } else if (read) hit = match(machine, record, "read", read);

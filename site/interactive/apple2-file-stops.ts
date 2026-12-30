@@ -8,7 +8,7 @@ import { prodosCatalogue, prodosPosition, type ProdosCatalogue } from "./prodos-
 type Machine = ReturnType<typeof createApple2Session>["machine"];
 type Image = readonly number[];
 export type Apple2FileByte = { readonly name: string; readonly offset: number };
-export type Apple2FileStop = Apple2FileByte & { readonly direction: "read" | "write" | "field" };
+export type Apple2FileStop = Apple2FileByte & { readonly direction: "read" | "write" | "field" | "bload" };
 export type Apple2FilePoint = Apple2FileStop & { readonly enabled: boolean };
 
 export function fileByte(name: string, offset: number): Apple2FileByte | undefined {
@@ -20,14 +20,20 @@ export function fileByte(name: string, offset: number): Apple2FileByte | undefin
 }
 
 export function describeFileStop(point: Apple2FileStop): string {
-  return `${point.direction} ${point.name} +$${hex(point.offset, 2)}`;
+  const action = point.direction === "bload" ? "BLOAD" : point.direction;
+  return `${action} ${point.name} +$${hex(point.offset, 2)}`;
+}
+
+export function possibleBloadByte({ name, offset }: Apple2FileByte) {
+  return !name.startsWith("/") && offset >= 4 && offset < 4 + 0xffff;
 }
 
 export function decodeFileStops(saved: string | null): Apple2FilePoint[] {
   try {
     const points = JSON.parse(saved ?? "[]");
     return Array.isArray(points) ? points.filter(p => p && typeof p.name === "string" && fileByte(p.name, p.offset)
-      && ["read", "write", "field"].includes(p.direction) && typeof p.enabled === "boolean") : [];
+      && (["read", "write", "field"].includes(p.direction) || p.direction === "bload" && possibleBloadByte(p))
+      && typeof p.enabled === "boolean") : [];
   } catch { return []; }
 }
 

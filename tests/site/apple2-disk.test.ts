@@ -22,6 +22,7 @@ import { createApple2DiskTrace } from "../../site/interactive/apple2-disk-trace.
 import type { LoadObservation } from "../../site/interactive/dos33-reads.js";
 import type { Cpu6502StepRecord } from "../../src/components/cpus/generated/6502-cpu.js";
 import { encodeApple2SavedState, prepareApple2SavedState } from "../../site/interactive/apple2-saved-state.js";
+import { watchBload } from "../helpers/apple2-bload.js";
 
 const chapter = readFileSync("src/machines/6502/apple2.md", "utf8");
 const media: Apple2Media = JSON.parse(chapter.match(/```json\n([\s\S]*?)```/)![1]!);
@@ -659,21 +660,24 @@ test("native Disk II boots DOS, runs BASIC, and distinguishes protected and writ
     assert.deepEqual(exported.slice(0xc400, 0xc430), expected.slice(252));
 
     const mounted = await readApple2Disk(file(exported, "BEACON.dsk"), media.disk, "read-only");
-    const cold = dosTerminal(createApple2Session(rom.image, { bootstrap, image: mounted.disk }));
+    const guest = createApple2Session(rom.image, { bootstrap, image: mounted.disk });
+    const cold = dosTerminal(guest);
     cold.bootToPrompt();
-    const { ram } = cold.machine, trace = createDos33ReadTrace();
+    const { ram } = cold.machine;
     const payload = () => Uint8Array.from({ length: 300 }, (_, i) => ram.read(0x6000 + i));
     const search = [[17, 0, 0xb3bb], ...[15, 14, 13, 12].map(s => [17, s, 0xb4bb]), [12, 6, 0x9700]];
     const entry = { jumpFrom: 0xa394, indirect: 0xaa72, target: 0x6000 };
     for (const command of ["BLOAD", "BRUN"]) {
-      trace.clear();
+      const load = watchBload(guest, { name: "BEACON", offset: 0x12f, index: 12 * 16 + 4, value: 0xaa,
+        header: 0x6000, base: 0x6000, buffer: 0x962f, sourcePc: 0xacad, pc: 0xaca3 });
+      const trace = load.files.rwts;
       // No expected byte is present before either command. Guard the exact range.
       expected.forEach((b, i) => ram.write(0x6000 + i, b ^ 0xff));
       ram.write(0x5fff, 0x55); ram.write(0x612c, 0x77);
       const programSteps: number[][] = [], copies: number[][] = [];
       let handoffs = 0;
       const text = cold.command(command + " BEACON", undefined, record => {
-        trace.observe(cold.machine, record);
+        load.observe(record);
         const pc = record.before.pc;
         if (pc === 0xaca3) {
           const dest = record.accesses.find(a => a.kind === "write" && a.address >= 0x6000 && a.address < 0x612c);
@@ -686,6 +690,7 @@ test("native Disk II boots DOS, runs BASIC, and distinguishes protected and writ
         }
         if (pc >= 0x6000 && pc < 0x612c) programSteps.push([pc, record.after.pc]);
       });
+      await load.replay(rom.image, media, expected);
       assert.deepEqual(trace.reads.map(r => [r.track, r.sector, r.buffer]),
         [...search, ...search, [12, 5, 0x9600], [12, 4, 0x9600]]);
       for (const { track, sector, bytes } of trace.reads) {

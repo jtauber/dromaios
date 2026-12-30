@@ -1204,6 +1204,7 @@ counts. A later CPU read from an already loaded buffer does not.
 | Stop | Instruction boundary |
 | --- | --- |
 | Read | DOS RWTS or Ultima V has returned the sector, or ProDOS READ has delivered the requested byte to main RAM, including on a cache hit. |
+| [Watch BLOAD](#watch-bload) | DOS 3.3 has stored the selected binary payload byte in main RAM during BLOAD or BRUN. |
 | Write | The card has accepted the complete encoded data field and committed the sector to the writable copy. |
 | Field | The lab has verified the address and data checksum from bytes the CPU consumed. Keep **Record transfers** on. A driver scanning for another sector can pass this test without returning the data to a caller. |
 
@@ -1224,7 +1225,8 @@ entry. The hole itself has no sector for a write or field stop. A write
 beyond the on-disk EOF can match while WRITE, CLOSE or FLUSH commits a known
 open file. The inspector requires its I/O buffer, pending length and
 block ownership to agree and labels the directory EOF pending.
-Restoring a checkpoint clears the transfer history. A field stop needs a
+Restoring a checkpoint clears the read and write lists. It retains the
+most recent BLOAD's observed stores and any byte in flight. A field stop needs a
 complete address and data field observed since the restore. A read or
 write can still stop at the end of a transfer that was in progress.
 
@@ -1256,6 +1258,63 @@ Try these experiments with one stop enabled at a time.
   in-flight checkpoint, Run catches `$D8B1` committing `$10` from `$0003`.
   Continue through **Finish the party block** and **Finish the save**
   at `$92E7` before exporting. The game also writes the lists and roster.
+
+### Watch BLOAD
+
+The first four bytes of a DOS binary give its suggested load address and
+length, low byte first. The caller can supply a different address with
+`,A`. **Watch BLOAD** follows the byte to the instruction that actually
+stores it. It also works during the load phase of **BRUN**.
+
+1. In **Disk → File stops**, enter `BLOCK1` and offset `72`. Add both
+   **Read into RAM** and **Watch BLOAD**. You can also select the byte
+   in the disk inspector. Offset `04` is the first payload byte.
+2. Follow [Mystery House's cold boot](../../../docs/software/mystery-house.md#trace-block1-from-a-cold-boot).
+   The command `BLOAD BLOCK1,A$7D00` overrides the header's `$4400`.
+   **Read** stops when RWTS returns T34 S0. At this point `$DC` is at
+   `$98C5` and the four bytes at `$7D6E` are still zero. Save a checkpoint.
+3. Run. At `$BEE8`, `LDA ($42),Y` reads `$DC`. At `$BEEA`, `STA ($48),Y`
+   writes it. The payload offset is `$72 − $04 = $6E`, so the destination
+   is `$7D00 + $6E = $7D6E`. **Watch BLOAD** stops with PC at `$BEEC`.
+4. Choose **Inspect file byte**. Follow the LDA and STA links into
+   Disassembly and the buffer and destination links into Memory. Restore
+   and Run to repeat the store. A later `OPEN DOOR` reads the cached
+   drawing commands without loading the file again.
+
+Try these stops one at a time. The offsets include the four-byte header.
+
+| Binary | File offset | Disk | Byte | Buffer read | Store → RAM |
+| --- | --- | --- | --- | --- | --- |
+| `BLOCK1` | `$72` | T34 S0 | `$DC` | `$BEE8` reads `$98C5` | `$BEEA → $7D6E` |
+| `CONR` | `$04` | T19 S12 | `$06` | `$ACA5` reads `$9AAA` | `$AC9B → $0240` |
+| `BEACON` | `$012F` | T12 S4 | `$AA` | `$ACAD` reads `$962F` | `$ACA3 → $612B` |
+
+**Ultima IV** loads the bridge battlefield from `CONR` on
+[Britannia](../../../docs/software/ultima-iv.md). Its DOS passes the low
+byte of the RWTS request address in A, the high byte in Y and calls
+`$BA00`. The file manager returns from RWTS at `$B08B`. Its byte-copy
+loop runs eight bytes earlier in memory than the System Master's. The
+192 map bytes land at `$0240–$02FF`, overriding the header's `$0840`.
+
+**BEACON** uses the [System Master example](#following-a-dos-binary-into-execution).
+Try offset `FF` and then `100` to see DOS reuse the same buffer.
+On the last byte, compare `BLOAD BEACON` with `BRUN BEACON`. Both store
+`$AA` at `$612B`. Only BRUN then jumps through `$AA72` to `$6000`,
+where the program reads that byte and draws a star.
+
+The ordinary byte reader saves A twice on the stack while advancing the
+file and destination pointers. The lab follows both pushes and pulls.
+Mystery House accelerates the 874-byte load. It copies 252 bytes from
+the first buffer, directs RWTS to unpack two complete sectors straight
+into `$7DFC` and `$7EFC`, then copies the last 110 bytes at `$BF4E`.
+For a direct transfer, **Watch BLOAD** catches `STA ($3E),Y` at `$B8D4`
+before the sector returns. The destination itself is the RWTS buffer.
+
+The inspector recognizes these DOS routines and main RAM below `$C000`.
+It keeps up to 256 consecutive ranges for the latest binary. Links open
+live memory, which can change as DOS reuses a buffer. Exchanging or
+writing the disk clears these links. Header bytes, padding, Language
+Card loads and unrelated stores do not trigger this stop.
 
 ### Following Disk II activity
 

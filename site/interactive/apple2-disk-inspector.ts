@@ -12,7 +12,7 @@ import { prodosPosition, prodosFileLocation, prodosSector, prodosSparsePointer, 
 import { fileKey, prodosRows, prodosSelection, prodosSummary } from "./apple2-prodos.js";
 
 /** File rows browse the committed image. Trace rows keep the bytes at the time of transfer. */
-export function createApple2DiskInspector(root: HTMLElement, browseMemory: (address: number) => void,
+export function createApple2DiskInspector(root: HTMLElement, browse: (tool: "memory" | "code", address: number) => void,
   machine: () => ReturnType<typeof createApple2Session>["machine"], showActivity: (index: number) => void) {
   const panel = root.querySelector<HTMLElement>("[data-dos-inspector]");
   if (!panel) return undefined;
@@ -44,6 +44,27 @@ export function createApple2DiskInspector(root: HTMLElement, browseMemory: (addr
   const matchingRead = panel.querySelector<HTMLButtonElement>("[data-dos-matching-read]")!;
   const matchingWrite = panel.querySelector<HTMLButtonElement>("[data-dos-matching-write]")!;
   const activity = panel.querySelector<HTMLButtonElement>("[data-dos-activity]")!;
+  const path = panel.querySelector<HTMLElement>("[data-bload-path]")!;
+  const base = path.querySelector<HTMLElement>("[data-bload-base]")!;
+  const direct = path.querySelector<HTMLElement>("[data-bload-direct]")!;
+  function link(key: string, label: string, tool: "memory" | "code", address?: number) {
+    const button = path.querySelector<HTMLButtonElement>(`[data-bload-${key}]`)!;
+    button.hidden = address === undefined;
+    if (address === undefined) return;
+    button.textContent = `${label} $${hex(address)}`;
+    button.onclick = () => browse(tool, address);
+  }
+  function showLoad(index: number, byte: number) {
+    const store = trace.bload.destination(index, byte);
+    path.hidden = !store;
+    if (!store) return;
+    base.textContent = `Header $${hex(store.header)} · loaded at $${hex(store.base)}`;
+    direct.hidden = store.buffer !== undefined;
+    link("read", "LDA at", "code", store.sourcePc);
+    link("buffer", "Buffer", "memory", store.buffer);
+    link("store", "STA at", "code", store.pc);
+    link("destination", "RAM", "memory", store.address);
+  }
   let fileBytes: ReturnType<typeof dos33FileByteLookup> | undefined;
   type Row = { buffer?: number; key: string; index: number; label: string; detail: string; bytes?: readonly number[] };
   let rows: Row[] = [];
@@ -52,7 +73,7 @@ export function createApple2DiskInspector(root: HTMLElement, browseMemory: (addr
     selection.hidden = !row || !image;
     activity.hidden = selection.hidden;
     memory.hidden = row?.buffer === undefined;
-    matchingRead.hidden = matchingWrite.hidden = openFile.hidden = target.hidden = true;
+    matchingRead.hidden = matchingWrite.hidden = openFile.hidden = target.hidden = path.hidden = true;
     fileOffset.setCustomValidity("");
     fileOffset.value = "";
     fileStops.select();
@@ -65,7 +86,12 @@ export function createApple2DiskInspector(root: HTMLElement, browseMemory: (addr
     if (hit?.pending && source.value === "writes" && row.key === String(hit.number) && offset === hit.byte) {
       parts.push(`${hit.point.name} file offset $${hex(hit.point.offset, 2)} · ${hit.driver === "ProDOS" ? "Directory EOF pending" : "T/S link pending in RAM"}`);
       fileStops.select(hit.point);
-    } else fileStops.select(apple2FileAt(image, row.index, offset));
+    } else {
+      const owner = apple2FileAt(image, row.index, offset);
+      const binary = owner && catalogue?.files.find(f => f.name === owner.name)?.type === "B";
+      fileStops.select(owner, binary);
+      if (binary) showLoad(row.index, offset);
+    }
     const logical = dosFile?.sectors[sector.selectedIndex]?.fileSector;
     for (const match of fileBytes?.(row.index, offset) ?? []) {
       parts.push(`${match.name} file offset $${hex(match.fileOffset, 2)}`);
@@ -128,7 +154,7 @@ export function createApple2DiskInspector(root: HTMLElement, browseMemory: (addr
     }
     encoded.show(medium, image, row);
   }
-  function showSource(preferred = ""): void {
+  function showSource(preferred: string | { index: number } = ""): void {
     rows = []; detail.textContent = notice;
     trackControl.hidden = source.value !== "track";
     file = volume?.files.find(item => fileKey(item) === source.value);
@@ -171,7 +197,8 @@ export function createApple2DiskInspector(root: HTMLElement, browseMemory: (addr
     sector.size = Math.min(7, Math.max(2, rows.length));
     sector.disabled = !rows.length;
     const isTrace = source.value === "writes" || source.value === "reads";
-    if (!(isTrace && followLatest) && rows.some(row => row.key === preferred)) sector.value = preferred;
+    const selected = rows.find(row => typeof preferred === "string" ? row.key === preferred : row.index === preferred.index);
+    if (!(isTrace && followLatest) && selected) sector.value = selected.key;
     else sector.selectedIndex = isTrace ? rows.length - 1 : 0;
     clear.disabled = !rows.length; clear.hidden = !isTrace;
     clear.textContent = source.value === "reads" ? "Clear read trace" : "Clear write trace";
@@ -278,7 +305,7 @@ export function createApple2DiskInspector(root: HTMLElement, browseMemory: (addr
   };
   memory.onclick = () => {
     const address = rows[sector.selectedIndex]?.buffer;
-    if (address !== undefined) browseMemory(address + dump.offset);
+    if (address !== undefined) browse("memory", address + dump.offset);
   };
   matchingRead.onclick = () => {
     if (!rwts.reads.some(read => String(read.number) === matchingRead.value)) { showSelection(); return; }
@@ -298,6 +325,15 @@ export function createApple2DiskInspector(root: HTMLElement, browseMemory: (addr
       if (!hit) return;
       if (hit.sparsePointer !== undefined) {
         browseImage(hit.sparsePointer);
+        return;
+      }
+      if (hit.bload) {
+        const binary = catalogue?.files.find(f => f.name === hit.point.name);
+        if (!binary) return;
+        source.value = String(binary.entry);
+        dump.select(hit.byte);
+        showSource({ index: hit.index });
+        path.scrollIntoView({ block: "nearest" });
         return;
       }
       const read = hit.point.direction === "read";
@@ -328,6 +364,7 @@ export function createApple2DiskInspector(root: HTMLElement, browseMemory: (addr
       if (image !== committed) { image = committed; showImage(); }
       else if ((number !== readNumber && source.value === "reads") || (sequence !== writeNumber && source.value === "writes")) showSource(sector.value);
       else if (number !== readNumber || sequence !== writeNumber || !memory.hidden) showSelection();
+      else if (rows[sector.selectedIndex]) showLoad(rows[sector.selectedIndex]!.index, dump.offset);
       readNumber = number; writeNumber = sequence;
     },
   };
