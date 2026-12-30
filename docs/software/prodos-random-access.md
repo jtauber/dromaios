@@ -61,6 +61,12 @@ The answer is `$0202`. Reading advanced the mark by four bytes. At
 `$4099` the program repeats the seek. At `$40A2` the WRITE takes `ABCD`
 from `$6902`. Select this call in **MLI** to see the two parts.
 
+Both pairs originally contained `AA 55`. How can we tell which pair
+came from the drive during READ? Select `$4090` and follow **Cache source ·
+SET_MARK $407E**. The seek filled the buffer with block 255. Follow
+**Replaced by READ $4090** to see block 257 take its place. The first
+pair was already in RAM when READ began.
+
 | File offsets | Caller | Bytes | Drive buffer | Destination | Saved `.po` offset |
 | --- | --- | --- | --- | --- | --- |
 | `$01FE–$01FF` | `$6902` | `41 42` | `$85FE` | Block 255, T31 S15 | `$1FFFE` |
@@ -185,16 +191,22 @@ block 257.
 2. At **Complete the block**, compare the last two entries in **Disk →
    Sector read trace**. The driver returned T32 S13 to `$8400` and T32
    S12 to `$8500`. Each entry holds 256 bytes.
-3. At **Deliver ABCD**, open **MLI**. The READ at `$432A` used the
-   cache for `AB` and the drive for `CD`. The caller now has all four
-   bytes. Following `$85FE` shows how reusing the buffer has already
-   replaced the original `AB`.
+3. At **Deliver ABCD**, follow **Cache source · OPEN $4300** in **MLI**.
+   The second sector of block 255, T31 S15, supplied `AB`. Follow
+   **Replaced by READ $432A**. That READ copied `AB` to the caller
+   before it replaced the buffer with block 257. **Read from $85FE**
+   opens live RAM, so the original `AB` is already gone.
 4. At **Read CD again**, the READ at `$433C` copied the same two bytes
-   from `$8400` to `$7004`. No further sector arrived. At **Read two
-   sparse zeros**, observe `00 00` at `$7006` and `EE` at `$7008`.
-5. Reload the page, restore **Half a block** and resume at **Complete
-   the block**. Only T32 S12 arrives after the restore. MLI still
-   identifies the earlier sector as the source of `CD`.
+   from `$8400` to `$7004`. Follow **Cache source · READ $432A** and
+   select **T32 S13** to see `43 44` on disk. The intervening seek at
+   `$4333` stayed within block 257 and fetched nothing.
+5. At **Read two sparse zeros**, observe `00 00` at `$7006` and `EE`
+   at `$7008`. Select `$432A` again and follow **Replaced by SET_MARK
+   $4345**. Seeking into the hole cleared the buffer without reading
+   a sector. The open file record still names block 257.
+6. Reload the page, restore **Half a block** and resume at **Complete
+   the block**. Only T32 S12 arrives after the restore. Repeat the two
+   reads and follow the links back through `$432A` to `$4300`.
 
 ### Stop at the drive and at the caller
 
@@ -209,6 +221,10 @@ at `0400`. Press **Run** after each pause.
 | `$BFB6 RTI` | `$4330` | `$0200` | The first READ delivered `43` to `$7002`. |
 | `$BFB6 RTI` | `$4342` | `$0200` | The repeated READ delivered `43` from cache to `$7004`. |
 | `$BFB6 RTI` | `$4354` | `$0400` | ProDOS supplied zero at `$7006`. The hole has no data sector. |
+
+At `$4342`, **Show cache source** goes straight to the earlier READ in
+MLI history. Its sector buttons open the current disk at the two
+halves of block 257.
 
 Compare this with the longer READ at `$411A` in **Leave a hole**.
 That call requested all 512 bytes of block 257. The driver delivered
@@ -488,7 +504,7 @@ DOS-order image and the complete logical contents of RANDOM.DATA.
           "stop": "stops.original",
           "title": "Read across the boundary",
           "prepare": "Continue to the four-byte READ return.",
-          "observe": "The caller received AA 55 from each block. READ advanced the mark to $0202. The program must seek back to $01FE to replace these bytes.",
+          "observe": "The caller received AA 55 from each block. Follow Cache source · SET_MARK $407E in MLI to see which pair was already in RAM. READ advanced the mark to $0202.",
           "inspect": [
             { "label": "Original pair", "address": 28672, "space": "ram" },
             { "label": "First pair", "address": 510, "space": "prodos", "file": "/PRODOS.2.4.3/RANDOM.DATA" },
@@ -969,7 +985,7 @@ DOS-order image and the complete logical contents of RANDOM.DATA.
           "stop": "stops.firstReturn",
           "title": "Deliver ABCD",
           "prepare": "Continue to the MLI return.",
-          "observe": "MLI shows a cache hit for AB and a sector read for CD. The caller now has all four bytes.",
+          "observe": "In MLI, follow Cache source · OPEN $4300 for AB, then Replaced by READ $432A to see how CD arrived in the same buffer.",
           "inspect": [{ "label": "ABCD", "address": 28672, "space": "ram" }],
           "when": [{ "address": 28672, "bytes": [65, 66, 67, 68, 238, 238] }],
           "limit": 6000000
@@ -978,7 +994,7 @@ DOS-order image and the complete logical contents of RANDOM.DATA.
           "stop": "stops.secondReturn",
           "title": "Read CD again",
           "prepare": "Seek back two bytes and repeat the read.",
-          "observe": "The same pair arrives at $7004 from the buffer at $8400. Compare the READs at $432A and $433C in MLI. The sector trace has not grown.",
+          "observe": "CD arrives at $7004 from $8400. Follow Cache source · READ $432A back to T32 S13. The sector trace has not grown.",
           "inspect": [{ "label": "Second CD", "address": 28676, "space": "ram" }],
           "when": [{ "address": 28676, "bytes": [67, 68, 238, 238] }],
           "limit": 6000000
@@ -987,7 +1003,7 @@ DOS-order image and the complete logical contents of RANDOM.DATA.
           "stop": "stops.holeReturn",
           "title": "Read two sparse zeros",
           "prepare": "Seek to $0400 and read two bytes.",
-          "observe": "The two EE bytes become zeros. The zero index pointer has no data sector to fetch.",
+          "observe": "The two EE bytes become zeros. Select $432A in MLI and follow Replaced by SET_MARK $4345. The hole cleared the buffer without a sector read.",
           "inspect": [{ "label": "Zeros", "address": 28678, "space": "ram" }],
           "when": [{ "address": 28672, "bytes": [65, 66, 67, 68, 67, 68, 0, 0, 238] }],
           "limit": 6000000

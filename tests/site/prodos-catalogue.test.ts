@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { Dos33Disk } from "../../src/components/devices/dos33-disk.js";
 import { Cpu6502 } from "../../src/components/cpus/generated/6502-cpu.js";
 import { createApple2DiskTrace } from "../../site/interactive/apple2-disk-trace.js";
+import { checkMliState, createApple2Mli } from "../../site/interactive/apple2-mli.js";
 import { prodosDelivery, type ProdosReadTrace } from "../../site/interactive/apple2-prodos-read.js";
 import { softwareDiskLocation } from "../../site/interactive/apple2-software-walkthrough.js";
 import { prodosCatalogue, prodosFileLocation, prodosPosition, prodosSector, prodosSparsePointer } from "../../site/interactive/prodos-catalogue.js";
@@ -95,6 +96,53 @@ test("ProDOS needs an observed copy for a cache hit and both sector returns for 
   assert.equal(prodosDelivery(trace, 279, 512, 0x7002, 512), undefined);
   trace.sectors.push({ index: prodosSector(279, 1), buffer: 0x7102 });
   assert.deepEqual(prodosDelivery(trace, 279, 512, 0x7002, 512), { kind: "sector", source: 0x7002 });
+});
+
+test("a cache source requires both data sectors and identifies one execution of the OPEN site", () => {
+  const { machine } = createApple2Session(), { image, put } = example();
+  put(28, 511, 0x43);
+  const volume = prodosCatalogue(image)!;
+  const open = { ref: 1, path: "/DISK/ONE", buffer: 0x800, mark: 0 };
+  [1, 0x60, 0, 0, 2, 0, 2, 1, 0, 0, 0, 0, 28, 0, 0, 0, 28, 0, 0, 0, 0, 48, 0, 0]
+    .forEach((b, i) => machine.bank1.write(0x800 + i, b));
+  const input = [3, 0, 4, 0, 8, 0];
+  const call = { pc: 0x200, sp: 0xff, command: 0xc8, params: 0x400, input, path: open.path, mark: 0, sample: [],
+    result: { error: 0, output: [3, 0, 4, 0, 8, 1], sample: [] } };
+  const read: ProdosReadTrace = { buffer: 0x800, sectors: [], copies: [] };
+  const capture = () => prodosAllocation(machine, image, volume, call, open, read)!;
+  const half = (n: number) => ({ index: prodosSector(28, n), buffer: 0x800 + n * 256 });
+  read.sectors.push({ index: prodosSector(2, 0), buffer: 0xdc00 }, half(0));
+  assert.equal(capture().cache, undefined);
+  read.sectors.push(half(1));
+  assert.equal(capture().cache, undefined); // The last byte no longer agrees.
+  machine.ram.write(0x9ff, 0x43);
+  const filled = capture().cache!.fill!;
+  assert.deepEqual([filled.command, filled.pc, filled.block, filled.buffer], [0xc8, 0x200, 28, 0x800]);
+  read.sectors.push(half(0));
+  assert.equal(capture().cache, undefined);
+
+  const at = (ticks: number) => ({ ...call, allocation: { ...capture(), cache: { fill: { ...filled, ticks } } } });
+  const state = { files: [open], prefix: "", history: [at(200), at(100)] };
+  checkMliState(state);
+  const mli = createApple2Mli();
+  mli.reset(state);
+  assert.equal(mli.fillCall({ ...filled, ticks: 100 }), state.history[1]);
+  assert.equal(mli.fillCall({ ...filled, ticks: 99 }), undefined);
+  for (const change of [{ pc: 0x201 }, { command: 0xca }, { ticks: -1 }, { block: 280 }, { buffer: 0x900 }]) {
+    assert.throws(() => checkMliState({ ...state, history: [{ ...call,
+      allocation: { ...capture(), cache: { fill: { ...filled, ...change } } } }] }), /Invalid ProDOS/);
+  }
+
+  // A raw sector read can reuse an open file's buffer between MLI calls.
+  mli.reset({ ...state, files: [{ ...open, fill: filled }] });
+  machine.ram.write(0x600, 0xea);
+  machine.cpu = new Cpu6502(machine.memory, { ...machine.cpu.snapshot(), pc: 0x600 });
+  const record = machine.cpu.step();
+  const sector = { number: 1, track: 0, sector: 0, bytes: image.slice(0, 256), driver: "ProDOS" };
+  mli.observe(machine, record, { ...sector, buffer: 0xa00 });
+  assert.equal([...mli.files][0]!.fill, filled);
+  mli.observe(machine, record, { ...sector, buffer: 0x9ff });
+  assert.equal([...mli.files][0]!.fill, undefined);
 });
 
 test("pending sapling pointers must agree with the open file, directory slot and driver block", () => {

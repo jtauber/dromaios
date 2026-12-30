@@ -99,6 +99,16 @@ export function mountApple2(root: HTMLElement, showPanel: (id: string) => void =
     if (address !== undefined) browseMemory(address);
   };
   const fileHit = root.querySelector<HTMLElement>("[data-file-hit]");
+  const fileCache = root.querySelector<HTMLButtonElement>("[data-file-cache]");
+  function cacheCall() {
+    const fill = diskInspector?.trace.hit?.cacheSource;
+    return fill && diskInspector?.trace.mli.fillCall(fill);
+  }
+  if (fileCache) fileCache.onclick = () => {
+    const call = cacheCall();
+    if (!call) return;
+    showPanel("mli"); refreshPanels(["mli"]); mliView?.select(call);
+  };
   if (fileHit && diskInspector) {
     element<HTMLButtonElement>("file-inspect").onclick = () => {
       showPanel("disk");
@@ -341,6 +351,7 @@ export function mountApple2(root: HTMLElement, showPanel: (id: string) => void =
     if (fileHit) {
       const hit = diskInspector?.trace.hit;
       fileHit.hidden = execution.running || !hit;
+      if (fileCache) fileCache.hidden = fileHit.hidden || !cacheCall();
       if (!fileHit.hidden) element("file-inspect").textContent = hit?.sparsePointer === undefined ? "Inspect file byte" : "Inspect zero pointer";
     }
     if (exportDisk) exportDisk.disabled = selecting || !drive.loaded || drive.motor;

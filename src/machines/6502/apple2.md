@@ -1209,10 +1209,19 @@ cannot establish delivery.
 For a buffered copy the lab follows `LDA ($4C),Y` at `$F0DF` and
 `STA ($4E),Y` at `$F0E1`. A cache hit needs the right block resident
 at entry and an observed copy before another sector replaces it.
-The MLI panel reports the source for each returned range it can
-verify. The sector trace and MLI history have different lifetimes.
-A checkpoint keeps the evidence for the current READ even when the
-sector list starts over. Other driver versions may leave the source
+**Cache source** links a hit to the OPEN, SET_MARK or READ that filled
+the data buffer. The lab checks both sector returns, the open file's
+block map and all 512 bytes in RAM. A seek within the block keeps the
+original source. A write or a buffer change invalidates it. A seek
+into a sparse hole can clear all 512 bytes while the file record still
+names the previous block.
+
+The return clock identifies a particular execution of the call, even
+when a loop reuses the same address. Select **Replaced by** to follow
+the next observed fill or sparse clear. Checkpoints keep the open
+file's source and any transfer in progress even when the sector list
+starts over. After the source leaves the 64-call history its name and
+address remain visible. Other driver versions may leave the source
 unidentified.
 
 ### Stopping on a file byte

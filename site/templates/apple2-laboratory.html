@@ -54,6 +54,7 @@
       <div class="basic-controls" data-file-hit hidden>
         <button type="button" data-file-inspect>Inspect file byte</button>
         <button type="button" data-file-memory hidden>Show buffer byte</button>
+        <button type="button" data-file-cache hidden>Show cache source</button>
         <button type="button" data-file-instruction>Show instruction</button>
       </div>
       <p data-machine-message class="basic-message" role="status"></p>
@@ -341,7 +342,8 @@
       <h2>ProDOS Machine Language Interface</h2>
       <p class="lab-hint">Calls through $BF00, newest first. Select a call to inspect the captured parameters and follow the live addresses.
         <a href="{{ calc_url('software/prodos-apple2/#three-blocks-for-two-digits') }}" target="_blank" rel="noopener">Trace a three-block binary ↗</a>
-        <a href="{{ calc_url('software/prodos-random-access/') }}" target="_blank" rel="noopener">Edit across two blocks ↗</a></p>
+        <a href="{{ calc_url('software/prodos-random-access/') }}" target="_blank" rel="noopener">Edit across two blocks ↗</a>
+        <a href="{{ calc_url('software/prodos-random-access/#read-the-same-byte-twice') }}" target="_blank" rel="noopener">Trace a cache hit ↗</a></p>
       <details data-mli-stops>
         <summary>MLI stops<span data-event-count></span></summary>
         <div data-event-rows></div>

@@ -3,7 +3,8 @@ import type { createApple2Session } from "./apple2-session.js";
 import { apple2Directory } from "./apple2-file-stops.js";
 import { mliFields, mliServices, word } from "./apple2-mli-parameters.js";
 import { prodosAllocation, prodosOpenFile, validProdosAllocation, type ProdosAllocation } from "./apple2-prodos-transfer.js";
-import { observeProdosRead, validProdosRead, type ProdosReadTrace } from "./apple2-prodos-read.js";
+import { matchesProdosBuffer, observeProdosRead, observeProdosSector, overlapsProdosBuffer, validProdosFill, validProdosRead,
+  type ProdosFill, type ProdosReadTrace } from "./apple2-prodos-read.js";
 import type { DosRead } from "./dos33-reads.js";
 import { hex } from "./6502-disassembly.js";
 
@@ -27,7 +28,7 @@ function pathAt(machine: Machine, address: number) {
   return /^[ -~]+$/.test(name) ? name.toUpperCase() : "";
 }
 
-export interface OpenFile { ref: number; path: string; buffer: number; mark: number; eof?: number }
+export interface OpenFile { ref: number; path: string; buffer: number; mark: number; eof?: number; fill?: ProdosFill }
 interface Request {
   pc: number; sp: number; command: number; params: number; input: Bytes; path: string; mark: number; sample: Bytes;
 }
@@ -68,13 +69,20 @@ export function checkMliState(state: MliState) {
   const returned = (call: MliCall) => request(call) && call.result && valid(call.result.error, 255) &&
     bytes(call.result.output, 18) && call.result.output.length === call.input.length && bytes(call.result.sample, 16) &&
     (call.allocation === undefined || validProdosAllocation(call, call.allocation));
+  function validTrace(call: Request, trace: ProdosReadTrace) {
+    if (!validProdosRead(trace) || !call.input.length) return false;
+    if (call.command !== 0xca && (trace.cached !== undefined || trace.load || trace.copies.length)) return false;
+    if (call.command === 0xc8) return mliFields(call).buffer === trace.buffer;
+    return (call.command === 0xca || call.command === 0xce) && state.files.some(f =>
+      f.ref === call.input[1] && f.path === call.path && f.buffer === trace.buffer);
+  }
   if (!state || !path(state.prefix) || !Array.isArray(state.files) || state.files.length > 255 ||
     !state.files.every(f => f && f.ref !== 0 && valid(f.ref, 255) && path(f.path) && valid(f.buffer, 65535) &&
-      valid(f.mark, 0xffffff) && (f.eof === undefined || valid(f.eof, 0xffffff))) ||
+      valid(f.mark, 0xffffff) && (f.eof === undefined || valid(f.eof, 0xffffff)) &&
+      (f.fill === undefined || validProdosFill(f.fill) && f.fill.buffer === f.buffer)) ||
     new Set(state.files.map(f => f.ref)).size !== state.files.length ||
     state.active !== undefined && (!request(state.active) || "result" in state.active || "allocation" in state.active) ||
-    state.read !== undefined && (state.active?.command !== 0xca || !validProdosRead(state.read) ||
-      !state.files.some(f => f.ref === state.active!.input[1] && f.path === state.active!.path && f.buffer === state.read!.buffer)) ||
+    state.read !== undefined && (!state.active || !validTrace(state.active, state.read)) ||
     state.history !== undefined && (!Array.isArray(state.history) || state.history.length > historyLimit || !state.history.every(returned))) {
     throw new Error("Invalid ProDOS inspector state.");
   }
@@ -110,15 +118,20 @@ export function createApple2Mli() {
     if (pathAddress !== undefined) {
       const name = pathAt(machine, pathAddress);
       call.path = name && !name.startsWith("/") && prefix ? prefix + name : name;
+      if (command === 0xc8 && buffer !== undefined && buffer <= 0xbc00) {
+        reading = { buffer, sectors: [], copies: [] };
+      }
     } else if (ref) {
       const file = files.get(ref);
       if (file) { call.path = file.path; call.mark = file.mark; }
-      if (command === 0xca && file && file.buffer <= 0xbc00) {
+      if ((command === 0xca || command === 0xce) && file && file.buffer <= 0xbc00) {
         const image = machine.disk.inspectMedium()?.snapshot();
         const volume = image && apple2Directory(image).volume;
         const live = volume && prodosOpenFile(machine, volume, file);
         reading = { buffer: file.buffer, sectors: [], copies: [] };
-        if (live && live.mark === file.mark && live.data && live.blocks[Math.floor(file.mark / 512)] === live.data) {
+        if (file.fill && (!live || !image || file.fill.block !== live.data ||
+            !matchesProdosBuffer(machine, image, file.buffer, live.data))) delete file.fill;
+        if (command === 0xca && live && live.mark === file.mark && live.data && live.blocks[Math.floor(file.mark / 512)] === live.data) {
           reading.cached = live.data;
         }
       }
@@ -147,7 +160,11 @@ export function createApple2Mli() {
     else if (command === 0xcc) {
       if (ref) files.delete(ref); else files.clear();
     } else if (file) {
-      if (buffer !== undefined && (command === 0xd2 || command === 0xd3)) file.buffer = buffer;
+      if (command === 0xcb || command === 0xd0 || command === 0xd2) delete file.fill;
+      if (buffer !== undefined && (command === 0xd2 || command === 0xd3)) {
+        if (buffer !== file.buffer) delete file.fill;
+        file.buffer = buffer;
+      }
       if (actual !== undefined) file.mark += actual;
       if (command === 0xcb) file.eof = Math.max(file.eof ?? 0, file.mark);
       if (command === 0xce || command === 0xcf) file.mark = position!;
@@ -159,8 +176,39 @@ export function createApple2Mli() {
     return call;
   }
 
+  function captureAllocation(machine: Machine, call: MliCall) {
+    if (!call.path) return;
+    const image = machine.disk.inspectMedium()?.snapshot();
+    const volume = image && apple2Directory(image).volume;
+    const { ref } = mliFields(call);
+    const file = ref ? files.get(ref) : undefined;
+    if (image && volume) call.allocation = prodosAllocation(machine, image, volume, call, file, reading);
+    // Keep the entry evidence until the earlier copies in this call have
+    // been attributed. Even an unsuccessful refill can damage the old block.
+    if (!file || !reading) return;
+    const cache = call.allocation?.cache;
+    if (cache?.fill) file.fill = cache.fill;
+    else if (cache?.zeroed || reading.sectors.some(s => overlapsProdosBuffer(s.buffer, file.buffer))) delete file.fill;
+  }
+
+  function sectorReturned(sector: DosRead) {
+    // A transfer for another file or a raw READ_BLOCK can reuse these pages.
+    const ref = reading && active && mliFields(active).ref;
+    for (const file of files.values()) {
+      if (file.fill && file.ref !== ref && overlapsProdosBuffer(sector.buffer, file.buffer)) delete file.fill;
+    }
+    if (reading && sector.driver === "ProDOS") observeProdosSector(reading, sector);
+  }
+
   return {
     get history(): readonly MliCall[] { return history; },
+    fillCall(origin: ProdosFill) {
+      return history.find(call => {
+        const fill = call.allocation?.cache?.fill;
+        return fill && fill.ticks === origin.ticks && fill.pc === origin.pc && fill.command === origin.command &&
+          fill.buffer === origin.buffer && fill.block === origin.block;
+      });
+    },
     get active() { return active; },
     get readSectors() { return reading?.sectors; },
     get files() { return files.values(); },
@@ -200,19 +248,13 @@ export function createApple2Mli() {
       } else if (active && after.pc === active.pc + 6 && after.sp === active.sp && record.instruction.bytes[0] === 0x40) {
         call = finish(machine, active, after.flags.c ? after.a : 0);
         active = undefined;
-        if (call.path) {
-          const image = machine.disk.inspectMedium()?.snapshot();
-          const volume = image && apple2Directory(image).volume;
-          if (image && volume) {
-            const { ref } = mliFields(call);
-            call.allocation = prodosAllocation(machine, image, volume, call, ref ? files.get(ref) : undefined, reading);
-          }
-        }
+        captureAllocation(machine, call);
         reading = undefined;
         history.unshift(call);
         if (history.length > historyLimit) history.pop();
       } else {
-        if (reading) observeProdosRead(reading, machine, record, sector);
+        if (sector) sectorReturned(sector);
+        if (reading && active?.command === 0xca) observeProdosRead(reading, machine, record);
         return;
       }
       event = call;

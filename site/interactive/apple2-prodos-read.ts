@@ -1,12 +1,42 @@
 import type { Cpu6502StepRecord } from "../../src/components/cpus/generated/6502-cpu.js";
 import type { createApple2Session } from "./apple2-session.js";
 import type { DosRead } from "./dos33-reads.js";
-import { prodosSector } from "./prodos-catalogue.js";
+import { prodosImageByte, prodosSector } from "./prodos-catalogue.js";
+import { mliServices } from "./apple2-mli-parameters.js";
 import { hex } from "./6502-disassembly.js";
 
 type Machine = ReturnType<typeof createApple2Session>["machine"];
 type Copy = { source: number; address: number; length: number; sectorCount: number };
 export type ProdosDelivery = { kind: "sector" | "cache"; source: number } | { kind: "zero" };
+
+/** The return clock distinguishes repeated executions of the same JSR.
+ * The disk trace's sequence numbers start over on restore. */
+export interface ProdosFill {
+  readonly command: number;
+  readonly pc: number;
+  readonly ticks: number;
+  readonly block: number;
+  readonly buffer: number;
+}
+
+export function describeProdosFill(fill: ProdosFill) {
+  return `${mliServices[fill.command]![0]} $${hex(fill.pc)}`;
+}
+
+export function validProdosFill(fill: ProdosFill) {
+  return !!fill && [0xc8, 0xca, 0xce].includes(fill.command) &&
+    Number.isInteger(fill.pc) && fill.pc >= 0 && fill.pc <= 0xbffa &&
+    Number.isSafeInteger(fill.ticks) && fill.ticks >= 0 &&
+    Number.isInteger(fill.block) && fill.block >= 2 && fill.block < 280 &&
+    Number.isInteger(fill.buffer) && fill.buffer >= 0 && fill.buffer <= 0xbc00;
+}
+
+export function matchesProdosBuffer(machine: Machine, image: readonly number[], buffer: number, block: number) {
+  for (let i = 0; i < 512; i++) {
+    if (machine.ram.read(buffer + i) !== image[prodosImageByte(block, i)]) return false;
+  }
+  return true;
+}
 
 export function describeProdosDelivery(delivery: ProdosDelivery, address: number) {
   if (delivery.kind === "zero") return "Sparse zero-fill · no data sector";
@@ -14,7 +44,7 @@ export function describeProdosDelivery(delivery: ProdosDelivery, address: number
   return `${delivery.kind === "cache" ? "Cache hit" : "Sector read"} · ${via}`;
 }
 
-/** Evidence scoped to one READ. The rolling Disk panel can be cleared or
+/** Evidence scoped to one OPEN, SET_MARK or READ. The Disk panel can be cleared or
  * wrap before RTI. Keep only the sector destinations and contiguous copies. */
 export interface ProdosReadTrace {
   buffer: number;
@@ -24,13 +54,29 @@ export interface ProdosReadTrace {
   load?: { source: number; value: number };
 }
 
+export function overlapsProdosBuffer(sector: number, buffer: number) {
+  return sector < buffer + 512 && sector + 256 > buffer;
+}
+
 // 16-bit request length, with room for partial blocks and index reads.
 const limit = 512;
 
-export function observeProdosRead(trace: ProdosReadTrace, machine: Machine, record: Cpu6502StepRecord, read?: DosRead) {
-  if (read?.driver === "ProDOS" && trace.sectors.length < limit) {
+export function observeProdosSector(trace: ProdosReadTrace, read: DosRead) {
+  if (trace.sectors.length < limit) {
     trace.sectors.push({ index: read.track * 16 + read.sector, buffer: read.buffer });
   }
+}
+
+/** Directory, index and direct-to-caller transfers cannot fill the file buffer.
+ * A first sector by itself leaves a mixture of two blocks. */
+export function prodosBufferFilled(trace: ProdosReadTrace, block: number) {
+  const { buffer } = trace;
+  const halves = trace.sectors.filter(s => overlapsProdosBuffer(s.buffer, buffer)).slice(-2);
+  return halves.length === 2 && halves.every((s, half) =>
+    s.buffer === buffer + half * 256 && s.index === prodosSector(block, half));
+}
+
+export function observeProdosRead(trace: ProdosReadTrace, machine: Machine, record: Cpu6502StepRecord) {
   // ProDOS 2.4.3 copies a partial block with LDA ($4C),Y / STA ($4E),Y.
   // Require both accesses, including stores that leave a byte unchanged.
   const { pc } = record.before, load = trace.load;
@@ -63,8 +109,9 @@ export function prodosDelivery(trace: ProdosReadTrace, block: number, offset: nu
   const source = copied ? from : address;
   // Another block may have replaced this one in the same buffer by RTI.
   const sectors = copied ? trace.sectors.slice(0, copied.sectorCount) : trace.sectors;
-  if (copied && trace.cached === block && !sectors.some(s =>
-    s.buffer < trace.buffer + 512 && s.buffer + 256 > trace.buffer)) return { kind: "cache", source };
+  if (copied && trace.cached === block && !sectors.some(s => overlapsProdosBuffer(s.buffer, trace.buffer))) {
+    return { kind: "cache", source };
+  }
   for (let half = within >> 8; half <= (within + length - 1) >> 8; half++) {
     const index = prodosSector(block, half);
     const buffer = source - within + half * 256;

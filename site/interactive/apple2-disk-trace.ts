@@ -5,7 +5,8 @@ import type { createApple2Session } from "./apple2-session.js";
 import { apple2RamRegions, type Apple2MemoryChange } from "./apple2-inspection.js";
 import { createApple2Mli, type MliCall } from "./apple2-mli.js";
 import { prodosImageByte, prodosPosition } from "./prodos-catalogue.js";
-import { describeProdosDelivery, type ProdosDelivery } from "./apple2-prodos-read.js";
+import { describeProdosDelivery, describeProdosFill, type ProdosDelivery, type ProdosFill } from "./apple2-prodos-read.js";
+import { prodosCacheSource } from "./apple2-prodos-transfer.js";
 import { prodosWriteBuffer, ultima5WriteBuffer } from "./apple2-disk-buffers.js";
 import { apple2FileAt, describeFileStop, type Apple2FilePoint } from "./apple2-file-stops.js";
 import { sectorLabel } from "./dos33-catalogue.js";
@@ -25,6 +26,7 @@ export type Apple2FileHit = {
   readonly record: Cpu6502StepRecord;
   readonly driver?: string;
   readonly delivery?: ProdosDelivery;
+  readonly cacheSource?: ProdosFill;
   readonly bload?: BloadStore;
 } & ({ readonly index: number; readonly byte: number; readonly sparsePointer?: undefined }
   | { readonly index?: undefined; readonly byte?: undefined; readonly sparsePointer: number });
@@ -37,6 +39,7 @@ export function describeFileHit(hit: Apple2FileHit, instructions: InstructionCat
   if (driver === "ProDOS" && point.direction === "read" && address !== undefined) {
     parts.push("MLI delivery");
     if (hit.delivery) parts.push(describeProdosDelivery(hit.delivery, address));
+    if (hit.cacheSource) parts.push(`Filled by ${describeProdosFill(hit.cacheSource)}`);
   }
   if (index !== undefined) {
     parts.push(`${sectorLabel(index)} P${dos33LogicalSectors.indexOf(index & 15)} +$${hex(byte, 2)}`);
@@ -89,16 +92,17 @@ export function createApple2DiskTrace() {
   // A logical READ can be served entirely from ProDOS's cache. Attribute
   // only the returned range, never the unused tail of the caller's buffer.
   function delivered(machine: Machine, record: Cpu6502StepRecord, call: MliCall): Apple2FileHit | undefined {
-    if (!medium || !points.length || call.command !== 0xca || !call.result || call.result.error) return;
+    if (!medium || !points.length || call.command !== 0xca || !call.result || call.result.error || !call.allocation) return;
     for (const point of points) {
       if (!point.enabled || point.direction !== "read" || point.name !== call.path) continue;
-      const range = call.allocation?.ranges.find(r => point.offset >= r.offset && point.offset < r.offset + r.length);
+      const range = call.allocation.ranges.find(r => point.offset >= r.offset && point.offset < r.offset + r.length);
       if (!range) continue;
       const delta = point.offset - range.offset, address = range.address + delta;
       if (address >= 0xc000) continue;
       const value = machine.ram.read(address), source = range.delivery;
       const delivery = source && source.kind !== "zero" ? { ...source, source: source.source + delta } : source;
-      const delivered = { point, value, record, pending: !!range.pending, driver: "ProDOS", address, delivery };
+      const cacheSource = prodosCacheSource(call.allocation, range);
+      const delivered = { point, value, record, pending: !!range.pending, driver: "ProDOS", address, delivery, cacheSource };
       if (range.block !== undefined) {
         const image = prodosImageByte(range.block, point.offset);
         return { ...delivered, index: image >> 8, byte: image & 255 };

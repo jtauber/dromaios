@@ -1,7 +1,8 @@
 import type { createApple2Session } from "./apple2-session.js";
 import type { MliCall, OpenFile } from "./apple2-mli.js";
 import { mliFields } from "./apple2-mli-parameters.js";
-import { prodosDelivery, type ProdosDelivery, type ProdosReadTrace } from "./apple2-prodos-read.js";
+import { matchesProdosBuffer, prodosBufferFilled, prodosDelivery, validProdosFill,
+  type ProdosDelivery, type ProdosFill, type ProdosReadTrace } from "./apple2-prodos-read.js";
 import { splitBytes } from "./byte-ranges.js";
 import { prodosFileLocation, prodosImageByte, type ProdosCatalogue, type ProdosFile } from "./prodos-catalogue.js";
 
@@ -91,11 +92,36 @@ export function prodosTransferRanges(call: MliCall, file?: ProdosFile, live?: Li
 export interface ProdosAllocation {
   storage: string; key: number; size: number;
   open?: { key: number; mark: number; eof: number; index?: number };
+  cache?: { previous?: ProdosFill; fill?: ProdosFill; zeroed?: true };
   ranges: (TransferRange & {
     disk?: number[];
     buffer?: { address: number; bytes: number[] };
     delivery?: ProdosDelivery;
   })[];
+}
+
+export function prodosCacheSource(allocation: ProdosAllocation, range: ProdosAllocation["ranges"][number]) {
+  const previous = allocation.cache?.previous;
+  if (previous && range.delivery?.kind === "cache" && range.block === previous.block &&
+      range.delivery.source === previous.buffer + range.offset % 512) return previous;
+}
+
+/** Only the data half of the 1 KiB OPEN buffer is a candidate. The file
+ * record can still name the old block after a seek into a sparse hole. */
+function cacheChange(machine: Machine, image: readonly number[], call: MliCall, live: LiveFile,
+  trace: ProdosReadTrace, previous?: ProdosFill): ProdosAllocation["cache"] {
+  const { buffer, data, blocks, mark } = live;
+  const { command, pc } = call;
+  if (call.result?.error || buffer !== trace.buffer) return;
+  if (data && blocks.includes(data) && prodosBufferFilled(trace, data) && matchesProdosBuffer(machine, image, buffer, data)) {
+    return { previous, fill: { command, pc, buffer, block: data, ticks: machine.clock.ticks } };
+  }
+  if (!previous) return;
+  if (command === 0xce && blocks[Math.floor(mark / 512)] === 0) {
+    for (let i = 0; i < 512; i++) if (machine.ram.read(buffer + i) !== 0) return;
+    return { previous, zeroed: true };
+  }
+  return { previous };
 }
 
 /** A block pointer says where bytes belong. Only a separate look at the
@@ -105,7 +131,8 @@ export function prodosDiskSample(image: readonly number[], block: number, offset
 }
 
 export function prodosBufferAddress(live: LiveFile | undefined, block: number, offset: number) {
-  if (live && live.data === block && live.blocks[Math.floor(offset / 512)] === block) return live.buffer + offset % 512;
+  if (!live || live.blocks[Math.floor(live.mark / 512)] === 0) return;
+  if (live.data === block && live.blocks[Math.floor(offset / 512)] === block) return live.buffer + offset % 512;
 }
 
 export function prodosAllocation(machine: Machine, image: readonly number[], volume: ProdosCatalogue,
@@ -117,6 +144,7 @@ export function prodosAllocation(machine: Machine, image: readonly number[], vol
   if (live) {
     const { key, mark, eof, index } = live;
     allocation.open = { key, mark, eof, index };
+    if (reading) allocation.cache = cacheChange(machine, image, call, live, reading, open?.fill);
   }
   for (const range of prodosTransferRanges(call, file, live)) {
     const { block, offset, length, address } = range;
@@ -155,6 +183,18 @@ export function validProdosAllocation(call: MliCall, allocation: ProdosAllocatio
   const { open, ranges } = allocation;
   if (open !== undefined && (!open || !block(open.key) || !valid(open.eof, 256 * 512) || !valid(open.mark, open.eof) ||
       open.index !== undefined && !index(open.index))) return false;
+  const cache = allocation.cache;
+  if (cache !== undefined) {
+    if (!cache || !open || !call.result || call.result.error || ![0xc8, 0xca, 0xce].includes(call.command)) return false;
+    const { previous, fill, zeroed } = cache;
+    if (previous !== undefined && (!validProdosFill(previous) || call.command === 0xc8)) return false;
+    if (fill !== undefined && (!validProdosFill(fill) || fill.pc !== call.pc || fill.command !== call.command)) return false;
+    if (previous && fill && (previous.buffer !== fill.buffer || previous.ticks >= fill.ticks)) return false;
+    if (zeroed !== undefined && (zeroed !== true || call.command !== 0xce || fill)) return false;
+    const base = (fill ?? previous)?.buffer;
+    if (base === undefined || open.index !== undefined && open.index !== base + 512 ||
+        call.command === 0xc8 && mliFields(call).buffer !== base) return false;
+  }
   const { actual, buffer } = mliFields(call);
   let i = 0;
   for (const { offset, length } of splitBytes(call.mark, actual ?? 0, 512, allocation.size)) {

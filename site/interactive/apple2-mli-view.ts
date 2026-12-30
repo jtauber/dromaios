@@ -4,10 +4,10 @@ import { decodeMliStops, describeMliStop, mliDescription, mliFields, mliServices
   type Apple2Mli, type MliCall, type MliStop } from "./apple2-mli.js";
 import type { createApple2Session } from "./apple2-session.js";
 import { apple2Directory } from "./apple2-file-stops.js";
-import { prodosImageByte } from "./prodos-catalogue.js";
+import { prodosImageByte, prodosPosition, prodosSector } from "./prodos-catalogue.js";
 import { sectorLabel } from "./dos33-catalogue.js";
-import { describeProdosDelivery } from "./apple2-prodos-read.js";
-import { prodosBufferAddress, prodosDiskSample, prodosOpenFile, prodosTransferRanges,
+import { describeProdosDelivery, describeProdosFill } from "./apple2-prodos-read.js";
+import { prodosBufferAddress, prodosCacheSource, prodosDiskSample, prodosOpenFile, prodosTransferRanges,
   type ProdosAllocation } from "./apple2-prodos-transfer.js";
 import { softwareDiskLocation } from "./apple2-software-walkthrough.js";
 
@@ -15,16 +15,38 @@ const dump = (bytes: readonly number[]) => bytes.map(byte => hex(byte, 2)).join(
 const span = (offset: number, length: number) => `+$${hex(offset)}${length > 1 ? `–$${hex(offset + length - 1)}` : ""}`;
 const sample = (bytes: readonly number[], length: number) => dump(bytes) + (length > bytes.length ? " …" : "");
 
-function atReturn({ storage, key, size, open, ranges }: ProdosAllocation) {
+function atReturn(allocation: ProdosAllocation) {
+  const { storage, key, size, open, ranges, cache } = allocation;
   const lines = [`Directory at MLI return · ${storage} · key ${key} · EOF ${size}`];
   if (open) lines.push(`Open then · ${open.index ? "Sapling" : "Seedling"} · key ${open.key} · mark $${hex(open.mark)} · EOF ${open.eof}`);
-  for (const { offset, length, address, block, disk, pending, sparse, buffer, delivery } of ranges) {
+  const { previous, fill, zeroed } = cache ?? {};
+  if (fill) {
+    const from = previous ? `block ${previous.block} → ` : "";
+    lines.push(`Buffer $${hex(fill.buffer)} · ${from}block ${fill.block} · ${describeProdosFill(fill)}`);
+    for (const half of [0, 1]) {
+      lines.push(`  ${sectorLabel(prodosSector(fill.block, half))} → $${hex(fill.buffer + half * 256)}`);
+    }
+  } else if (previous) {
+    const state = zeroed ? "→ sparse zeros" : `from ${describeProdosFill(previous)}`;
+    lines.push(`Buffer $${hex(previous.buffer)} · block ${previous.block} ${state}`);
+  }
+  for (const range of ranges) {
+    const { offset, length, address, block, disk, pending, sparse, buffer, delivery } = range;
     const label = `${span(offset, length)} · RAM $${hex(address)}`;
     if (disk) {
       lines.push(`${label} · Block ${block}${pending ? " (pending)" : ""} · disk ${sample(disk, length)}`);
       if (buffer) lines.push(`  Buffer $${hex(buffer.address)} · ${sample(buffer.bytes, length)}`);
     } else lines.push(`${label} · ${sparse ? "Zero pointer" : "Allocation unknown"}`);
-    if (delivery) lines.push(`  ${describeProdosDelivery(delivery, address)}`);
+    if (delivery) {
+      const source = prodosCacheSource(allocation, range);
+      let text = describeProdosDelivery(delivery, address);
+      if (source) {
+        const first = (offset >> 8) & 1, last = ((offset + length - 1) >> 8) & 1;
+        text += ` · ${describeProdosFill(source)} · ${sectorLabel(prodosSector(source.block, first))}`;
+        if (last !== first) text += ` and ${sectorLabel(prodosSector(source.block, last))}`;
+      }
+      lines.push(`  ${text}`);
+    }
   }
   return lines.join("\n");
 }
@@ -53,9 +75,44 @@ export function createApple2MliView(root: HTMLElement, mli: Apple2Mli, machine: 
   };
 
   const observed = element("return"), allocation = element("allocation"), ranges = element("ranges");
+  let calls: MliCall[] = [];
+  function select(call: MliCall) {
+    const index = calls.indexOf(call);
+    if (index < 0) return;
+    history.selectedIndex = index;
+    show(call);
+    history.scrollIntoView({ block: "nearest" });
+  }
+
+  function cacheLinks(captured: ProdosAllocation) {
+    const { previous, fill } = captured.cache ?? {};
+    if (previous) {
+      const earlier = mli.fillCall(previous);
+      const label = captured.ranges.some(row => prodosCacheSource(captured, row)) ? "Cache source" : "Previous fill";
+      if (earlier) button(links, `${label} · ${describeProdosFill(previous)}`, () => select(earlier));
+      else links.append(`${describeProdosFill(previous)} is outside the last 64 calls.`);
+    }
+    if (!fill) return;
+    for (const half of [0, 1]) {
+      const index = prodosSector(fill.block, half);
+      button(links, sectorLabel(index), () => browseDisk(index * 256));
+    }
+    const replacement = calls.find(c => {
+      const cache = c.allocation?.cache;
+      return cache?.previous?.ticks === fill.ticks && (cache.fill || cache.zeroed);
+    });
+    if (replacement) {
+      const label = `Replaced by ${mliServices[replacement.command]![0]} $${hex(replacement.pc)}`;
+      button(links, label, () => select(replacement));
+    }
+  }
+
   function showRanges(call: MliCall) {
     if (!call.path) return;
-    if (call.allocation) observed.textContent = atReturn(call.allocation);
+    if (call.allocation) {
+      observed.textContent = atReturn(call.allocation);
+      cacheLinks(call.allocation);
+    }
     const current = machine(), image = current.disk.inspectMedium()?.snapshot();
     const volume = image && apple2Directory(image).volume;
     const file = volume?.fileAtPath(call.path);
@@ -131,9 +188,16 @@ export function createApple2MliView(root: HTMLElement, mli: Apple2Mli, machine: 
     else if (command === 0xcb) link("Source", buffer);
     else link(command === 0xc8 ? "I/O buffer" : "Buffer", buffer);
     if (!result && mli.readSectors?.length) {
-      lines.push(`Sectors delivered during READ · ${mli.readSectors.length}`);
-      for (const sector of mli.readSectors.slice(-2)) {
+      const sectors = mli.readSectors;
+      lines.push(`Sectors delivered during ${mliServices[command]![0]} · ${sectors.length}`);
+      for (const sector of sectors.slice(-2)) {
         lines.push(`${sectorLabel(sector.index)} → $${hex(sector.buffer)}`);
+      }
+      const previous = Array.from(mli.files).find(file => file.ref === ref)?.fill;
+      const last = sectors.at(-1)!;
+      if (previous && last.buffer === previous.buffer) {
+        const next = prodosPosition(last.index, 0).block;
+        lines.push(`Buffer $${hex(previous.buffer)} · block ${previous.block} → block ${next} · first sector only`);
       }
     }
     for (const { delivery, address } of call.allocation?.ranges ?? []) {
@@ -175,6 +239,7 @@ export function createApple2MliView(root: HTMLElement, mli: Apple2Mli, machine: 
 
   let revision = -1, ticks = -1;
   return {
+    select,
     refresh(paused: boolean) {
       const now = machine().clock.ticks;
       const changed = revision !== mli.revision;
@@ -187,8 +252,8 @@ export function createApple2MliView(root: HTMLElement, mli: Apple2Mli, machine: 
           () => browse("memory", file.buffer));
       }
       if (!files.childElementCount) files.textContent = "None observed.";
-      const calls = mli.active ? [mli.active, ...mli.history] : [...mli.history];
       if (changed) {
+        calls = mli.active ? [mli.active, ...mli.history] : [...mli.history];
         history.replaceChildren(...calls.map(call => {
           const { actual } = mliFields(call);
           const range = actual ? ` · ${span(call.mark, actual)}` : "";
