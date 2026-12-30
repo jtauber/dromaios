@@ -2,7 +2,9 @@ import type { Cpu6502StepRecord } from "../../src/components/cpus/generated/6502
 import type { createApple2Session } from "./apple2-session.js";
 import { apple2Directory } from "./apple2-file-stops.js";
 import { mliFields, mliServices, word } from "./apple2-mli-parameters.js";
-import { prodosAllocation, validProdosAllocation, type ProdosAllocation } from "./apple2-prodos-transfer.js";
+import { prodosAllocation, prodosOpenFile, validProdosAllocation, type ProdosAllocation } from "./apple2-prodos-transfer.js";
+import { observeProdosRead, validProdosRead, type ProdosReadTrace } from "./apple2-prodos-read.js";
+import type { DosRead } from "./dos33-reads.js";
 import { hex } from "./6502-disassembly.js";
 
 export { mliFields, mliServices };
@@ -30,7 +32,10 @@ interface Request {
   pc: number; sp: number; command: number; params: number; input: Bytes; path: string; mark: number; sample: Bytes;
 }
 const historyLimit = 64;
-export interface MliState { active?: Request; files: OpenFile[]; prefix: string; history?: MliCall[] }
+export interface MliState {
+  active?: Request; files: OpenFile[]; prefix: string; history?: MliCall[];
+  read?: ProdosReadTrace;
+}
 export interface MliCall extends Request {
   result?: { error: number; output: Bytes; sample: Bytes };
   allocation?: ProdosAllocation;
@@ -68,6 +73,8 @@ export function checkMliState(state: MliState) {
       valid(f.mark, 0xffffff) && (f.eof === undefined || valid(f.eof, 0xffffff))) ||
     new Set(state.files.map(f => f.ref)).size !== state.files.length ||
     state.active !== undefined && (!request(state.active) || "result" in state.active || "allocation" in state.active) ||
+    state.read !== undefined && (state.active?.command !== 0xca || !validProdosRead(state.read) ||
+      !state.files.some(f => f.ref === state.active!.input[1] && f.path === state.active!.path && f.buffer === state.read!.buffer)) ||
     state.history !== undefined && (!Array.isArray(state.history) || state.history.length > historyLimit || !state.history.every(returned))) {
     throw new Error("Invalid ProDOS inspector state.");
   }
@@ -90,6 +97,7 @@ function mliEntry(machine: Machine, pc: number) {
 /** Observe JSR and the matching RTI. Never dispatch an MLI command on behalf of the guest. */
 export function createApple2Mli() {
   const history: MliCall[] = [], files = new Map<number, OpenFile>();
+  let reading: ProdosReadTrace | undefined;
   let active: Request | undefined, prefix = "", points: readonly MliPoint[] = [], reason: string | undefined;
   let revision = 0, event: MliCall | undefined;
 
@@ -105,6 +113,15 @@ export function createApple2Mli() {
     } else if (ref) {
       const file = files.get(ref);
       if (file) { call.path = file.path; call.mark = file.mark; }
+      if (command === 0xca && file && file.buffer <= 0xbc00) {
+        const image = machine.disk.inspectMedium()?.snapshot();
+        const volume = image && apple2Directory(image).volume;
+        const live = volume && prodosOpenFile(machine, volume, file);
+        reading = { buffer: file.buffer, sectors: [], copies: [] };
+        if (live && live.mark === file.mark && live.data && live.blocks[Math.floor(file.mark / 512)] === live.data) {
+          reading.cached = live.data;
+        }
+      }
     }
     if (command === 0xcb && buffer !== undefined && count !== undefined) call.sample = capture(machine, buffer, Math.min(count, 16));
     return call;
@@ -145,6 +162,7 @@ export function createApple2Mli() {
   return {
     get history(): readonly MliCall[] { return history; },
     get active() { return active; },
+    get readSectors() { return reading?.sectors; },
     get files() { return files.values(); },
     get revision() { return revision; },
     get event() { return event; },
@@ -161,20 +179,23 @@ export function createApple2Mli() {
     },
     snapshot(): MliState | undefined {
       if (active || files.size || prefix || history.length) {
-        return { active, files: Array.from(files.values(), f => ({ ...f })), prefix, history: history.slice() };
+        return { active, files: Array.from(files.values(), f => ({ ...f })), prefix, history: history.slice(),
+          read: structuredClone(reading) };
       }
     },
     reset(state?: MliState) {
       history.length = 0; files.clear(); reason = undefined; event = undefined; revision++;
       active = state?.active; prefix = state?.prefix ?? "";
+      reading = structuredClone(state?.read);
       history.push(...state?.history ?? []);
       for (const file of state?.files ?? []) files.set(file.ref, { ...file });
     },
-    observe(machine: Machine, record: Cpu6502StepRecord): MliCall | undefined {
+    observe(machine: Machine, record: Cpu6502StepRecord, sector?: DosRead): MliCall | undefined {
       reason = undefined; event = undefined;
       const { before, after } = record;
       let call: MliCall;
       if (after.pc === 0xbf00 && record.instruction.bytes[0] === 0x20 && mliEntry(machine, before.pc)) {
+        reading = undefined;
         call = active = begin(machine, before.pc, before.sp);
       } else if (active && after.pc === active.pc + 6 && after.sp === active.sp && record.instruction.bytes[0] === 0x40) {
         call = finish(machine, active, after.flags.c ? after.a : 0);
@@ -184,12 +205,16 @@ export function createApple2Mli() {
           const volume = image && apple2Directory(image).volume;
           if (image && volume) {
             const { ref } = mliFields(call);
-            call.allocation = prodosAllocation(machine, image, volume, call, ref ? files.get(ref) : undefined);
+            call.allocation = prodosAllocation(machine, image, volume, call, ref ? files.get(ref) : undefined, reading);
           }
         }
+        reading = undefined;
         history.unshift(call);
         if (history.length > historyLimit) history.pop();
-      } else return;
+      } else {
+        if (reading) observeProdosRead(reading, machine, record, sector);
+        return;
+      }
       event = call;
       revision++;
       const match = points.find(stop => stop.enabled && (stop.command === undefined || stop.command === call.command) &&

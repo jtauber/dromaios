@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Dos33Disk } from "../../src/components/devices/dos33-disk.js";
+import { Cpu6502 } from "../../src/components/cpus/generated/6502-cpu.js";
+import { createApple2DiskTrace } from "../../site/interactive/apple2-disk-trace.js";
+import { prodosDelivery, type ProdosReadTrace } from "../../site/interactive/apple2-prodos-read.js";
 import { softwareDiskLocation } from "../../site/interactive/apple2-software-walkthrough.js";
 import { prodosCatalogue, prodosFileLocation, prodosPosition, prodosSector, prodosSparsePointer } from "../../site/interactive/prodos-catalogue.js";
 import { prodosRows, prodosSelection } from "../../site/interactive/apple2-prodos.js";
@@ -37,6 +40,62 @@ function example(reverse = false) {
   put(9, 1, 14);
   return { image, put };
 }
+
+test("ProDOS sector stops require a successful slot-6 read and every byte of the correct half", () => {
+  const { machine } = createApple2Session(), trace = createApple2DiskTrace();
+  const { image, put } = example();
+  put(29, 0, 0x41);
+  put(29, 255, 0x42, 0x43);
+  machine.disk.install(new Uint8Array(256));
+  machine.disk.insert(new Dos33Disk(Uint8Array.from(image)));
+  trace.connect(machine, true);
+  const name = "/DISK/TWO";
+  trace.setPoints([{ name, offset: 0, direction: "read", enabled: true },
+    { name, offset: 0, direction: "sector", enabled: true }, { name, offset: 256, direction: "sector", enabled: true }]);
+  const { ram, bank1, memory } = machine;
+  memory.read(0xc088);
+  [0xbd, 0x88, 0xc0, 0x60].forEach((b, i) => bank1.write(0xf0 + i, b));
+  for (const at of [0x21, 0x2b]) [0x20, 0x38, 0xd0].forEach((b, i) => bank1.write(at + i, b));
+  [1, 0x60, 4, 0x70, 29, 0].forEach((b, i) => ram.write(0x42 + i, b));
+  ram.write(0x7004, 0x41);
+  function returned(caller = 0xd024, carry = false) {
+    ram.write(0x1fe, (caller - 1) & 255); ram.write(0x1ff, 0xd0);
+    const state = machine.cpu.snapshot();
+    machine.cpu = new Cpu6502(memory, { ...state, pc: 0xd0f3, sp: 0xfd, flags: { ...state.flags, c: carry } });
+    return trace.observe(machine, machine.cpu.step());
+  }
+  assert.equal(returned(), undefined); // The last byte has not arrived.
+  ram.write(0x7103, 0x42);
+  assert.equal(returned(0xd024, true), undefined);
+  assert.equal(returned(0xd025), undefined);
+  ram.write(0x42, 2);
+  assert.equal(returned(), undefined);
+  ram.write(0x42, 1);
+  bank1.write(0x22, 0x39);
+  assert.equal(returned(), undefined);
+  bank1.write(0x22, 0x38);
+  assert.equal(trace.rwts.reads.length, 0);
+  const first = returned()!;
+  assert.deepEqual([first.point.direction, first.address, first.value], ["sector", 0x7004, 0x41]);
+  ram.write(0x45, 0x71); ram.write(0x7104, 0x43);
+  const second = returned(0xd02e)!;
+  assert.deepEqual([second.point.direction, second.address, second.value], ["sector", 0x7104, 0x43]);
+  assert.deepEqual(trace.rwts.reads.map(r => [r.driver, r.track * 16 + r.sector]), [
+    ["ProDOS", prodosSector(29, 0)], ["ProDOS", prodosSector(29, 1)],
+  ]);
+});
+
+test("ProDOS needs an observed copy for a cache hit and both sector returns for a direct block", () => {
+  const trace: ProdosReadTrace = { buffer: 0x8400, cached: 29, sectors: [], copies: [] };
+  assert.equal(prodosDelivery(trace, 29, 0, 0x7000, 2), undefined);
+  trace.copies.push({ source: 0x8400, address: 0x7000, length: 2, sectorCount: 0 });
+  assert.deepEqual(prodosDelivery(trace, 29, 1, 0x7001, 1), { kind: "cache", source: 0x8401 });
+  assert.equal(prodosDelivery(trace, 29, 0, 0x7000, 3), undefined);
+  trace.sectors.push({ index: prodosSector(279, 0), buffer: 0x7002 });
+  assert.equal(prodosDelivery(trace, 279, 512, 0x7002, 512), undefined);
+  trace.sectors.push({ index: prodosSector(279, 1), buffer: 0x7102 });
+  assert.deepEqual(prodosDelivery(trace, 279, 512, 0x7002, 512), { kind: "sector", source: 0x7002 });
+});
 
 test("pending sapling pointers must agree with the open file, directory slot and driver block", () => {
   const { machine } = createApple2Session(), { image } = example();

@@ -1,7 +1,7 @@
 import type { Cpu6502StepRecord } from "../../src/components/cpus/generated/6502-cpu.js";
 import type { Apple2MemoryChange, LanguageBank } from "./apple2-inspection.js";
 import type { createApple2Session } from "./apple2-session.js";
-import { ultima5SectorRead } from "./apple2-disk-buffers.js";
+import { prodosSectorRead, ultima5SectorRead } from "./apple2-disk-buffers.js";
 import type { Dos33SectorWrite } from "../../src/components/devices/dos33-disk.js";
 
 type Machine = ReturnType<typeof createApple2Session>["machine"];
@@ -105,7 +105,11 @@ export function createDos33ReadTrace() {
     observe(machine: Machine, record: Cpu6502StepRecord, writes?: readonly Apple2MemoryChange[]): DosRead | undefined {
       latest = undefined; last = record; lastMachine = machine; lastWrites = writes;
       const { pc, sp } = record.before, { ram } = machine;
-      if (pc === 0xd3c9 && record.after.pc === 0xd3da && !record.before.flags.c) {
+      if (pc === 0xd0f3 && record.instruction.bytes[0] === 0x60 && !record.after.flags.c) {
+        const read = prodosSectorRead(machine, record.after.pc);
+        if (!read) return;
+        reads.push({ ...read, number: ++sequence });
+      } else if (pc === 0xd3c9 && record.after.pc === 0xd3da && !record.before.flags.c) {
         const read = ultima5SectorRead(machine);
         if (!read) return;
         reads.push({ ...read, number: ++sequence });

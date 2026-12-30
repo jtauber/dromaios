@@ -5,6 +5,8 @@ import { decodeMliStops, describeMliStop, mliDescription, mliFields, mliServices
 import type { createApple2Session } from "./apple2-session.js";
 import { apple2Directory } from "./apple2-file-stops.js";
 import { prodosImageByte } from "./prodos-catalogue.js";
+import { sectorLabel } from "./dos33-catalogue.js";
+import { describeProdosDelivery } from "./apple2-prodos-read.js";
 import { prodosBufferAddress, prodosDiskSample, prodosOpenFile, prodosTransferRanges,
   type ProdosAllocation } from "./apple2-prodos-transfer.js";
 import { softwareDiskLocation } from "./apple2-software-walkthrough.js";
@@ -16,12 +18,13 @@ const sample = (bytes: readonly number[], length: number) => dump(bytes) + (leng
 function atReturn({ storage, key, size, open, ranges }: ProdosAllocation) {
   const lines = [`Directory at MLI return · ${storage} · key ${key} · EOF ${size}`];
   if (open) lines.push(`Open then · ${open.index ? "Sapling" : "Seedling"} · key ${open.key} · mark $${hex(open.mark)} · EOF ${open.eof}`);
-  for (const { offset, length, address, block, disk, pending, sparse, buffer } of ranges) {
+  for (const { offset, length, address, block, disk, pending, sparse, buffer, delivery } of ranges) {
     const label = `${span(offset, length)} · RAM $${hex(address)}`;
     if (disk) {
       lines.push(`${label} · Block ${block}${pending ? " (pending)" : ""} · disk ${sample(disk, length)}`);
       if (buffer) lines.push(`  Buffer $${hex(buffer.address)} · ${sample(buffer.bytes, length)}`);
-    } else lines.push(`${label} · ${sparse ? "Zero pointer · no data block" : "Allocation unknown"}`);
+    } else lines.push(`${label} · ${sparse ? "Zero pointer" : "Allocation unknown"}`);
+    if (delivery) lines.push(`  ${describeProdosDelivery(delivery, address)}`);
   }
   return lines.join("\n");
 }
@@ -127,6 +130,15 @@ export function createApple2MliView(root: HTMLElement, mli: Apple2Mli, machine: 
     if (command === 0xca) link("Destination", buffer);
     else if (command === 0xcb) link("Source", buffer);
     else link(command === 0xc8 ? "I/O buffer" : "Buffer", buffer);
+    if (!result && mli.readSectors?.length) {
+      lines.push(`Sectors delivered during READ · ${mli.readSectors.length}`);
+      for (const sector of mli.readSectors.slice(-2)) {
+        lines.push(`${sectorLabel(sector.index)} → $${hex(sector.buffer)}`);
+      }
+    }
+    for (const { delivery, address } of call.allocation?.ranges ?? []) {
+      if (delivery && delivery.kind !== "zero" && delivery.source !== address) link("Read from", delivery.source);
+    }
     if (ref !== undefined) lines.push(ref ? `Reference ${ref}` : "All references");
     if (block !== undefined) lines.push(`Unit $${hex(input[1]!, 2)} · block ${block}`);
     if (!input.length) lines.push("Parameter list outside main RAM.");

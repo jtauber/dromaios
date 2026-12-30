@@ -9,6 +9,7 @@ export function createApple2FileStopsView(panel: HTMLElement, trace: Apple2DiskT
   const direction = section.querySelector<HTMLSelectElement>("[data-file-direction]")!;
   const actions = panel.querySelector<HTMLElement>("[data-file-actions]")!;
   const bload = actions.querySelector<HTMLButtonElement>("[data-file-bload]")!;
+  const sector = actions.querySelector<HTMLButtonElement>("[data-file-sector]")!;
   const warning = section.querySelector<HTMLElement>("[data-file-warning]")!;
   function showWarning(): void {
     warning.hidden = record.checked || !trace.points.some(point => point.enabled && point.direction === "field");
@@ -20,7 +21,7 @@ export function createApple2FileStopsView(panel: HTMLElement, trace: Apple2DiskT
   record.addEventListener("change", showWarning);
   showWarning();
   let selected: Apple2FileByte | undefined;
-  for (const kind of ["read", "write", "field", "bload"] as const) {
+  for (const kind of ["read", "sector", "write", "field", "bload"] as const) {
     panel.querySelector<HTMLButtonElement>(`[data-file-${kind}]`)!.onclick = () => {
       if (!selected) return;
       list.add({ name: selected.name, offset: selected.offset, direction: kind });
@@ -42,12 +43,18 @@ export function createApple2FileStopsView(panel: HTMLElement, trace: Apple2DiskT
       name.reportValidity();
       return;
     }
+    if (direction.value === "sector" && !point.name.startsWith("/")) {
+      name.setCustomValidity("Use a full ProDOS path beginning with /VOLUME/ for a ProDOS sector stop.");
+      name.reportValidity();
+      return;
+    }
     list.add({ ...point, direction: direction.value as Apple2FileStop["direction"] });
   };
   return {
     select(byte?: Apple2FileByte, binary = false) {
       selected = byte;
       actions.hidden = !byte;
+      sector.hidden = !byte?.name.startsWith("/");
       bload.hidden = !binary;
       bload.disabled = !byte || !possibleBloadByte(byte);
     },

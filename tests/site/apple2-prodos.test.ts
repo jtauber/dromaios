@@ -286,7 +286,7 @@ test("direct MLI calls resume a split overwrite, seek past a sparse gap and relo
   assert.equal(hash(expected), random.payload);
   const marks = () => [...mli.files].map(f => [f.ref, f.path, f.mark]);
   const memory = (start: number, length: number) => Uint8Array.from({ length }, (_, i) => lab.session.machine.ram.read(start + i));
-  const stop = (offset: number, direction: "read" | "write", name = path) => ({ name, offset, direction, enabled: true });
+  const stop = (offset: number, direction: "read" | "sector" | "write", name = path) => ({ name, offset, direction, enabled: true });
 
   run("random", 0, 7);
   assert.deepEqual(marks(), [[1, side, 2], [2, path, 514]]);
@@ -355,6 +355,10 @@ test("direct MLI calls resume a split overwrite, seek past a sparse gap and relo
     assert.deepEqual(read.allocation!.ranges.map(r => [r.block, r.sparse, r.disk?.length]), [
       [255, undefined, 4], [257, undefined, 8], [undefined, true, undefined], [undefined, true, undefined], [258, undefined, 1],
     ]);
+    assert.deepEqual(read.allocation!.ranges.map(r => r.delivery), [
+      { kind: "cache", source: 0x85fc }, { kind: "sector", source: 0x7004 },
+      { kind: "zero" }, { kind: "zero" }, { kind: "sector", source: 0x8400 },
+    ]);
     assert.deepEqual([read.mark, mliFields(read).count, mliFields(read).actual], [508, 1552, 1541]);
     assert.deepEqual(prodosTransferRanges(read, binary).map(r => [r.address, r.length, r.sparse ? "hole" : r.block]), [
       [0x7000, 4, 255], [0x7004, 512, 257], [0x7204, 512, "hole"], [0x7404, 512, "hole"], [0x7604, 1, 258],
@@ -394,5 +398,48 @@ test("direct MLI calls resume a split overwrite, seek past a sparse gap and relo
   assert.deepEqual(memory(0x6000, 2049), expected);
   assert.equal(lab.session.machine.ram.read(0x6801), 0xee);
   assert.deepEqual([...memory(0x6900, 2)], [79, 75]);
-  assert.deepEqual(hits.map(h => [h.address, h.value, h.sparsePointer]), [[0x6400, 0, 0x20002]]);
+  assert.deepEqual(hits.splice(0).map(h => [h.address, h.value, h.sparsePointer]), [[0x6400, 0, 0x20002]]);
+
+  // The same C is delivered twice by READ. Only the first call needs the drive.
+  await lab.coldBoot(bytes);
+  run("cache", 0, 3);
+  trace.rwts.clear();
+  trace.setPoints([stop(512, "sector"), stop(768, "sector"), stop(512, "read"), stop(1024, "sector"), stop(1024, "read")]);
+  run("cache", 3, 4);
+  assert.deepEqual(hits.splice(0).map(h => [h.point.direction, h.record.before.pc, h.record.after.pc, h.index, h.address, h.value]),
+    [["sector", 0xd0f3, 0xd024, 525, 0x8400, 67]]);
+  assert.deepEqual([...memory(0x7000, 4)], [65, 66, 0xee, 0xee]);
+  const half = await encodeApple2SavedState({ machine: "apple2-plus", name: "Half a block", savedAt: new Date().toISOString(),
+    diskName: "Random.po", flash: false, state: lab.session.snapshot(), mli: mli.snapshot() });
+  assert.deepEqual(half.mli!.read, { buffer: 0x8400, cached: 255, sectors: [{ index: 525, buffer: 0x8400 }],
+    copies: [{ source: 0x85fe, address: 0x7000, length: 2, sectorCount: 0 }] });
+  const read = half.mli!.read!;
+  for (const change of [{ buffer: 0x8000 }, { sectors: [{ index: 560, buffer: 0x8400 }] },
+    { load: { source: 0x8600, value: 67 } }, { copies: [{ ...read.copies[0]!, sectorCount: 2 }] }]) {
+    assert.throws(() => checkMliState({ ...half.mli!, read: { ...read, ...change } }), /Invalid ProDOS/);
+  }
+  function repeat() {
+    run("cache", 4, 5);
+    const sectors = trace.rwts.reads.length;
+    assert.deepEqual(hits.splice(0).map(h => [h.point.direction, h.record.before.pc, h.record.after.pc, h.index, h.address]),
+      [["sector", 0xd0f3, 0xd02e, 524, 0x8500]]);
+    assert.deepEqual([...memory(0x7002, 2)], [0xee, 0xee]);
+    run("cache", 5);
+    assert.equal(trace.rwts.reads.length, sectors);
+    assert.deepEqual(hits.splice(0).map(h => [h.point.direction, h.record.before.pc, h.record.after.pc, h.address, h.value, h.delivery]), [
+      ["read", 0xbfb6, 0x4330, 0x7002, 67, { kind: "sector", source: 0x8400 }],
+      ["read", 0xbfb6, 0x4342, 0x7004, 67, { kind: "cache", source: 0x8400 }],
+      ["read", 0xbfb6, 0x4354, 0x7006, 0, { kind: "zero" }],
+    ]);
+    assert.deepEqual(mli.history.find(c => c.pc === 0x432a)!.allocation!.ranges[0]!.delivery, { kind: "cache", source: 0x85fe });
+    assert.deepEqual([...memory(0x7000, 9)], [65, 66, 67, 68, 67, 68, 0, 0, 0xee]);
+    assert.deepEqual(exportApple2Disk("Random.po", lab.session.machine.disk.exportImage()), bytes);
+    checkMliState(mli.snapshot()!);
+    return { session: lab.session.snapshot(), calls: JSON.stringify(mli.history) };
+  }
+  const first = repeat();
+  assert.equal(trace.rwts.reads.length, 2);
+  await lab.restore(half);
+  assert.deepEqual(repeat(), first);
+  assert.equal(trace.rwts.reads.length, 1);
 });

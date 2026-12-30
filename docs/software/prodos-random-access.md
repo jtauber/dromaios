@@ -166,12 +166,61 @@ The same file offset now arrives at `$6400` as BASIC.SYSTEM regains
 control at `$BE88`. Finish with `BLOAD SIDE` and check for `4F 4B` at
 `$6900`.
 
+## Read the same byte twice
+
+How often does the drive have to read the `C` in `ABCD` if we ask for
+it twice? Boot the exported disk read-only, finish **ProDOS · Boot
+BASIC.SYSTEM** and choose **ProDOS · Read the same byte twice**. The
+Monitor enters the same listing. This time `4300G` opens the existing
+file and leaves the disk unchanged.
+
+At **Before the first READ**, save **Before READ**. The file mark is
+`$01FE`. OPEN already brought block 255 into the buffer. Its last two
+bytes at `$85FE` are `41 42`. The first READ needs two more bytes from
+block 257.
+
+1. At **Halfway through block 257**, save **Half a block**. The first
+   sector has replaced the first half of the buffer. `$8400` holds
+   `43 44`. The caller at `$7000` still has `41 42 EE EE`.
+2. At **Complete the block**, compare the last two entries in **Disk →
+   Sector read trace**. The driver returned T32 S13 to `$8400` and T32
+   S12 to `$8500`. Each entry holds 256 bytes.
+3. At **Deliver ABCD**, open **MLI**. The READ at `$432A` used the
+   cache for `AB` and the drive for `CD`. The caller now has all four
+   bytes. Following `$85FE` shows how reusing the buffer has already
+   replaced the original `AB`.
+4. At **Read CD again**, the READ at `$433C` copied the same two bytes
+   from `$8400` to `$7004`. No further sector arrived. At **Read two
+   sparse zeros**, observe `00 00` at `$7006` and `EE` at `$7008`.
+5. Reload the page, restore **Half a block** and resume at **Complete
+   the block**. Only T32 S12 arrives after the restore. MLI still
+   identifies the earlier sector as the source of `CD`.
+
+### Stop at the drive and at the caller
+
+Restore **Before READ**. In **Disk → File stops** use the path
+`/PRODOS.2.4.3/RANDOM.DATA`. Arm both **ProDOS sector read** and
+**Read into RAM / MLI delivery** at offset `0200`. Add the same stops
+at `0400`. Press **Run** after each pause.
+
+| Instruction | Next PC | File offset | What arrived |
+| --- | --- | --- | --- |
+| `$D0F3 RTS` | `$D024` | `$0200` | The sector containing `43` at `$8400`. |
+| `$BFB6 RTI` | `$4330` | `$0200` | The first READ delivered `43` to `$7002`. |
+| `$BFB6 RTI` | `$4342` | `$0200` | The repeated READ delivered `43` from cache to `$7004`. |
+| `$BFB6 RTI` | `$4354` | `$0400` | ProDOS supplied zero at `$7006`. The hole has no data sector. |
+
+Compare this with the longer READ at `$411A` in **Leave a hole**.
+That call requested all 512 bytes of block 257. The driver delivered
+the sectors straight into `$7004` and `$7104` in the caller's buffer.
+
 ## Monitor program
 
 The laboratory types the commands below through the Apple II keyboard.
 It strips the comments and sends Return after each line. The first two
 Monitor moves copy overlapping ranges forward to repeat a pattern.
-The lists follow, then the code. The separate `4000G` command starts it.
+The lists and code follow. Start at `$4000` to create and edit the file
+or at `$4300` to read the saved file.
 
 ```monitor
 6000:AA 55
@@ -207,6 +256,24 @@ The lists follow, then the code. The separate `4000G` command starts it.
 429E:02 00 FC 01 00                    ; SET_MARK $01FC
 42A3:04 00 00 70 10 06 00 00           ; READ up to $0610 bytes to $7000
 42AB:02 00 00 00 00                    ; GET_EOF
+
+42B1:02 00 00 02 00                    ; SET_MARK $0200
+42B6:04 00 04 70 02 00 00 00           ; READ two bytes to $7004
+42BE:02 00 00 04 00                    ; SET_MARK $0400
+42C3:04 00 06 70 02 00 00 00           ; READ two bytes to $7006
+
+4300:20 00 BF C8 4E 42 90 01 60        ; OPEN existing RANDOM.DATA
+4309:AD 53 42 8D 73 42 8D 7D 42        ; Copy reference into each list
+4312:8D B2 42 8D B7 42 8D BF 42
+431B:8D C4 42 8D 64 42
+4321:20 00 BF CE 72 42 90 01 60        ; SET_MARK $01FE
+432A:20 00 BF CA 7C 42 90 01 60        ; READ ABCD, crossing into block 257
+4333:20 00 BF CE B1 42 90 01 60        ; SET_MARK $0200
+433C:20 00 BF CA B6 42 90 01 60        ; READ CD again
+4345:20 00 BF CE BE 42 90 01 60        ; SET_MARK $0400
+434E:20 00 BF CA C3 42 90 01 60        ; READ the first two bytes of the gap
+4357:20 00 BF CC 63 42 90 01 60        ; CLOSE RANDOM.DATA
+4360:4C D0 03                          ; Warm start
 
 4000:20 00 BF C0 30 42 90 01 60        ; CREATE SIDE, BIN at $6900
 4009:20 00 BF C0 3C 42 90 01 60        ; CREATE RANDOM.DATA, BIN at $6000
@@ -303,7 +370,15 @@ DOS-order image and the complete logical contents of RANDOM.DATA.
     "saved": { "address": 16654, "bytes": [144, 1, 96] },
     "shortRead": { "address": 16672, "bytes": [144, 1, 96] },
     "oneOpen": { "address": 16690, "bytes": [144, 1, 96] },
-    "closed": { "address": 16699, "bytes": [144, 1, 96] }
+    "closed": { "address": 16699, "bytes": [144, 1, 96] },
+    "savedPair": { "diskOffset": 134400, "bytes": [67, 68] },
+    "across": { "address": 17194, "bytes": [32, 0, 191, 202, 124, 66] },
+    "firstHalf": { "address": 53284, "space": "lc-bank1", "bytes": [104, 176, 9] },
+    "secondHalf": { "address": 53294, "space": "lc-bank1", "bytes": [198, 69, 173] },
+    "firstReturn": { "address": 17200, "bytes": [144, 1, 96] },
+    "secondReturn": { "address": 17218, "bytes": [144, 1, 96] },
+    "holeReturn": { "address": 17236, "bytes": [144, 1, 96] },
+    "readClose": { "address": 17245, "bytes": [144, 1, 96] }
   },
   "walkthroughs": [
     {
@@ -813,6 +888,118 @@ DOS-order image and the complete logical contents of RANDOM.DATA.
           ],
           "limit": 6000000,
           "key": "BLOAD SIDE\n"
+        }
+      ]
+    },
+    {
+      "id": "prodos-cache",
+      "title": "ProDOS · Read the same byte twice",
+      "setup": "Boot the exported RANDOM.DATA disk read-only and finish Boot BASIC.SYSTEM. Leave other stops off until you save the first checkpoint.",
+      "requires": ["stops.volume", "stops.savedPair"],
+      "steps": [
+        {
+          "stop": "stops.keyboard",
+          "title": "Return to the Monitor",
+          "prepare": "Send CALL -151 at the Applesoft prompt.",
+          "observe": "The asterisk is the Monitor prompt.",
+          "inspect": [{ "label": "Prompt", "address": 1664, "space": "ram" }],
+          "when": [{ "address": 1664, "bytes": [170] }],
+          "limit": 6000000,
+          "key": "CALL -151\n"
+        },
+        {
+          "stop": "stops.keyboard",
+          "title": "Prepare the read experiment",
+          "prepare": "Enter the shared Monitor listing.",
+          "observe": "This time we will start at $4300. The destination at $7000 is full of EE.",
+          "inspect": [{ "label": "Read program", "address": 17152, "space": "ram" }],
+          "when": [
+            { "address": 17152, "bytes": [32, 0, 191, 200, 78, 66] },
+            { "address": 16702, "bytes": [76, 208, 3] }
+          ],
+          "limit": 6000000,
+          "monitor": true
+        },
+        {
+          "stop": "stops.across",
+          "title": "Before the first READ",
+          "prepare": "Send 4300G to open RANDOM.DATA and seek to $01FE.",
+          "observe": "OPEN has brought block 255 into the buffer. Save a checkpoint named Before READ. File offset $0200 is in the next block.",
+          "inspect": [
+            { "label": "AB in cache", "address": 34302, "space": "ram" },
+            { "label": "C on disk", "address": 512, "space": "prodos", "file": "/PRODOS.2.4.3/RANDOM.DATA" }
+          ],
+          "when": [
+            { "address": 34302, "bytes": [65, 66] },
+            { "address": 28672, "bytes": [238, 238, 238, 238] }
+          ],
+          "limit": 6000000,
+          "key": "4300G\n"
+        },
+        {
+          "stop": "stops.firstHalf",
+          "title": "Halfway through block 257",
+          "prepare": "Follow the first sector return from $D0F3.",
+          "observe": "Save a checkpoint named Half a block. T32 S13 has delivered CD to $8400. The caller has AB but still sees EE EE at $7002.",
+          "inspect": [
+            { "label": "Driver request", "address": 66, "space": "ram" },
+            { "label": "First sector", "address": 33792, "space": "ram" },
+            { "label": "Caller", "address": 28672, "space": "ram" }
+          ],
+          "when": [
+            { "address": 66, "bytes": [1, 96, 0, 132, 1, 1] },
+            { "address": 28672, "bytes": [65, 66, 238, 238] },
+            { "address": 33792, "bytes": [67, 68] }
+          ],
+          "limit": 6000000
+        },
+        {
+          "stop": "stops.secondHalf",
+          "title": "Complete the block",
+          "prepare": "Wait for the other sector.",
+          "observe": "T32 S12 has arrived at $8500. The caller is still waiting for CD.",
+          "inspect": [{ "label": "Second sector", "address": 34048, "space": "ram" }],
+          "when": [
+            { "address": 66, "bytes": [1, 96, 0, 133, 1, 1] },
+            { "address": 28674, "bytes": [238, 238] }
+          ],
+          "limit": 6000000
+        },
+        {
+          "stop": "stops.firstReturn",
+          "title": "Deliver ABCD",
+          "prepare": "Continue to the MLI return.",
+          "observe": "MLI shows a cache hit for AB and a sector read for CD. The caller now has all four bytes.",
+          "inspect": [{ "label": "ABCD", "address": 28672, "space": "ram" }],
+          "when": [{ "address": 28672, "bytes": [65, 66, 67, 68, 238, 238] }],
+          "limit": 6000000
+        },
+        {
+          "stop": "stops.secondReturn",
+          "title": "Read CD again",
+          "prepare": "Seek back two bytes and repeat the read.",
+          "observe": "The same pair arrives at $7004 from the buffer at $8400. Compare the READs at $432A and $433C in MLI. The sector trace has not grown.",
+          "inspect": [{ "label": "Second CD", "address": 28676, "space": "ram" }],
+          "when": [{ "address": 28676, "bytes": [67, 68, 238, 238] }],
+          "limit": 6000000
+        },
+        {
+          "stop": "stops.holeReturn",
+          "title": "Read two sparse zeros",
+          "prepare": "Seek to $0400 and read two bytes.",
+          "observe": "The two EE bytes become zeros. The zero index pointer has no data sector to fetch.",
+          "inspect": [{ "label": "Zeros", "address": 28678, "space": "ram" }],
+          "when": [{ "address": 28672, "bytes": [65, 66, 67, 68, 67, 68, 0, 0, 238] }],
+          "limit": 6000000
+        },
+        {
+          "stop": "stops.readClose",
+          "title": "Close the file",
+          "prepare": "Finish CLOSE.",
+          "observe": "Select the three READs in MLI. The evidence survives CLOSE. Restore Half a block and continue from Complete the block to replay the transfer.",
+          "inspect": [{ "label": "Result", "address": 28672, "space": "ram" }],
+          "when": [{ "address": 28672, "bytes": [65, 66, 67, 68, 67, 68, 0, 0] }],
+          "limit": 6000000
         }
       ]
     }

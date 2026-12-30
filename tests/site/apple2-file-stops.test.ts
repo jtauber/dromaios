@@ -19,6 +19,8 @@ test("saved stops retain exact file positions and enabled states, ignoring malfo
     { offset: -1 }, { offset: 1.1 }, { offset: 0x1000000 }, { enabled: 1 },
   ].map(item => ({ ...point, ...item }))])), [point, other]);
   assert.equal(describeFileStop(point), "field ANSWER +$06");
+  const sector = { ...other, direction: "sector" };
+  assert.deepEqual(decodeFileStops(JSON.stringify([sector, { ...sector, name: "ANSWER" }])), [sector]);
   const load = { ...point, name: "PICTURE", offset: 4, direction: "bload" } as const;
   assert.deepEqual(decodeFileStops(JSON.stringify([load, { ...load, offset: 3 }, { ...load, offset: 0x10003 },
     { ...load, name: "/DISK/PICTURE" }])), [load]);

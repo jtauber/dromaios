@@ -348,7 +348,7 @@ export function createApple2DiskInspector(root: HTMLElement, browse: (tool: "mem
       if (hit.bload) {
         return browseBinary(hit.point.name, hit.index, hit.byte);
       }
-      const read = hit.point.direction === "read";
+      const read = hit.point.direction === "read" || hit.point.direction === "sector";
       if (hit.number === undefined || !(read ? rwts.reads : writes).some(item => item.number === hit.number)) {
         browseImage(hit.index * 256 + hit.byte);
         return;

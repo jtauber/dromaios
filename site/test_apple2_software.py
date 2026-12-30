@@ -28,7 +28,7 @@ class SoftwareWalkthroughTests(unittest.TestCase):
 
     def test_monitor_listing_is_typed_separately_from_execution(self):
         source = RANDOM_ACCESS.read_text()
-        edit, sparse, reload = software_walkthroughs(source)
+        edit, sparse, reload, cache = software_walkthroughs(source)
         listing = edit["steps"][1]["key"]
         self.assertIn("4000:20 00 BF C0 30 42 90 01 60\n", listing)
         self.assertIn("6002<6000.63FDM\n", listing)
@@ -36,6 +36,9 @@ class SoftwareWalkthroughTests(unittest.TestCase):
         self.assertEqual(edit["steps"][8]["shifted"], 100)
         self.assertEqual(sparse["steps"][0]["address"], "40CC")
         self.assertEqual(reload["steps"][-1]["key"], "BLOAD SIDE\n")
+        self.assertEqual(cache["steps"][1]["key"], listing)
+        self.assertEqual(cache["steps"][2]["key"], "4300G\n")
+        self.assertEqual([s["address"] for s in cache["steps"][3:]], ["D024", "D02E", "4330", "4342", "4354", "435D"])
         for invalid in ("4000G", "6000:AA 55\nCALL -151", "6000:AA\n" * 550):
             with self.subTest(command=invalid[:12]), self.assertRaises(ValueError):
                 software_walkthroughs(source.replace("6000:AA 55", invalid, 1))

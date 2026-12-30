@@ -1,6 +1,7 @@
 import type { createApple2Session } from "./apple2-session.js";
 import type { MliCall, OpenFile } from "./apple2-mli.js";
 import { mliFields } from "./apple2-mli-parameters.js";
+import { prodosDelivery, type ProdosDelivery, type ProdosReadTrace } from "./apple2-prodos-read.js";
 import { splitBytes } from "./byte-ranges.js";
 import { prodosFileLocation, prodosImageByte, type ProdosCatalogue, type ProdosFile } from "./prodos-catalogue.js";
 
@@ -93,6 +94,7 @@ export interface ProdosAllocation {
   ranges: (TransferRange & {
     disk?: number[];
     buffer?: { address: number; bytes: number[] };
+    delivery?: ProdosDelivery;
   })[];
 }
 
@@ -107,7 +109,7 @@ export function prodosBufferAddress(live: LiveFile | undefined, block: number, o
 }
 
 export function prodosAllocation(machine: Machine, image: readonly number[], volume: ProdosCatalogue,
-  call: MliCall, open?: OpenFile): ProdosAllocation | undefined {
+  call: MliCall, open?: OpenFile, reading?: ProdosReadTrace): ProdosAllocation | undefined {
   const file = volume.fileAtPath(call.path);
   if (!file) return;
   const live = open && prodosOpenFile(machine, volume, open);
@@ -117,17 +119,27 @@ export function prodosAllocation(machine: Machine, image: readonly number[], vol
     allocation.open = { key, mark, eof, index };
   }
   for (const range of prodosTransferRanges(call, file, live)) {
-    const { block, offset, length } = range;
+    const { block, offset, length, address } = range;
+    const row: ProdosAllocation["ranges"][number] = range;
+    allocation.ranges.push(row);
     if (block === undefined) {
-      allocation.ranges.push(range);
+      if (range.sparse && call.command === 0xca && address + length <= 0xc000 &&
+          live?.blocks[Math.floor(offset / 512)] === 0) {
+        let i = 0;
+        while (i < length && machine.ram.read(address + i) === 0) i++;
+        if (i === length) row.delivery = { kind: "zero" };
+      }
       continue;
     }
-    const disk = prodosDiskSample(image, block, offset, length);
-    const address = prodosBufferAddress(live, block, offset);
-    if (address !== undefined) {
-      const bytes = disk.map((_, i) => machine.ram.read(address + i));
-      allocation.ranges.push({ ...range, disk, buffer: { address, bytes } });
-    } else allocation.ranges.push({ ...range, disk });
+    row.disk = prodosDiskSample(image, block, offset, length);
+    const buffer = prodosBufferAddress(live, block, offset);
+    if (buffer !== undefined) {
+      row.buffer = { address: buffer, bytes: row.disk.map((_, i) => machine.ram.read(buffer + i)) };
+    }
+    if (reading && address + length <= 0xc000) {
+      const delivery = prodosDelivery(reading, block, offset, address, length);
+      if (delivery) row.delivery = delivery;
+    }
   }
   return allocation;
 }
@@ -153,6 +165,10 @@ export function validProdosAllocation(call: MliCall, allocation: ProdosAllocatio
         row.indexRam !== undefined && row.indexRam !== open?.index ||
         row.pending !== undefined && (row.pending !== true || !open || !row.block) ||
         row.sparse !== undefined && (row.sparse !== true || row.block !== undefined || !row.index || offset >= allocation.size)) return false;
+    const { delivery } = row;
+    if (delivery !== undefined && (!delivery || call.command !== 0xca || row.address + length > 0xc000 ||
+        (delivery.kind === "zero" ? !row.sparse : !row.block || !["sector", "cache"].includes(delivery.kind) ||
+          !valid(delivery.source, 0xc000 - length)))) return false;
     if (row.block === undefined) {
       if (row.disk !== undefined || row.buffer !== undefined) return false;
     } else if (!block(row.block) || !sample(row.disk) || row.buffer !== undefined &&

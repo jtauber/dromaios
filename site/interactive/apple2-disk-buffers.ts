@@ -1,5 +1,5 @@
 import { dos33LogicalSectors, type Dos33SectorWrite } from "../../src/components/devices/dos33-disk.js";
-import { prodosPosition } from "./prodos-catalogue.js";
+import { prodosPosition, prodosSector } from "./prodos-catalogue.js";
 import type { createApple2Session } from "./apple2-session.js";
 
 type Machine = ReturnType<typeof createApple2Session>["machine"];
@@ -35,15 +35,39 @@ export function ultima5WriteBuffer(machine: Machine, write: Dos33SectorWrite): n
   if (active?.track === write.track && active.sector === write.sector) return active.buffer;
 }
 
-// ProDOS 2.4.3's slot-6 driver ends each data field with LDA $C08E,X.
-// At that boundary $44 points to the current half of the 512-byte buffer.
-export function prodosWriteBuffer(machine: Machine, write: Dos33SectorWrite): number | undefined {
-  const { ram, language, bank1 } = machine;
-  if (machine.cpu.snapshot().pc !== 0xd5e2 || !language.ramRead() || language.bank2()
-      || ![0xbd, 0x8e, 0xc0].every((byte, i) => bank1.read(0x5df + i) === byte)
-      || ram.read(0x42) !== 2 || ram.read(0x43) !== 0x60) return;
-  const { block } = prodosPosition(write.track * 16 + write.sector, 0);
+// The ProDOS 2.4.3 slot-6 driver advances $44 by one page between
+// the two halves of a block. $46 still identifies the whole block.
+function prodosRequest({ ram, language }: Machine, operation: number) {
+  if (!language.ramRead() || language.bank2() || ram.read(0x42) !== operation || ram.read(0x43) !== 0x60) return;
+  const block = ram.read(0x46) + 256 * ram.read(0x47);
   const buffer = ram.read(0x44) + 256 * ram.read(0x45);
-  if (block === ram.read(0x46) + 256 * ram.read(0x47) && buffer <= 0xbf00
-    && write.bytes.every((byte, i) => ram.read(buffer + i) === byte)) return buffer;
+  if (block < 280) return { block, buffer };
+}
+
+/** Successful RTS from the sector routine. The two JSRs identify the
+ * half even when we resume inside the driver with no preceding trace. */
+export function prodosSectorRead(machine: Machine, caller: number) {
+  const half = caller === 0xd024 ? 0 : caller === 0xd02e ? 1 : undefined;
+  const { bank1, ram } = machine;
+  if (half === undefined || ![0x20, 0x38, 0xd0].every((b, i) => bank1.read(caller - 0xd003 + i) === b)
+      || ![0xbd, 0x88, 0xc0, 0x60].every((b, i) => bank1.read(0xf0 + i) === b)) return;
+  const request = prodosRequest(machine, 1), medium = machine.disk.inspectMedium();
+  if (!request || !medium) return;
+  const { block, buffer } = request;
+  const base = buffer - half * 256;
+  if (base < 0 || base > 0xbe00 && (base < 0xd000 || base > 0xde00)) return;
+  const index = prodosSector(block, half), image = medium.snapshot();
+  const bytes = image.slice(index * 256, (index + 1) * 256);
+  if (bytes.every((b, i) => b === (buffer < 0xc000 ? ram.read(buffer + i) : bank1.read(buffer - 0xd000 + i)))) {
+    return { track: index >> 4, sector: index & 15, buffer, bytes, driver: "ProDOS" };
+  }
+}
+
+// Each data field ends with LDA $C08E,X.
+export function prodosWriteBuffer(machine: Machine, write: Dos33SectorWrite): number | undefined {
+  if (machine.cpu.snapshot().pc !== 0xd5e2 || ![0xbd, 0x8e, 0xc0].every((byte, i) => machine.bank1.read(0x5df + i) === byte)) return;
+  const request = prodosRequest(machine, 2);
+  if (!request || request.buffer > 0xbf00) return;
+  const { block } = prodosPosition(write.track * 16 + write.sector, 0);
+  if (block === request.block && write.bytes.every((byte, i) => machine.ram.read(request.buffer + i) === byte)) return request.buffer;
 }

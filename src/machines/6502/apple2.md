@@ -1190,6 +1190,31 @@ key before following the buffered index. It omits pending pointers if
 the allocation is ambiguous. The live mark can advance during WRITE
 while the MLI mark still reflects the last completed call.
 
+### Where did a READ get its bytes?
+
+[Read the same byte twice](../../../docs/software/prodos-random-access.md#read-the-same-byte-twice)
+to compare a sector delivery, a cache hit and a sparse zero. ProDOS
+2.4.3 can bring a block into the open file's buffer during OPEN or
+SET_MARK. READ can then copy just the bytes it needs. It can also
+send a complete block straight to the caller.
+
+The slot-6 driver calls `$D038` twice. Its successful `RTS` at `$D0F3`
+returns to `$D024` for the first sector and `$D02E` for the second.
+The lab checks the code in Language Card bank 1, carry, command and
+unit at `$42–$43`, buffer at `$44–$45` and block at `$46–$47`. It compares
+all 256 bytes at that destination with the corresponding sector before
+recording a read. A passing data field on the rotating track alone
+cannot establish delivery.
+
+For a buffered copy the lab follows `LDA ($4C),Y` at `$F0DF` and
+`STA ($4E),Y` at `$F0E1`. A cache hit needs the right block resident
+at entry and an observed copy before another sector replaces it.
+The MLI panel reports the source for each returned range it can
+verify. The sector trace and MLI history have different lifetimes.
+A checkpoint keeps the evidence for the current READ even when the
+sector list starts over. Other driver versions may leave the source
+unidentified.
+
 ### Stopping on a file byte
 
 In **Disk**, select a file under **File or trace**. Enter a hexadecimal
@@ -1210,7 +1235,8 @@ counts. A later CPU read from an already loaded buffer does not.
 
 | Stop | Instruction boundary |
 | --- | --- |
-| Read | DOS RWTS or Ultima V has returned the sector, or ProDOS READ has delivered the requested byte to main RAM, including on a cache hit. |
+| ProDOS sector read | The ProDOS 2.4.3 driver has delivered the 256-byte sector containing the file byte. This can happen during OPEN or a seek. |
+| Read into RAM / MLI delivery | ProDOS READ has delivered the byte to its caller, including a cache hit or sparse zero. DOS RWTS and Ultima V stop at their own sector returns. |
 | [Watch BLOAD](#watch-bload) | DOS 3.3 has stored the selected binary payload byte in main RAM or Language Card RAM during BLOAD or BRUN. |
 | Write | The card has accepted the complete encoded data field and committed the sector to the writable copy. |
 | Field | The lab has verified the address and data checksum from bytes the CPU consumed. Keep **Record transfers** on. A driver scanning for another sector can pass this test without returning the data to a caller. |
