@@ -13,9 +13,10 @@ import { sectorLabel } from "./dos33-catalogue.js";
 import { createDos33ReadTrace, dos33WriteBuffer } from "./dos33-reads.js";
 import { createBloadTrace, type BloadStore } from "./dos33-bload.js";
 import type { Dos33ObservedField } from "./dos33-stream.js";
+import type { ProdosWrite } from "./apple2-prodos-writes.js";
 
 type Machine = ReturnType<typeof createApple2Session>["machine"];
-type Write = { number: number; write: Dos33SectorWrite; buffer?: number; driver?: string };
+type Write = { number: number; write: Dos33SectorWrite; buffer?: number; driver?: string; prodos?: ProdosWrite };
 type Transfer = Dos33SectorWrite & { number?: number; buffer?: number; driver?: string };
 export type Apple2FileHit = {
   readonly point: Apple2FilePoint;
@@ -65,7 +66,8 @@ export function createApple2DiskTrace() {
   const mli = createApple2Mli(), bload = createBloadTrace();
   const rwts = createDos33ReadTrace(), writes: Write[] = [];
   let medium: ReturnType<Machine["disk"]["inspectMedium"]> = null, detach: (() => void) | undefined;
-  let points: readonly Apple2FilePoint[] = [], sequence = 0, pending: Write | undefined;
+  let points: readonly Apple2FilePoint[] = [], sequence = 0;
+  let pending: { row: Write; previous: readonly number[] } | undefined;
   let field: Dos33ObservedField | undefined, hit: Apple2FileHit | undefined;
 
   function clearWrites() { writes.length = 0; sequence = 0; }
@@ -124,13 +126,14 @@ export function createApple2DiskTrace() {
       const current = machine.disk.inspectMedium();
       if (medium === current && !restored) return false;
       detach?.(); medium = current; interrupt(restored); rwts.clear(); clearWrites();
-      detach = medium?.observeWrites(write => {
+      detach = medium?.observeWrites((write, previous) => {
         bload.reset();
         const dos = dos33WriteBuffer(machine, write), prodos = prodosWriteBuffer(machine, write);
         const buffer = dos ?? prodos ?? ultima5WriteBuffer(machine, write);
         const driver = dos !== undefined ? "DOS" : prodos !== undefined ? "ProDOS" : buffer !== undefined ? "Ultima V" : undefined;
-        pending = { number: ++sequence, write, buffer, driver };
-        writes.push(pending);
+        const row = { number: ++sequence, write, buffer, driver };
+        pending = { row, previous };
+        writes.push(row);
         if (writes.length > 64) writes.shift();
       });
       return true;
@@ -145,7 +148,10 @@ export function createApple2DiskTrace() {
         if (point) hit = { point, index: store.index, byte: store.byte, value: record.before.a, address: store.address,
           record, bload: store, pending: false };
       } else if (pending) {
-        const { number, write, buffer, driver } = pending;
+        const { number, write, buffer, driver } = pending.row;
+        if (driver === "ProDOS" && buffer !== undefined) {
+          pending.row.prodos = mli.sectorWritten(machine, write, pending.previous, buffer);
+        }
         hit = match(machine, record, "write", { ...write, number, buffer, driver });
       } else if (read) hit = match(machine, record, read.driver === "ProDOS" ? "sector" : "read", read);
       else if (field?.valid && field.bytes && field.sector !== undefined) {

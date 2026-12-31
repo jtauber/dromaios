@@ -14,6 +14,7 @@ export interface Dos33SectorWrite {
   readonly sector: number; // Logical sector in the DOS-order image.
   readonly bytes: readonly number[];
 }
+type WriteObserver = (write: Dos33SectorWrite, previous: readonly number[]) => void;
 
 function reversePair(value: number): number { return ((value & 1) << 1) | ((value & 2) >> 1); }
 
@@ -49,7 +50,7 @@ export class Dos33Disk {
   readonly writable: boolean;
   readonly #bytes: Uint8Array;
   readonly #tracks: Uint8Array[];
-  readonly #observers = new Set<(write: Dos33SectorWrite) => void>();
+  readonly #observers = new Set<WriteObserver>();
   #snapshot: readonly number[] | undefined;
 
   constructor(bytes: Uint8Array | readonly number[], { writable = false } = {}) {
@@ -72,8 +73,8 @@ export class Dos33Disk {
     return Object.freeze(Array.from(this.#tracks[track]!));
   }
 
-  /** Observe accepted fields, including identical rewrites. Observers must not throw or modify the medium. */
-  observeWrites(observer: (write: Dos33SectorWrite) => void): () => void {
+  /** Observe each accepted field and the bytes it replaced, including identical rewrites. */
+  observeWrites(observer: WriteObserver): () => void {
     this.#observers.add(observer);
     return () => { this.#observers.delete(observer); };
   }
@@ -89,12 +90,14 @@ export class Dos33Disk {
     const data = decodeDos33DataField(bytes);
     if (!data) return;
     const logical = dos33LogicalSectors[sector]!;
-    this.#bytes.set(data, (track * 16 + logical) * 256);
+    const start = (track * 16 + logical) * 256;
+    const previous = this.#observers.size && Object.freeze(Array.from(this.#bytes.subarray(start, start + 256)));
+    this.#bytes.set(data, start);
     this.#tracks[track] = this.#encodeTrack(track);
     this.#snapshot = undefined;
-    if (this.#observers.size) {
+    if (previous) {
       const write = Object.freeze({ track, sector: logical, bytes: Object.freeze(Array.from(data)) });
-      for (const observer of this.#observers) observer(write);
+      for (const observer of this.#observers) observer(write, previous);
     }
   }
 

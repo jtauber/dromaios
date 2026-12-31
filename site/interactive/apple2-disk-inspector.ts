@@ -12,11 +12,13 @@ import type { createApple2Session } from "./apple2-session.js";
 import { prodosPosition, prodosFileLocation, prodosSector, prodosSparsePointer, type ProdosCatalogue, type ProdosFile } from "./prodos-catalogue.js";
 import { fileKey, prodosRows, prodosSelection, prodosSummary } from "./apple2-prodos.js";
 import type { ProdosWatch } from "./apple2-prodos-changes.js";
+import { describeDifferences, describeWrite, type ProdosWrite } from "./apple2-prodos-writes.js";
+import { mliDescription, type MliCall } from "./apple2-mli.js";
 
 /** File rows browse the committed image. Trace rows keep the bytes at the time of transfer. */
 export function createApple2DiskInspector(root: HTMLElement, browse: (tool: "memory" | "code", address: number) => void,
   machine: () => ReturnType<typeof createApple2Session>["machine"], showActivity: (index: number) => void,
-  watch: (point: ProdosWatch) => void) {
+  watch: (point: ProdosWatch) => void, showCall: (call: MliCall) => void) {
   const panel = root.querySelector<HTMLElement>("[data-dos-inspector]");
   if (!panel) return undefined;
   const source = panel.querySelector<HTMLSelectElement>("[data-dos-source]")!;
@@ -48,6 +50,7 @@ export function createApple2DiskInspector(root: HTMLElement, browse: (tool: "mem
   const memory = panel.querySelector<HTMLButtonElement>("[data-dos-memory]")!;
   const matchingRead = panel.querySelector<HTMLButtonElement>("[data-dos-matching-read]")!;
   const matchingWrite = panel.querySelector<HTMLButtonElement>("[data-dos-matching-write]")!;
+  const writer = panel.querySelector<HTMLButtonElement>("[data-dos-writer]")!;
   const activity = panel.querySelector<HTMLButtonElement>("[data-dos-activity]")!;
   const path = panel.querySelector<HTMLElement>("[data-bload-path]")!;
   const base = path.querySelector<HTMLElement>("[data-bload-base]")!;
@@ -169,6 +172,20 @@ export function createApple2DiskInspector(root: HTMLElement, browse: (tool: "mem
       row?.buffer ?? base, row?.buffer === undefined ? 5 : 4);
     showSelection();
     if (row) detail.textContent = `${sectorLabel(row.index)} · image offset $${hex(row.index * 256, 5)}. ${row.detail}`;
+    writer.hidden = true;
+    const write = source.value === "writes" && writes.find(w => String(w.number) === row?.key)?.prodos;
+    if (write) {
+      detail.textContent += ` ${describeWrite(write)} · ${describeDifferences(write)}.`;
+      const call = trace.mli.writer(write);
+      if (call) {
+        writer.hidden = false;
+        writer.textContent = `Show MLI · $${hex(call.pc)} ${mliDescription(call, false)}`;
+        writer.onclick = () => {
+          const current = trace.mli.writer(write);
+          if (current) showCall(current);
+        };
+      }
+    }
     if (row?.bytes && image) {
       const mounted = image, offset = row.index * 256;
       detail.textContent += row.bytes.every((byte, i) => byte === mounted[offset + i])
@@ -187,8 +204,8 @@ export function createApple2DiskInspector(root: HTMLElement, browse: (tool: "mem
     dosFile = undefined;
     if (image && source.value === "writes") {
       detail.textContent = "No completed writes in this trace.";
-      rows = writes.map(({ number, write, buffer, driver }) => ({ key: String(number), index: write.track * 16 + write.sector,
-        label: `Write #${number}` + (buffer === undefined ? "" : ` ← $${hex(buffer)}`), buffer,
+      rows = writes.map(({ number, write, buffer, driver, prodos }) => ({ key: String(number), index: write.track * 16 + write.sector,
+        label: `Write #${number}` + (prodos ? ` · ${prodos.role}` : "") + (buffer === undefined ? "" : ` ← $${hex(buffer)}`), buffer,
         detail: "Captured when this data field was committed." + (buffer === undefined ? "" : ` ${driver} wrote from $${hex(buffer)}–$${hex(buffer + 255)}.`), bytes: write.bytes }));
     } else if (image && source.value === "reads") {
       detail.textContent = "No recognized sector reads in this trace.";
@@ -359,6 +376,14 @@ export function createApple2DiskInspector(root: HTMLElement, browse: (tool: "mem
   showImage();
   return {
     trace, browseImage,
+    browseWrite(write: ProdosWrite) {
+      const row = writes.find(w => w.prodos === write);
+      if (!row) return;
+      source.value = "writes"; followLatest = false;
+      dump.select(write.sample[0]?.offset ?? 0);
+      showSource(String(row.number));
+      detail.scrollIntoView({ block: "nearest" });
+    },
     inspectHit(): void {
       const hit = trace.hit;
       if (!hit) return;

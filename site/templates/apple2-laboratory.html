@@ -52,6 +52,7 @@
       {{ clock_measurements() }}
       <p data-debugger-status class="basic-message" role="status"></p>
       <button type="button" data-mli-inspect hidden>Inspect ProDOS changes</button>
+      <button type="button" data-mli-export hidden title="Save a copy of the disk at this sector boundary, including any incomplete filesystem changes">Export committed sectors</button>
       <div class="basic-controls" data-file-hit hidden>
         <button type="button" data-file-inspect>Inspect file byte</button>
         <button type="button" data-file-memory hidden>Show buffer byte</button>
@@ -345,14 +346,19 @@
         <a href="{{ calc_url('software/prodos-apple2/#three-blocks-for-two-digits') }}" target="_blank" rel="noopener">Trace a three-block binary ↗</a>
         <a href="{{ calc_url('software/prodos-random-access/') }}" target="_blank" rel="noopener">Edit across two blocks ↗</a>
         <a href="{{ calc_url('software/prodos-random-access/#read-the-same-byte-twice') }}" target="_blank" rel="noopener">Trace a cache hit ↗</a>
-        <a href="{{ calc_url('software/prodos-replacement/') }}" target="_blank" rel="noopener">Follow a replacement ↗</a></p>
+        <a href="{{ calc_url('software/prodos-replacement/') }}" target="_blank" rel="noopener">Follow a replacement ↗</a>
+        <a href="{{ calc_url('software/prodos-replacement/#interrupt-a-deletion') }}" target="_blank" rel="noopener">Interrupt a deletion ↗</a></p>
       <details data-mli-stops>
         <summary>MLI stops<span data-event-count></span></summary>
         <div data-event-rows></div>
         <form class="basic-controls" data-mli-stop>
-          <select data-mli-phase aria-label="MLI event"><option value="call">Entry</option><option value="return">Return</option><option value="error">Error</option></select>
+          <select data-mli-phase aria-label="MLI event"><option value="call">Entry</option><option value="return">Return</option><option value="error">Error</option><option value="write">Sector write</option></select>
           <select data-mli-service aria-label="MLI command"><option value="">Any service</option></select>
           <input type="text" data-mli-name aria-label="MLI path or filename" placeholder="Any file" maxlength="64" size="14" pattern="[A-Za-z0-9.\/]+">
+          <div class="basic-controls" data-mli-write-options hidden>
+            <select data-mli-role aria-label="Sector contents"><option value="">All sectors</option></select>
+            <label><input type="checkbox" data-mli-changed> Changed bytes only</label>
+          </div>
           <button type="submit">Add stop</button>
         </form>
         <p class="lab-hint">Stop on a successful return when a directory entry changes or a block changes hands. Use a full path even before the file exists. Block numbers are decimal on the mounted volume.</p>
@@ -373,10 +379,11 @@
       <pre data-mli-detail></pre>
       <div class="basic-controls" data-mli-links></div>
       <pre data-mli-return></pre>
+      <div data-mli-writes></div>
       <div data-mli-changes></div>
       <pre data-mli-allocation></pre>
       <div data-mli-ranges></div>
-      <p class="lab-hint">Checkpoints keep the last 64 returns, open files and any call in progress. Each block sample shows up to eight bytes. Links open the current disk or memory.</p>
+      <p class="lab-hint">Checkpoints keep open files, the last 64 returns and any call in progress, with up to 64 sector writes per call. Samples show up to eight bytes. Captured sector uses the drive trace. Disk now and buffer links show current contents.</p>
     </section>
     <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="disk" data-panel-live="true" data-panel-title="Disk">
       <h2>Drive 1</h2>
@@ -488,6 +495,7 @@
         <button type="button" data-dos-activity hidden></button>
         <button type="button" data-dos-matching-read hidden></button>
         <button type="button" data-dos-matching-write hidden></button>
+        <button type="button" data-dos-writer hidden>Show MLI call</button>
         <button type="button" data-dos-memory hidden>Browse live RAM</button>
         <pre data-dos-dump class="basic-readout" role="group" aria-label="Sector bytes" hidden></pre>
         <details data-dos-encoded hidden>

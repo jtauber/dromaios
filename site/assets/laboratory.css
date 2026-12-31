@@ -38,7 +38,9 @@
 [data-dos-encoded] > details { margin: 10px 0; }
 [data-dos-track], [data-prodos-block], [data-disk-file-offset] { width: 6em; }
 [data-mli-history] { width: 100%; margin-bottom: .6rem; font: 12px/1.6 var(--mono); }
-:is([data-mli-ranges], [data-mli-changes]) > div { padding: .35rem 0; border-top: 1px solid var(--line); font: 12px var(--mono); overflow-wrap: anywhere; }
+:is([data-mli-ranges], [data-mli-changes], [data-mli-writes]) > div { padding: .35rem 0; border-top: 1px solid var(--line); font: 12px var(--mono); overflow-wrap: anywhere; }
+[data-mli-writes] > div:first-of-type { color: var(--accent); }
+[data-mli-writes] .basic-controls { margin-top: .35rem; }
 [data-mli-block] { width: 6em; }
 [data-mli-history] option { padding: .2rem .35rem; }
 .laboratory-page :is([data-mli-detail], [data-mli-return], [data-mli-allocation]) { white-space: pre-wrap; overflow-wrap: anywhere; margin-bottom: .6rem; }

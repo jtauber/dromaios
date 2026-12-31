@@ -1,7 +1,9 @@
 import { hex } from "./6502-disassembly.js";
 import { createEventStopList } from "./event-stop-list.js";
 import { decodeMliStops, describeMliStop, mliDescription, mliFields, mliServices,
-  type Apple2Mli, type MliCall, type MliStop } from "./apple2-mli.js";
+  type MliCall, type MliStop } from "./apple2-mli.js";
+import type { Apple2DiskTrace } from "./apple2-disk-trace.js";
+import { describeDifferences, describeWrite, writeRoles, type ProdosWrite } from "./apple2-prodos-writes.js";
 import type { createApple2Session } from "./apple2-session.js";
 import { apple2Directory } from "./apple2-file-stops.js";
 import { prodosImageByte, prodosPosition, prodosSector } from "./prodos-catalogue.js";
@@ -58,8 +60,10 @@ function button(root: HTMLElement, label: string, action: () => void) {
   root.append(control);
 }
 
-export function createApple2MliView(root: HTMLElement, mli: Apple2Mli, machine: () => ReturnType<typeof createApple2Session>["machine"],
-  browse: (tool: "memory" | "code", address: number) => void, browseDisk: (address: number) => void) {
+export function createApple2MliView(root: HTMLElement, trace: Apple2DiskTrace, machine: () => ReturnType<typeof createApple2Session>["machine"],
+  browse: (tool: "memory" | "code", address: number) => void, browseDisk: (address: number) => void,
+  browseWrite: (write: ProdosWrite) => void) {
+  const { mli } = trace;
   const element = <T extends HTMLElement>(name: string) => root.querySelector<T>(`[data-mli-${name}]`)!;
   const phase = element<HTMLSelectElement>("phase"), service = element<HTMLSelectElement>("service");
   const name = element<HTMLInputElement>("name"), history = element<HTMLSelectElement>("history");
@@ -69,10 +73,16 @@ export function createApple2MliView(root: HTMLElement, mli: Apple2Mli, machine: 
     values: () => mli.points, set: mli.setPoints, decode: decodeMliStops,
   });
   for (const [command, [label]] of Object.entries(mliServices)) service.add(new Option(`${label} $${hex(Number(command), 2)}`, command));
+  const role = element<HTMLSelectElement>("role");
+  for (const label of writeRoles) role.add(new Option(label));
+  phase.onchange = () => { element("write-options").hidden = phase.value !== "write"; };
   element("stop").onsubmit = event => {
     event.preventDefault();
-    stops.add({ phase: phase.value as "call" | "return" | "error", command: service.value ? Number(service.value) : undefined,
-      path: name.value.toUpperCase() || undefined });
+    const filter = { command: service.value ? Number(service.value) : undefined, path: name.value.toUpperCase() || undefined };
+    if (phase.value === "write") {
+      stops.add({ phase: "write", ...filter, role: writeRoles.find(r => r === role.value),
+        changedOnly: element<HTMLInputElement>("changed").checked });
+    } else stops.add({ phase: phase.value as "call" | "return" | "error", ...filter });
   };
 
   const preferences = element<HTMLDetailsElement>("stops");
@@ -96,6 +106,31 @@ export function createApple2MliView(root: HTMLElement, mli: Apple2Mli, machine: 
   };
 
   const changes = element("changes");
+  const writes = element("writes");
+  function showWrites(call: MliCall) {
+    if (!call.writes?.length) return;
+    writes.append("Committed sectors · newest first");
+    for (const write of [...call.writes].reverse()) {
+      const { buffer, index, number, role } = write;
+      const offset = write.sample[0]?.offset ?? 0;
+      const row = document.createElement("div"), controls = document.createElement("div");
+      row.append(describeWrite(write), document.createElement("br"), describeDifferences(write), controls);
+      controls.className = "basic-controls";
+      if (trace.writes.some(w => w.prodos === write)) button(controls, "Captured sector", () => browseWrite(write));
+      button(controls, "Disk now", () => browseDisk(index * 256 + offset));
+      const { language } = machine();
+      if (buffer < 0xc000 || language.ramRead() && !language.bank2()) {
+        button(controls, `Buffer $${hex(buffer + offset)}`, () => browse("memory", buffer + offset));
+      }
+      button(controls, "Stop on this write", () => {
+        stops.add({ phase: "write", command: call.command, path: call.path || undefined, number, index, role });
+        preferences.open = true;
+        preferences.scrollIntoView({ block: "nearest" });
+      });
+      writes.append(row);
+    }
+  }
+
   function showChanges({ volume, bitmap, entries, blocks }: ProdosChanges) {
     changes.append("Changes at MLI return");
     for (const { before, after } of entries) {
@@ -228,6 +263,7 @@ export function createApple2MliView(root: HTMLElement, mli: Apple2Mli, machine: 
   }
 
   function show(call?: MliCall) {
+    writes.replaceChildren();
     links.replaceChildren(); ranges.replaceChildren(); changes.replaceChildren(); observed.textContent = ""; allocation.textContent = "";
     if (!call) { detail.textContent = "Waiting for JSR $BF00."; return; }
     const { pc, params, input, result, mark, path, command } = call;
@@ -295,6 +331,7 @@ export function createApple2MliView(root: HTMLElement, mli: Apple2Mli, machine: 
       element<HTMLDetailsElement>("stops").open = true;
     });
     detail.textContent = lines.join("\n");
+    showWrites(call);
     if (call.changes) showChanges(call.changes);
     showRanges(call);
   }

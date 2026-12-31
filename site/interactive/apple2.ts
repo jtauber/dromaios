@@ -12,7 +12,8 @@ import { createApple2Screen } from "./apple2-screen-view.js";
 import { createApple2GamePortView } from "./apple2-game-port-view.js";
 import { apple2DiskExtension, exportApple2Disk, readApple2Disk } from "./apple2-media.js";
 import type { Apple2RomFile, Apple2DiskMode } from "./apple2-media.js";
-import { downloadDiskImage } from "./disk-download.js";
+import { downloadDiskImage, downloadImage } from "./disk-download.js";
+import { mliServices, type MliCall } from "./apple2-mli.js";
 import { createApple2MliView } from "./apple2-mli-view.js";
 import { createApple2DiskInspector } from "./apple2-disk-inspector.js";
 import { apple2RomStorage } from "./apple2-rom-storage.js";
@@ -86,20 +87,38 @@ export function mountApple2(root: HTMLElement, showPanel: (id: string) => void =
   const diskInspector = createApple2DiskInspector(root, (tool, address) => navigation.browse(tool, address),
     () => session.machine, index => explorer.showDiskActivity(index), point => {
       showPanel("mli"); refreshPanels(["mli"]); mliView?.watch(point);
-    });
+    }, showCall);
   const navigation = createInspectorNavigation(root, tool => tool === "memory" ? inspection.memoryAddress : explorer.address(tool), location => {
     if (location.tool === "memory") inspection.browseMemory(location.address);
     else explorer.browse(location.tool, location.address);
     showPanel(location.tool); refreshPanels([location.tool, "rom", "code"]);
   });
   const browseMemory = (address: number) => navigation.browse("memory", address);
-  const mliView = diskInspector && createApple2MliView(root, diskInspector.trace.mli, () => session.machine,
-    navigation.browse, browseDiskByte);
+  const mliView = diskInspector && createApple2MliView(root, diskInspector.trace, () => session.machine,
+    navigation.browse, browseDiskByte, write => {
+      showPanel("disk"); diskInspector.refresh(session.machine.disk, true); diskInspector.browseWrite(write);
+    });
+  function showCall(call: MliCall) {
+    showPanel("mli"); refreshPanels(["mli"]); mliView?.select(call);
+  }
+  function atWrite() {
+    const call = diskInspector?.trace.mli.active, write = call?.writes?.at(-1);
+    if (!execution.running && call && write && write.ticks === session.machine.clock.ticks) return { call, write };
+  }
+  const exportSectors = root.querySelector<HTMLButtonElement>("[data-mli-export]");
+  if (exportSectors) exportSectors.onclick = () => action(() => {
+    const boundary = atWrite();
+    if (!boundary || !diskName || selecting) return;
+    const { call, write } = boundary;
+    const command = mliServices[call.command]?.[0] ?? "MLI";
+    const filename = `${diskName.replace(/\.[^.]+$/, "")}-${command}-${write.number}-${write.role}${apple2DiskExtension(diskName)}`;
+    downloadImage(filename, exportApple2Disk(diskName, session.machine.disk.exportImage()));
+    message.textContent = `Exported ${filename}. This copy includes only committed sectors and may have an incomplete directory.`;
+  });
   const inspectChanges = root.querySelector<HTMLButtonElement>("[data-mli-inspect]");
   if (inspectChanges) inspectChanges.onclick = () => {
-    const call = diskInspector?.trace.mli.event;
-    if (!call?.changes) return;
-    showPanel("mli"); refreshPanels(["mli"]); mliView?.select(call);
+    const call = atWrite()?.call ?? diskInspector?.trace.mli.event;
+    if (call) showCall(call);
   };
   const fileMemory = root.querySelector<HTMLButtonElement>("[data-file-memory]");
   if (fileMemory) fileMemory.onclick = () => {
@@ -115,7 +134,7 @@ export function mountApple2(root: HTMLElement, showPanel: (id: string) => void =
   if (fileCache) fileCache.onclick = () => {
     const call = cacheCall();
     if (!call) return;
-    showPanel("mli"); refreshPanels(["mli"]); mliView?.select(call);
+    showCall(call);
   };
   if (fileHit && diskInspector) {
     element<HTMLButtonElement>("file-inspect").onclick = () => {
@@ -353,7 +372,10 @@ export function mountApple2(root: HTMLElement, showPanel: (id: string) => void =
     if (shouldUpdate("mli")) mliView?.refresh(!execution.running);
     if (inspectChanges) {
       const mli = diskInspector?.trace.mli;
-      inspectChanges.hidden = execution.running || !mli?.reason || !mli.event?.changes;
+      const boundary = atWrite();
+      inspectChanges.hidden = !boundary && (execution.running || !mli?.reason || !mli.event?.changes);
+      inspectChanges.textContent = boundary ? "Inspect sector write" : "Inspect ProDOS changes";
+      if (exportSectors) exportSectors.hidden = !boundary || !diskName || selecting;
     }
     if (fileMemory) {
       const hit = diskInspector?.trace.hit;

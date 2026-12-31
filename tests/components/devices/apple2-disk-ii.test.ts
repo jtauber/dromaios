@@ -124,7 +124,11 @@ function shift(disk: Apple2DiskII, bytes: readonly number[]): void {
 test("write observers capture immutable DOS-order sectors on commit, including identical rewrites", () => {
   const medium = new Dos33Disk(new Uint8Array(Dos33Disk.size), { writable: true });
   const writes: Dos33SectorWrite[] = [];
-  const stop = medium.observeWrites(write => writes.push(write));
+  const stop = medium.observeWrites((write, previous) => {
+    assert.ok(Object.isFrozen(previous));
+    assert.deepEqual(previous, writes.length ? [...sectorSix] : Array(256).fill(0));
+    writes.push(write);
+  });
   medium.writeDataField(0, 1210, frame.slice(0, 100));
   medium.writeDataField(0, 1210, frame);
   medium.writeDataField(0, 1210, frame);

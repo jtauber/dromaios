@@ -181,9 +181,12 @@ so the next insertion preserves the restored program.
 **Eject disk** leaves it in the set. **Make writable copy** adds a separate writable
 copy of the selected disk's current bytes, preserving the original; insert that
 copy when ready to edit it. Swapping back to it retains all accepted sector writes.
-**Export selected** also works on an unmounted disk. Copying or exporting the
-mounted disk requires the motor to be off. **Remove from set** is available only
-for an ejected disk and removes its in-memory copy; export edits first.
+**Export selected** also works on an unmounted disk. For a mounted disk,
+**Make writable copy** and **Export selected** require the motor to be off.
+At a [ProDOS sector stop](#stopping-at-a-prodos-sector-write), **Export
+committed sectors** can save a snapshot while the motor is still running.
+**Remove from set** is available only for an ejected disk and removes its
+in-memory copy. Export edits first.
 
 The set belongs to the current laboratory session. Reset, fresh power-on, disk
 boot, and ROM replacement retain it. To retain it across page reloads, save a
@@ -1239,9 +1242,38 @@ and successful return of CREATE, DESTROY, RENAME, WRITE, CLOSE, FLUSH
 and SET_EOF. A block marked in use without a published owner appears
 as **reserved**. A checkpoint in the middle of a call keeps its entry
 snapshot even if the directory and bitmap temporarily disagree. The lab
-skips comparisons with ambiguous paths or allocation warnings. It does
-not infer changes from raw sector writes. For a change to the contents
-of an existing block, use a file-byte stop.
+skips comparisons with ambiguous paths or allocation warnings. To catch
+changes before the call returns, watch individual sector writes.
+
+### Stopping at a ProDOS sector write
+
+ProDOS works in 512-byte blocks. The Disk II writes each half separately.
+In [Interrupt a deletion](../../../docs/software/prodos-replacement.md#interrupt-a-deletion),
+the two halves of an index block hold the low and high bytes of the same
+pointers. A pause between them reveals a file that reads successfully
+but delivers the wrong last byte.
+
+In **MLI stops**, select **Sector write**. Filter by service, path or
+sector contents. **Changed bytes only** skips identical rewrites.
+**Stop on this write** in a call's history singles out one visit to a
+sector by its position in that call, counting every write from one.
+**Export committed sectors** saves the disk up to that point without
+ejecting it or advancing the CPU. The image represents complete sectors
+and cannot capture a partially written magnetic field.
+
+The ProDOS 2.4.3 driver ends a data field with `LDA $C08E,X` at `$D5DF`
+in Language Card bank 1. At `$D5E2` the lab checks the instruction, the
+slot 6 request at `$42–$47` and all 256 bytes against the corresponding
+half of the buffer in main RAM or bank 1. It uses the layout at call
+entry to identify index, bitmap, directory and data blocks even while
+the on-disk pointers change. For newly allocated blocks it also checks
+the open file record and buffer. Unverified roles appear as **Unclassified**.
+
+Each call retains the last 64 writes with the first eight byte changes
+per sector. **Captured sector** shows the full bytes while the write
+remains in the drive trace. **Disk now** and the buffer link show current
+contents. Restoring a checkpoint preserves the call and its byte changes
+and starts a new drive trace.
 
 ### Stopping on a file byte
 

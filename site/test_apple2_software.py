@@ -44,13 +44,15 @@ class SoftwareWalkthroughTests(unittest.TestCase):
                 software_walkthroughs(source.replace("6000:AA 55", invalid, 1))
 
     def test_prodos_replacement_stops_inside_the_directory_write(self):
-        replace, reopen = software_walkthroughs(REPLACEMENT.read_text())
+        replace, reopen, survivors, count = software_walkthroughs(REPLACEMENT.read_text())
         self.assertIn("7002<7000.73FDM\n", replace["steps"][1]["key"])
         self.assertEqual(replace["steps"][2]["key"], "4400G\n")
         deletion = next(s for s in replace["steps"] if s.get("shifted"))
         self.assertEqual((deletion["address"], deletion["space"], deletion["shifted"]), ("D564", "lc-bank1", 100))
         self.assertEqual([s["key"] for s in reopen["steps"] if "key" in s],
                          ["BLOAD RANDOM.DATA\n", "BLOAD REUSE.DATA\n", "BLOAD SIDE\n"])
+        self.assertEqual(survivors["steps"][-1]["key"], "BLOAD OLD.DATA,A$7000\n")
+        self.assertEqual([s["address"] for s in count["steps"]], ["0806", "084C"])
 
     def test_ultima_v_uses_real_keys_and_language_card_stops(self):
         boot, hut, save = software_walkthroughs(ULTIMA_V.read_text())

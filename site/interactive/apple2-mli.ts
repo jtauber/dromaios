@@ -9,6 +9,10 @@ import { matchesProdosBuffer, observeProdosRead, observeProdosSector, overlapsPr
   type ProdosFill, type ProdosReadTrace } from "./apple2-prodos-read.js";
 import type { DosRead } from "./dos33-reads.js";
 import { hex } from "./6502-disassembly.js";
+import { captureProdosWrite, describeDifferences, describeWrite, matchesWrite, validProdosWrites, validWriteStop,
+  writeLimit, type ProdosWrite, type ProdosWriteStop } from "./apple2-prodos-writes.js";
+import type { Dos33SectorWrite } from "../../src/components/devices/dos33-disk.js";
+import { sectorLabel } from "./dos33-catalogue.js";
 
 export { mliFields, mliServices };
 
@@ -17,6 +21,7 @@ type Bytes = readonly number[];
 const errors: Record<number, string> = {
   0x27: "I/O error", 0x2b: "Write protected", 0x44: "Path not found", 0x45: "Volume not found",
   0x46: "File not found", 0x47: "Duplicate filename", 0x48: "Disk full", 0x4c: "End of file", 0x4d: "Position out of range",
+  0x51: "Invalid directory structure",
 };
 function capture(machine: Machine, address: number, length: number) {
   if (address + length > 0xc000) return [];
@@ -34,8 +39,15 @@ export interface OpenFile { ref: number; path: string; buffer: number; mark: num
 interface Request {
   pc: number; sp: number; command: number; params: number; input: Bytes; path: string; mark: number; sample: Bytes;
   newPath?: string;
+  writes?: ProdosWrite[];
 }
 const historyLimit = 64;
+
+function needsWriteMap(command: number) {
+  // WRITE_BLOCK and SET_FILE_INFO can touch metadata. A READ or SET_MARK
+  // that changes the resident block can first flush a dirty buffer.
+  return canChangeLayout(command) || [0x81, 0xc3, 0xca, 0xce].includes(command);
+}
 export interface MliState {
   active?: Request; files: OpenFile[]; prefix: string; history?: MliCall[];
   read?: ProdosReadTrace;
@@ -46,23 +58,27 @@ export interface MliCall extends Request {
   allocation?: ProdosAllocation;
   changes?: ProdosChanges;
 }
-export type MliStop = ProdosWatch | { phase: "call" | "return" | "error"; command?: number; path?: string };
+export type MliStop = ProdosWatch | ProdosWriteStop | { phase: "call" | "return" | "error"; command?: number; path?: string };
 
 type MliPoint = MliStop & { enabled: boolean };
 
 export function describeMliStop(point: MliStop) {
   if (point.phase === "filename") return `Watch filename · ${point.path}`;
   if (point.phase === "block") return `Watch block ${point.block} · ${point.volume}`;
-  return [point.phase, point.command === undefined ? "any service" : mliServices[point.command]?.[0], point.path].filter(Boolean).join(" · ");
+  const action = point.phase === "write"
+    ? [point.role ?? "Any sector", "write", point.changedOnly && "(changed only)",
+      point.number && `#${point.number} ${sectorLabel(point.index!)}`].filter(Boolean).join(" ")
+    : point.phase;
+  return [action, point.command === undefined ? "any service" : mliServices[point.command]?.[0], point.path].filter(Boolean).join(" · ");
 }
 
 export function decodeMliStops(text: string | null): MliPoint[] {
   try {
     const saved = JSON.parse(text ?? "[]");
     return Array.isArray(saved) ? saved.filter(p => p && typeof p.enabled === "boolean" &&
-      (validProdosWatch(p) || ["call", "return", "error"].includes(p.phase) &&
+      (validProdosWatch(p) || (p.phase === "write" ? validWriteStop(p) : ["call", "return", "error"].includes(p.phase)) &&
       (p.command === undefined || Number.isInteger(p.command) && mliServices[p.command]) &&
-      (p.path === undefined || typeof p.path === "string" && /^[A-Z0-9./]{1,64}$/.test(p.path)))) : [];
+      (p.path === undefined || typeof p.path === "string" && /^[A-Z0-9./]{1,129}$/.test(p.path)))) : [];
   } catch { return []; }
 }
 
@@ -71,6 +87,7 @@ export function checkMliState(state: MliState) {
   const path = (value: string) => typeof value === "string" && /^[ -~]{0,129}$/.test(value);
   const bytes = (value: Bytes, length: number) => Array.isArray(value) && value.length <= length && value.every(b => valid(b, 255));
   const request = (call: Request) => call && valid(call.pc, 0xbffa) && valid(call.sp, 255) && valid(call.command, 255) &&
+    (call.writes === undefined || validProdosWrites(call.writes)) &&
     (call.newPath === undefined || call.command === 0xc2 && path(call.newPath)) &&
     valid(call.params, 65535) && path(call.path) && valid(call.mark, 0xffffff) && bytes(call.input, 18) &&
     (!call.input.length || call.input.length === (mliServices[call.command]?.[1] ?? 1)) && bytes(call.sample, 16);
@@ -91,7 +108,7 @@ export function checkMliState(state: MliState) {
       (f.fill === undefined || validProdosFill(f.fill) && f.fill.buffer === f.buffer)) ||
     new Set(state.files.map(f => f.ref)).size !== state.files.length ||
     state.active !== undefined && (!request(state.active) || "result" in state.active || "allocation" in state.active || "changes" in state.active) ||
-    state.layout !== undefined && (!state.active || !canChangeLayout(state.active.command) || !validProdosLayout(state.layout)) ||
+    state.layout !== undefined && (!state.active || !needsWriteMap(state.active.command) || !validProdosLayout(state.layout)) ||
     state.read !== undefined && (!state.active || !validTrace(state.active, state.read)) ||
     state.history !== undefined && (!Array.isArray(state.history) || state.history.length > historyLimit || !state.history.every(returned))) {
     throw new Error("Invalid ProDOS inspector state.");
@@ -107,13 +124,17 @@ export function mliDescription(call: MliCall, showStatus = true) {
   return [label, ref ? `#${ref}` : "", names, showStatus && status].filter(Boolean).join(" · ");
 }
 
-function stopReason(stop: MliPoint, call: MliCall) {
+function stopReason(stop: MliPoint, call: MliCall, write?: ProdosWrite) {
   if (!stop.enabled) return;
   if (stop.phase === "filename" || stop.phase === "block") {
     return call.changes && matchProdosWatch(stop, call.changes);
   }
   if (stop.command !== undefined && stop.command !== call.command) return;
   if (stop.path && ![call.path, call.newPath].some(path => path === stop.path || path?.endsWith("/" + stop.path))) return;
+  if (write) {
+    if (stop.phase === "write" && matchesWrite(stop, write)) return describeMliStop(stop);
+    return;
+  }
   if (stop.phase === "error" ? call.result?.error : stop.phase === (call.result ? "return" : "call")) {
     return `ProDOS ${stop.phase}`;
   }
@@ -211,7 +232,7 @@ export function createApple2Mli() {
     const { ref } = mliFields(call);
     const file = ref ? files.get(ref) : undefined;
     if (image && volume) {
-      if (layout && !call.result?.error) {
+      if (layout && canChangeLayout(call.command) && !call.result?.error) {
         const current = prodosLayout(volume);
         if (current) call.changes = prodosChanges(layout, current);
       }
@@ -251,6 +272,22 @@ export function createApple2Mli() {
     get reason() { return reason; },
     get points() { return points; },
     setPoints(next: readonly MliPoint[]) { points = next; },
+    sectorWritten(machine: Machine, sector: Dos33SectorWrite, previous: readonly number[], buffer: number) {
+      if (!active) return;
+      const writes = active.writes ?? [];
+      const number = (writes.at(-1)?.number ?? 0) + 1;
+      const write = captureProdosWrite(machine, layout, files.values(), number, sector, previous, buffer);
+      const call = { ...active, writes: [...writes, write].slice(-writeLimit) };
+      active = call;
+      revision++;
+      if (points.some(point => stopReason(point, call, write))) {
+        reason = `${mliDescription(call, false)} at $${hex(call.pc)} · ${describeWrite(write)} · ${describeDifferences(write)} · $D5DF → $D5E2`;
+      }
+      return write;
+    },
+    writer(write: ProdosWrite) {
+      return active?.writes?.includes(write) ? active : history.find(call => call.writes?.includes(write));
+    },
     flushing(buffer: number) {
       // A WRITE that crosses a block boundary can flush the previous block.
       if (!active || ![0xcb, 0xcc, 0xcd].includes(active.command)) return;
@@ -281,7 +318,7 @@ export function createApple2Mli() {
         reading = undefined;
         call = active = begin(machine, before.pc, before.sp);
         layout = undefined;
-        if (canChangeLayout(call.command)) {
+        if (needsWriteMap(call.command)) {
           const image = machine.disk.inspectMedium()?.snapshot();
           const volume = image && apple2Directory(image).volume;
           if (volume) layout = prodosLayout(volume);

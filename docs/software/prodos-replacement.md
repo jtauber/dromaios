@@ -98,6 +98,74 @@ Restore **Deleting OLD.DATA**. The last three stops should repeat,
 including the old owner at `$4451`. Export again at `$447E`. Both images
 should match byte for byte.
 
+## Interrupt a deletion
+
+What would be on the disk if power failed during `DESTROY`? Start from
+**Before replacement**. Turn off the two earlier watches. In **MLI →
+MLI stops**, choose **Sector write**, **DESTROY $C1**, **All sectors**
+and **Changed bytes only**. Enter `OLD.DATA` and choose **Add stop**.
+Press **Run** once per row in the table below.
+
+At each stop the instruction at `$D5DF` has switched the Disk II back
+to read mode. The controller has accepted a complete sector. The PC
+is `$D5E2` and `DESTROY` is still in progress. In **Execution** choose
+**Export committed sectors** to save a separate image, then **Inspect
+sector write** to see how it got there. The copy leaves the running
+experiment intact. It models loss of power between sectors. A `.po`
+file cannot describe a partially overwritten magnetic field.
+
+**Captured sector** opens the bytes written at that moment. **Show MLI**
+returns to the call. **Disk now** follows the same byte on the current
+disk. Watch the difference on block 256, where each half is written
+twice. **Stop on this write** remembers the position in this call's
+write sequence, the sector and its role. To replay just one write,
+disable the broad stop, restore **Before replacement** and press **Run**.
+
+Each number below counts sector writes within `DESTROY`, starting at one.
+The **Disk** panel labels sectors in DOS order. For example, block 256
+occupies T32 S0 and T32 S14. The `.po` export places those two sectors
+side by side at `$20000` and `$20100`. Offsets in the table are relative
+to the start of each 512-byte block.
+
+| Write | Block | Sector | Bytes changed | What happened after a fresh boot |
+| --- | --- | --- | --- | --- |
+| 1 | Index 256 | T32 S0 | `+$004` from `02` to `01` | READ succeeds. The last byte is `C`. |
+| 2 | Index 256 | T32 S14 | `+$104` from `01` to `02` | READ returns `$27` after 2,048 bytes. |
+| 3 | Index 256 | T32 S0 | `+$000` from `FF` to `00` | The first 512 bytes read as zeros. READ still fails at byte 2,049. |
+| 4 | Index 256 | T32 S14 | `+$100` from `00` to `FF` | OPEN returns `$27` before READ. |
+| 5 | Bitmap 6 | T0 S3 | `+$01F` from `00` to `01` and `+$020` from `0F` to `EF` | OPEN still fails. Blocks 255–258 are now free. |
+| 7 | Directory 3 | T0 S9 | `+$0EE` from `28` to `00` | ProDOS stops before the launcher. |
+| 9 | Directory 2 | T0 S11 | `+$025` from `14` to `13` | BASIC.SYSTEM boots again. GET_FILE_INFO returns `$46` for `OLD.DATA`. |
+
+Writes 6, 8 and 10 repeat the existing bytes in the second halves.
+To include those too, disable this stop and add one with **Changed
+bytes only** cleared.
+
+### Test each export
+
+Choose **Fresh boot** and **Insert read-only** for each copy. For all
+except write 7, complete **Boot BASIC.SYSTEM** and run **ProDOS · Test
+the interrupted disk**. The first two loads still give `NEW!` and
+`OK`. The third uses `BLOAD OLD.DATA,A$7000` to keep the replacement
+at `$6000` intact. The walkthrough checks the end of the command in
+the keyboard buffer at `$0211` before accepting a return to the prompt.
+
+Why does the first export return a successful but wrong result? The
+last pointer was `$0102`. Changing its low byte makes it `$0101`,
+block 257. READ now takes its last byte from the start of `CD`.
+Compare `$7200` with `$7800`. After the second write that pointer
+becomes `$0201`, block 513 on a disk with only 280 blocks. The READ
+parameter list records a partial transfer even though carry is set.
+
+For **write 7**, choose **ProDOS · Boot with the wrong directory count**
+at power-on. Block 3 no longer lists `OLD.DATA` but block 2 still
+promises 20 entries. There are only 19. At `$0806` the lookup of
+`ATINIT` has returned `$51`. The startup code handles an absent file
+(`$46`), but this error sends it to the message `Unable to load ATInit
+file` and a branch to itself at `$084C`. The payloads on blocks 254
+and 259 are intact. Write 9 changes just one byte at image offset
+`$0425`, the directory count, and restores booting.
+
 ## Cold boot
 
 Mount either completed export read-only with **Fresh boot**. Complete
@@ -170,16 +238,39 @@ its OPEN list before writing or closing.
 
 ## Acceptance record
 
-The laboratory reads these stops and types the listing above. Disk checks use the mounted DOS-order sectors. The digest covers all 143,360 bytes in the exported `.po` image.
+The laboratory reads these stops and types the listing above. Disk checks
+use the mounted DOS-order sectors. Each digest covers all 143,360 bytes
+in the exported `.po` image. The seven deletion images each begin with
+a fresh boot in the [native test](../../tests/site/apple2-prodos.test.ts).
+
+[Apple2js](https://github.com/whscullin/apple2js/tree/ee0aed25f73c69d0245e86a2a5fccb3324c3056c)
+also cold-booted each of the seven browser exports. It reproduced every
+MLI result in the table, including all 2,049 bytes of the first read
+and all 2,048 bytes of each partial read. On disk 7 it returned `$51`
+at `$0806` and looped at `$084C`. The other six loaded `NEW!` and `OK`.
 
 ```json
 {
   "saved": "ef967bb49647047ccd32c9dbaa15b64849e860465b3e4c4f259bd72b98cad840",
+  "deletion": [
+    { "write": 1, "sha256": "04609cb7c280f86f387629a2b195bcf9fd02ce23e5886022ea09f95378ff1b7d" },
+    { "write": 2, "sha256": "39cbd9c4e5d3906ffc1c0203988ca7f69467682e1f6284814e7ddfbb2d7fbed4" },
+    { "write": 3, "sha256": "fd83574dcf48441a42c42e4ae3c6428d77fb13527c80e7f63e9d79787ef96643" },
+    { "write": 4, "sha256": "88d2aad9bda057dcef324f794a9c12f3590e11a2fc3b5093415b9b3fb5885ff7" },
+    { "write": 5, "sha256": "9e45d605eef1266dc4cf672c152a9a9f48f8bea668944e2986ffdecbe95c9024" },
+    { "write": 7, "sha256": "c5ee445a479393ea9bead5725d675583fccdac0543753c6e2ff80e4aea61e215" },
+    { "write": 9, "sha256": "1344cc523cbef1c6992bc20e58818cdee97af3b94cacc66e77dc2aff66c57352" }
+  ],
   "stops": {
     "volume": { "diskOffset": 2820, "bytes": [252, 80, 82, 79, 68, 79, 83, 46, 50, 46, 52, 46, 51] },
     "side": { "diskOffset": 127744, "bytes": [79, 75] },
     "newFile": { "diskOffset": 133376, "bytes": [78, 69, 87, 33] },
     "reused": { "diskOffset": 134400, "bytes": [165, 90] },
+    "oldName": { "diskOffset": 2543, "bytes": [79, 76, 68, 46, 68, 65, 84, 65] },
+    "emptySlot": { "diskOffset": 2542, "bytes": [0] },
+    "oldCount": { "diskOffset": 2853, "bytes": [20, 0] },
+    "lookup": { "address": 2054, "bytes": [144, 6, 201, 70, 240, 49] },
+    "loop": { "address": 2124, "bytes": [240, 254, 26, 213] },
     "keyboard": { "address": 64795, "bytes": [230, 78, 208], "space": "rom" },
     "ready": { "address": 17453, "bytes": [32, 0, 191, 194, 128, 70] },
     "duplicate": { "address": 17459, "bytes": [176, 1, 96] },
@@ -410,6 +501,77 @@ The laboratory reads these stops and types the listing above. Disk checks use th
           ],
           "limit": 6000000,
           "key": "BLOAD SIDE\n"
+        }
+      ]
+    },
+    {
+      "id": "prodos-survivors",
+      "title": "ProDOS · Test the interrupted disk",
+      "setup": "Boot BASIC.SYSTEM read-only on a DESTROY export. For write 7, use the directory count walkthrough instead.",
+      "requires": ["stops.volume", "stops.newFile", "stops.side", "stops.oldName"],
+      "steps": [
+        {
+          "stop": "stops.returned",
+          "title": "Read the new RANDOM.DATA",
+          "prepare": "Send BLOAD RANDOM.DATA.",
+          "observe": "The replacement already had its own directory entry and data block before DESTROY started.",
+          "inspect": [
+            { "label": "NEW!", "address": 24576, "space": "ram" },
+            { "label": "Block 259", "address": 0, "space": "prodos", "file": "/PRODOS.2.4.3/RANDOM.DATA" }
+          ],
+          "when": [{ "address": 24576, "bytes": [78, 69, 87, 33] }, { "address": 48853, "bytes": [4, 1, 0, 96, 4, 0, 4, 0] }],
+          "limit": 6000000,
+          "key": "BLOAD RANDOM.DATA\n"
+        },
+        {
+          "stop": "stops.returned",
+          "title": "Check SIDE",
+          "prepare": "Send BLOAD SIDE.",
+          "observe": "The independent file still reads OK.",
+          "inspect": [{ "label": "OK", "address": 26880, "space": "ram" }],
+          "when": [{ "address": 26880, "bytes": [79, 75] }, { "address": 48853, "bytes": [4, 1, 0, 105, 2, 0, 2, 0] }],
+          "limit": 6000000,
+          "key": "BLOAD SIDE\n"
+        },
+        {
+          "stop": "stops.keyboard",
+          "title": "Try OLD.DATA at a separate address",
+          "prepare": "Send BLOAD OLD.DATA,A$7000. Wait for the prompt even on an error.",
+          "observe": "Check GET_FILE_INFO, OPEN and READ in MLI. On the first export READ succeeds but the last byte is C instead of !.",
+          "inspect": [
+            { "label": "First block", "address": 28672, "space": "ram" },
+            { "label": "ABCD", "address": 29182, "space": "ram" },
+            { "label": "Last byte", "address": 30720, "space": "ram" }
+          ],
+          "when": [{ "address": 529, "bytes": [183, 176, 176, 176, 141] }, { "address": 24576, "bytes": [78, 69, 87, 33] }, { "address": 26880, "bytes": [79, 75] }],
+          "limit": 6000000,
+          "key": "BLOAD OLD.DATA,A$7000\n"
+        }
+      ]
+    },
+    {
+      "id": "prodos-count",
+      "title": "ProDOS · Boot with the wrong directory count",
+      "setup": "Fresh boot read-only from DESTROY write 7. Start at power-on, before the launcher.",
+      "requires": ["stops.volume", "stops.oldName", "stops.emptySlot", "stops.oldCount", "stops.newFile"],
+      "steps": [
+        {
+          "stop": "stops.lookup",
+          "title": "Look up ATINIT",
+          "prepare": "Follow boot through the GET_FILE_INFO call at $0800.",
+          "observe": "A holds $51 with carry set. ProDOS cannot reconcile the directory with its count. A missing file would have returned $46.",
+          "inspect": [{ "label": "Parameters", "address": 2153, "space": "ram" }],
+          "when": [{ "address": 2048, "bytes": [32, 0, 191, 196, 105, 8] }],
+          "limit": 6000000
+        },
+        {
+          "stop": "stops.loop",
+          "title": "See why the launcher never appears",
+          "prepare": "Continue until the message is on the screen.",
+          "observe": "Unable to load ATInit file. BEQ branches to itself. Compare the count in block 2 with the empty slot in block 3.",
+          "inspect": [{ "label": "Message", "address": 1961, "space": "ram" }],
+          "when": [{ "address": 1961, "bytes": [213, 238, 225, 226, 236, 229] }],
+          "limit": 6000000
         }
       ]
     }

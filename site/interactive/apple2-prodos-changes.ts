@@ -7,7 +7,7 @@ type Entry = Pick<ProdosFile, "path" | "entryBlock" | "entryOffset" | "key" | "s
 type Owner = null | "reserved" | { path: string; role: ProdosBlock["role"]; offset: number };
 type Change<T> = { before: T; after: T };
 interface Volume { volume: string; bitmap: number }
-export interface ProdosLayout extends Volume { entries: Entry[]; blocks: Owner[] }
+export interface ProdosLayout extends Volume { root?: number[]; entries: Entry[]; blocks: Owner[] }
 export interface ProdosChanges extends Volume {
   entries: Change<Entry | null>[];
   blocks: (Change<Owner> & { block: number })[];
@@ -31,7 +31,7 @@ export function prodosLayout(disk: ProdosCatalogue): ProdosLayout | undefined {
     if (!owner || "conflict" in owner) return "reserved";
     return { path: owner.file.path, role: owner.allocation.role, offset: owner.allocation.offset };
   });
-  const layout = { volume: disk.path, bitmap: disk.bitmap, entries, blocks };
+  const layout = { volume: disk.path, bitmap: disk.bitmap, root: disk.root, entries, blocks };
   if (validProdosLayout(layout)) return layout;
 }
 
@@ -108,6 +108,8 @@ function validRows(state: Volume & { entries: unknown[]; blocks: unknown[] }) {
 
 export function validProdosLayout(state: ProdosLayout) {
   return validRows(state) && state.blocks.length === 280 &&
+    (state.root === undefined || Array.isArray(state.root) && state.root[0] === 2 && state.root.length <= 280 &&
+      new Set(state.root).size === state.root.length && state.root.every(b => validBlock(b) && b >= 2 && b !== state.bitmap)) &&
     state.entries.every(entry => validEntry(state.volume, entry)) &&
     new Set(state.entries.map(slot)).size === state.entries.length &&
     state.blocks.every(owner => validOwner(state.volume, owner));

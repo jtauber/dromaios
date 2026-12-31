@@ -13,7 +13,7 @@ type Machine = ReturnType<typeof createApple2Session>["machine"];
  * of the directory. Check each 32-byte record against the observed OPEN
  * and its directory slot before using the live mark or pending pointers.
  */
-export function prodosOpenFile(machine: Machine, volume: ProdosCatalogue, open: OpenFile) {
+function openRecord(machine: Machine, volume: ProdosCatalogue, open: OpenFile) {
   if (open.ref < 1 || open.ref > 8 || open.buffer + 1024 > 0xc000) return;
   const file = volume.fileAtPath(open.path);
   if (!file || file.kind > 2) return;
@@ -25,13 +25,32 @@ export function prodosOpenFile(machine: Machine, volume: ProdosCatalogue, open: 
       4 + (byte(6) - 1) * 39 !== file.entryOffset) return;
   const kind = byte(7), key = word(12), data = word(16), mark = triple(18), eof = triple(21);
   if (!key || key >= volume.total || mark > eof || eof > 256 * 512) return;
-  const state = { file, record, key, data, mark, eof, buffer: open.buffer };
+  return { file, record, key, data, mark, eof, buffer: open.buffer, indexBlock: word(14), kind };
+}
+
+// While promoting a seedling, ProDOS writes the first index before
+// changing the record's storage type. The key and index already agree.
+export function writingProdosIndex(machine: Machine, volume: ProdosCatalogue, open: OpenFile, block: number) {
+  const record = openRecord(machine, volume, open);
+  if (!record || record.key !== block || record.indexBlock !== block) return false;
+  const { file, kind } = record;
+  if (file.kind === 2) return kind === 2 && file.key === block;
+  const index = open.buffer + 512;
+  return (kind === 1 || kind === 2) && !volume.owners.has(block) &&
+    machine.ram.read(index) + 256 * machine.ram.read(index + 256) === file.key;
+}
+
+export function prodosOpenFile(machine: Machine, volume: ProdosCatalogue, open: OpenFile) {
+  const record = openRecord(machine, volume, open);
+  if (!record) return;
+  const { kind, indexBlock, ...state } = record;
+  const { key, file, data, eof } = state;
   if (kind === 1 && file.kind === 1 && key === file.key) return { ...state, index: undefined, blocks: [key] };
 
   // During promotion the original seedling becomes pointer zero. The low
   // and high pointer bytes are in separate pages in the OPEN buffer.
   const reserved = (block: number) => block < 2 || block >= volume.total || block === volume.bitmap || volume.root.includes(block);
-  if (kind !== 2 || word(14) !== key || reserved(key) || key === data) return;
+  if (kind !== 2 || indexBlock !== key || reserved(key) || key === data) return;
   const index = open.buffer + 512;
   const blocks: number[] = [];
   const seen = new Set([key]);

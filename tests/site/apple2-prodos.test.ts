@@ -127,10 +127,10 @@ async function laboratory(experiment: SoftwareGuide = guide, initial?: Uint8Arra
     session = follow((await prepareApple2SavedState(decoded, rom.image, media)).session);
     trace.mli.reset(decoded.mli);
   }
-  const coldBoot = async (bytes: Uint8Array) => {
+  const coldBoot = async (bytes: Uint8Array, route = "boot") => {
     const fresh = await readApple2Disk(file("Saved.po", new Uint8Array(bytes)), media.disk, "read-only");
     session = follow(createApple2Session(rom.image, { bootstrap, image: fresh.disk }));
-    run("boot");
+    run(route);
   };
   run("boot");
   return { trace, hits, stops, run, restore, coldBoot, get session() { return session; } };
@@ -482,7 +482,7 @@ test("direct MLI calls resume a split overwrite, seek past a sparse gap and relo
 });
 
 async function verifyReplacement(original: Uint8Array) {
-  const guide: SoftwareGuide & { saved: string } = record("docs/software/prodos-replacement.md");
+  const guide: SoftwareGuide & { saved: string; deletion: DeletionImage[] } = record("docs/software/prodos-replacement.md");
   const lab = await laboratory(guide, original);
   const { trace, stops, run } = lab, { mli } = trace;
   const volume = "/PRODOS.2.4.3", path = volume + "/RANDOM.DATA";
@@ -498,22 +498,27 @@ async function verifyReplacement(original: Uint8Array) {
   assert.equal(mli.event?.newPath, path);
   assert.equal(mli.event?.changes, undefined);
   assert.equal(trace.writeNumber, 0);
-  run("replace", 4, 7);
+  run("replace", 4, 6);
+  const published = await save("Replacement published");
+  run("replace", 6, 7);
   assert.equal(stops.length, 2);
   assert.match(stops[0]!, /Watch filename.*RANDOM.DATA.*key 256.*OLD.DATA.*Watch block 257.*OLD.DATA.*443F$/);
   assert.match(stops[1]!, /Watch filename.*NEW.DATA.*RANDOM.DATA.*key 259.*4448$/);
   const half = await save("Deleting OLD.DATA");
   assert.equal(half.state.hardware.disk.shifted?.length, 100);
   assert.equal(half.mli!.active?.command, 0xc1);
+  assert.deepEqual(half.mli!.active?.writes?.map(w => w.role), ["Index", "Index", "Index", "Index", "Bitmap", "Bitmap"]);
   assert.deepEqual(half.mli!.layout!.blocks[257], { path: volume + "/OLD.DATA", role: "Data", offset: 512 });
   assert.ok(disk()[6 * 512 + 32]! & 0x40); // Bitmap already free, directory sector still in flight.
   assert.throws(() => checkMliState({ ...half.mli!, layout: { ...half.mli!.layout!, blocks: [] } }));
   function finish() {
     stops.length = 0;
     run("replace", 7, 8);
+    assert.deepEqual(mli.event!.writes!.map(w => w.number), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
     assert.deepEqual(mli.event!.changes!.blocks.map(b => [b.block, b.after]), [[255, null], [256, null], [257, null], [258, null]]);
     assert.deepEqual([...disk().slice(257 * 512, 257 * 512 + 2)], [67, 68]);
     run("replace", 8, 10);
+    assert.deepEqual(mli.event!.writes!.filter(w => w.role === "Index").map(w => w.buffer), [0x8600, 0x8700]);
     assert.deepEqual([...disk().slice(257 * 512, 257 * 512 + 2)], [165, 90]);
     run("replace", 10);
     assert.equal(stops.length, 3);
@@ -543,4 +548,77 @@ async function verifyReplacement(original: Uint8Array) {
   assert.deepEqual(memory(0x7000, 1025), [...Array.from({ length: 1024 }, (_, i) => i % 2 ? 0x5a : 0xa5), 33]);
   assert.deepEqual(memory(0x6900, 2), [79, 75]);
   assert.deepEqual(disk(), result.bytes);
+  await lab.restore(published);
+  await interruptDeletion(lab, guide.deletion, original);
+}
+
+type DeletionImage = { write: number; sha256: string };
+
+async function interruptDeletion(lab: Awaited<ReturnType<typeof laboratory>>, expected: DeletionImage[], original: Uint8Array) {
+  const { trace, session, stops } = lab, { mli } = trace;
+  const images = new Map<number, Uint8Array>();
+  const exportImage = () => exportApple2Disk("Interrupted.po", lab.session.machine.disk.exportImage());
+  mli.setPoints([{ phase: "write", command: 0xc1, path: "OLD.DATA", changedOnly: true, enabled: true }]);
+  stops.length = 0;
+  for (let i = 0; i < 6_000_000 && trace.writeNumber < 10; i++) {
+    const record = session.step();
+    if (!mli.reason) continue;
+    const write = mli.active!.writes!.at(-1)!;
+    assert.equal(write.number, trace.writeNumber);
+    assert.equal(write.ticks, session.machine.clock.ticks);
+    assert.deepEqual([record.before.pc, record.after.pc], [0xd5df, 0xd5e2]);
+    assert.equal(mli.writer(trace.writes.at(-1)!.prodos!), mli.active);
+    assert.ok(session.machine.disk.inspect().motor);
+    images.set(write.number, exportImage());
+  }
+  assert.equal(trace.writeNumber, 10);
+  assert.deepEqual([...images.keys()], [1, 2, 3, 4, 5, 7, 9]);
+  assert.deepEqual(expected.map(row => row.write), [...images.keys()]);
+  assert.equal(stops.length, images.size);
+  for (const { write, sha256 } of expected) assert.equal(hash(images.get(write)!), sha256);
+  assert.deepEqual(exportImage(), images.get(9));
+  const writes = mli.active!.writes!;
+  assert.deepEqual(writes.map(w => [w.role, w.buffer, w.changed]), [
+    ["Index", 0xdc00, 1], ["Index", 0xdd00, 1], ["Index", 0xdc00, 1], ["Index", 0xdd00, 1],
+    ["Bitmap", 0xda00, 2], ["Bitmap", 0xdb00, 0], ["Directory", 0xdc00, 1], ["Directory", 0xdd00, 0],
+    ["Directory", 0xdc00, 1], ["Directory", 0xdd00, 0],
+  ]);
+  assert.deepEqual(writes[4]!.sample, [{ offset: 31, before: 0, after: 1 }, { offset: 32, before: 15, after: 239 }]);
+  assert.deepEqual(writes[6]!.sample, [{ offset: 238, before: 40, after: 0 }]);
+  assert.deepEqual(writes[8]!.sample, [{ offset: 37, before: 20, after: 19 }]);
+  lab.run("replace", 7, 8);
+  assert.equal(mli.writer(writes[0]!), mli.event);
+  for (const [number, bytes] of images) {
+    const failure = number === 7;
+    await lab.coldBoot(bytes, failure ? "count" : "boot");
+    const { machine } = lab.session;
+    const ram = (at: number, length: number) => Uint8Array.from({ length }, (_, i) => machine.ram.read(at + i));
+    const file = (name: string) => mli.history.find(c => c.result?.error && c.path.endsWith("/" + name));
+    assert.deepEqual([...bytes.slice(259 * 512, 259 * 512 + 4)], [78, 69, 87, 33]);
+    assert.deepEqual([...bytes.slice(254 * 512, 254 * 512 + 2)], [79, 75]);
+    if (failure) {
+      assert.equal(file("ATINIT")?.result?.error, 0x51);
+      assert.equal(String.fromCharCode(...ram(0x7a9, 26).map(b => b & 127)), "Unable to load ATInit file");
+      assert.equal(lab.session.step().after.pc, 0x084c);
+    } else {
+      lab.run("survivors");
+      assert.deepEqual([...ram(0x6000, 4)], [78, 69, 87, 33]);
+      assert.deepEqual([...ram(0x6900, 2)], [79, 75]);
+      const error = file("OLD.DATA");
+      if (number <= 3) {
+        const read = mli.history.find(c => c.command === 0xca && c.path.endsWith("/OLD.DATA"))!;
+        assert.deepEqual(read.result!.output.slice(6), [number === 1 ? 1 : 0, 8]);
+        assert.equal(read.result!.error, number === 1 ? 0 : 0x27);
+        const delivered = new Uint8Array(number === 1 ? 2049 : 2048);
+        if (number !== 3) delivered.set(original.slice(255 * 512, 256 * 512));
+        delivered.set(original.slice(257 * 512, 258 * 512), 512);
+        if (number === 1) delivered[2048] = 67; // Pointer 4 repeats block 257.
+        assert.deepEqual(ram(0x7000, delivered.length), delivered);
+      } else {
+        assert.deepEqual([error?.command, error?.result?.error], number === 9 ? [0xc4, 0x46] : [0xc8, 0x27]);
+        assert.ok(!mli.history.some(c => c.command === 0xca && c.path.endsWith("/OLD.DATA")));
+      }
+    }
+    assert.deepEqual(exportImage(), bytes);
+  }
 }

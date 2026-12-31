@@ -44,21 +44,31 @@ function prodosRequest({ ram, language }: Machine, operation: number) {
   if (block < 280) return { block, buffer };
 }
 
+// Slot 6 transfers a contiguous two-page buffer in main RAM or LC bank 1.
+// Check the mapped bytes without touching any I/O switches.
+export function validProdosBuffer(buffer: number, offset: number) {
+  const base = buffer - offset;
+  return Number.isInteger(buffer) && (base >= 0 && base <= 0xbe00 || base >= 0xd000 && base <= 0xde00);
+}
+
+function matchesSector({ ram, bank1 }: Machine, buffer: number, offset: number, bytes: readonly number[]) {
+  if (!validProdosBuffer(buffer, offset) || bytes.length !== 256) return false;
+  return bytes.every((b, i) => b === (buffer < 0xc000 ? ram.read(buffer + i) : bank1.read(buffer - 0xd000 + i)));
+}
+
 /** Successful RTS from the sector routine. The two JSRs identify the
  * half even when we resume inside the driver with no preceding trace. */
 export function prodosSectorRead(machine: Machine, caller: number) {
   const half = caller === 0xd024 ? 0 : caller === 0xd02e ? 1 : undefined;
-  const { bank1, ram } = machine;
+  const { bank1 } = machine;
   if (half === undefined || ![0x20, 0x38, 0xd0].every((b, i) => bank1.read(caller - 0xd003 + i) === b)
       || ![0xbd, 0x88, 0xc0, 0x60].every((b, i) => bank1.read(0xf0 + i) === b)) return;
   const request = prodosRequest(machine, 1), medium = machine.disk.inspectMedium();
   if (!request || !medium) return;
   const { block, buffer } = request;
-  const base = buffer - half * 256;
-  if (base < 0 || base > 0xbe00 && (base < 0xd000 || base > 0xde00)) return;
   const index = prodosSector(block, half), image = medium.snapshot();
   const bytes = image.slice(index * 256, (index + 1) * 256);
-  if (bytes.every((b, i) => b === (buffer < 0xc000 ? ram.read(buffer + i) : bank1.read(buffer - 0xd000 + i)))) {
+  if (matchesSector(machine, buffer, half * 256, bytes)) {
     return { track: index >> 4, sector: index & 15, buffer, bytes, driver: "ProDOS" };
   }
 }
@@ -67,7 +77,7 @@ export function prodosSectorRead(machine: Machine, caller: number) {
 export function prodosWriteBuffer(machine: Machine, write: Dos33SectorWrite): number | undefined {
   if (machine.cpu.snapshot().pc !== 0xd5e2 || ![0xbd, 0x8e, 0xc0].every((byte, i) => machine.bank1.read(0x5df + i) === byte)) return;
   const request = prodosRequest(machine, 2);
-  if (!request || request.buffer > 0xbf00) return;
-  const { block } = prodosPosition(write.track * 16 + write.sector, 0);
-  if (block === request.block && write.bytes.every((byte, i) => machine.ram.read(request.buffer + i) === byte)) return request.buffer;
+  if (!request) return;
+  const { block, offset } = prodosPosition(write.track * 16 + write.sector, 0);
+  if (block === request.block && matchesSector(machine, request.buffer, offset, write.bytes)) return request.buffer;
 }

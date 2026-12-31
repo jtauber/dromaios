@@ -5,6 +5,8 @@ import { Cpu6502 } from "../../src/components/cpus/generated/6502-cpu.js";
 import { createApple2DiskTrace } from "../../site/interactive/apple2-disk-trace.js";
 import { checkMliState, createApple2Mli, decodeMliStops } from "../../site/interactive/apple2-mli.js";
 import { matchProdosWatch, prodosChanges, prodosLayout, validProdosChanges } from "../../site/interactive/apple2-prodos-changes.js";
+import { prodosWriteBuffer } from "../../site/interactive/apple2-disk-buffers.js";
+import { matchesWrite, validProdosWrites } from "../../site/interactive/apple2-prodos-writes.js";
 import { prodosDelivery, type ProdosReadTrace } from "../../site/interactive/apple2-prodos-read.js";
 import { softwareDiskLocation } from "../../site/interactive/apple2-software-walkthrough.js";
 import { prodosCatalogue, prodosFileLocation, prodosPosition, prodosSector, prodosSparsePointer } from "../../site/interactive/prodos-catalogue.js";
@@ -73,6 +75,59 @@ test("ProDOS watch settings require an exact path or a volume and an in-range bl
   const saved = [name, block, { ...name, path: "ONE" }, { ...name, path: "/DISK//ONE" },
     { ...block, block: -1 }, { ...block, block: 280 }, { ...block, volume: "/DISK/SUB" }, null];
   assert.deepEqual(decodeMliStops(JSON.stringify(saved)), [name, block]);
+});
+
+test("ProDOS confirms the entire sector in the driver's mapped bank before attributing a write", () => {
+  const { machine } = createApple2Session(), { ram, bank1, memory } = machine;
+  machine.cpu = new Cpu6502(memory, { ...machine.cpu.snapshot(), pc: 0xd5e2 });
+  memory.read(0xc088);
+  [0xbd, 0x8e, 0xc0].forEach((b, i) => bank1.write(0x5df + i, b));
+  [2, 0x60, 0, 0xdd, 0, 1].forEach((b, i) => ram.write(0x42 + i, b));
+  const bytes = Array(256).fill(0);
+  bytes[255] = 123;
+  const write = { track: 32, sector: 14, bytes };
+  assert.equal(prodosWriteBuffer(machine, write), undefined);
+  bank1.write(0xdff, 123);
+  assert.equal(prodosWriteBuffer(machine, write), 0xdd00);
+  assert.equal(prodosWriteBuffer(machine, { ...write, track: 31 }), undefined);
+  ram.write(0x42, 1);
+  assert.equal(prodosWriteBuffer(machine, write), undefined);
+  ram.write(0x42, 2);
+  memory.read(0xc080);
+  assert.equal(prodosWriteBuffer(machine, write), undefined);
+});
+
+test("MLI sector stops count identical rewrites and distinguish repeated halves across a checkpoint", () => {
+  const { machine } = createApple2Session(), { image } = example();
+  const mli = createApple2Mli(), layout = prodosLayout(prodosCatalogue(image)!)!;
+  const path = "/DISK/TWO";
+  const active = { command: 0xc1, pc: 0x4400, sp: 255, params: 0x4600, input: [1, 0, 4], path, mark: 0, sample: [] };
+  mli.reset({ active, layout, prefix: "", files: [] });
+  const index = prodosSector(30, 0), block = { track: index >> 4, sector: index & 15, bytes: Array(256).fill(1) };
+  const stop = { phase: "write" as const, command: 0xc1, number: 2, index, enabled: true, role: "Index" as const, path };
+  const points = decodeMliStops(JSON.stringify([stop, { ...stop, number: 0 }, { ...stop, index: 560 },
+    { ...stop, role: "Unknown" }, { ...stop, changedOnly: 1 }, { ...stop, number: undefined }]));
+  assert.deepEqual(points, [stop]);
+  mli.setPoints(points);
+  machine.clock.advance(4);
+  const first = mli.sectorWritten(machine, block, Array(256).fill(0), 0xdc00)!;
+  assert.equal(first.changed, 256);
+  assert.equal(first.sample.length, 8);
+  assert.equal(mli.reason, undefined);
+  const saved = mli.snapshot()!;
+  checkMliState(saved);
+  mli.reset(structuredClone(saved));
+  machine.clock.advance(4);
+  const second = mli.sectorWritten(machine, block, block.bytes, 0xdc00)!;
+  assert.equal(saved.active!.writes!.length, 1);
+  assert.match(mli.reason!, /DESTROY.*#2.*Index block 30.*Identical rewrite/);
+  assert.equal(matchesWrite({ ...stop, changedOnly: true }, second), false);
+  assert.equal(matchesWrite({ ...stop, role: "Directory" }, second), false);
+  assert.equal(matchesWrite({ ...stop, index: index + 1 }, second), false);
+  assert.ok(validProdosWrites([first, second]));
+  for (const bad of [{ ticks: first.ticks }, { number: 4 }, { buffer: 0xc000 }, { changed: 1 }, { index: -1 }]) {
+    assert.throws(() => checkMliState({ ...saved, active: { ...active, writes: [first, { ...second, ...bad }] } }));
+  }
 });
 
 test("ProDOS sector stops require a successful slot-6 read and every byte of the correct half", () => {
