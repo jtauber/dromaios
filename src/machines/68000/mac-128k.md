@@ -3221,6 +3221,103 @@ The comparison needs an observed release on this mounted disk. The
 checkpoint retains that evidence. An exported image contains only the
 sectors themselves.
 
+### Interrupt the Sample Memo replacement
+
+When could you turn off the Macintosh and still get Robin’s whole
+document back? Watch the directory, the allocation map and the two
+forks reach the disk at different times.
+
+1. Restore the [replacement prompt](#replace-the-internal-copy). Keep
+   **System Disk** writable internally and the revised **Write/Paint**
+   in the external drive. Disable the other watches and **Stop on
+   completion**. In **Disk I/O → Sector writes**, choose **Every sector**.
+   Resume and click **OK**.
+2. At `$402504` the ROM reads `$DFFDFF` to lower Q7. Each stop follows
+   acceptance of a complete data field at this instruction. **Run**
+   continues to the next sector. The first request
+   covers four sectors. Sector 453 comes round first, so the first
+   RAM link is `$006860`, 1,536 bytes into the buffer at `$006260`.
+3. Use **Export disk at this write** for each stop. You can also run to
+   **Finish the memo copy** with sector stops off and pick earlier writes
+   from the last 32 in the list. The lab undoes later writes on a private
+   copy. Keep the disk mounted and export before restoring a checkpoint.
+   History and write numbering start again on restore. **Sector number**
+   follows one decimal sector on either drive, including repeated writes
+   to directory sector 4.
+
+The numbers below count from the replacement prompt. Each row describes
+the image immediately after the **last** sector listed. Disk sectors
+start at zero. The 400 KiB image contains 512 bytes per sector. It omits
+the twelve Sony tag bytes and any incomplete field still in the IWM.
+
+| Write | Sector | What has reached the disk | What a fresh Macintosh reads |
+| --- | --- | --- | --- |
+| 1–3 | 453, 450, 451 | File 8 still owns blocks 219–221. Its data is being overwritten in place. | After each write the 2,018 data bytes mix old and new. The 719 resource bytes still match the old file. |
+| 4 | 452 | The first 2,048 new data bytes are in place. | File 8 exposes just the first 2,018 of them with its old resource fork. |
+| 5 | 4 | Directory slot `$09B0` now names file 9 with two empty forks. | Both opens succeed. Each one-byte read returns EOF (−39) with a count of zero. |
+| 6–8 | 456, 454, 457 | The driver writes the first resource sector, the last 174 data bytes, then the second resource sector. | Both forks still read as empty after each write. All the new bytes are present by write 8. |
+| 9 | 4 | The directory claims 2,222 data bytes and no resource bytes. The map ends the data chain at block 220. | Mount fails on a protected disk. A writable copy recovers 2,048 data bytes and an empty resource fork. |
+| 10 | 4 | The directory adds 719 resource bytes at block 222. The map still marks 222 free. | The same failure or repair as write 9. |
+| 11 | 2 | `_FlushVol` writes the header and the first part of the map. | Both forks match the external file byte for byte, even on a protected disk. |
+| 12 | 3 | The rest of the map reaches disk. Three bytes change beyond the last allocation link. | Both forks still match. |
+
+#### Replay the volume flush
+
+Restore the prompt. Turn off sector stops and run to the first stop
+below, clicking **OK** as before. Finder calls `_FlushVol` with A0 at
+`$0199C4`. The ROM makes two asynchronous Sony writes at `$40467A`
+using the same buffer at `$00122C`. Run to the second stop and save
+a checkpoint with 360 of 717 encoded bytes sent.
+
+| Laboratory stop | Code | Address | Instruction bytes | When | What to inspect |
+| --- | --- | --- | --- | --- | --- |
+| Flush the memo volume | RAM | `$00539C` | `A0 13` | Finder | Compare the directory lengths in sector 4 with the short data chain and free block 222 on disk. |
+| Halfway through writing the allocation map | ROM | `$402440` | `10 19` | Finder, `D4 = $00000102`, `RAM word $0003BA = $0001`, `RAM long $0003D2 = $00000400` | The Sony driver is writing sector 2 on the internal drive. The old map is still on disk. |
+
+Choose **`_FlushVol` writes**. Run twice, exporting each image, then
+run to **Finish the memo copy** at `$00539E`. Both requests show
+a zero return from `_FlushVol`. Restore the checkpoint and repeat.
+Each pair of exports should agree across all 409,600 bytes.
+
+At write 11, next file number advances from 9 to 10 and free blocks
+fall from 174 to 173. The packed links at image offsets `$0587–$058B`
+change 220 from end to 221 and 222 from free to end. Block 221 already
+held an end marker. The chains are now 219 → 220 → 221 and 222.
+This disk has 391 allocation blocks, so the map ends just before
+`$068B`. Write 12 changes `$0787`, `$0788` and `$078B` in the padding.
+
+#### Cold boot each export
+
+Insert each export internally with the external drive empty. Choose
+**Fresh power-on** and run to the stop below with the disk protected.
+
+| Laboratory stop | Code | Address | Instruction bytes | When | What to inspect |
+| --- | --- | --- | --- | --- | --- |
+| Check the boot volume mount | RAM | `$01016E` | `66 00 01 AA` | — | Compare the low word of D0 with ioResult at $00FBDA. The branch takes the error path when _MountVol fails. |
+
+For writes 9 and 10 the ROM tries to correct directory sector 4. The
+write fails. At `$4045B2` the ROM reports −36, and `_MountVol` returns
+`$FFDC` with no volume mounted. Choose **Make writable copy**, set **Sector
+number** to 4, then choose **Fresh power-on** and **Run**. This time
+the stop catches the ROM repairing the directory. Inspect **Sample
+Memo** in **MFS disk**. The ROM has shortened the data fork to the two
+linked blocks and cleared the resource descriptor. Sector 454 still
+holds the missing data tail. Sectors 456 and 457 still contain the
+resource bytes. Run to **Check the boot volume mount** again. D0 is zero.
+
+The [cold-boot check](../../../tests/machines/68000/mac-128k-interrupted.ts)
+calls `_Open` and `_OpenRF` separately after mount, asks `_GetEOF` for
+each length and compares every byte returned by `_Read`. At write 11
+you can also reinsert the revised **Write/Paint** in the external drive
+and use **Compare both forks with the other disk**.
+
+Compare [interrupted creation on ProDOS](../../../docs/software/prodos-replacement.md#interrupt-file-creation).
+There, `CLOSE` writes a 512-byte directory block in two 256-byte sectors.
+After the first half, the entry has a zero key block. The second half
+makes all 1,025 bytes readable. Here the whole MFS entry fits in one
+sector. A complete directory write can still disagree with the separate
+allocation map, and the ROM can shorten the file during the next mount.
+
 ## The Hobbit
 
 The [Macintosh edition](https://macintoshgarden.org/games/the-hobbit)

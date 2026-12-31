@@ -171,6 +171,7 @@ export function inspectMfs(image: DiskBytes, ...open: OpenFork[]) {
     return copy;
   }
   return { name: name(mdb + 36), created: long(mdb + 2), files, blockCount, blockSize, firstSector, conflicts,
+    directory, directoryEnd, mapEnd, nextFile: long(mdb + 30), freeBlocks: word(mdb + 34),
     blockAt, allocation, isFree, locate, fileAt, readFork, copyWithByte };
 }
 

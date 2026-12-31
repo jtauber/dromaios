@@ -190,6 +190,9 @@ class PublishingTests(unittest.TestCase):
             ("Finish the memo copy", "ram", 0x00539E, [0x42, 0x68, 0, 0x1C], "Finder"),
             ("Write the replacement memo", "rom", 0x40243C, [0x16, 0xB2, 0, 0], "Finder"),
             ("Halfway through writing block 221", "rom", 0x402440, [0x10, 0x19], "Finder"),
+            ("Flush the memo volume", "ram", 0x00539C, [0xA0, 0x13], "Finder"),
+            ("Halfway through writing the allocation map", "rom", 0x402440, [0x10, 0x19], "Finder"),
+            ("Check the boot volume mount", "ram", 0x01016E, [0x66, 0, 1, 0xAA], None),
             ("Find the source memo", "ram", 0x00657C, [0x48, 0x6E, 0xFF, 0xF0], "Finder"),
             ("Hold both memo forks in RAM", "ram", 0x001AAC, [0x20, 0x4F], "Finder"),
             ("Flush System Disk on eject", "ram", 0x001BD8, [0x61, 0x72], "Finder"),
@@ -282,12 +285,18 @@ class PublishingTests(unittest.TestCase):
         self.assertEqual(tail["ramLong"], dict(address=0x3D2, value=454 * 512))
         self.assertEqual(tail["ramWord"], replacement["ramWord"])
         self.assertEqual(tail["dataRegister"], replacement["dataRegister"])
+        flush = stops["Halfway through writing the allocation map"]
+        self.assertEqual(flush["ramLong"], dict(address=0x3D2, value=2 * 512))
+        self.assertEqual(flush["ramWord"], replacement["ramWord"])
+        self.assertEqual(flush["dataRegister"], replacement["dataRegister"])
         self.assertEqual(stops["Commit sector 430"]["ramLong"], dict(address=0x3D2, value=0x35C00))
         self.assertEqual(stops["Commit sector 430"]["ramWord"], dict(address=0x122A, value=0x81AE))
         self.assertEqual(stops["Commit the packed row"]["ramLong"], dict(address=0x3D2, value=0x59C00))
         self.assertEqual(stops["Commit the packed row"]["ramWord"], dict(address=0x3CE, value=0x0200))
         with self.assertRaisesRegex(ValueError, "distinct"):
-            mac_lab_stops(chapter.replace("MacPaint, `RAM long $0003D2", "Finder, `RAM long $0003D2"))
+            mac_lab_stops(chapter.replace("RAM long $0003D2 = $00000400", "RAM long $0003D2 = $00038C00"))
+        with self.assertRaisesRegex(ValueError, "distinct"):
+            mac_lab_stops(chapter.replace("MacPaint, `RAM long $0003D2 = $00059C00", "Finder, `RAM long $0003D2 = $00035C00"))
         for label, pointer in [("Halfway through sector 450", 0x13F8), ("Copy the memo header", 0x130C)]:
             self.assertEqual(stops[label]["pointer"], dict(register="a0", address=pointer))
             self.assertEqual(stops[label]["ramLong"], dict(address=0x3D2, value=0x38400))

@@ -19,9 +19,11 @@ test("a complete GCR field replaces only its addressed sector and retains its tw
   assert.deepEqual(field, field.map((_, i) => target.read(track, start + i)));
   assert.deepEqual(Uint8Array.from(before), image);
   const first = target.lastWrite;
-  assert.deepEqual(first, { sector: block });
+  assert.deepEqual(first, { sector: block, number: 1, before: Array(512).fill(0) });
   target.writeDataField(track, start, field);
   assert.notEqual(target.lastWrite, first, "writing identical bytes is still a new sector commit");
+  assert.equal(target.lastWrite?.number, 2);
+  assert.deepEqual(target.lastWrite?.before, [...bytes.subarray(block * 512)]);
 });
 
 test("incomplete, corrupt, misplaced and write-protected sector fields leave the medium intact", () => {

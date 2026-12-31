@@ -145,6 +145,23 @@
       </div>
     </section>
     <section class="lab-tool lab-panel-body lab-scroll" data-workspace-panel="disk-io" data-mac-disk-io data-panel-title="Disk I/O">
+      <div class="basic-controls">
+        <h2>Sector writes</h2>
+        <label>Stop on <select data-stop-write>
+          <option value="off">Off</option>
+          <option value="all">Every sector</option>
+          <option value="flush">_FlushVol writes</option>
+          <option value="sector">Sector number</option>
+        </select></label>
+        <input data-stop-sector type="number" aria-label="Sector number on either drive" min="0" max="799" value="2" hidden>
+      </div>
+      <div data-sector-writes hidden>
+        <div class="basic-controls">
+          <select data-sector-write aria-label="Committed sector write"></select>
+          <button type="button" data-sector-export>Export disk at this write</button>
+        </div>
+        <table class="lab-hardware-map" aria-label="Committed sector"><tbody></tbody></table>
+      </div>
       <div data-file-changes hidden>
         <div class="basic-controls">
           <h2>File changes</h2>

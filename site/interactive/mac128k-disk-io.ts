@@ -7,6 +7,7 @@ import { MacFileCreations } from "./mac128k-file-creations.js";
 import { MacFileChanges } from "./mac128k-file-changes.js";
 import { macFileTransfer } from "./mac128k-file-manager.js";
 import { MacFileTransfers } from "./mac128k-file-transfers.js";
+import { MacSectorWrites } from "./mac128k-sector-writes.js";
 import { createMacFileStops, type MacFileHit } from "./mac128k-file-stops.js";
 import { mountedMacDisk, ramLong, ramPointer, ramSignedWord, ramWord } from "./mac128k-inspection.js";
 import type { MacTrapCatalogue } from "./mac128k-toolbox.js";
@@ -87,6 +88,7 @@ export class MacDiskIO {
   readonly creations: MacFileCreations;
   readonly changes: MacFileChanges;
   readonly cache = new MacCacheWrites();
+  readonly sectors = new MacSectorWrites();
   constructor(readonly fileStops = createMacFileStops()) {
     this.files = new MacFileTransfers(fileStops);
     this.creations = new MacFileCreations(fileStops);
@@ -117,6 +119,7 @@ export class MacDiskIO {
 
   observe(board: Mac128k, record: Boundary, stack: MacCallStack, catalogue: MacTrapCatalogue): void {
     this.completed = undefined;
+    this.sectors.committed = undefined;
     this.creations.hit = undefined;
     this.changes.blocks.hit = undefined;
     for (let i = this.#pending.length - 1; i >= 0; i--) {
@@ -124,6 +127,7 @@ export class MacDiskIO {
       const field = request.medium?.lastWrite;
       if (field && field !== request.lastWrite) {
         request.lastWrite = field;
+        this.sectors.record(board, request, field, record.before.physicalPc);
         this.changes.blocks.sector(board, request, field.sector, record.before.physicalPc);
         this.creations.sector(board, request, this.files, field.sector, record.before.physicalPc);
       }

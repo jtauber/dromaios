@@ -611,8 +611,11 @@ def mac_lab_stops(source):
             for other in stops:
                 if other["label"] == stop["label"]:
                     raise ValueError(f"Macintosh laboratory stops need distinct names: {row}")
-                # Different applications can reach the same instruction in a shared ROM routine.
+                # The same ROM instruction can serve different applications and disk offsets.
                 if stop.get("application") and other.get("application") and stop["application"] != other["application"]:
+                    continue
+                if any(key in stop and key in other and stop[key]["address"] == other[key]["address"]
+                       and stop[key]["value"] != other[key]["value"] for key in ("ramWord", "ramLong")):
                     continue
                 if other["address"] == stop["address"] and all(a == b for a, b in zip(other["instruction"], stop["instruction"])):
                     raise ValueError(f"Macintosh laboratory stops need distinct instruction signatures: {row}")

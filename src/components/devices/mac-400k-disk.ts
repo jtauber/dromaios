@@ -80,7 +80,7 @@ export class Mac400kDisk {
   #tags?: Uint8Array;
   readonly #tracks = new Map<number, Uint8Array>();
   #snapshot?: readonly number[];
-  #lastWrite?: { readonly sector: number };
+  #lastWrite?: { readonly sector: number; readonly number: number; readonly before: readonly number[] };
 
   constructor(bytes: Uint8Array | readonly number[], { writable = false, tags }: { writable?: boolean; tags?: readonly number[] } = {}) {
     if ((!(bytes instanceof Uint8Array) && !Array.isArray(bytes)) || bytes.length !== Mac400kDisk.size) {
@@ -131,8 +131,10 @@ export class Mac400kDisk {
       this.#tags ??= new Uint8Array(800 * tagBytes);
       this.#tags.set(tags, block * tagBytes);
     }
-    this.#bytes.set(data.subarray(tagBytes), block * sectorBytes);
-    this.#lastWrite = { sector: block };
+    const offset = block * sectorBytes;
+    const before = Object.freeze(Array.from(this.#bytes.subarray(offset, offset + sectorBytes)));
+    this.#lastWrite = { sector: block, number: (this.#lastWrite?.number ?? 0) + 1, before };
+    this.#bytes.set(data.subarray(tagBytes), offset);
     this.#tracks.delete(track);
     this.#snapshot = undefined;
   }

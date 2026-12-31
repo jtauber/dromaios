@@ -1,6 +1,7 @@
 import type { Mac128k } from "../../src/machines/68000/mac-128k/board.js";
 import type { MacDrive } from "../../src/machines/68000/mac-128k/floppy.js";
 import { decodeCaptured68000 } from "./68000-disassembly.js";
+import { downloadImage } from "./disk-download.js";
 import { hex } from "./hex.js";
 import type { DiskCompletion, DiskRequest, MacDiskIO } from "./mac128k-disk-io.js";
 import type { MacBlockWatches } from "./mac128k-blocks.js";
@@ -11,6 +12,7 @@ import { resultCode } from "./mac128k-file-manager.js";
 import { macFileCache, type MacFileTransfer } from "./mac128k-file-transfers.js";
 import { macFileLabel, type MacFileByte } from "./mac128k-file-stops.js";
 import { macRamOffset, mountedMacDisk, ramLong } from "./mac128k-inspection.js";
+import { inspectSectorWrite, type MacSectorWrite } from "./mac128k-sector-writes.js";
 import { memoryLink } from "./memory-link.js";
 
 const address = (value: number) => "$" + hex(value, 6);
@@ -90,6 +92,52 @@ function diskState(board: Mac128k, { file, before }: MacFileChange) {
     const free = blocks.filter(volume.isFree);
     return `No entry for file ${file.number} · ${free.length} of ${blocks.length} former blocks free`;
   } catch { return "Disk metadata unavailable"; }
+}
+
+export function sectorWriteText({ request, field, pc }: MacSectorWrite) {
+  const flush = request.flush ? " · _FlushVol at " + address(request.flush.call.caller) : "";
+  return `${request.drive} write #${field.number} · sector ${field.sector} at ${address(pc)}${flush}`;
+}
+
+function sectorView(panel: HTMLElement, browse: (address: number) => void) {
+  const choice = panel.querySelector("select")!, save = panel.querySelector("button")!;
+  const body = panel.querySelector("tbody")!, row = rowWriter(body);
+  let latest: MacSectorWrite | undefined;
+  return (io: MacDiskIO, board?: Mac128k) => {
+    const history = io.sectors.recent;
+    panel.hidden = !board || !history.length;
+    if (!board || !history.length) return;
+    if (latest !== history[0]) {
+      latest = history[0];
+      choice.replaceChildren(...history.map((event, i) => new Option(sectorWriteText(event), String(i))));
+    }
+    const selected = () => history[choice.selectedIndex]!;
+    const show = () => {
+      const write = selected(), { request, field, buffer, pc } = write;
+      const image = io.sectors.imageAfter(board, write);
+      body.replaceChildren();
+      save.disabled = !image;
+      if (!image) return row("Image", "Disk or intervening writes unavailable.");
+      const { role, changes, updates } = inspectSectorWrite(write, image);
+      row("Sector", `${field.sector} · ${role} · image $${hex(field.sector * 512, 5)}`);
+      row("Sony driver", `${address(pc)} · ${request.name} · RAM `, memoryLink(buffer, browse, address(buffer)));
+      if (request.flush) {
+        const { call, status } = request.flush;
+        const state = status === undefined ? "in progress" : `returned to ${address(call.returnPc)} · D0 ${resultCode(status)}`;
+        row("_FlushVol", `${address(call.caller)} · ${state}`);
+      }
+      const sample = changes.slice(0, 5).map(c => `$${hex(c.offset, 5)} · ${hex(c.before, 2)} → ${hex(c.after, 2)}`);
+      row("Changed bytes", String(changes.length), sample.length ? " · " + sample.join(", ") : "", changes.length > 5 ? " …" : "");
+      if (updates) row("MFS", updates.join(" · ") || "No change to the allocation links or free count.");
+    };
+    choice.onchange = show;
+    save.onclick = () => {
+      const write = selected(), { field, request } = write;
+      const image = io.sectors.imageAfter(board, write);
+      if (image) downloadImage(`${request.drive}-write-${field.number}-sector-${field.sector}.img`, image);
+    };
+    show();
+  };
 }
 
 function changeView(panel: HTMLElement, browse: (address: number) => void) {
@@ -308,10 +356,12 @@ export function macDiskIOView(panel: HTMLElement, names: readonly (string | null
   const showTransfers = fileTransferView(panel.querySelector<HTMLElement>("[data-file-transfers]")!, browse, inspect);
   const showCreation = creationView(panel.querySelector<HTMLElement>("[data-creation]")!, browse, inspect);
   const showChanges = changeView(panel.querySelector<HTMLElement>("[data-file-changes]")!, browse);
+  const showSectors = sectorView(panel.querySelector<HTMLElement>("[data-sector-writes]")!, browse);
   const showCache = cacheWriteView(panel.querySelector<HTMLTableElement>("[data-cache-fields]")!, browse, inspect);
   let selected: DiskRequest | undefined, latest: DiskRequest | undefined;
   return (io: MacDiskIO, board: Mac128k | undefined, paused: boolean) => {
     if (panel.hidden) return;
+    showSectors(io, paused ? board : undefined);
     showCreation(io, paused ? board : undefined);
     showChanges(io, paused ? board : undefined);
     showTransfers(paused ? board : undefined, io.files);

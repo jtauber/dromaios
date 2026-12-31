@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { Mac400kDisk, macSectorSpan } from "../../src/components/devices/mac-400k-disk.js";
 import { create68000Mac128k } from "../../src/machines/generated/68000/mac-128k.js";
 import { MacDiskIO } from "../../site/interactive/mac128k-disk-io.js";
+import { inspectSectorWrite, matchesSectorWrite } from "../../site/interactive/mac128k-sector-writes.js";
 import { compareReleasedBlock, liveMacBlock } from "../../site/interactive/mac128k-blocks.js";
 import { previousOwner } from "../../site/interactive/mac128k-file-changes.js";
 import { macFileCache, openFork, workingMfs } from "../../site/interactive/mac128k-file-transfers.js";
@@ -509,6 +511,54 @@ test("a dirty write survives restore only with its original fork, tag and cached
   words(0x17fe, 0x8008);
   lab.eject("external"); lab.mount(twoForks(), "external");
   assert.deepEqual(cache.snapshot(board), [], "a replacement disk cannot inherit a pending write");
+});
+
+test("sector stops follow rotational order and reconstruct repeated writes without changing the mounted disk", () => {
+  const { lab, board, words, submit } = driver();
+  const disk = twoForks();
+  lab.mount(disk, "external");
+  const medium = lab.diskIn("external")!.medium;
+  medium.enableWrites();
+  words(0x202, ...Array(12).fill(0x4e71)); // Keep ioResult pending.
+  words(0x1224, 0, 1024);
+  words(0x122e, 0, 1024);
+  submit();
+  function write(sector: number, image: Buffer) {
+    const source = new Mac400kDisk(image);
+    const start = sector * 2 * macSectorSpan + 58; // First half of track zero occupies the even slots.
+    medium.writeDataField(0, start, Array.from({ length: macSectorSpan - 58 }, (_, i) => source.read(0, start + i)));
+    lab.step();
+    return lab.diskIO.sectors.committed;
+  }
+  const sectors = lab.diskIO.sectors;
+  const later = Buffer.from(disk.bytes);
+  later[1536] = 7;
+  const first = write(3, later)!;
+  assert.equal(first.buffer, 0x1600);
+  assert.equal(matchesSectorWrite(first, "all", 2), true);
+  assert.equal(matchesSectorWrite(first, "sector", 2), false);
+  assert.equal(matchesSectorWrite(first, "sector", 3), true);
+  assert.equal(matchesSectorWrite(first, "flush", 3), false);
+  assert.equal(matchesSectorWrite(first, "off", 3), false);
+  lab.step();
+  assert.equal(sectors.committed, undefined);
+  const header = Buffer.from(later);
+  header.writeUInt16BE(3, 1024 + 34);
+  header[1024 + 64 + 2] = 4;
+  const second = write(2, header)!;
+  assert.equal(second.buffer, 0x1400);
+  assert.deepEqual(inspectSectorWrite(second, header).updates, ["Free blocks 0 → 3", "Link 3 1 → 4"]);
+  const third = write(2, header)!;
+  assert.equal(inspectSectorWrite(third, header).changes.length, 0);
+  write(2, later);
+  assert.deepEqual(Buffer.from(sectors.imageAfter(board, second)!), header);
+  assert.deepEqual(Buffer.from(sectors.imageAfter(board, first)!), later);
+  assert.deepEqual(Buffer.from(medium.exportImage()), later);
+  assert.equal(write(4, later), undefined, "outside the pending request");
+  assert.equal(sectors.imageAfter(board, first), undefined, "missing history");
+  const last = write(3, later)!;
+  lab.eject("external"); lab.mount(disk, "external");
+  assert.equal(sectors.imageAfter(board, last), undefined, "different disk");
 });
 
 test("Sony file stops clip a multi-sector write to the actual count and both logical fork ends", () => {

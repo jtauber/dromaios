@@ -3,6 +3,7 @@ import { compareReleasedBlock, liveMacBlock } from "../../../site/interactive/ma
 import { previousOwner } from "../../../site/interactive/mac128k-file-changes.js";
 import type { Mac128kSession } from "../../../site/interactive/mac128k-session.js";
 import { inspectMfs } from "../../../site/interactive/mfs.js";
+import { replayMemoFlush, verifyInterruptedMemo } from "./mac-128k-interrupted.js";
 import { advance, bootToFinder, click, drag, reach, screenRegion, typeMacKeys, waitForWindow } from "./mac-128k-lab.js";
 import { copySampleMemo, documentForks, memoDesktop } from "./mac-128k-memo.js";
 import { readFork, volumeCounts } from "./mac-128k-mfs.js";
@@ -152,11 +153,13 @@ export function verifyMemoReplacement(macWrite: Mac128kSession) {
     assert.equal(previousOwner(history, latest)?.file.number, 8);
     assert.deepEqual(latest.after!.data, { length: 2222, blocks: [219, 220, 221] });
     assert.deepEqual(latest.after!.resource, { length: 719, blocks: [222] });
-    assert.equal(reach(lab, 0x539e, 15_000_000).d0, 0);
+    if (replay) replayMemoFlush(lab);
+    else assert.equal(reach(lab, 0x539e, 15_000_000).d0, 0);
     assert.deepEqual(Buffer.from(lab.board!.iwm.exportImage("external")), source);
     return image(lab);
   };
   const replaced = finish(false);
+  verifyInterruptedMemo(lab, destination, memo);
   lab.restore(JSON.parse(JSON.stringify(mid)));
   assert.deepEqual(finish(true), replaced);
   assert.deepEqual(replaced.subarray(454 * 512 + 174, 456 * 512), originalBlock.subarray(174));

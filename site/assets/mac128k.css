@@ -83,7 +83,7 @@
 [data-mac-toolbox-history] strong { color: var(--ink); }
 [data-mac-toolbox-history] td div + div { color: #b6e4c4; }
 [data-mac-disk-io] .basic-controls { align-items: center; }
-[data-creation], [data-file-transfers], [data-mac-disk-io] [data-cache-fields] { margin-bottom: 12px; }
+[data-creation], [data-file-transfers], [data-mac-disk-io] [data-cache-fields], [data-sector-writes] { margin-bottom: 12px; }
 [data-mac-disk-io] label { display: inline-flex; gap: 5px; align-items: center; }
 [data-mac-disk-io] select { max-width: 100%; }
 [data-mac-disk-io] table { font-size: 13px; }
