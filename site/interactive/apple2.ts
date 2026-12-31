@@ -84,7 +84,9 @@ export function mountApple2(root: HTMLElement, showPanel: (id: string) => void =
   const updates = createPanelUpdates(root, id => refreshPanels([id]));
   const shouldUpdate = (id: string) => requestedPanels.includes(id) || updates.shouldUpdate(id, execution.running);
   const diskInspector = createApple2DiskInspector(root, (tool, address) => navigation.browse(tool, address),
-    () => session.machine, index => explorer.showDiskActivity(index));
+    () => session.machine, index => explorer.showDiskActivity(index), point => {
+      showPanel("mli"); refreshPanels(["mli"]); mliView?.watch(point);
+    });
   const navigation = createInspectorNavigation(root, tool => tool === "memory" ? inspection.memoryAddress : explorer.address(tool), location => {
     if (location.tool === "memory") inspection.browseMemory(location.address);
     else explorer.browse(location.tool, location.address);
@@ -93,6 +95,12 @@ export function mountApple2(root: HTMLElement, showPanel: (id: string) => void =
   const browseMemory = (address: number) => navigation.browse("memory", address);
   const mliView = diskInspector && createApple2MliView(root, diskInspector.trace.mli, () => session.machine,
     navigation.browse, browseDiskByte);
+  const inspectChanges = root.querySelector<HTMLButtonElement>("[data-mli-inspect]");
+  if (inspectChanges) inspectChanges.onclick = () => {
+    const call = diskInspector?.trace.mli.event;
+    if (!call?.changes) return;
+    showPanel("mli"); refreshPanels(["mli"]); mliView?.select(call);
+  };
   const fileMemory = root.querySelector<HTMLButtonElement>("[data-file-memory]");
   if (fileMemory) fileMemory.onclick = () => {
     const address = diskInspector?.trace.hit?.address;
@@ -343,6 +351,10 @@ export function mountApple2(root: HTMLElement, showPanel: (id: string) => void =
     }
     diskInspector?.refresh(session.machine.disk, shouldUpdate("disk"));
     if (shouldUpdate("mli")) mliView?.refresh(!execution.running);
+    if (inspectChanges) {
+      const mli = diskInspector?.trace.mli;
+      inspectChanges.hidden = execution.running || !mli?.reason || !mli.event?.changes;
+    }
     if (fileMemory) {
       const hit = diskInspector?.trace.hit;
       fileMemory.hidden = hit?.address === undefined;

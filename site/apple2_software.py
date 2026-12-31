@@ -11,9 +11,11 @@ ELITE = SOFTWARE / "elite-apple2.md"
 ULTIMA_V = SOFTWARE / "ultima-v-apple2.md"
 PRODOS = SOFTWARE / "prodos-apple2.md"
 RANDOM_ACCESS = SOFTWARE / "prodos-random-access.md"
+REPLACEMENT = SOFTWARE / "prodos-replacement.md"
 APPLE2_GUIDES = {
     PRODOS: "Boot BASIC.SYSTEM, save ANSWER and trace a 1,025-byte binary through BSAVE, BLOAD and BRUN.",
     RANDOM_ACCESS: "Call ProDOS from the 6502, keep two files open and follow a four-byte edit across two disk blocks.",
+    REPLACEMENT: "Replace RANDOM.DATA and follow its old blocks through deletion and reuse by another file.",
     MYSTERY_HOUSE: "Boot Mystery House and follow its first commands from the yard into the hall.",
     ELITE: "Launch from Lave, trace the speaker and save a commander on a writable Disk II image.",
     ULTIMA_V: "Walk south in Iolo’s hut, hear the footstep and catch a Britannia sector halfway through a save.",

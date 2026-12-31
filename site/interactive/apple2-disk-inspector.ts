@@ -11,10 +11,12 @@ import { createDiskSectorDump } from "./apple2-disk-bytes.js";
 import type { createApple2Session } from "./apple2-session.js";
 import { prodosPosition, prodosFileLocation, prodosSector, prodosSparsePointer, type ProdosCatalogue, type ProdosFile } from "./prodos-catalogue.js";
 import { fileKey, prodosRows, prodosSelection, prodosSummary } from "./apple2-prodos.js";
+import type { ProdosWatch } from "./apple2-prodos-changes.js";
 
 /** File rows browse the committed image. Trace rows keep the bytes at the time of transfer. */
 export function createApple2DiskInspector(root: HTMLElement, browse: (tool: "memory" | "code", address: number) => void,
-  machine: () => ReturnType<typeof createApple2Session>["machine"], showActivity: (index: number) => void) {
+  machine: () => ReturnType<typeof createApple2Session>["machine"], showActivity: (index: number) => void,
+  watch: (point: ProdosWatch) => void) {
   const panel = root.querySelector<HTMLElement>("[data-dos-inspector]");
   if (!panel) return undefined;
   const source = panel.querySelector<HTMLSelectElement>("[data-dos-source]")!;
@@ -27,6 +29,8 @@ export function createApple2DiskInspector(root: HTMLElement, browse: (tool: "mem
   const fileOffset = panel.querySelector<HTMLInputElement>("[data-disk-file-offset]")!;
   const openFile = panel.querySelector<HTMLButtonElement>("[data-prodos-file]")!;
   const entry = panel.querySelector<HTMLButtonElement>("[data-prodos-entry]")!;
+  const watchName = panel.querySelector<HTMLButtonElement>("[data-prodos-watch-name]")!;
+  const watchBlock = panel.querySelector<HTMLButtonElement>("[data-prodos-watch-block]")!;
   const target = panel.querySelector<HTMLButtonElement>("[data-prodos-target]")!;
   let volume: ProdosCatalogue | undefined, file: ProdosFile | undefined;
   let dosFile: ReturnType<typeof dos33FileLayout> | undefined;
@@ -82,6 +86,7 @@ export function createApple2DiskInspector(root: HTMLElement, browse: (tool: "mem
     activity.hidden = selection.hidden;
     memory.hidden = row?.buffer === undefined;
     matchingRead.hidden = matchingWrite.hidden = openFile.hidden = target.hidden = path.hidden = true;
+    watchName.hidden = watchBlock.hidden = true;
     fileOffset.setCustomValidity("");
     fileOffset.value = "";
     fileStops.select();
@@ -112,6 +117,15 @@ export function createApple2DiskInspector(root: HTMLElement, browse: (tool: "mem
       parts[2] = `DOS-order image offset $${hex(location, 5)} · .po offset $${hex(pos.block * 512 + pos.offset, 5)}`;
       const current = prodosSelection(volume, image, row.index, offset);
       parts.push(current.text);
+      const name = current.file?.path, mounted = volume.path;
+      if (name && volume.fileAtPath(name)) {
+        watchName.hidden = false;
+        watchName.title = name;
+        watchName.onclick = () => watch({ phase: "filename", path: name });
+      }
+      watchBlock.hidden = false;
+      watchBlock.title = `${mounted} · block ${pos.block}`;
+      watchBlock.onclick = () => watch({ phase: "block", volume: mounted, block: pos.block });
       if (current.file && current.file !== file) {
         openFile.hidden = false;
         openFile.value = fileKey(current.file);
@@ -244,6 +258,13 @@ export function createApple2DiskInspector(root: HTMLElement, browse: (tool: "mem
     const owner = volume && prodosSelection(volume, image, index, offset).file;
     if (owner) {
       source.value = fileKey(owner);
+      showSource(String(index));
+    } else if (volume) {
+      // Deleted and reserved blocks have no file row. Keep the bitmap
+      // state visible when following a link from an earlier MLI return.
+      source.value = "blocks";
+      blockNumber = prodosPosition(index, offset).block;
+      block.value = String(blockNumber);
       showSource(String(index));
     } else {
       source.value = "track"; trackNumber = index >> 4; track.value = String(trackNumber);

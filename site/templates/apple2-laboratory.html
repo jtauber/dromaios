@@ -51,6 +51,7 @@
       <p data-machine-status class="basic-readout" role="status">Preparing hardware…</p>
       {{ clock_measurements() }}
       <p data-debugger-status class="basic-message" role="status"></p>
+      <button type="button" data-mli-inspect hidden>Inspect ProDOS changes</button>
       <div class="basic-controls" data-file-hit hidden>
         <button type="button" data-file-inspect>Inspect file byte</button>
         <button type="button" data-file-memory hidden>Show buffer byte</button>
@@ -343,7 +344,8 @@
       <p class="lab-hint">Calls through $BF00, newest first. Select a call to inspect the captured parameters and follow the live addresses.
         <a href="{{ calc_url('software/prodos-apple2/#three-blocks-for-two-digits') }}" target="_blank" rel="noopener">Trace a three-block binary ↗</a>
         <a href="{{ calc_url('software/prodos-random-access/') }}" target="_blank" rel="noopener">Edit across two blocks ↗</a>
-        <a href="{{ calc_url('software/prodos-random-access/#read-the-same-byte-twice') }}" target="_blank" rel="noopener">Trace a cache hit ↗</a></p>
+        <a href="{{ calc_url('software/prodos-random-access/#read-the-same-byte-twice') }}" target="_blank" rel="noopener">Trace a cache hit ↗</a>
+        <a href="{{ calc_url('software/prodos-replacement/') }}" target="_blank" rel="noopener">Follow a replacement ↗</a></p>
       <details data-mli-stops>
         <summary>MLI stops<span data-event-count></span></summary>
         <div data-event-rows></div>
@@ -352,6 +354,15 @@
           <select data-mli-service aria-label="MLI command"><option value="">Any service</option></select>
           <input type="text" data-mli-name aria-label="MLI path or filename" placeholder="Any file" maxlength="64" size="14" pattern="[A-Za-z0-9.\/]+">
           <button type="submit">Add stop</button>
+        </form>
+        <p class="lab-hint">Stop on a successful return when a directory entry changes or a block changes hands. Use a full path even before the file exists. Block numbers are decimal on the mounted volume.</p>
+        <form class="basic-controls" data-mli-watch-name>
+          <input type="text" data-mli-path aria-label="Full ProDOS path" placeholder="/VOLUME/FILE" maxlength="129" size="24" required>
+          <button type="submit">Watch filename</button>
+        </form>
+        <form class="basic-controls" data-mli-watch-block>
+          <input type="number" data-mli-block aria-label="ProDOS block to watch" min="0" max="279" required>
+          <button type="submit">Watch block</button>
         </form>
         <p data-event-status class="lab-hint" role="status"></p>
       </details>
@@ -362,6 +373,7 @@
       <pre data-mli-detail></pre>
       <div class="basic-controls" data-mli-links></div>
       <pre data-mli-return></pre>
+      <div data-mli-changes></div>
       <pre data-mli-allocation></pre>
       <div data-mli-ranges></div>
       <p class="lab-hint">Checkpoints keep the last 64 returns, open files and any call in progress. Each block sample shows up to eight bytes. Links open the current disk or memory.</p>
@@ -470,6 +482,8 @@
         </div>
         <button type="button" data-prodos-file hidden></button>
         <button type="button" data-prodos-entry hidden>Directory entry</button>
+        <button type="button" data-prodos-watch-name hidden>Watch filename</button>
+        <button type="button" data-prodos-watch-block hidden>Watch block</button>
         <button type="button" data-prodos-target hidden></button>
         <button type="button" data-dos-activity hidden></button>
         <button type="button" data-dos-matching-read hidden></button>

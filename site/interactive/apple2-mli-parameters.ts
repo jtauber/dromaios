@@ -29,6 +29,7 @@ export function mliFields(call: MliCall) {
   const path = code >= 0xc0 && code <= 0xc4 || code === 0xc6 || code === 0xc8;
   return {
     pathAddress: path ? word(input, 1) : undefined,
+    newPathAddress: code === 0xc2 ? word(input, 3) : undefined,
     ref: code === 0xc8 ? success?.[5] : code >= 0xc9 && code <= 0xd3 ? input[1] : undefined,
     buffer: transfer || block || code === 0xc5 || code === 0xd2 ? word(input, 2) :
       code === 0xc8 ? word(input, 3) : code === 0xd3 && success ? word(success, 2) : undefined,

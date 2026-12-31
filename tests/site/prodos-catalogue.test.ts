@@ -3,7 +3,8 @@ import { test } from "node:test";
 import { Dos33Disk } from "../../src/components/devices/dos33-disk.js";
 import { Cpu6502 } from "../../src/components/cpus/generated/6502-cpu.js";
 import { createApple2DiskTrace } from "../../site/interactive/apple2-disk-trace.js";
-import { checkMliState, createApple2Mli } from "../../site/interactive/apple2-mli.js";
+import { checkMliState, createApple2Mli, decodeMliStops } from "../../site/interactive/apple2-mli.js";
+import { matchProdosWatch, prodosChanges, prodosLayout, validProdosChanges } from "../../site/interactive/apple2-prodos-changes.js";
 import { prodosDelivery, type ProdosReadTrace } from "../../site/interactive/apple2-prodos-read.js";
 import { softwareDiskLocation } from "../../site/interactive/apple2-software-walkthrough.js";
 import { prodosCatalogue, prodosFileLocation, prodosPosition, prodosSector, prodosSparsePointer } from "../../site/interactive/prodos-catalogue.js";
@@ -41,6 +42,38 @@ function example(reverse = false) {
   put(9, 1, 14);
   return { image, put };
 }
+
+test("ProDOS watches distinguish the two paths of a rename from the blocks that follow the slot", () => {
+  const { image, put } = example();
+  const layout = () => prodosLayout(prodosCatalogue(image)!);
+  const original = layout()!;
+  put(29, 0, 0xda);
+  assert.equal(prodosChanges(original, layout()!), undefined); // A data write has its own file-byte stop.
+  put(2, 239, 78, 69, 87); // TWO → NEW, same slot and key.
+  const renamed = layout()!, changes = prodosChanges(original, renamed)!;
+  assert.ok(validProdosChanges(changes));
+  assert.deepEqual(changes.blocks.map(b => b.block), [29, 30, 279]);
+  for (const path of ["/DISK/TWO", "/DISK/NEW"]) {
+    assert.match(matchProdosWatch({ phase: "filename", path }, changes)!, /TWO.*NEW/);
+  }
+  assert.equal(matchProdosWatch({ phase: "filename", path: "/DISK/SUB/NEW" }, changes), undefined);
+  assert.equal(matchProdosWatch({ phase: "block", volume: "/OTHER", block: 279 }, changes), undefined);
+  assert.match(matchProdosWatch({ phase: "block", volume: "/DISK", block: 279 }, changes)!, /NEW.*0200/);
+  assert.equal(validProdosChanges({ ...changes, blocks: [{ ...changes.blocks[0]!, block: 280 }] }), false);
+  put(2, 239, 79, 78, 69); // Duplicate ONE.
+  assert.equal(layout(), undefined);
+  put(2, 239, 84, 87, 79);
+  put(30, 0, 28); // Shared with ONE.
+  assert.equal(layout(), undefined);
+});
+
+test("ProDOS watch settings require an exact path or a volume and an in-range block", () => {
+  const name = { phase: "filename", path: "/DISK/SUB/ONE", enabled: true };
+  const block = { phase: "block", volume: "/DISK", block: 0, enabled: false };
+  const saved = [name, block, { ...name, path: "ONE" }, { ...name, path: "/DISK//ONE" },
+    { ...block, block: -1 }, { ...block, block: 280 }, { ...block, volume: "/DISK/SUB" }, null];
+  assert.deepEqual(decodeMliStops(JSON.stringify(saved)), [name, block]);
+});
 
 test("ProDOS sector stops require a successful slot-6 read and every byte of the correct half", () => {
   const { machine } = createApple2Session(), trace = createApple2DiskTrace();

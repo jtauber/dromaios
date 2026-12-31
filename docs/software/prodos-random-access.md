@@ -230,6 +230,9 @@ Compare this with the longer READ at `$411A` in **Leave a hole**.
 That call requested all 512 bytes of block 257. The driver delivered
 the sectors straight into `$7004` and `$7104` in the caller's buffer.
 
+To see what becomes of the two blocks holding `ABCD`, keep the exported
+disk and try [Replacing a file under ProDOS](prodos-replacement.md).
+
 ## Monitor program
 
 The laboratory types the commands below through the Apple II keyboard.

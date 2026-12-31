@@ -2,6 +2,8 @@ import type { Cpu6502StepRecord } from "../../src/components/cpus/generated/6502
 import type { createApple2Session } from "./apple2-session.js";
 import { apple2Directory } from "./apple2-file-stops.js";
 import { mliFields, mliServices, word } from "./apple2-mli-parameters.js";
+import { canChangeLayout, matchProdosWatch, prodosChanges, prodosLayout, validProdosChanges, validProdosLayout,
+  validProdosWatch, type ProdosChanges, type ProdosLayout, type ProdosWatch } from "./apple2-prodos-changes.js";
 import { prodosAllocation, prodosOpenFile, validProdosAllocation, type ProdosAllocation } from "./apple2-prodos-transfer.js";
 import { matchesProdosBuffer, observeProdosRead, observeProdosSector, overlapsProdosBuffer, validProdosFill, validProdosRead,
   type ProdosFill, type ProdosReadTrace } from "./apple2-prodos-read.js";
@@ -31,21 +33,26 @@ function pathAt(machine: Machine, address: number) {
 export interface OpenFile { ref: number; path: string; buffer: number; mark: number; eof?: number; fill?: ProdosFill }
 interface Request {
   pc: number; sp: number; command: number; params: number; input: Bytes; path: string; mark: number; sample: Bytes;
+  newPath?: string;
 }
 const historyLimit = 64;
 export interface MliState {
   active?: Request; files: OpenFile[]; prefix: string; history?: MliCall[];
   read?: ProdosReadTrace;
+  layout?: ProdosLayout;
 }
 export interface MliCall extends Request {
   result?: { error: number; output: Bytes; sample: Bytes };
   allocation?: ProdosAllocation;
+  changes?: ProdosChanges;
 }
-export type MliStop = { phase: "call" | "return" | "error"; command?: number; path?: string };
+export type MliStop = ProdosWatch | { phase: "call" | "return" | "error"; command?: number; path?: string };
 
 type MliPoint = MliStop & { enabled: boolean };
 
 export function describeMliStop(point: MliStop) {
+  if (point.phase === "filename") return `Watch filename · ${point.path}`;
+  if (point.phase === "block") return `Watch block ${point.block} · ${point.volume}`;
   return [point.phase, point.command === undefined ? "any service" : mliServices[point.command]?.[0], point.path].filter(Boolean).join(" · ");
 }
 
@@ -53,9 +60,9 @@ export function decodeMliStops(text: string | null): MliPoint[] {
   try {
     const saved = JSON.parse(text ?? "[]");
     return Array.isArray(saved) ? saved.filter(p => p && typeof p.enabled === "boolean" &&
-      ["call", "return", "error"].includes(p.phase) &&
+      (validProdosWatch(p) || ["call", "return", "error"].includes(p.phase) &&
       (p.command === undefined || Number.isInteger(p.command) && mliServices[p.command]) &&
-      (p.path === undefined || typeof p.path === "string" && /^[A-Z0-9./]{1,64}$/.test(p.path))) : [];
+      (p.path === undefined || typeof p.path === "string" && /^[A-Z0-9./]{1,64}$/.test(p.path)))) : [];
   } catch { return []; }
 }
 
@@ -64,9 +71,11 @@ export function checkMliState(state: MliState) {
   const path = (value: string) => typeof value === "string" && /^[ -~]{0,129}$/.test(value);
   const bytes = (value: Bytes, length: number) => Array.isArray(value) && value.length <= length && value.every(b => valid(b, 255));
   const request = (call: Request) => call && valid(call.pc, 0xbffa) && valid(call.sp, 255) && valid(call.command, 255) &&
+    (call.newPath === undefined || call.command === 0xc2 && path(call.newPath)) &&
     valid(call.params, 65535) && path(call.path) && valid(call.mark, 0xffffff) && bytes(call.input, 18) &&
     (!call.input.length || call.input.length === (mliServices[call.command]?.[1] ?? 1)) && bytes(call.sample, 16);
   const returned = (call: MliCall) => request(call) && call.result && valid(call.result.error, 255) &&
+    (call.changes === undefined || !call.result.error && canChangeLayout(call.command) && validProdosChanges(call.changes)) &&
     bytes(call.result.output, 18) && call.result.output.length === call.input.length && bytes(call.result.sample, 16) &&
     (call.allocation === undefined || validProdosAllocation(call, call.allocation));
   function validTrace(call: Request, trace: ProdosReadTrace) {
@@ -81,7 +90,8 @@ export function checkMliState(state: MliState) {
       valid(f.mark, 0xffffff) && (f.eof === undefined || valid(f.eof, 0xffffff)) &&
       (f.fill === undefined || validProdosFill(f.fill) && f.fill.buffer === f.buffer)) ||
     new Set(state.files.map(f => f.ref)).size !== state.files.length ||
-    state.active !== undefined && (!request(state.active) || "result" in state.active || "allocation" in state.active) ||
+    state.active !== undefined && (!request(state.active) || "result" in state.active || "allocation" in state.active || "changes" in state.active) ||
+    state.layout !== undefined && (!state.active || !canChangeLayout(state.active.command) || !validProdosLayout(state.layout)) ||
     state.read !== undefined && (!state.active || !validTrace(state.active, state.read)) ||
     state.history !== undefined && (!Array.isArray(state.history) || state.history.length > historyLimit || !state.history.every(returned))) {
     throw new Error("Invalid ProDOS inspector state.");
@@ -93,7 +103,20 @@ export function mliDescription(call: MliCall, showStatus = true) {
   const status = !result ? "call" : !result.error ? "OK" : `$${hex(result.error, 2)} ${errors[result.error] ?? "error"}`;
   const label = `${mliServices[command]?.[0] ?? "MLI"} $${hex(command, 2)}`;
   const { ref } = mliFields(call);
-  return [label, ref ? `#${ref}` : "", path, showStatus && status].filter(Boolean).join(" · ");
+  const names = call.newPath ? `${path} → ${call.newPath}` : path;
+  return [label, ref ? `#${ref}` : "", names, showStatus && status].filter(Boolean).join(" · ");
+}
+
+function stopReason(stop: MliPoint, call: MliCall) {
+  if (!stop.enabled) return;
+  if (stop.phase === "filename" || stop.phase === "block") {
+    return call.changes && matchProdosWatch(stop, call.changes);
+  }
+  if (stop.command !== undefined && stop.command !== call.command) return;
+  if (stop.path && ![call.path, call.newPath].some(path => path === stop.path || path?.endsWith("/" + stop.path))) return;
+  if (stop.phase === "error" ? call.result?.error : stop.phase === (call.result ? "return" : "call")) {
+    return `ProDOS ${stop.phase}`;
+  }
 }
 
 function mliEntry(machine: Machine, pc: number) {
@@ -106,6 +129,7 @@ function mliEntry(machine: Machine, pc: number) {
 export function createApple2Mli() {
   const history: MliCall[] = [], files = new Map<number, OpenFile>();
   let reading: ProdosReadTrace | undefined;
+  let layout: ProdosLayout | undefined;
   let active: Request | undefined, prefix = "", points: readonly MliPoint[] = [], reason: string | undefined;
   let revision = 0, event: MliCall | undefined;
 
@@ -114,10 +138,14 @@ export function createApple2Mli() {
     const input = capture(machine, params, mliServices[command]?.[1] ?? 1);
     const call: Request = { command, params, pc, sp, input, path: "", mark: 0, sample: [] };
     if (!input.length) return call;
-    const { pathAddress, ref, buffer, count } = mliFields(call);
+    const { pathAddress, newPathAddress, ref, buffer, count } = mliFields(call);
     if (pathAddress !== undefined) {
-      const name = pathAt(machine, pathAddress);
-      call.path = name && !name.startsWith("/") && prefix ? prefix + name : name;
+      const resolve = (address: number) => {
+        const name = pathAt(machine, address);
+        return name && !name.startsWith("/") && prefix ? prefix + name : name;
+      };
+      call.path = resolve(pathAddress);
+      if (newPathAddress !== undefined) call.newPath = resolve(newPathAddress);
       if (command === 0xc8 && buffer !== undefined && buffer <= 0xbc00) {
         reading = { buffer, sectors: [], copies: [] };
       }
@@ -177,12 +205,18 @@ export function createApple2Mli() {
   }
 
   function captureAllocation(machine: Machine, call: MliCall) {
-    if (!call.path) return;
+    if (!call.path && !layout) return;
     const image = machine.disk.inspectMedium()?.snapshot();
     const volume = image && apple2Directory(image).volume;
     const { ref } = mliFields(call);
     const file = ref ? files.get(ref) : undefined;
-    if (image && volume) call.allocation = prodosAllocation(machine, image, volume, call, file, reading);
+    if (image && volume) {
+      if (layout && !call.result?.error) {
+        const current = prodosLayout(volume);
+        if (current) call.changes = prodosChanges(layout, current);
+      }
+      if (call.path) call.allocation = prodosAllocation(machine, image, volume, call, file, reading);
+    }
     // Keep the entry evidence until the earlier copies in this call have
     // been attributed. Even an unsuccessful refill can damage the old block.
     if (!file || !reading) return;
@@ -228,13 +262,14 @@ export function createApple2Mli() {
     snapshot(): MliState | undefined {
       if (active || files.size || prefix || history.length) {
         return { active, files: Array.from(files.values(), f => ({ ...f })), prefix, history: history.slice(),
-          read: structuredClone(reading) };
+          read: structuredClone(reading), layout };
       }
     },
     reset(state?: MliState) {
       history.length = 0; files.clear(); reason = undefined; event = undefined; revision++;
       active = state?.active; prefix = state?.prefix ?? "";
       reading = structuredClone(state?.read);
+      layout = state?.layout;
       history.push(...state?.history ?? []);
       for (const file of state?.files ?? []) files.set(file.ref, { ...file });
     },
@@ -245,10 +280,17 @@ export function createApple2Mli() {
       if (after.pc === 0xbf00 && record.instruction.bytes[0] === 0x20 && mliEntry(machine, before.pc)) {
         reading = undefined;
         call = active = begin(machine, before.pc, before.sp);
+        layout = undefined;
+        if (canChangeLayout(call.command)) {
+          const image = machine.disk.inspectMedium()?.snapshot();
+          const volume = image && apple2Directory(image).volume;
+          if (volume) layout = prodosLayout(volume);
+        }
       } else if (active && after.pc === active.pc + 6 && after.sp === active.sp && record.instruction.bytes[0] === 0x40) {
         call = finish(machine, active, after.flags.c ? after.a : 0);
         active = undefined;
         captureAllocation(machine, call);
+        layout = undefined;
         reading = undefined;
         history.unshift(call);
         if (history.length > historyLimit) history.pop();
@@ -259,11 +301,9 @@ export function createApple2Mli() {
       }
       event = call;
       revision++;
-      const match = points.find(stop => stop.enabled && (stop.command === undefined || stop.command === call.command) &&
-        (!stop.path || stop.path === call.path || call.path.endsWith("/" + stop.path)) &&
-        (stop.phase === "error" ? call.result?.error : stop.phase === (call.result ? "return" : "call")));
-      if (match) {
-        reason = `ProDOS ${match.phase} · ${mliDescription(call, !!call.result)} · $${hex(before.pc)} → $${hex(after.pc)}`;
+      const matches = points.map(stop => stopReason(stop, call)).filter(Boolean);
+      if (matches.length) {
+        reason = `${matches.join(" · ")} · ${mliDescription(call, !!call.result)} · $${hex(before.pc)} → $${hex(after.pc)}`;
       }
       return call;
     },

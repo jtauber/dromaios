@@ -96,21 +96,23 @@ test("MLI pairs inline calls with the right RTI, tracks short transfers and igno
 const romPath = process.env.APPLE2_ROM, image = process.env.APPLE2_PRODOS;
 const native = { skip: !romPath || !image ? "Set APPLE2_ROM and APPLE2_PRODOS to the local Plus ROM and ProDOS 2.4.3 .po" : false };
 
-async function laboratory(experiment: SoftwareGuide = guide) {
+async function laboratory(experiment: SoftwareGuide = guide, initial?: Uint8Array) {
   assert.ok(romPath && image);
   const rom = await readApple2Rom(file(romPath), romImages.firmware, media);
   const bootstrap = rom.bootstrap;
   assert.ok(bootstrap);
-  const original = file(image);
-  assert.equal(hash(new Uint8Array(await original.arrayBuffer())), guide.original);
+  const original = initial ? file("Random.po", new Uint8Array(initial)) : file(image);
+  if (!initial) assert.equal(hash(new Uint8Array(await original.arrayBuffer())), guide.original);
   const { disk } = await readApple2Disk(original, media.disk, "writable-copy");
   const trace = createApple2DiskTrace();
   const hits: Apple2FileHit[] = [];
+  const stops: string[] = [];
   function follow(session: ReturnType<typeof createApple2Session>) {
     trace.connect(session.machine, true);
     return { ...session, get pendingInput() { return session.pendingInput; }, step() {
       const record = session.step(), hit = trace.observe(session.machine, record);
       if (hit) hits.push(hit);
+      if (trace.mli.reason) stops.push(trace.mli.reason);
       return record;
     } };
   }
@@ -131,7 +133,7 @@ async function laboratory(experiment: SoftwareGuide = guide) {
     run("boot");
   };
   run("boot");
-  return { trace, hits, run, restore, coldBoot, get session() { return session; } };
+  return { trace, hits, stops, run, restore, coldBoot, get session() { return session; } };
 }
 
 test("native BASIC.SYSTEM saves ANSWER, resumes CLOSE and cold-boots the Apple2js-matched export", native, async () => {
@@ -274,7 +276,7 @@ test("BSAVE promotes a seedling during WRITE, then BLOAD and BRUN recover all th
   assert.deepEqual(lab.session.snapshot().hardware.ram.slice(0x780, 0x782), [0xb4, 0xb2]);
 });
 
-test("direct MLI calls resume a split overwrite, seek past a sparse gap and reload both files", native, async () => {
+test("direct MLI calls resume a split overwrite, seek past a sparse gap and reload both files", native, async t => {
   const random: SoftwareGuide & ExportHashes & { payload: string } = record("docs/software/prodos-random-access.md");
   const lab = await laboratory(random);
   const { trace, hits, run } = lab, { mli } = trace;
@@ -476,4 +478,69 @@ test("direct MLI calls resume a split overwrite, seek past a sparse gap and relo
   await lab.restore(half);
   assert.deepEqual(repeat(), first);
   assert.equal(trace.rwts.reads.length, 1);
+  await t.test("replace RANDOM.DATA, resume DESTROY and cold-boot the reused blocks", () => verifyReplacement(bytes));
 });
+
+async function verifyReplacement(original: Uint8Array) {
+  const guide: SoftwareGuide & { saved: string } = record("docs/software/prodos-replacement.md");
+  const lab = await laboratory(guide, original);
+  const { trace, stops, run } = lab, { mli } = trace;
+  const volume = "/PRODOS.2.4.3", path = volume + "/RANDOM.DATA";
+  const save = (name: string) => encodeApple2SavedState({ machine: "apple2-plus", name, savedAt: new Date().toISOString(),
+    diskName: "Random.po", flash: false, state: lab.session.snapshot(), mli: mli.snapshot() });
+  const disk = () => exportApple2Disk("Replaced.po", lab.session.machine.disk.exportImage());
+  run("replace", 0, 3);
+  const ready = await save("Before replacement");
+  mli.setPoints([{ phase: "filename", path, enabled: true }, { phase: "block", volume, block: 257, enabled: true }]);
+  await lab.restore(ready);
+  run("replace", 3, 4);
+  assert.equal(mli.event?.result?.error, 0x47);
+  assert.equal(mli.event?.newPath, path);
+  assert.equal(mli.event?.changes, undefined);
+  assert.equal(trace.writeNumber, 0);
+  run("replace", 4, 7);
+  assert.equal(stops.length, 2);
+  assert.match(stops[0]!, /Watch filename.*RANDOM.DATA.*key 256.*OLD.DATA.*Watch block 257.*OLD.DATA.*443F$/);
+  assert.match(stops[1]!, /Watch filename.*NEW.DATA.*RANDOM.DATA.*key 259.*4448$/);
+  const half = await save("Deleting OLD.DATA");
+  assert.equal(half.state.hardware.disk.shifted?.length, 100);
+  assert.equal(half.mli!.active?.command, 0xc1);
+  assert.deepEqual(half.mli!.layout!.blocks[257], { path: volume + "/OLD.DATA", role: "Data", offset: 512 });
+  assert.ok(disk()[6 * 512 + 32]! & 0x40); // Bitmap already free, directory sector still in flight.
+  assert.throws(() => checkMliState({ ...half.mli!, layout: { ...half.mli!.layout!, blocks: [] } }));
+  function finish() {
+    stops.length = 0;
+    run("replace", 7, 8);
+    assert.deepEqual(mli.event!.changes!.blocks.map(b => [b.block, b.after]), [[255, null], [256, null], [257, null], [258, null]]);
+    assert.deepEqual([...disk().slice(257 * 512, 257 * 512 + 2)], [67, 68]);
+    run("replace", 8, 10);
+    assert.deepEqual([...disk().slice(257 * 512, 257 * 512 + 2)], [165, 90]);
+    run("replace", 10);
+    assert.equal(stops.length, 3);
+    assert.match(stops[0]!, /Watch block 257.*OLD.DATA.*free.*DESTROY.*4451$/);
+    assert.match(stops[1]!, /Watch block 257.*free → reserved.*WRITE.*4475$/);
+    assert.match(stops[2]!, /Watch block 257.*reserved → .*REUSE.DATA.*0200.*CLOSE.*447E$/);
+    const catalogue = prodosCatalogue(lab.session.machine.disk.inspectMedium()!.snapshot())!;
+    assert.deepEqual(catalogue.warnings, []);
+    assert.equal(catalogue.fileAtPath(volume + "/OLD.DATA"), undefined);
+    assert.equal(catalogue.fileAtPath(volume + "/NEW.DATA"), undefined);
+    const replacement = catalogue.fileAtPath(path)!, reused = catalogue.fileAtPath(volume + "/REUSE.DATA")!;
+    assert.deepEqual([replacement.entryBlock, replacement.entryOffset, replacement.key, replacement.size], [3, 0x115, 259, 4]);
+    assert.deepEqual([reused.entryBlock, reused.entryOffset, reused.key, reused.size], [3, 0xee, 256, 1025]);
+    assert.deepEqual(reused.blocks.map(b => b.block), [256, 255, 257, 258]);
+    checkMliState(mli.snapshot()!);
+    return { state: lab.session.snapshot(), history: JSON.stringify(mli.history), bytes: disk() };
+  }
+  const result = finish();
+  assert.equal(hash(result.bytes), guide.saved);
+  await lab.restore(half);
+  assert.deepEqual(finish(), result);
+  assert.equal(trace.writeNumber, 32);
+  await lab.coldBoot(result.bytes);
+  run("reopen");
+  const memory = (start: number, length: number) => Array.from({ length }, (_, i) => lab.session.machine.ram.read(start + i));
+  assert.deepEqual(memory(0x6000, 4), [78, 69, 87, 33]);
+  assert.deepEqual(memory(0x7000, 1025), [...Array.from({ length: 1024 }, (_, i) => i % 2 ? 0x5a : 0xa5), 33]);
+  assert.deepEqual(memory(0x6900, 2), [79, 75]);
+  assert.deepEqual(disk(), result.bytes);
+}

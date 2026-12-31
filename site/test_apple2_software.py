@@ -3,7 +3,7 @@ import json
 import re
 import unittest
 
-from apple2_software import ELITE, MYSTERY_HOUSE, PRODOS, RANDOM_ACCESS, ULTIMA_IV, ULTIMA_V, software_walkthroughs
+from apple2_software import ELITE, MYSTERY_HOUSE, PRODOS, RANDOM_ACCESS, REPLACEMENT, ULTIMA_IV, ULTIMA_V, software_walkthroughs
 
 
 class SoftwareWalkthroughTests(unittest.TestCase):
@@ -42,6 +42,15 @@ class SoftwareWalkthroughTests(unittest.TestCase):
         for invalid in ("4000G", "6000:AA 55\nCALL -151", "6000:AA\n" * 550):
             with self.subTest(command=invalid[:12]), self.assertRaises(ValueError):
                 software_walkthroughs(source.replace("6000:AA 55", invalid, 1))
+
+    def test_prodos_replacement_stops_inside_the_directory_write(self):
+        replace, reopen = software_walkthroughs(REPLACEMENT.read_text())
+        self.assertIn("7002<7000.73FDM\n", replace["steps"][1]["key"])
+        self.assertEqual(replace["steps"][2]["key"], "4400G\n")
+        deletion = next(s for s in replace["steps"] if s.get("shifted"))
+        self.assertEqual((deletion["address"], deletion["space"], deletion["shifted"]), ("D564", "lc-bank1", 100))
+        self.assertEqual([s["key"] for s in reopen["steps"] if "key" in s],
+                         ["BLOAD RANDOM.DATA\n", "BLOAD REUSE.DATA\n", "BLOAD SIDE\n"])
 
     def test_ultima_v_uses_real_keys_and_language_card_stops(self):
         boot, hut, save = software_walkthroughs(ULTIMA_V.read_text())

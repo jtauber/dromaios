@@ -7,6 +7,7 @@ import { apple2Directory } from "./apple2-file-stops.js";
 import { prodosImageByte, prodosPosition, prodosSector } from "./prodos-catalogue.js";
 import { sectorLabel } from "./dos33-catalogue.js";
 import { describeProdosDelivery, describeProdosFill } from "./apple2-prodos-read.js";
+import { describeEntry, describeOwner, validProdosWatch, type ProdosChanges, type ProdosWatch } from "./apple2-prodos-changes.js";
 import { prodosBufferAddress, prodosCacheSource, prodosDiskSample, prodosOpenFile, prodosTransferRanges,
   type ProdosAllocation } from "./apple2-prodos-transfer.js";
 import { softwareDiskLocation } from "./apple2-software-walkthrough.js";
@@ -70,9 +71,57 @@ export function createApple2MliView(root: HTMLElement, mli: Apple2Mli, machine: 
   for (const [command, [label]] of Object.entries(mliServices)) service.add(new Option(`${label} $${hex(Number(command), 2)}`, command));
   element("stop").onsubmit = event => {
     event.preventDefault();
-    stops.add({ phase: phase.value as MliStop["phase"], command: service.value ? Number(service.value) : undefined,
+    stops.add({ phase: phase.value as "call" | "return" | "error", command: service.value ? Number(service.value) : undefined,
       path: name.value.toUpperCase() || undefined });
   };
+
+  const preferences = element<HTMLDetailsElement>("stops");
+  const message = preferences.querySelector<HTMLElement>("[data-event-status]")!;
+  function watch(point: ProdosWatch) {
+    preferences.open = true;
+    if (validProdosWatch(point)) stops.add(point);
+    else message.textContent = "Enter a full ProDOS path such as /PRODOS.2.4.3/RANDOM.DATA or a block from 0 to 279.";
+    preferences.scrollIntoView({ block: "nearest" });
+  }
+  element("watch-name").onsubmit = event => {
+    event.preventDefault();
+    watch({ phase: "filename", path: element<HTMLInputElement>("path").value.trim().toUpperCase() });
+  };
+  element("watch-block").onsubmit = event => {
+    event.preventDefault();
+    const image = machine().disk.inspectMedium()?.snapshot();
+    const volume = image && apple2Directory(image).volume;
+    if (!volume) { message.textContent = "Mount a ProDOS volume first."; return; }
+    watch({ phase: "block", volume: volume.path, block: element<HTMLInputElement>("block").valueAsNumber });
+  };
+
+  const changes = element("changes");
+  function showChanges({ volume, bitmap, entries, blocks }: ProdosChanges) {
+    changes.append("Changes at MLI return");
+    for (const { before, after } of entries) {
+      const { entryBlock, entryOffset } = (before ?? after)!;
+      const row = document.createElement("div");
+      row.className = "basic-controls";
+      button(row, `Slot ${entryBlock} +$${hex(entryOffset, 3)}`, () => browseDisk(prodosImageByte(entryBlock, entryOffset)));
+      row.append(`${describeEntry(before)} → ${describeEntry(after)}`);
+      for (const path of new Set([before?.path, after?.path])) {
+        if (path) button(row, `Watch ${path}`, () => watch({ phase: "filename", path }));
+      }
+      changes.append(row);
+    }
+    for (const { block, before, after } of blocks) {
+      const row = document.createElement("div");
+      row.className = "basic-controls";
+      button(row, `Block ${block}`, () => browseDisk(prodosImageByte(block, 0)));
+      row.append(`${describeOwner(before)} → ${describeOwner(after)}`);
+      button(row, `Bitmap ${bitmap} +$${hex(block >> 3, 2)}`, () => browseDisk(prodosImageByte(bitmap, block >> 3)));
+      button(row, `Watch block ${block}`, () => watch({ phase: "block", volume, block }));
+      changes.append(row);
+    }
+    if (blocks.some(b => b.before === "reserved" || b.after === "reserved")) {
+      changes.append("Reserved means the bitmap marks this block in use but no directory entry yet identifies its owner.");
+    }
+  }
 
   const observed = element("return"), allocation = element("allocation"), ranges = element("ranges");
   let calls: MliCall[] = [];
@@ -115,15 +164,24 @@ export function createApple2MliView(root: HTMLElement, mli: Apple2Mli, machine: 
     }
     const current = machine(), image = current.disk.inspectMedium()?.snapshot();
     const volume = image && apple2Directory(image).volume;
+    if (call.newPath) {
+      const currentEntry = (path: string) => {
+        const entry = volume?.fileAtPath(path);
+        return entry ? describeEntry(entry) : `${path} · no verified entry`;
+      };
+      allocation.textContent = ["Directory now", currentEntry(call.path), currentEntry(call.newPath)].join("\n");
+      return;
+    }
     const file = volume?.fileAtPath(call.path);
     if (!volume || !image || !file) {
-      if (call.allocation) allocation.textContent = "Directory now · no verified entry for this path.";
+      if (call.allocation || call.changes) allocation.textContent = `Directory now · no verified entry for ${call.path}.`;
       return;
     }
     const { ref } = mliFields(call);
     const open = Array.from(mli.files).find(item => item.path === call.path && item.ref === ref);
     const live = open && prodosOpenFile(current, volume, open);
     const lines = [`Directory now · ${file.storage} · key ${file.key} · EOF ${file.size}`];
+    if (call.changes) lines.push(`Current path · ${call.path}`);
     if (live) {
       lines.push(`Open now · ${live.index ? "Sapling" : "Seedling"} · key ${live.key} · mark $${hex(live.mark, 4)} · EOF ${live.eof}`);
       if (current.language.ramRead() && !current.language.bank2()) {
@@ -170,10 +228,10 @@ export function createApple2MliView(root: HTMLElement, mli: Apple2Mli, machine: 
   }
 
   function show(call?: MliCall) {
-    links.replaceChildren(); ranges.replaceChildren(); observed.textContent = ""; allocation.textContent = "";
+    links.replaceChildren(); ranges.replaceChildren(); changes.replaceChildren(); observed.textContent = ""; allocation.textContent = "";
     if (!call) { detail.textContent = "Waiting for JSR $BF00."; return; }
     const { pc, params, input, result, mark, path, command } = call;
-    const { ref, pathAddress, buffer, block, count, actual, position } = mliFields(call);
+    const { ref, pathAddress, newPathAddress, buffer, block, count, actual, position } = mliFields(call);
     const lines = [mliDescription(call), `$${hex(pc)} JSR $BF00 → $${hex(pc + 6)}`,
       `$${hex(params)} in   ${dump(input)}`];
     if (result) {
@@ -183,7 +241,8 @@ export function createApple2MliView(root: HTMLElement, mli: Apple2Mli, machine: 
       if (address !== undefined && address < 0xc000) button(links, `${label} $${hex(address)}`, () => browse("memory", address));
     };
     button(links, `Caller $${hex(pc)}`, () => browse("code", pc));
-    link("Parameters", params); link("Path", pathAddress);
+    link("Parameters", params); link(newPathAddress === undefined ? "Path" : "Old path", pathAddress);
+    link("New path", newPathAddress);
     if (command === 0xca) link("Destination", buffer);
     else if (command === 0xcb) link("Source", buffer);
     else link(command === 0xc8 ? "I/O buffer" : "Buffer", buffer);
@@ -223,9 +282,11 @@ export function createApple2MliView(root: HTMLElement, mli: Apple2Mli, machine: 
       if (sample?.length) lines.push(`$${hex(buffer!)}  ${dump(sample)}`);
     }
     const offset = command === 0xce || command === 0xcf ? position ?? mark : count === undefined ? 0 : mark;
-    if (path && softwareDiskLocation(machine(), path, offset)) {
-      button(links, `Disk +$${hex(offset, 2)}`, () => {
-        const disk = softwareDiskLocation(machine(), path, offset);
+    for (const name of new Set([path, call.newPath])) {
+      if (!name || !softwareDiskLocation(machine(), name, offset)) continue;
+      const label = call.newPath ? `Disk now · ${name}` : `Disk +$${hex(offset, 2)}`;
+      button(links, label, () => {
+        const disk = softwareDiskLocation(machine(), name, offset);
         if (disk) browseDisk(disk.image);
       });
     }
@@ -234,12 +295,13 @@ export function createApple2MliView(root: HTMLElement, mli: Apple2Mli, machine: 
       element<HTMLDetailsElement>("stops").open = true;
     });
     detail.textContent = lines.join("\n");
+    if (call.changes) showChanges(call.changes);
     showRanges(call);
   }
 
   let revision = -1, ticks = -1;
   return {
-    select,
+    select, watch,
     refresh(paused: boolean) {
       const now = machine().clock.ticks;
       const changed = revision !== mli.revision;

@@ -38,7 +38,8 @@
 [data-dos-encoded] > details { margin: 10px 0; }
 [data-dos-track], [data-prodos-block], [data-disk-file-offset] { width: 6em; }
 [data-mli-history] { width: 100%; margin-bottom: .6rem; font: 12px/1.6 var(--mono); }
-[data-mli-ranges] > div { padding: .35rem 0; border-top: 1px solid var(--line); font: 12px var(--mono); }
+:is([data-mli-ranges], [data-mli-changes]) > div { padding: .35rem 0; border-top: 1px solid var(--line); font: 12px var(--mono); overflow-wrap: anywhere; }
+[data-mli-block] { width: 6em; }
 [data-mli-history] option { padding: .2rem .35rem; }
 .laboratory-page :is([data-mli-detail], [data-mli-return], [data-mli-allocation]) { white-space: pre-wrap; overflow-wrap: anywhere; margin-bottom: .6rem; }
 .laboratory-page [data-mli-links]:not(:empty) { margin-bottom: .6rem; }

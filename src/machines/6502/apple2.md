@@ -1224,6 +1224,25 @@ starts over. After the source leaves the 64-call history its name and
 address remain visible. Other driver versions may leave the source
 unidentified.
 
+### Following a name or a block
+
+[Replace RANDOM.DATA](../../../docs/software/prodos-replacement.md) and
+watch two things that initially refer to the same data. **Watch filename**
+stops when a full path appears or disappears, or its directory key or
+length changes. **Watch block** follows one decimal block number on the
+named volume. It stops on changes of owner, role, file offset or allocation
+state. Select a byte in **Disk** or enter either watch in **MLI stops**.
+You can watch a path before it exists.
+
+The lab compares the directory, index pointers and bitmap at the call
+and successful return of CREATE, DESTROY, RENAME, WRITE, CLOSE, FLUSH
+and SET_EOF. A block marked in use without a published owner appears
+as **reserved**. A checkpoint in the middle of a call keeps its entry
+snapshot even if the directory and bitmap temporarily disagree. The lab
+skips comparisons with ambiguous paths or allocation warnings. It does
+not infer changes from raw sector writes. For a change to the contents
+of an existing block, use a file-byte stop.
+
 ### Stopping on a file byte
 
 In **Disk**, select a file under **File or trace**. Enter a hexadecimal
