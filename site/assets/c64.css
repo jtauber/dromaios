@@ -65,6 +65,13 @@
 .c64-laboratory [data-finish]:enabled { background: #294560; border-color: #52779d; }
 .c64-laboratory [data-drive-setup]:empty { display: none; }
 
+.c64-laboratory [data-sector-writes] { margin: 8px 0; }
+.c64-laboratory [data-sector-writes] .basic-controls { margin: 6px 0; }
+.c64-laboratory [data-sector-writes] label { display: inline-flex; align-items: center; gap: 5px; }
+.c64-laboratory [data-sector-writes] select { max-width: 100%; }
+.c64-laboratory [data-write-status] { font: 12px var(--mono); color: var(--muted); }
+.c64-laboratory [data-write-detail] { font: 12px/1.6 var(--mono); overflow-wrap: anywhere; }
+.c64-laboratory [data-write-detail] .warning { color: #ffcd86; }
 .c64-files .c64-line label { display: inline-flex; gap: 2px; align-items: center; }
 .c64-files .c64-line:empty { display: none; }
 .c64-files :is(input, select) { font: 12px var(--mono); max-width: 100%; }

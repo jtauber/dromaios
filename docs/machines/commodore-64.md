@@ -1075,6 +1075,79 @@ RAM at `$02D5` read `00, OK,00,00`. Both 174,848-byte exports matched
 the VICE disk after `detach 8`, SHA-256
 `2225c403d4e3efc20e03667d788c89d89bdbff09ab952888d3c64b3bd4b88f62`.
 
+#### Interrupt a commander save
+
+Follow [Interrupt the save](../../src/machines/6510/commodore-64.md#interrupt-the-save)
+from **Call SAVE**. For the independent captures repeat the PAL save
+in x64sc 3.11 with true drive emulation, a fresh copy of the formatted
+blank and `break exec 8:$f5d4` after `until $ffd8`. This catches the
+instruction following the gate release at `8:$F5D1`. Continue one,
+two, three or four times and `detach 8` to flush that image. All
+174,848 bytes of each capture matched its historical export in Chromium.
+The [media test](../../tests/site/c64-interrupted.ts) pins the full
+SHA-256 digests. The prefixes below distinguish the four images.
+
+| Write | D64 SHA-256 | Cold LOAD at `$8C19` | Change made by VALIDATE | Cold LOAD after VALIDATE |
+| --- | --- | --- | --- | --- |
+| Open 18/1 | `df450088892e` | 60, WRITE FILE OPEN | `$16602` from `02` to `00` | 62, FILE NOT FOUND |
+| Data 17/0 | `1c6b471beff0` | 60, WRITE FILE OPEN | Same single byte | 62, FILE NOT FOUND |
+| Close 18/1 | `40554ca81a75` | VIC | `$16544–$16545` from `15 FF` to `14 FE` | VIC |
+| BAM 18/0 | `2225c403d4e3` | VIC | No bytes changed | VIC |
+
+Boot Elite from the game disk separately for each check in both
+emulators, swap at the disk prompt and request VIC. Check carry and A
+at `$8C19` and the drive message at `8:$02D5`. Both errors return
+carry set with A = 4. On success the load ends at `$CF4D` with carry
+clear. All eight pairs of 77-byte load buffers and 84-byte live records
+agreed, including the unchanged Jameson on failure. On success the
+live commander has 96.4 credits and one tonne of food at `$04B0`.
+
+For the repair run, cold-start BASIC with a writable copy and send
+`OPEN15,8,15,"V":CLOSE15`. All four outputs matched VICE. The first
+two rewrite 18/1 and then 18/0. The type byte disappears even when
+the data is intact. The last two rewrite only 18/0. **Every sector**
+catches the unchanged map on disk 4. **Changed sectors** skips it.
+
+On separate copies of disk 3, save `10PRINT6*7` as `NEXT` before
+or after validation. The first order leaves VIC and NEXT sharing
+17/0. The drive reports `00, OK,00,00` on a subsequent validation
+and leaves that image byte-for-byte unchanged. In the opposite order
+NEXT starts at 17/1 and VIC survives. Both emulators agree on all
+three images. A successful load of VIC alone cannot establish that
+the next save is safe.
+
+**Checkpoint comparison.** From a laboratory checkpoint 1,320 bits
+into 17/0 the next three stops reproduced drive clocks 48,567,502,
+49,250,787 and 49,640,399 and the same three exports. Reloading the
+page and restoring the checkpoint also worked. The history starts
+afresh with the first directory entry already on disk.
+
+In VICE, `dump` and immediately `undump` at the first `8:$F5D4`,
+with the same disk attached. Run to `c:$8B86`. Three more writes,
+clear carry, `00, OK` and image 4 agree with Dromaios. Reattaching
+image 1 in a new process at this point changed the result. DOS
+started another entry for VIC at 17/1. Keep the drive attached for
+this control.
+
+Now interrupt **inside** the second write. After the first directory
+write, `break exec 8:$f5c4 if 8:Y == $5a` catches the data loop with
+A = `$69`. The VICE result depends on the backing disk.
+
+- Continuing after `dump` produced all the bytes of image 4 plus an
+  all-good 683-byte error table. Immediately restoring on the same
+  disk instead produced `21, READ ERROR` on track 17. Repeating on a
+  raw G64 also left VIC open after restore. The uninterrupted G64
+  closed VIC and reported `00, OK`.
+- In a new process attach a writable copy of image 1, `undump` and
+  run to `c:$8B86`. Carry cleared and the disk matched image 4. The
+  drive job queue showed 17/0 twice, then 18/1 and 18/0. Drive RAM
+  held `63, FILE EXISTS`. Dromaios recorded 17/0 once and finished
+  with `00, OK`. The final image agrees, but the retry and drive status
+  differ.
+
+The laboratory models complete sectors in a 174,848-byte D64.
+Its checkpoint retains the in-flight bits separately.
+
 #### Reload the export
 
 [Boot the game again](../../src/machines/6510/commodore-64.md#loading-a-commander-after-power-on)

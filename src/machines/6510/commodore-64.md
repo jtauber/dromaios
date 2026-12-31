@@ -495,7 +495,7 @@ at `$04A2`. The most significant byte comes first, even though the
 | Prepare the save | RAM:8BC0 | X 25B3 | 00 | VIC Return | KERNALSETUP starts with a 77-byte block at $25B3. The name precedes it in RAM. |
 | Select Drive 8 | KERNAL:FFBA | X FFBA | 4C | — | SETLFS has A = 1, X = 8, Y = 0. X is the device number. |
 | Pass the filename | KERNAL:FFBD | X 000E | 56 | — | SETNAM gets length 3 in A. X and Y point to VIC at $000E. |
-| Call SAVE | KERNAL:FFD8 | X 00FD | B3 | — | A points at $FD–$FE, holding B3 25. X and Y give the exclusive end $2600. |
+| Call SAVE | KERNAL:FFD8 | X 00FD | B3 | — | A points at $FD–$FE, holding B3 25. X and Y give the exclusive end $2600. Open Drive 8 → Sector writes to follow the four recordings. |
 | Open the file | 1541 | 18/1 | 1320 | — | DOS is writing a directory entry with type $02. The PRG is still open. |
 | Write VIC | 1541 | 17/0 | 1320 | — | Save a checkpoint here. Drive 8 has an open directory entry and a partly recorded data sector. |
 | Close the file | 1541 | 18/1 | 1320 | — | The data sector now holds the load address and 77 bytes. DOS is changing the type to $82. |
@@ -516,6 +516,52 @@ RAM at the address in the file. At **VIC saved**, all 77 bytes should
 match. Choose **Export D64**, reload the page, restore **Write VIC**
 and finish again. The exports should be identical. Keep the saved disk
 separate from the game disk.
+
+### Interrupt the save
+
+When would it be safe to switch off the drive? At **VIC saved** open
+**Drive 8 → Sector writes**. Select each recording, oldest first, and
+choose **Export D64 at this write**. The drive stays on the finished
+disk. You can reconstruct the last 128 accepted writes this way. Export
+before changing disks or restoring a checkpoint, which starts a new
+history.
+
+| Write | Track/sector | What survived | Load VIC after power-on |
+| --- | --- | --- | --- |
+| 1 | 18/1 | The directory points to 17/0. The entry is still open. | 60, WRITE FILE OPEN |
+| 2 | 17/0 | The load address and all 77 commander bytes are on disk. | 60, WRITE FILE OPEN |
+| 3 | 18/1 | The file is closed, but the block availability map (BAM) still offers 17/0 to the next file. | One tonne of food |
+| 4 | 18/0 | The BAM reserves 17/0. | One tonne of food |
+
+To see each change as it happens, set **Stop on** to **Every sector**
+at **Call SAVE**, then use **Run** four times. Each stop identifies the
+drive instruction that finished the recording. **Changed sectors**
+skips identical rewrites. **Track / sector** set to 18/1 catches both
+directory updates. Restore **Write VIC** and run again. The first
+directory update is already on disk, so three writes remain. Switch
+the stop **Off** before continuing the walkthrough.
+
+Try [loading each export](#loading-a-commander-after-power-on).
+At **Call LOAD**, add an execution breakpoint at `$8C19` in the
+Debugger and press **Run**. Carry set and A = 4 mean the load failed.
+The first two disks never reach the walkthrough's food byte stops.
+
+### What VALIDATE repairs
+
+Mount a disposable **Writable copy** of each export. Use **Fresh
+power-on** to start BASIC, run to `READY.` and enter
+`OPEN15,8,15,"V":CLOSE15`. The 1541 rebuilds its map by following
+closed files. Watch the writes in Drive 8. On the first two disks
+the drive removes the open entry. The second still contains the bytes
+at 17/0, but loading by name now gives `62, FILE NOT FOUND`. On the
+third disk the drive reserves 17/0. The resulting image matches the
+fourth disk exactly. Validating the fourth rewrites the map unchanged.
+
+Try `10 PRINT 6*7` and `SAVE"NEXT",8` on two copies of disk 3.
+Validate only one copy beforehand. On that copy `NEXT` gets 17/1.
+On the other, both names point to 17/0. Validating afterwards reports
+`00, OK` even though the new program has overwritten the commander.
+Once those bytes are gone, rebuilding the map cannot bring them back.
 
 ## Loading a commander after power-on
 

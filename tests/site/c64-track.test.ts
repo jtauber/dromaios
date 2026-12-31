@@ -3,7 +3,60 @@ import { createHash } from "node:crypto";
 import { test } from "node:test";
 import { codePair, encodedOffset, inspectSector } from "../../site/interactive/c64-gcr.js";
 import { decodeTrackStops, matchesTrack } from "../../site/interactive/c64-track.js";
+import { C64SectorWrites, inspectC64SectorWrite, matchesSectorWrite } from "../../site/interactive/c64-sector-writes.js";
 import { D64, d64Size, decodeGcr, fields, locateByte, sectorOffset, trackByte, trackLayout } from "../../src/machines/6502/commodore-1541/disk.js";
+
+test("accepted GCR fields preserve the open, written, closed and allocated versions of a PRG", () => {
+  const image = new Uint8Array(d64Size), writes = new C64SectorWrites();
+  const bam = sectorOffset(18, 0), slot = sectorOffset(18, 1) + 2, data = sectorOffset(17, 0);
+  image.set([18, 1, 65], bam);
+  image.set([21, 255, 255, 31], bam + 68);
+  const disk = new D64(image, "test.d64", true);
+  function record(track: number, sector: number) {
+    const source = new D64(image, "source.d64").encodedTrack(track);
+    const start = trackByte(track, sector, "dataSync");
+    const bits = Array.from({ length: 330 * 8 }, (_, i) =>
+      source[(start + (i >> 3)) % source.length]! >> (7 - (i & 7)) & 1);
+    const end = Math.ceil(((start + 330) % source.length) * 200_000 / source.length);
+    assert.ok(disk.record(track, end, bits));
+  }
+  function commit(track: number, sector: number) {
+    record(track, sector);
+    return writes.record(disk, 0xf5d1, disk.lastCommit!.number * 10_000)!;
+  }
+  image.set([2, 17, 0, 86, 73, 67], slot);
+  image.fill(0xa0, slot + 6, slot + 19);
+  const open = commit(18, 1);
+  image.set([0, 4, 0xb3, 0x25, 42], data);
+  const written = commit(17, 0);
+  image[slot] = 0x82;
+  image[slot + 28] = 1;
+  const closed = commit(18, 1);
+  image.set([20, 254], bam + 68);
+  const allocated = commit(18, 0);
+  const repeated = commit(18, 0);
+  assert.ok(matchesSectorWrite("all", repeated));
+  assert.ok(!matchesSectorWrite("changed", repeated));
+  assert.ok(matchesSectorWrite({ track: 17, sector: 0 }, written));
+  assert.ok(!matchesSectorWrite({ track: 18, sector: 0 }, written));
+  const inspect = (write: typeof open) => inspectC64SectorWrite(write, writes.imageAfter(disk, write)!);
+  assert.equal(writes.imageAfter(disk, open)![data + 1], 0);
+  assert.match(inspect(open).details[0]!, /unused → VIC · open/);
+  assert.equal(writes.imageAfter(disk, written)![slot], 2);
+  assert.match(inspect(written).details[0]!, /3 file bytes/);
+  assert.match(inspect(closed).warnings[0]!, /17\/0.*free/);
+  assert.deepEqual(inspect(allocated).warnings, []);
+  assert.match(inspect(allocated).details[0]!, /21 → 20 free · 17\/0 allocated/);
+  writes.imageAfter(disk, closed)!.fill(0);
+  assert.deepEqual(disk.exportD64(), image);
+  assert.equal(writes.imageAfter(D64.restore(disk.snapshot()), closed), undefined);
+  record(17, 0); // Missing observation, even though its bytes are unchanged.
+  assert.equal(writes.imageAfter(disk, allocated), undefined);
+  commit(17, 0);
+  assert.equal(writes.history.length, 1);
+  writes.clear();
+  assert.equal(writes.history.length, 0);
+});
 
 test("the GCR inspector maps every D64 sector across all four densities and the splice at index", () => {
   const image = Uint8Array.from({ length: d64Size }, (_, i) => (i >> 8) ^ i);

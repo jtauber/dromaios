@@ -3,6 +3,7 @@ import type { Drive1541 } from "../../src/machines/6502/commodore-1541/drive.js"
 import { hex, type InstructionCatalogue } from "./6502-disassembly.js";
 import { debugStep6502 } from "./6502-debugger.js";
 import { matchesTrack, trackEventDetail, type TrackEvent, type TrackPoint, type TrackTarget } from "./c64-track.js";
+import { matchesSectorWrite, type C64SectorStop, type C64SectorWrite } from "./c64-sector-writes.js";
 import { createInstructionDebugger, type DebugLocation } from "./instruction-debugger.js";
 
 export interface DriveTarget {
@@ -48,9 +49,11 @@ export function createDriveDebugger(catalogue: InstructionCatalogue) {
   let points: readonly TrackPoint[] = [], enabled: readonly TrackPoint[] = [];
   let guided: TrackTarget | undefined;
   let hit: TrackEvent | undefined;
-  function signal(event: TrackEvent) {
+  let writeStop: C64SectorStop = "off";
+  function signal(event: TrackEvent, write?: C64SectorWrite) {
     if (hit) return;
     if (guided && matchesTrack(guided.condition, event) ||
+        write && matchesSectorWrite(writeStop, write) ||
         enabled.some(point => matchesTrack(point, event))) hit = event;
   }
 
@@ -102,6 +105,7 @@ export function createDriveDebugger(catalogue: InstructionCatalogue) {
       values: () => points,
       set(next: readonly TrackPoint[]) { points = next; enabled = next.filter(point => point.enabled); },
       get hit() { return hit; },
+      set writeStop(stop: C64SectorStop) { writeStop = stop; },
       signal,
     },
     get recent(): readonly Cpu6502SampledRecord[] { return recent; },
@@ -112,7 +116,8 @@ export function createDriveDebugger(catalogue: InstructionCatalogue) {
     setReads(values: readonly number[]) { reads = new Set(values); },
     setWrites(values: readonly number[]) { writes = new Set(values); },
     get watching() {
-      return !!drive && !!(target || guided || enabled.length || policy.request || reads.size || writes.size || policy.breakpoints.length);
+      return !!drive && !!(target || guided || writeStop !== "off" || enabled.length || policy.request ||
+        reads.size || writes.size || policy.breakpoints.length);
     },
     reset(next?: Drive1541) {
       disconnect?.();

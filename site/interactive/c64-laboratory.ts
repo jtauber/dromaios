@@ -10,6 +10,7 @@ import { driveSpace } from "./c64-drive-debugger.js";
 import { createDriveView } from "./c64-drive-view.js";
 import { createDrive8 } from "./c64-drive.js";
 import { createTrackView } from "./c64-track-view.js";
+import { createSectorWritesView } from "./c64-sector-writes-view.js";
 import type { TrackCondition } from "./c64-track.js";
 import { createC64Hardware } from "./c64-hardware.js";
 import { createC64Screen } from "./c64-screen.js";
@@ -152,6 +153,8 @@ function mountC64(root: HTMLElement) {
     else { code.browse(address); workspace.show("code"); refresh("code"); }
   });
   const track = createTrackView(panel("gcr"), debug.drive.track, showFile, unitMemory);
+  const sectorWrites = createSectorWritesView(panel("drive"), debug.drive.track, showTrack,
+    pc => { unit.code.browse(pc); showDrive(); });
   function showTrack(point?: TrackCondition) {
     workspace.show("gcr");
     refresh("gcr");
@@ -254,6 +257,7 @@ function mountC64(root: HTMLElement) {
     load.disabled = busy || running || files.ready && hasDrive;
     forget.disabled = busy || running || files.missing.length === 3 && !hasDrive;
     drive(busy, running, hasDrive, visible("drive"));
+    sectorWrites(session, busy || running);
     button("file-hit").hidden = running || !debug.files.hit || debug.files.hit.disk !== bus?.drive?.disk;
     if (visible("files")) directory.refresh(session, running);
     const trackHit = debug.drive.track.hit;

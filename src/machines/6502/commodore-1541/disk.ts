@@ -6,6 +6,12 @@ export interface D64Sector {
   readonly track: number;
   readonly sector: number;
 }
+export interface D64Commit {
+  readonly block: D64Sector;
+  readonly number: number;
+  readonly before: readonly number[];
+  readonly after: readonly number[];
+}
 export interface D64Snapshot {
   readonly name: string;
   readonly bytes: readonly number[];
@@ -160,7 +166,7 @@ export class D64 {
   readonly writable: boolean;
   readonly #bytes: Uint8Array;
   readonly #tracks = new Map<number, Uint8Array>();
-  #lastWrite?: D64Sector;
+  #lastCommit?: D64Commit;
 
   constructor(bytes: Uint8Array, name: string, writable = false) {
     if (bytes.length !== d64Size) throw new RangeError("Choose a 35-track D64 of exactly 174,848 bytes.");
@@ -190,7 +196,9 @@ export class D64 {
   writableCopy() { return new D64(this.#bytes, this.name, true); }
   exportD64() { return this.#bytes.slice(); }
   /** A new identity for every accepted sector, even when the data did not change. */
-  get lastWrite() { return this.#lastWrite; }
+  get lastWrite() { return this.#lastCommit?.block; }
+  /** Inspection only. A restored disk begins a new sequence of accepted fields. */
+  get lastCommit() { return this.#lastCommit; }
 
   /** Close the write gate. Only a complete, checksummed sector fits a D64. */
   record(track: number, position: number, bits: readonly number[]) {
@@ -206,8 +214,13 @@ export class D64 {
     const sector = Math.floor(start / (stride * 8));
     const offset = start % (stride * 8);
     if (sector >= sectors || offset < (syncBytes + headerBytes) * 8 || offset + fieldBits > stride * 8) return false;
-    this.#bytes.set(field.payload, sectorOffset(track, sector));
-    this.#lastWrite = Object.freeze({ track, sector });
+    const at = sectorOffset(track, sector);
+    this.#lastCommit = Object.freeze({
+      block: Object.freeze({ track, sector }), number: (this.#lastCommit?.number ?? 0) + 1,
+      before: Object.freeze(Array.from(this.#bytes.subarray(at, at + 256))),
+      after: Object.freeze(Array.from(field.payload)),
+    });
+    this.#bytes.set(field.payload, at);
     if (track === 18 && sector === 0) this.#tracks.clear(); // The disk ID appears in every header.
     else this.#tracks.delete(track);
     return true;

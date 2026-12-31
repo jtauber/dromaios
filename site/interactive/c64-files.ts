@@ -37,7 +37,10 @@ export interface C64Directory {
 
 const dataBytes = 256 - 2;
 export const maxFileOffset = d64Size / 256 * dataBytes - 1;
-const bam = sectorOffset(18, 0);
+export const bam = sectorOffset(18, 0);
+export function sectorFree(image: Uint8Array, { track, sector }: D64Sector) {
+  return !!(image[bam + 4 * track + 1 + (sector >> 3)]! & 1 << (sector & 7));
+}
 const types = ["DEL", "SEQ", "PRG", "USR", "REL"];
 
 export const sectorLabel = ({ track, sector }: D64Sector) => track + "/" + sector;
@@ -91,7 +94,7 @@ function fileEntry(image: Uint8Array, directory: D64Sector, slot: number, entryO
     if (!closed && !next.track && !next.sector) break;
     if (!next.track && !next.sector) { issues.push("Missing final byte count."); break; }
     const length = next.track ? dataBytes : next.sector - 1;
-    const free = !!(image[bam + 4 * block.track + 1 + (block.sector >> 3)]! & 1 << (block.sector & 7));
+    const free = sectorFree(image, block);
     owners.set(start, issues);
     chain.push({ ...block, imageOffset: start, fileOffset: size, length, free });
     if (!size && type === "PRG" && length >= 2) address = image[start + 2]! | image[start + 3]! << 8;
@@ -105,8 +108,8 @@ function fileEntry(image: Uint8Array, directory: D64Sector, slot: number, entryO
   return { name, type, closed, locked: !!(flags & 64), directory, slot, entryOffset, first, blocks, chain, issues, size, address };
 }
 
-function inspect(disk: D64): C64Directory {
-  const image = disk.exportD64(), sectors: D64Sector[] = [], warnings: string[] = [], files: C64File[] = [];
+export function inspectD64Image(image: Uint8Array): C64Directory {
+  const sectors: D64Sector[] = [], warnings: string[] = [], files: C64File[] = [];
   const reserved = new Set([bam]), owners = new Map<number, string[]>();
   let block = link(image, bam);
   if (block.track !== 18 || block.sector !== 1) warnings.push("Unexpected directory pointer in 18/0.");
@@ -142,7 +145,7 @@ const cache = new WeakMap<D64, { lastWrite?: D64Sector; directory: C64Directory 
 export function inspectD64(disk: D64) {
   const cached = cache.get(disk);
   if (cached && cached.lastWrite === disk.lastWrite) return cached.directory;
-  const directory = inspect(disk);
+  const directory = inspectD64Image(disk.exportD64());
   cache.set(disk, { lastWrite: disk.lastWrite, directory });
   return directory;
 }

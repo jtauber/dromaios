@@ -3,6 +3,7 @@ import { decodeGcr, fields, locateByte, trackCell, trackLayout, validData,
 import type { ChannelSignal, Drive1541 } from "../../src/machines/6502/commodore-1541/drive.js";
 import { hex } from "./6502-disassembly.js";
 import { sectorLabel } from "./c64-files.js";
+import { C64SectorWrites, type C64SectorWrite } from "./c64-sector-writes.js";
 
 export type TrackCondition = D64Sector & (
   | { kind: "sync"; field: "header" | "data" }
@@ -83,12 +84,13 @@ export function observeTrack(drive?: Drive1541, saved?: TrackSnapshot) {
   if (saved !== undefined) validate(saved, drive);
   const activity = new Map<string, Activity>(saved?.activity.map(a => [sectorLabel(a), a]));
   const recent = saved?.recent.slice() ?? [];
+  const writes = new C64SectorWrites();
   let partial = saved?.partial && { ...saved.partial, bytes: saved.partial.bytes.slice() };
   const last = recent.at(-1);
   let ready = saved?.pending && last?.kind === "ready" ? last : undefined;
   const observer = {
-    activity, recent,
-    observe: undefined as ((event: TrackEvent) => void) | undefined,
+    activity, recent, writes,
+    observe: undefined as ((event: TrackEvent, write?: C64SectorWrite) => void) | undefined,
     snapshot(): TrackSnapshot {
       return { activity: [...activity.values()], recent: recent.slice(), pending: !!ready,
         ...(partial && { partial: { ...partial, bytes: partial.bytes.slice() } }) };
@@ -103,7 +105,8 @@ export function observeTrack(drive?: Drive1541, saved?: TrackSnapshot) {
     }
     recent.push(event);
     if (recent.length > limit) recent.shift();
-    observer.observe?.(event);
+    const write = event.kind === "written" && drive?.disk ? writes.record(drive.disk, event.pc, event.clock) : undefined;
+    observer.observe?.(event, write);
   }
   function observe(signal: ChannelSignal, pc: number) {
     const { clock } = signal;
@@ -148,7 +151,7 @@ export function observeTrack(drive?: Drive1541, saved?: TrackSnapshot) {
   }
   drive.channel = {
     observe,
-    mount() { activity.clear(); recent.length = 0; ready = partial = undefined; },
+    mount() { activity.clear(); writes.clear(); recent.length = 0; ready = partial = undefined; },
   };
   return observer;
 }

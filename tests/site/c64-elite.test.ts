@@ -14,6 +14,7 @@ import { matchingBuffer, type C64FileHit } from "../../site/interactive/c64-file
 import { fileAt, fileRange, inspectD64, uniqueFile } from "../../site/interactive/c64-files.js";
 import { fileStop } from "../helpers/c64-file-stop.js";
 import { memoryStorage } from "../helpers/browser-storage.js";
+import { interruptedDisks, validateCommander } from "./c64-interrupted.js";
 
 // x64sc captures with the same power-on RAM. The machine acceptance notes
 // identify the disk, the monitor stops and the full 384 × 272 raster.
@@ -541,6 +542,7 @@ async function commander(roms: C64Firmware, docked: C64Checkpoint, game: D64) {
     return session.snapshot();
   }
   const done = finish();
+  const interrupted = interruptedDisks(session, roms, half);
   session = createC64Session(roms, await saves().restore("Half"));
   assert.deepEqual(finish(), done);
   const exported = session.bus.drive!.disk!.exportD64();
@@ -557,6 +559,28 @@ async function commander(roms: C64Firmware, docked: C64Checkpoint, game: D64) {
   until(0x1d22, 50_000_000);
   for (let i = 0; i < 6; i++) until(0x8d5f);
   type("Y", 0x8ff6);
+  // Share the cold boot up to the disk exchange. No commander disk has been mounted yet.
+  const menu = session.snapshot();
+  for (const [index, bytes] of interrupted.entries()) {
+    const validated = validateCommander(roms, bytes);
+    for (const image of [bytes, validated]) {
+      session = createC64Session(roms, menu);
+      insert(new D64(image, "interrupted.d64"));
+      type("1", 0x8ff6);
+      session.keyboard.send(c64Text("VIC\n"));
+      const result = until(0x8c19, 6_000_000);
+      const status = Buffer.from(session.bus.drive!.snapshot().ram.slice(0x2d5, 0x2eb)).toString("ascii");
+      assert.equal(result.flags.c, index < 2);
+      if (index < 2) {
+        assert.equal(result.a, 4);
+        assert.ok(status.startsWith(image === bytes ? "60, WRITE FILE OPEN" : "62, FILE NOT FOUND"), status);
+      } else {
+        assert.ok(status.startsWith("00, OK,00,00"));
+        assert.deepEqual(ram(0xcf00, 77), block);
+      }
+    }
+  }
+  session = createC64Session(roms, menu);
   insert(new D64(exported, "vic.d64"));
   type("1", 0x8ff6);
   session.keyboard.send(c64Text("VIC\n"));

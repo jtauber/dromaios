@@ -693,4 +693,12 @@ resumes with the saved bits and spindle position. Both kinds of stop
 pause the C64 at the next instruction boundary, so Execution shows a
 C64 program counter as well as the instruction in the drive.
 
+**Sector writes** in Drive 8 records every accepted field, including
+directory and allocation map writes without an open file to watch.
+It saves the previous 256 bytes so the laboratory can undo later
+writes on a private copy of the image. An [interrupted save](../6510/commodore-64.md#interrupt-the-save)
+therefore shows the disk after a whole sector. Only the checkpoint
+captures bits still passing under the head. This D64 model cannot
+represent a damaged track left by losing power with the gate open.
+
 [manual]: https://www.zimmers.net/anonftp/pub/cbm/schematics/drives/new/1541/service/index.html
