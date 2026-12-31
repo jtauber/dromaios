@@ -1,6 +1,7 @@
 import { checkUnsigned } from "../../src/components/validation.js";
 import { discCapacity, sectorSize } from "../../src/machines/6502/bbc-micro/drive.js";
 import type { BbcMicro } from "../../src/machines/6502/bbc-micro/runtime.js";
+import { BbcSectorWrites } from "./bbc-sector-writes.js";
 
 type Step = ReturnType<BbcMicro["step"]>;
 type Byte = { imageOffset: number; value: number };
@@ -13,6 +14,7 @@ export interface DfsTraceState {
   readonly outgoing: readonly (Source & Byte)[];
   readonly source?: Source;
   readonly incoming?: Byte;
+  readonly replaced?: readonly number[];
 }
 
 const sectorCount = discCapacity / sectorSize;
@@ -54,10 +56,15 @@ export function createDfsTrace({ drive, machine }: BbcMicro, saved?: DfsTraceSta
   const outgoing = saved?.outgoing.map(item => ({ ...item })) ?? [];
   let source = saved?.source && { ...saved.source }, incoming = saved?.incoming && { ...saved.incoming };
   let recorded: Byte | undefined;
-  drive.byteWritten = (imageOffset, value) => { recorded = { imageOffset, value }; };
+  const writes = new BbcSectorWrites(drive, saved?.replaced);
+  drive.byteWritten = (imageOffset, value, previous) => {
+    recorded = { imageOffset, value };
+    writes.replaceByte(imageOffset, previous);
+  };
 
   function clear() {
     spans.clear();
+    writes.clear();
     outgoing.length = 0;
     source = incoming = recorded = undefined;
   }
@@ -132,7 +139,7 @@ export function createDfsTrace({ drive, machine }: BbcMicro, saved?: DfsTraceSta
   }
 
   return {
-    clear, observe,
+    clear, observe, writes,
     buffer(imageOffset: number) {
       const span = spans.get(block(imageOffset));
       if (span && imageOffset >= span.imageOffset && imageOffset < span.imageOffset + span.length) {
@@ -140,9 +147,11 @@ export function createDfsTrace({ drive, machine }: BbcMicro, saved?: DfsTraceSta
       }
     },
     snapshot(): DfsTraceState | undefined {
-      if (spans.size || outgoing.length || source || incoming) {
+      const replaced = writes.snapshot(drive);
+      if (spans.size || outgoing.length || source || incoming || replaced) {
         return { spans: Array.from(spans.values(), s => ({ ...s })), outgoing: outgoing.map(item => ({ ...item })),
-          ...(source && { source: { ...source } }), ...(incoming && { incoming: { ...incoming } }) };
+          ...(source && { source: { ...source } }), ...(incoming && { incoming: { ...incoming } }),
+          ...(replaced && { replaced }) };
       }
     },
   };

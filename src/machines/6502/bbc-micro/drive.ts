@@ -38,7 +38,9 @@ function trackSector(track: number, position: number) {
 /** An SSD surface with an optional writable copy. The controller sees rotating records, never DFS files. */
 export class BbcDrive {
   /** A byte reaching the surface, even when it replaces an identical byte. */
-  byteWritten?: (imageOffset: number, value: number) => void;
+  byteWritten?: (imageOffset: number, value: number, previous: number) => void;
+  /** The trailing byte has passed the head, even if the command continues on another sector. */
+  sectorWritten?: (sector: number, tick: number) => void;
   readonly #fdc: Intel8271;
   #image = new Uint8Array();
   #revision = 0;
@@ -203,7 +205,7 @@ export class BbcDrive {
         this.#fdc.revolution();
         if (!this.#fdc.motor()) this.sync(tick);
       }
-      this.#record(position);
+      this.#record(position, tick);
     }
     this.#position = (position + 1) % cells;
     if (index(this.#position) !== index(position)) this.#pins();
@@ -212,7 +214,7 @@ export class BbcDrive {
     this.#next = this.#motor || speed > minimumSpeed ? tick + Math.round(interval / speed) : 0;
   }
 
-  #record(position: number) {
+  #record(position: number, tick: number) {
     if (position >= slotSize * sectorsPerTrack) return;
     const offset = position % slotSize, sector = trackSector(this.#track, position);
     if (offset === 22) this.#fdc.header(sector);
@@ -220,12 +222,15 @@ export class BbcDrive {
     if (offset >= payloadStart && offset < payloadStart + sectorSize) {
       const address = (sectorsPerTrack * this.#track + sector) * sectorSize + offset - payloadStart;
       if (writing) {
+        const previous = this.#image[address]!;
         this.#image[address] = this.#fdc.outputByte();
         this.#revision++;
-        this.byteWritten?.(address, this.#image[address]!);
+        this.byteWritten?.(address, this.#image[address]!, previous);
       } else this.#fdc.receive(this.#image[address] ?? 0);
     }
-    if (writing) this.#fdc.writeCell(offset);
-    else if (offset === 304) this.#fdc.endRecord();
+    if (writing) {
+      this.#fdc.writeCell(offset);
+      if (offset === 305) this.sectorWritten?.(sectorsPerTrack * this.#track + sector, tick);
+    } else if (offset === 304) this.#fdc.endRecord();
   }
 }

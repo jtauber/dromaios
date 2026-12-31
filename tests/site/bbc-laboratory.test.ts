@@ -556,6 +556,21 @@ test("Elite saves BEEB through DFS, resumes a half-written sector and reloads th
   until(38_500_000);
   typeName(38_500_000);
   assert.equal(lab.catalogue?.files.length, 26);
+  function writeStop(sector: number, clock: number) {
+    until(clock + 100);
+    assert.match(debug.stop!.detail!, new RegExp(`Sector ${sector} ·`));
+    const write = lab.sectorWrites.history[0]!;
+    assert.deepEqual([write.sector, write.tick, lab.bbc.ticks, write.observed], [sector, clock, clock, 256]);
+    return write;
+  }
+  debug.sectorStop = "catalogue";
+  const names = writeStop(0, 43_702_902);
+  assert.equal(lab.catalogue!.files[0]!.start, 449);
+  assert.ok(!lab.catalogue!.files.some(f => f.name === "$.!BOOT"));
+  assert.throws(() => lab.bbc.drive.exportSsd(), /transfer/);
+  const attributes = writeStop(1, 43_742_582);
+  assert.equal(lab.catalogue!.files.length, 27);
+  debug.sectorStop = { sector: 451 };
   until(43_742_673);
   const file = lab.catalogue!.files.find(f => f.name === "E.BEEB")!;
   assert.deepEqual([file.track, file.sector, file.length, file.start], [45, 1, 256, 451]);
@@ -571,23 +586,33 @@ test("Elite saves BEEB through DFS, resumes a half-written sector and reloads th
   until(46_324_764);
   assert.equal(lab.bbc.drive.recorded, 128);
   assert.throws(() => lab.bbc.drive.exportSsd(), /transfer/);
+  assert.equal(attributes.exportSsd()[0x1c317], 0);
   await saves().save("Half", lab.snapshot("Half written"));
   function finish() {
     assert.deepEqual(lab.discBuffer(0x1c317), { direction: "write", address: 0xb17 });
     assert.equal(lab.discBuffer(0x1c380), undefined);
     checkStop("write", 0x80, 0, 46_324_852);
     checkStop("write", 0x81, 0, 46_324_979);
+    const commander = writeStop(451, 46_341_491);
+    assert.equal(commander.changes.length, 31);
     until(52_540_000);
-    return lab.bbc.drive.exportSsd();
+    assert.deepEqual(commander.exportSsd(), lab.bbc.drive.exportSsd());
+    return commander.exportSsd();
   }
   const image = finish();
-  assert.equal(createHash("sha256").update(image).digest("hex"),
+  // Decode the two historical SSDs after the commander data is on disc.
+  const digest = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
+  assert.equal(digest(names.exportSsd()), "536008a3c5740f989bebaa0b1ce242d2032bce322306a3639c488f35488e6b2b");
+  assert.equal(digest(attributes.exportSsd()), "34553de6231fdd971a9b64eabe5263b99a50dc2b32021f28bcf8ff5d99f4ba73");
+  assert.equal(digest(image),
     "6976334a81b49ead6458a009eebce7e94c828266d063ad242b7464839a25fe8b");
   lab = createBbcSession(roms, {}, await saves().restore("Half"));
   debug.reset();
   assert.equal(lab.bbc.drive.recorded, 128);
+  assert.equal(lab.sectorWrites.history.length, 0);
   assert.ok(lab.bbc.drive.writable);
   assert.deepEqual(finish(), image);
+  assert.deepEqual(lab.sectorWrites.history.map(w => w.sector), [451]);
   boot("elite-saved.ssd", image);
   assert.ok(!lab.bbc.drive.writable);
   assert.equal(lab.discBuffer(0x1c317), undefined);

@@ -86,6 +86,7 @@ function mountBbc(root: HTMLElement) {
   });
   const drive = createBbcDriveView(panel("drive"), () => session, {
     selecting(busy) { selecting = busy; refresh(); }, changed: () => refresh("drive"), browse,
+    stopOnWrite(stop) { debug.sectorStop = stop; },
     start(command, trace) {
       if (command === "BOOT") {
         if (!powerOn()) return;

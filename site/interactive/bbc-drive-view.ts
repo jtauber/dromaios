@@ -1,5 +1,7 @@
 import { discCapacity, sectorSize } from "../../src/machines/6502/bbc-micro/drive.js";
 import { downloadDiskImage } from "./disk-download.js";
+import { createBbcSectorWritesView } from "./bbc-sector-writes-view.js";
+import type { BbcSectorStop } from "./bbc-sector-writes.js";
 import { hex } from "./6502-disassembly.js";
 import type { BbcSession } from "./bbc-session.js";
 
@@ -8,12 +10,14 @@ export function createBbcDriveView(root: HTMLElement, current: () => BbcSession,
   changed(): void;
   start(command: "CAT" | "BOOT", trace?: boolean): void;
   browse(address: number): void;
+  stopOnWrite(stop: BbcSectorStop): void;
 }) {
   const at = <T extends HTMLElement = HTMLElement>(key: string) => root.querySelector<T>(`[data-disc-${key}]`)!;
   const button = (key: string) => at<HTMLButtonElement>(key);
   const input = at<HTMLInputElement>("file"), trace = at<HTMLInputElement>("trace");
   const files = at<HTMLSelectElement>("files"), address = button("address");
   const info = at("info"), error = at("error"), motor = at("motor");
+  const sectorWrites = createBbcSectorWritesView(root, current, controls.stopOnWrite);
   let previous: BbcSession["catalogue"];
   let guided = false;
 
@@ -77,6 +81,7 @@ export function createBbcDriveView(root: HTMLElement, current: () => BbcSession,
       motor.toggleAttribute("data-on", fdc.motor());
       motor.textContent = fdc.motor() ? state.ready ? "Ready" : "Spinning up" : "Motor off";
       const busy = disabled || running || state.busy;
+      sectorWrites(disabled || running);
       button("load").disabled = busy;
       button("eject").disabled = busy || !mounted;
       button("copy").disabled = busy || !mounted || bbc.drive.writable;

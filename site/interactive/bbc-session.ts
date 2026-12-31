@@ -144,6 +144,7 @@ export function createBbcSession(roms: BbcRoms, audio: BbcAudio = {}, saved?: Bb
   return {
     bbc, machine, keyboard, tape,
     get discTransfer() { return discTransfer; },
+    sectorWrites: dfs.writes,
     discBuffer: dfs.buffer,
     get inputReady() { return !sequence.length && keyboard.settled; },
     play(strokes: readonly BbcStroke[]) {

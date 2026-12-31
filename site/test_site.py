@@ -789,6 +789,7 @@ class PublishingTests(unittest.TestCase):
         self.assertEqual(stops["After purchase"]["actions"][0]["target"], "Write catalogue")
         self.assertEqual(stops["Half written"]["pc"], 0x0d1a)
         self.assertEqual(stops["Read BEEB"]["address"], 0x0bff)
+        self.assertEqual(stops["Check commander"]["pc"], 0x38cc)
         self.assertEqual(stops["Saved title"]["actions"][0]["strokes"][-1]["up"], 30_240_000)
         self.assertEqual(stops["Laser on screen"]["earliest"], 47_058_000)
         self.assertEqual(stops["Light the laser"]["address"], 0x7727)

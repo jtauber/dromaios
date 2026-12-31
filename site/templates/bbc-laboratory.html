@@ -154,6 +154,31 @@
         <button type="button" class="lab-memory-link" data-address="038D">Market</button>
         <button type="button" class="lab-memory-link" data-address="0B00">File buffer</button>
       </div>
+      <details data-sector-writes>
+        <summary>Sector writes <span data-write-status></span></summary>
+        <div class="basic-controls">
+          <label>Stop on <select data-write-mode>
+            <option value="off">Off</option>
+            <option value="all">Every sector</option>
+            <option value="changed">Changed sectors</option>
+            <option value="catalogue">Catalogue</option>
+            <option value="sector">Sector number</option>
+          </select></label>
+          <input type="number" min="0" value="0" required aria-label="SSD sector number" data-write-sector hidden>
+          <button type="button" data-write-clear>Clear history</button>
+        </div>
+        <div data-write-selection hidden>
+          <div class="basic-controls">
+            <select aria-label="Completed sector write" data-write-choice></select>
+            <button type="button" data-write-export>Export SSD at this write</button>
+          </div>
+          <div class="bbc-disc-line" data-write-location></div>
+          <div class="bbc-disc-line" data-write-detail></div>
+          <div class="bbc-disc-line" data-write-changes></div>
+        </div>
+        <p class="lab-hint">Last 32 completed sectors, newest first. Export before replacing the disc or restoring a checkpoint.
+          <a href="{{ calc_url(bbc_url) }}#interrupt-the-save" target="_blank" rel="noopener">Interrupt the save ↗</a></p>
+      </details>
       <p class="basic-message" data-disc-error role="alert"></p>
       <p class="lab-hint" data-disc-hint></p>
     </section>

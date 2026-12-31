@@ -1,4 +1,4 @@
-/** Trace DFS writing E.BEEB, then cold-boot the native export on both boards. */
+/** Trace DFS writing E.BEEB, then cold-boot each completed sector boundary on both boards. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -68,7 +68,16 @@ async function boot(image: Uint8Array, writable: boolean) {
     await press("K0", 200_000, 0);
   }
   await press("SHIFT", 2_000_000, 24_000_000);
-  return { bbc, bytes, until, press, name, referenceImage: () => Buffer.from(toSsdOrDsd(disc)),
+  function checkpoint() {
+    const saved = structuredClone(cpu.snapshotState()), when = tick;
+    return async () => {
+      cpu.restoreState(saved);
+      await reference.runFor(tick - when);
+      checkBbcState(bbc, reference);
+    };
+  }
+  return { bbc, bytes, until, press, name, checkpoint,
+    referenceImage: () => Buffer.from(toSsdOrDsd(cpu.fdc.drives[0].disc)),
     picture: (label: string) => display(bbc, tick, label) };
 }
 
@@ -88,6 +97,20 @@ async function trade(writable: boolean) {
 
 const save = await trade(true);
 const drive = save.bbc.drive;
+const writes: { sector: number; tick: number; image: Buffer }[] = [];
+drive.sectorWritten = (sector, tick) => writes.push({ sector, tick, image: Buffer.from(drive.image()) });
+async function boundary(sector: number, clock: number) {
+  await save.until(clock);
+  const write = writes.shift()!;
+  assert.equal(write.sector, sector);
+  assert.ok(write.image.equals(save.referenceImage()));
+  console.log("Matched sector", sector, "at", write.tick, "paused", save.bbc.ticks, digest(write.image));
+  return write.image;
+}
+const names = await boundary(0, 43_702_902);
+assert.ok(names.subarray(256).equals(padded.subarray(256)));
+const attributes = await boundary(1, 43_742_582);
+assert.ok(attributes.subarray(0, 256).equals(names.subarray(0, 256)));
 await save.until(44_040_000);
 assert.equal(Buffer.from(drive.image(8, 16)).toString("ascii"), "BEEB   E");
 assert.equal(save.bytes.length, 512);
@@ -97,11 +120,16 @@ assert.deepEqual([drive.recorded, save.bytes.length], [128, 512 + 130]);
 assert.ok(half.subarray(0xb00, 0xb80).equals(drive.image(start, start + 128)));
 assert.throws(() => drive.exportSsd(), /transfer/);
 const replay = new BbcMicro(roms, JSON.parse(JSON.stringify(save.bbc.snapshot())));
+const replayReference = save.checkpoint();
+const recorded = await boundary(451, 46_341_491);
 await save.until(52_540_000);
 replay.runUntil(52_540_000);
 assert.deepEqual(replay.snapshot(), save.bbc.snapshot());
 const exported = Buffer.from(drive.exportSsd());
+assert.ok(exported.equals(recorded));
 assert.ok(exported.equals(replay.drive.exportSsd()));
+assert.ok(exported.equals(save.referenceImage()));
+await replayReference();
 assert.ok(exported.equals(save.referenceImage()));
 const sector = exported.subarray(start, start + sectorSize);
 assert.ok(Buffer.from(save.bytes).equals(Buffer.concat([exported.subarray(0, 512), sector])));
@@ -113,12 +141,35 @@ for (let at = 0; at < discCapacity; at += sectorSize) {
 assert.deepEqual(changed, [0, 1, 451]);
 console.log("Matched the complete SSD and mid-write replay", digest(exported), changed);
 
-const load = await boot(exported, false);
-await load.press("Y", 200_000, 1_200_000);
-await load.press("K1");
-await load.name();
-const buffer = await load.until(35_640_407);
-assert.ok(buffer.subarray(0xb00, 0xc00).equals(sector));
+// Sector 0 now has 27 names. The old count in sector 1 leaves !BOOT out.
+const split = await boot(names, false);
+const screen = Buffer.from(split.bbc.machine.snapshot().ram).subarray(0x7c00, 0x8000);
+assert.match(screen.toString("ascii"), /File not found/);
+console.log("Names only · DFS reports File not found");
+
+async function reload(image: Buffer, checksum: number, stored: number) {
+  const run = await boot(image, false);
+  await run.press("Y", 200_000, 1_200_000);
+  await run.press("K1");
+  await run.name();
+  const buffer = await run.until(35_640_407);
+  assert.ok(buffer.subarray(0xb00, 0xc00).equals(image.subarray(start, start + sectorSize)));
+  const ram = await run.until(35_644_772);
+  const { pc, a, flags } = run.bbc.machine.cpu.snapshot();
+  assert.deepEqual([pc, a, ram[0x11d4], flags.z], [0x38cc, checksum, stored, checksum === stored]);
+  return run;
+}
+const empty = await reload(attributes, 0x49, 0);
+await empty.until(35_644_775);
+assert.equal(empty.bbc.machine.cpu.snapshot().pc, 0x38c6);
+await empty.until(35_645_745);
+assert.equal(empty.bbc.machine.cpu.snapshot().pc, 0x38cc);
+await empty.until(37_240_000);
+empty.picture("Catalogue only · repeating the commander checksum");
+
+const load = await reload(recorded, 0x9f, 0x9f);
+await load.until(35_644_774);
+assert.equal(load.bbc.machine.cpu.snapshot().pc, 0x38ce);
 const loaded = await load.until(37_240_000);
 assert.ok(loaded.subarray(0x358, 0x3a3).equals(sector.subarray(0, 75)));
 assert.equal(loaded.subarray(0x350, 0x355).toString("ascii"), "BEEB\r");

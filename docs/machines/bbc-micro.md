@@ -15,7 +15,9 @@ across page reloads. The [disc read check](#disc-read-check) matches
 `*CAT` and *Elite* through the docked program at Lave. The [flight check](#flight-check)
 compares the split display, controls and laser sound. The
 [commander check](#commander-check) matches a complete exported SSD
-and both screens after a cold boot. [The Hobbit](#the-hobbit) boots
+and both screens after a cold boot. [Interrupting the save](#interrupted-commander-writes)
+shows which earlier images boot and why Elite can reject a readable file.
+[The Hobbit](#the-hobbit) boots
 from disc and moves a saved adventure between machines on tape. A separate
 [CPU replay](#what-the-cpu-replay-establishes) checks the processor.
 
@@ -584,6 +586,65 @@ also restores a checkpoint at 35,610,692 clocks during the cold load,
 with the food byte in A. The RAM link must appear only after the store
 18 clocks later. These are Dromaios instruction boundaries. The
 independent comparison checks the controller traffic and exported SSD.
+
+### Interrupted commander writes
+
+The same [commander comparison](../../scripts/check-bbc-commander.ts)
+stops both boards at the end of each recording. The 8271 can still be
+busy after a complete sector. Wait for the trailing byte at position
+305 in the [write pipeline](../../src/components/devices/specifications/intel-8271.md#writing-ahead-of-the-head).
+The CPU pauses at the next instruction boundary. The first two records
+share a command and a result. The third ends 89 clocks before DFS
+reads the result at `$ACAA`.
+
+At each boundary compare all 204,800 bytes with `toSsdOrDsd` on the
+running jsbeeb drive. Cold-boot each image separately on both machines
+with the same Shift interval. The prefixes identify the SHA-256 digests
+checked by the [laboratory test](../../tests/site/bbc-laboratory.test.ts).
+
+| Sector | Clock | Changed bytes | SHA-256 prefix | Cold boot |
+| ---: | ---: | ---: | --- | --- |
+| 0 | 43,702,902 | 67 | `536008a3c574` | MODE 7 screen RAM contains `File not found`. The original `$.!BOOT` data survives at sector 2 but the active catalogue now calls it `B.Elite`. |
+| 1 | 43,742,582 | 87 | `34553de6231f` | The count rises from 26 to 27 and `$.!BOOT` is visible. The 256-byte record returned to `$0B00` is all zeroes. |
+| 451 | 46,341,491 | 31 | `6976334a81b4` | The SSD already matches the final export. The file loads and passes both commander screens. |
+
+On the last two discs check the first `BNE` at `$38CC` at 35,644,772
+clocks. The comparison at `$38C9` tests the calculated byte in A against
+`$11D4`. For the empty record A is `$49` and the stored byte is zero.
+Expect `$38C6` three clocks later and another visit to `$38CC` at
+35,645,745. At 37,240,001 clocks the disk access menu is still on
+screen. All 126,976 dots agree with jsbeeb. The finished record gives
+`$9F` in both places. The branch falls through to `$38CE` in two clocks.
+
+At 46,324,764 clocks during the **save**, take a Dromaios checkpoint
+and a separate jsbeeb processor snapshot including the drive. Finish
+both runs, restore each snapshot in its own emulator and repeat to the
+52,540,000 clock budget. Check the CPU, all 32 KiB of RAM and the SSD
+at 52,540,002 clocks. Also compare both complete Dromaios snapshots.
+
+There is a trap in comparing the payload alone. At **Half written**,
+the last 128 bytes of both the commander record and the old sector are
+zero. The raw FM data already matches the finished record. In jsbeeb
+inspect sector 1 in `disc.getTrack(false, 45).findSectors()`. Its
+`hasDataCrcError` is true, so the sector reader withholds `sectorData`.
+Read the 256 bytes at `dataPosBitOffset` directly from the track to
+compare them. Both the continuous run and the restored run have 126
+more stores to `$FE84` at `$0D1A`, from clocks 46,324,891 to 46,340,891.
+Two bytes were already in the controller. At 46,341,491 the CRC is
+valid on both runs. This check is separate from Elite's own checksum
+on the commander.
+
+In the [browser replay](../../src/machines/6502/bbc-micro.md#interrupt-the-save),
+export the second image while sector 451 is half written and again
+after it finishes. Both retain an empty sector 451. After a page
+reload restore **Half written**. Check the same completion clock and
+31 changes, including those before the checkpoint. The three historical
+downloads and the replayed final download all matched jsbeeb.
+An older checkpoint without the overwritten bytes also reproduced the
+SSD. Its change list covers only the part observed since restore.
+The [Drive 0 inspector](../../site/interactive/bbc-sector-writes.ts)
+keeps completed boundaries separately from the live byte stream. SSDs
+do not encode a torn CRC or a damaged track.
 
 ## The Hobbit
 

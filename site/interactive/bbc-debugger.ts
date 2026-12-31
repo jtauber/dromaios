@@ -3,6 +3,7 @@ import type { BbcHardware, BbcTransfer } from "../../src/machines/6502/bbc-micro
 import { debugStep6502 } from "./6502-debugger.js";
 import { hex, type InstructionCatalogue } from "./6502-disassembly.js";
 import { createBbcFileStops } from "./bbc-file-stops.js";
+import { matchesSectorWrite, sectorLabel, type BbcSectorStop } from "./bbc-sector-writes.js";
 import type { BbcSession } from "./bbc-session.js";
 import { createInstructionDebugger, decodeInstructionBreakpoints, type DebugLocation } from "./instruction-debugger.js";
 import { parseMemoryAddress } from "./memory-window.js";
@@ -78,6 +79,7 @@ const describe = (pc: number, kind: string, address: number, value: number) =>
 export function createBbcDebugger(current: () => BbcSession, catalogue: InstructionCatalogue) {
   const policy = createInstructionDebugger();
   const fileStops = createBbcFileStops();
+  let sectorStop: BbcSectorStop = "off";
   let bank = current().machine.board.socket(), cpu = current().machine.cpu.snapshot();
   let reads = new Set<number>(), writes = new Set<number>();
   let target: BbcTarget | undefined, deadline = 0;
@@ -85,7 +87,9 @@ export function createBbcDebugger(current: () => BbcSession, catalogue: Instruct
   const location = () => bbcLocation(cpu, bank);
 
   function step() {
-    const previous = bank, session = current(), record = session.step();
+    const previous = bank, session = current();
+    const history = sectorStop === "off" ? undefined : session.sectorWrites.history;
+    const latest = history?.[0], record = session.step();
     const { instruction, transfers, before, after } = record;
     cpu = after;
     if (transfers.length) {
@@ -102,6 +106,10 @@ export function createBbcDebugger(current: () => BbcSession, catalogue: Instruct
       if (info?.stackFlow || info?.writes?.registers.includes("sp")) {
         policy.observe(debugStep6502(record, bbcLocation(before, previous), location(), catalogue));
       } else policy.observeBoundary();
+    }
+    const write = history?.[0];
+    if (!policy.stop && write && write !== latest && matchesSectorWrite(sectorStop, write)) {
+      policy.event(location(), `${sectorLabel(write.sector)} · write complete at clock ${write.tick.toLocaleString("en-US")}`);
     }
     if (!policy.stop && session.discTransfer) {
       const detail = fileStops.match(session);
@@ -145,6 +153,7 @@ export function createBbcDebugger(current: () => BbcSession, catalogue: Instruct
 
   return {
     fileStops,
+    set sectorStop(stop: BbcSectorStop) { sectorStop = stop; },
     get stop() { return policy.stop; },
     get request() { return policy.request; },
     get canStepOut() { return policy.canStepOut; },

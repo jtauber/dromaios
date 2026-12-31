@@ -200,6 +200,48 @@ The load address in the catalogue is zero. The game supplies its own
 buffer address. Track 45, sector 1 gives `(45 × 10 + 1) × 256 = $1C300`,
 exactly where the short original SSD ended.
 
+### Interrupt the save
+
+When can you safely take the disc out? DFS writes the catalogue in two
+parts. Sector 0 holds the names. Sector 1 holds the file count and each
+file's length, addresses and first sector. Both halves refer to a file
+by its position in the list. Watch what happens as DFS inserts a new
+name at the front.
+
+1. Follow [Saving a commander](#saving-a-commander) to **Write catalogue**.
+   In **Drive 0 → Sector writes**, choose **Every sector**. Use **Run**
+   twice. The 8271 writes two sectors in one command. At the first stop
+   the drive is still busy. **Export SSD at this write** works even here.
+2. Select **Half written** in Walkthrough and use **Run to stop**. Save
+   a checkpoint. Only the two catalogue sectors have finished. The first
+   128 bytes of the commander are already on the surface.
+3. Use **Run** to finish sector 451. Choose each retained write and
+   export its SSD. Each download captures the disc immediately after
+   that sector, even when you select it later. The lab keeps the most
+   recent 32 writes. Export before replacing the disc, powering on or
+   restoring a checkpoint.
+4. Reload the page, restore **Half written** and set **Stop on** to
+   **Sector number**, `451`. Run and export again. Only the last write
+   appears in this history. Its SSD should match the third download.
+
+| Sector just finished | Clock | What the next Shift-Break finds |
+| --- | ---: | --- |
+| 0 · names | 43,702,902 | DFS still counts 26 files. `E.BEEB` has the old `$.LOAD` entry's 272 bytes at sector 449. `$.!BOOT` is now in slot 27. DFS reports `File not found`. |
+| 1 · attributes | 43,742,582 | All 27 names and locations agree. Elite starts and can read `E.BEEB`, but its 256 bytes at sector 451 are all zero. |
+| 451 · commander | 46,341,491 | The saved commander can return to Lave with 96.4 Cr and a tonne of food. |
+
+Switch the stop **Off**. Load each download in turn and choose
+**Shift-Break**. On the first disc, pause at the DFS error. On the
+other two, continue through **Saved title → Load BEEB** to **Read BEEB**.
+Select **Check commander** and use **Run to stop** on both. This skips
+**Restore food**, which requires the tonne to be present.
+
+At $38CC, `BNE` tests the comparison of A with the stored checksum at
+$11D4. **Step** once. With the empty record, $49 differs from $00 and
+the branch returns to $38C6 to calculate the checksum again. With the
+completed file both bytes are $9F, Z is set and execution continues at
+$38CE. The name in RAM at $0350 reads BEEB in both cases.
+
 ### Follow one tonne of food
 
 1. At **Catalogue on disc**, select `E.BEEB` in Drive 0 and choose
@@ -335,7 +377,7 @@ This keeps the wait for the operator out of the recorded leader.
 | FLIGHT | End of shot | 285C | X 285C after 47400000 | D0 | The timed key is up. Restore Flight to compare with no shot, or Run to fly. |
 | TRADE | Food aboard | 297F | W 036F after 32000000 | 01 | One tonne enters the hold. The next store reduces the market supply. Continue to status. |
 | TRADE | After purchase | 3C96 | X 3C96 after 36900000 | 8D | Check 96.4 Cr. Choose Writable copy in Drive 0 before Save BEEB, or leave the disc protected to see the error. |
-| TRADE | Write catalogue | DFS:ACA0 | W FE80 after 43000000 | 4B | DFS issues Write Data. The next three parameters select track 0, sector 0 and two sectors. |
+| TRADE | Write catalogue | DFS:ACA0 | W FE80 after 43000000 | 4B | DFS issues Write Data for two sectors. In Drive 0 → Sector writes choose Every sector and Run to separate the names from the attributes. |
 | TRADE | Catalogue on disc | DFS:ACAA | R FE81 after 43742000 | 00 | Select E.BEEB in Drive 0. Its entry points to track 45 sector 1. Only the catalogue has been written. |
 | TRADE | Cash to disc | 0D1A | W FE84 after 46309000 | C4 | The low byte of 96.4 Cr passes from $0B0C through the 8271 to SSD offset $1C30C. |
 | TRADE | Half written | 0D1A | W FE84 after 46324700 | 00 | Save a checkpoint. 128 bytes are on the disc. Two more are in the controller. |
@@ -345,6 +387,7 @@ This keeps the wait for the operator out of the recorded leader.
 | RELOAD | Saved title | 184F | X 184F after 26000000 | 85 | The extra catalogue entry changes the boot timing. Load BEEB answers Y, chooses load and supplies the filename and drive. |
 | RELOAD | Read BEEB | 0D1B | W 0BFF after 35640000 | 00 | All 256 bytes are back at $0B00. Inspect the buffer before the game copies the commander. |
 | RELOAD | Restore food | 38BE | W 036F after 35643000 | 01 | The game restores the tonne of food from $0B17. Watch the same instruction restore cash and name. |
+| RELOAD | Check commander | 38CC | X 38CC after 35644000 | D0 | Compare A with $11D4. Step through BNE. Equal checksums continue at $38CE. A mismatch returns to $38C6 to try again. |
 | RELOAD | BEEB loaded | 3C27 | X 3C27 after 37240000 | E8 | Check BEEB at $0350. Show status presses Space to return to Lave. |
 | RELOAD | Commander status | 260F | X 260F after 38240000 | A5 | BEEB is docked at Lave with 96.4 Cr. Show inventory presses f9. |
 | RELOAD | Commander inventory | 260F | X 260F after 39240000 | A5 | The hold contains one tonne of food after a cold boot of the exported disc. |

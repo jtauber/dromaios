@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { createBbcDebugger } from "../../site/interactive/bbc-debugger.js";
 import { dfsCatalogue, dfsFileAt, dfsName, dfsRange } from "../../site/interactive/bbc-disc.js";
 import { createBbcFileStops } from "../../site/interactive/bbc-file-stops.js";
+import { describeSectorWrite, matchesSectorWrite } from "../../site/interactive/bbc-sector-writes.js";
 import { createBbcSession } from "../../site/interactive/bbc-session.js";
 
 function image() {
@@ -15,6 +16,57 @@ function image() {
   bytes[0x900] = 0x42;
   return bytes;
 }
+
+test("an SSD export keeps its own completed sector through a rewrite, a late byte and a disc change", () => {
+  const session = createBbcSession({ os: null, basic: null, dfs: null });
+  session.insertDisc("test.ssd", image(), true);
+  const { drive } = session.bbc, { fdc } = session.machine;
+  const history = () => session.sectorWrites.history;
+  function command(code: number, ...params: number[]) {
+    fdc.write(0, code);
+    for (const byte of params) fdc.write(1, byte);
+  }
+  let tick = 0;
+  function wait(ready: () => boolean) {
+    const end = tick + 2_000_000;
+    while (!ready() && tick < end) drive.tick(++tick);
+    assert.ok(ready());
+  }
+  command(0x35, 0x0d, 12, 10, 0xc8);
+  command(0x3a, 0x23, 0x48);
+  drive.sync(0);
+  wait(() => drive.position === 1 && fdc.snapshot().ready);
+  function write(value: number, count = 256) {
+    command(0x4b, 0, 9, 0x21);
+    for (let i = 0; i < count; i++) {
+      wait(() => fdc.pending());
+      fdc.acknowledge();
+      fdc.write(4, value);
+    }
+    wait(() => !(fdc.status() & 0x80));
+    fdc.acknowledge();
+    return fdc.read(1);
+  }
+  assert.equal(write(0x81), 0);
+  const first = history()[0]!;
+  assert.ok(matchesSectorWrite("changed", first));
+  assert.ok(matchesSectorWrite({ sector: 9 }, first));
+  assert.ok(!matchesSectorWrite("catalogue", first));
+  assert.match(describeSectorWrite(first), /E.ABC/);
+  assert.equal(write(0x81), 0);
+  assert.ok(matchesSectorWrite("all", history()[0]!));
+  assert.ok(!matchesSectorWrite("changed", history()[0]!));
+  assert.equal(write(0x32, 4), 0x0a);
+  assert.equal(history().length, 2);
+  assert.equal(drive.image(0x900, 0x901)[0], 0x32);
+  first.exportSsd().fill(0);
+  assert.equal(first.exportSsd()[0x900], 0x81);
+  assert.equal(write(0x42), 0);
+  assert.equal(history()[0]!.changes[0]!.before, 0x32);
+  assert.equal(first.exportSsd()[0x900], 0x81);
+  session.insertDisc("other.ssd", image());
+  assert.equal(history().length, 0);
+});
 
 test("DFS splits a selection at the track boundary, clips to EOF and excludes sector padding", () => {
   const catalogue = dfsCatalogue(image())!, file = catalogue.files[0]!;
