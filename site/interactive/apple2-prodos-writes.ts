@@ -2,7 +2,7 @@ import type { Dos33SectorWrite } from "../../src/components/devices/dos33-disk.j
 import { hex } from "./6502-disassembly.js";
 import { apple2Directory } from "./apple2-file-stops.js";
 import { validProdosBuffer } from "./apple2-disk-buffers.js";
-import type { OpenFile } from "./apple2-mli.js";
+import type { MliCall, OpenFile } from "./apple2-mli.js";
 import type { ProdosLayout } from "./apple2-prodos-changes.js";
 import { prodosOpenFile, writingProdosIndex } from "./apple2-prodos-transfer.js";
 import type { createApple2Session } from "./apple2-session.js";
@@ -57,15 +57,28 @@ export function validProdosWrites(writes: ProdosWrite[]) {
   });
 }
 
+// ProDOS 2.4.3 clears a seedling before writing its name or bitmap.
+// Require a zeroed block and exactly one new reservation in the RAM bitmap.
+function creatingSeedling({ bank1 }: Machine, call: MliCall, layout: ProdosLayout, block: number, base: number) {
+  if (call.command !== 0xc0 || call.input[0] !== 7 || call.input[7] !== 1) return false;
+  if (base !== 0xdc00 || layout.blocks[block] !== null) return false;
+  for (let i = 0; i < 512; i++) if (bank1.read(0xc00 + i) !== 0) return false;
+  return layout.blocks.every((owner, i) => {
+    const free = !!(bank1.read(0xa00 + (i >> 3)) & (0x80 >> (i & 7)));
+    return free === (owner === null && i !== block);
+  });
+}
+
 // During DESTROY the index can already be unreadable by the time we see
 // its second half. Use the directory and allocation at entry to the MLI.
-function roleAt(machine: Machine, layout: ProdosLayout | undefined, files: Iterable<OpenFile>,
+function roleAt(machine: Machine, call: MliCall, layout: ProdosLayout | undefined, files: Iterable<OpenFile>,
   block: number, base: number): Role {
   if (!layout) return "Unclassified";
   if (block === layout.bitmap) return "Bitmap";
   if (layout.root?.includes(block) || layout.entries.some(e => e.entryBlock === block)) return "Directory";
   const owner = layout.blocks[block];
   if (owner && owner !== "reserved") return owner.role === "Master index" ? "Index" : owner.role;
+  if (creatingSeedling(machine, call, layout, block, base)) return "Data";
 
   // A seedling promoted by WRITE may still have its old directory entry.
   // Check the open record and buffer before identifying an unpublished block.
@@ -81,11 +94,12 @@ function roleAt(machine: Machine, layout: ProdosLayout | undefined, files: Itera
   return "Unclassified";
 }
 
-export function captureProdosWrite(machine: Machine, layout: ProdosLayout | undefined, files: Iterable<OpenFile>,
-  number: number, write: Dos33SectorWrite, previous: readonly number[], buffer: number): ProdosWrite {
+export function captureProdosWrite(machine: Machine, call: MliCall, layout: ProdosLayout | undefined, files: Iterable<OpenFile>,
+  write: Dos33SectorWrite, previous: readonly number[], buffer: number): ProdosWrite {
+  const number = (call.writes?.at(-1)?.number ?? 0) + 1;
   const index = write.track * 16 + write.sector;
   const { block, offset } = prodosPosition(index, 0);
-  const role = roleAt(machine, layout, files, block, buffer - offset);
+  const role = roleAt(machine, call, layout, files, block, buffer - offset);
   const sample: ProdosWrite["sample"] = [];
   let changed = 0;
   write.bytes.forEach((after, at) => {

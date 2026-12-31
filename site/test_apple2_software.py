@@ -44,7 +44,7 @@ class SoftwareWalkthroughTests(unittest.TestCase):
                 software_walkthroughs(source.replace("6000:AA 55", invalid, 1))
 
     def test_prodos_replacement_stops_inside_the_directory_write(self):
-        replace, reopen, survivors, count = software_walkthroughs(REPLACEMENT.read_text())
+        replace, reopen, survivors, count, short, probe, zero = software_walkthroughs(REPLACEMENT.read_text())
         self.assertIn("7002<7000.73FDM\n", replace["steps"][1]["key"])
         self.assertEqual(replace["steps"][2]["key"], "4400G\n")
         deletion = next(s for s in replace["steps"] if s.get("shifted"))
@@ -53,6 +53,11 @@ class SoftwareWalkthroughTests(unittest.TestCase):
                          ["BLOAD RANDOM.DATA\n", "BLOAD REUSE.DATA\n", "BLOAD SIDE\n"])
         self.assertEqual(survivors["steps"][-1]["key"], "BLOAD OLD.DATA,A$7000\n")
         self.assertEqual([s["address"] for s in count["steps"]], ["0806", "084C"])
+        self.assertEqual([s["address"] for s in short["steps"]], ["0806", "084C"])
+        self.assertEqual(probe["steps"][0]["key"], "BLOAD REUSE.DATA,A$7000\n")
+        self.assertEqual(zero["steps"][0]["key"], probe["steps"][0]["key"])
+        self.assertEqual([s["address"] for s in zero["steps"]], ["EEE8", "EDFF", "E00A"])
+        self.assertTrue(all(s["space"] == "lc-upper" for s in zero["steps"]))
 
     def test_ultima_v_uses_real_keys_and_language_card_stops(self):
         boot, hut, save = software_walkthroughs(ULTIMA_V.read_text())

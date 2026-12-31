@@ -5,11 +5,11 @@ import { Cpu6502 } from "../../src/components/cpus/generated/6502-cpu.js";
 import { romImages } from "../../src/machines/generated/6502/apple2.js";
 import { createApple2DiskTrace, type Apple2FileHit } from "../../site/interactive/apple2-disk-trace.js";
 import { exportApple2Disk, readApple2Disk, readApple2Rom, type Apple2Media } from "../../site/interactive/apple2-media.js";
-import { checkMliState, createApple2Mli, decodeMliStops, mliFields } from "../../site/interactive/apple2-mli.js";
+import { checkMliState, createApple2Mli, decodeMliStops, mliFields, mliServices } from "../../site/interactive/apple2-mli.js";
 import { prodosBufferAddress, prodosCacheSource, prodosOpenFile, prodosTransferRanges } from "../../site/interactive/apple2-prodos-transfer.js";
 import { encodeApple2SavedState, prepareApple2SavedState } from "../../site/interactive/apple2-saved-state.js";
 import { createApple2Session } from "../../site/interactive/apple2-session.js";
-import { prodosCatalogue, prodosFileLocation } from "../../site/interactive/prodos-catalogue.js";
+import { prodosCatalogue, prodosFileLocation, prodosPosition } from "../../site/interactive/prodos-catalogue.js";
 import { file, record, runSoftwareStep, softwareTour, type SoftwareGuide } from "./apple2-software-session.js";
 
 const media: Apple2Media = record("src/machines/6502/apple2.md");
@@ -133,8 +133,13 @@ async function laboratory(experiment: SoftwareGuide = guide, initial?: Uint8Arra
     run(route);
   };
   run("boot");
-  return { trace, hits, stops, run, restore, coldBoot, get session() { return session; } };
+  const save = (name: string) => encodeApple2SavedState({ machine: "apple2-plus", name, savedAt: new Date().toISOString(),
+    diskName: initial ? "Random.po" : "ProDOS.po", flash: false, state: session.snapshot(), mli: trace.mli.snapshot() });
+  const exportImage = () => exportApple2Disk("Saved.po", session.machine.disk.exportImage());
+  return { trace, hits, stops, run, save, restore, exportImage, coldBoot, get session() { return session; } };
 }
+
+type ProdosLab = Awaited<ReturnType<typeof laboratory>>;
 
 test("native BASIC.SYSTEM saves ANSWER, resumes CLOSE and cold-boots the Apple2js-matched export", native, async () => {
   const lab = await laboratory(), path = "/PRODOS.2.4.3/ANSWER";
@@ -151,8 +156,7 @@ test("native BASIC.SYSTEM saves ANSWER, resumes CLOSE and cold-boots the Apple2j
   const write = trace.mli.history.find(c => c.command === 0xcb)!;
   assert.equal(mliFields(write).actual, 11);
   assert.deepEqual(write.sample, [10, 8, 10, 0, 0xba, 54, 0xca, 55, 0, 0, 0]);
-  const saved = await encodeApple2SavedState({ machine: "apple2-plus", name: "Mid-CLOSE", savedAt: new Date().toISOString(),
-    diskName: "ProDOS.po", flash: false, state: lab.session.snapshot(), mli: trace.mli.snapshot() });
+  const saved = await lab.save("Mid-CLOSE");
   assert.equal(saved.state.hardware.disk.shifted?.length, 100);
   assert.equal(saved.mli?.active?.command, 0xcc);
   function close() {
@@ -202,8 +206,7 @@ test("BSAVE promotes a seedling during WRITE, then BLOAD and BRUN recover all th
   run("bsave", 0, 5);
   assert.equal(trace.writes.length, 14);
   assert.equal(hits.length, 0);
-  const saved = await encodeApple2SavedState({ machine: "apple2-plus", name: "Mid-BSAVE", savedAt: new Date().toISOString(),
-    diskName: "ProDOS.po", flash: false, state: lab.session.snapshot(), mli: trace.mli.snapshot() });
+  const saved = await lab.save("Mid-BSAVE");
   assert.equal(saved.state.hardware.disk.shifted?.length, 100);
   assert.equal(saved.mli?.active?.command, 0xcb);
 
@@ -306,8 +309,7 @@ test("direct MLI calls resume a split overwrite, seek past a sparse gap and relo
   run("random", 7, 9);
   assert.equal(trace.writes.length, 33);
   assert.equal(hits.length, 0);
-  const saved = await encodeApple2SavedState({ machine: "apple2-plus", name: "Mid-edit", savedAt: new Date().toISOString(),
-    diskName: "ProDOS.po", flash: false, state: lab.session.snapshot(), mli: mli.snapshot() });
+  const saved = await lab.save("Mid-edit");
   assert.equal(saved.state.hardware.disk.shifted?.length, 100);
 
   function finish() {
@@ -426,8 +428,7 @@ test("direct MLI calls resume a split overwrite, seek past a sparse gap and relo
   assert.deepEqual(hits.splice(0).map(h => [h.point.direction, h.record.before.pc, h.record.after.pc, h.index, h.address, h.value]),
     [["sector", 0xd0f3, 0xd024, 525, 0x8400, 67]]);
   assert.deepEqual([...memory(0x7000, 4)], [65, 66, 0xee, 0xee]);
-  const half = await encodeApple2SavedState({ machine: "apple2-plus", name: "Half a block", savedAt: new Date().toISOString(),
-    diskName: "Random.po", flash: false, state: lab.session.snapshot(), mli: mli.snapshot() });
+  const half = await lab.save("Half a block");
   assert.deepEqual(half.mli!.read, { buffer: 0x8400, cached: 255, sectors: [{ index: 525, buffer: 0x8400 }],
     copies: [{ source: 0x85fe, address: 0x7000, length: 2, sectorCount: 0 }] });
   const read = half.mli!.read!;
@@ -478,17 +479,14 @@ test("direct MLI calls resume a split overwrite, seek past a sparse gap and relo
   await lab.restore(half);
   assert.deepEqual(repeat(), first);
   assert.equal(trace.rwts.reads.length, 1);
-  await t.test("replace RANDOM.DATA, resume DESTROY and cold-boot the reused blocks", () => verifyReplacement(bytes));
+  await t.test("replace RANDOM.DATA and cold-boot each distinct deletion and creation image", () => verifyReplacement(bytes));
 });
 
 async function verifyReplacement(original: Uint8Array) {
-  const guide: SoftwareGuide & { saved: string; deletion: DeletionImage[] } = record("docs/software/prodos-replacement.md");
+  const guide: SoftwareGuide & { saved: string; deletion: DeletionImage[]; creation: CreationImage[] } = record("docs/software/prodos-replacement.md");
   const lab = await laboratory(guide, original);
-  const { trace, stops, run } = lab, { mli } = trace;
+  const { trace, stops, run, save, exportImage: disk } = lab, { mli } = trace;
   const volume = "/PRODOS.2.4.3", path = volume + "/RANDOM.DATA";
-  const save = (name: string) => encodeApple2SavedState({ machine: "apple2-plus", name, savedAt: new Date().toISOString(),
-    diskName: "Random.po", flash: false, state: lab.session.snapshot(), mli: mli.snapshot() });
-  const disk = () => exportApple2Disk("Replaced.po", lab.session.machine.disk.exportImage());
   run("replace", 0, 3);
   const ready = await save("Before replacement");
   mli.setPoints([{ phase: "filename", path, enabled: true }, { phase: "block", volume, block: 257, enabled: true }]);
@@ -550,14 +548,17 @@ async function verifyReplacement(original: Uint8Array) {
   assert.deepEqual(disk(), result.bytes);
   await lab.restore(published);
   await interruptDeletion(lab, guide.deletion, original);
+  mli.setPoints([]);
+  await lab.restore(half);
+  run("replace", 7, 8);
+  await interruptCreation(lab, guide.creation, result.bytes);
 }
 
 type DeletionImage = { write: number; sha256: string };
 
-async function interruptDeletion(lab: Awaited<ReturnType<typeof laboratory>>, expected: DeletionImage[], original: Uint8Array) {
-  const { trace, session, stops } = lab, { mli } = trace;
+async function interruptDeletion(lab: ProdosLab, expected: DeletionImage[], original: Uint8Array) {
+  const { trace, session, stops, exportImage } = lab, { mli } = trace;
   const images = new Map<number, Uint8Array>();
-  const exportImage = () => exportApple2Disk("Interrupted.po", lab.session.machine.disk.exportImage());
   mli.setPoints([{ phase: "write", command: 0xc1, path: "OLD.DATA", changedOnly: true, enabled: true }]);
   stops.length = 0;
   for (let i = 0; i < 6_000_000 && trace.writeNumber < 10; i++) {
@@ -621,4 +622,105 @@ async function interruptDeletion(lab: Awaited<ReturnType<typeof laboratory>>, ex
     }
     assert.deepEqual(exportImage(), bytes);
   }
+}
+
+type CreationImage = {
+  call: "CREATE" | "WRITE" | "CLOSE";
+  write: number;
+  boot: "missing" | "count" | "empty" | "restart" | "complete";
+  sha256: string;
+};
+
+async function interruptCreation(lab: ProdosLab, expected: CreationImage[], completed: Uint8Array) {
+  const { trace, exportImage } = lab, { mli } = trace;
+  mli.setPoints([{ phase: "write", path: "REUSE.DATA", changedOnly: true, enabled: true }]);
+  function nextChange() {
+    for (let i = 0; i < 6_000_000; i++) {
+      const step = lab.session.step();
+      if (!mli.reason) continue;
+      assert.deepEqual([step.before.pc, step.after.pc], [0xd5df, 0xd5e2]);
+      return mli.active!;
+    }
+    assert.fail("Missed a changed sector of REUSE.DATA");
+  }
+
+  const images: Uint8Array[] = [];
+  let between: Awaited<ReturnType<typeof lab.save>> | undefined;
+  for (const { call, write, boot, sha256 } of expected) {
+    const active = nextChange(), sector = active.writes!.at(-1)!;
+    assert.deepEqual([mliServices[active.command]![0], sector.number], [call, write]);
+    const bytes = exportImage();
+    assert.equal(hash(bytes), sha256, `${call} #${write}`);
+    images.push(bytes);
+    if (boot === "restart") between = await lab.save("Between key bytes");
+  }
+  assert.equal(new Set(images.map(hash)).size, 19);
+  assert.deepEqual(images.at(-1), completed);
+  lab.run("replace", 10, 11);
+  assert.deepEqual(exportImage(), completed);
+
+  // Both halves of every block, including all nine identical rewrites.
+  const calls = mli.history.slice(0, 4).reverse();
+  assert.deepEqual(calls.map(c => c.pc), [0x4454, 0x445d, 0x446f, 0x4478]);
+  const writes = calls.flatMap(c => c.writes ?? []);
+  const blocks = ["Data 255", "Directory 3", "Directory 2", "Bitmap 6",
+    "Data 255", "Bitmap 6", "Index 256", "Data 257", "Bitmap 6",
+    "Data 258", "Bitmap 6", "Index 256", "Directory 3", "Directory 2"];
+  assert.deepEqual(writes.map(w => {
+    const { block, offset } = prodosPosition(w.index, 0);
+    return [`${w.role} ${block}`, offset];
+  }), blocks.flatMap(b => [[b, 0], [b, 256]]));
+  assert.equal(writes.filter(w => !w.changed).length, 9);
+  assert.deepEqual(writes.slice(18, 20).map(w => w.changed), [0, 0]);
+
+  assert.ok(between);
+  await lab.restore(between);
+  assert.deepEqual([...exportImage().slice(0x6ff, 0x701)], [0, 0]);
+  assert.deepEqual(nextChange().writes, calls[3]!.writes!.slice(0, 8));
+  assert.deepEqual(exportImage(), completed);
+  mli.setPoints([]);
+  for (const [i, image] of images.entries()) await bootCreation(lab, image, expected[i]!.boot);
+}
+
+async function bootCreation(lab: ProdosLab, image: Uint8Array, outcome: CreationImage["boot"]) {
+  const { mli } = lab.trace;
+  await lab.coldBoot(image, outcome === "count" ? "short" : "boot");
+  const { machine } = lab.session;
+  const bytes = (at: number, length: number) => Array.from({ length }, (_, i) => machine.ram.read(at + i));
+  if (outcome === "count") {
+    assert.equal(mli.history.find(c => c.path.endsWith("/ATINIT"))?.result?.error, 0x51);
+    assert.equal(lab.session.step().after.pc, 0x084c);
+  } else {
+    lab.run("survivors", 0, 2);
+    assert.deepEqual(bytes(0x6000, 4), [78, 69, 87, 33]);
+    assert.deepEqual(bytes(0x6900, 2), [79, 75]);
+    const before = bytes(0x7000, 1025);
+    const path = "/PRODOS.2.4.3/REUSE.DATA";
+    if (outcome === "restart") {
+      lab.run("zero", 0, 1);
+      for (const i of [0xcff, 0xd00, 0x80c, 0x80d]) assert.equal(machine.bank1.read(i), 0);
+      lab.run("zero", 1, 2);
+      assert.equal(machine.cpu.snapshot().y, 12);
+      lab.run("zero", 2);
+      assert.equal(lab.session.step().after.pc, 0xe00a);
+      assert.equal(mli.active?.command, 0xc8);
+      assert.equal(mli.active.path, path);
+    } else lab.run("probe");
+
+    const calls = mli.history.filter(c => c.path === path).reverse();
+    assert.equal(calls[0]?.command, 0xc4);
+    assert.equal(calls[0].result?.error, outcome === "missing" ? 0x46 : 0);
+    if (outcome === "missing" || outcome === "restart") {
+      assert.equal(calls.length, 1);
+    } else {
+      const length = outcome === "complete" ? 1025 : 0;
+      const eof = calls.find(c => c.command === 0xd1)!, read = calls.find(c => c.command === 0xca)!;
+      assert.equal(mliFields(eof).position, length);
+      assert.equal(read.result!.error, length ? 0 : 0x4c);
+      assert.deepEqual(read.result!.output.slice(6), [length & 255, length >> 8]);
+    }
+    const payload = [...Array.from({ length: 1024 }, (_, i) => i % 2 ? 0x5a : 0xa5), 33];
+    assert.deepEqual(bytes(0x7000, 1025), outcome === "complete" ? payload : before);
+  }
+  assert.deepEqual(lab.exportImage(), image);
 }

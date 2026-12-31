@@ -166,6 +166,100 @@ file` and a branch to itself at `$084C`. The payloads on blocks 254
 and 259 are intact. Write 9 changes just one byte at image offset
 `$0425`, the directory count, and restores booting.
 
+## Interrupt file creation
+
+When can a reader recover the 1,025 bytes of `REUSE.DATA`? Try three
+predictions. Is it when `WRITE` reports 1,025 bytes transferred, when
+all the data blocks are on disk, or when the directory points to them?
+
+Restore **Before replacement** on the writable copy. Turn off earlier
+stops. In **MLI → MLI stops** choose **Sector write**, **Any service**,
+**All sectors** and **Changed bytes only**. Enter `REUSE.DATA` and choose
+**Add stop**. You can also start at **Free the original blocks** at
+`$4451`, just before `CREATE`.
+
+Press **Run** and **Export committed sectors** at each stop. The filename
+includes the call, write number and role. **Inspect sector write** shows
+the bytes that changed. The numbers restart at one for each call and
+include identical rewrites. The 28 writes below produce 19 different
+images. `OPEN` at `$445D` reads the new file without writing a sector.
+
+### CREATE at $4454
+
+| Write | Block | What the next boot sees |
+| --- | --- | --- |
+| 1, 2 | Data 255 | The first half, then the whole block, contains zeros. The name is still missing. |
+| 3 | Directory 3 | The name appears. The second half still supplies the old high key byte and length, giving key 511 and length 2,049 for a seedling. Startup fails. |
+| 4 | Directory 3 | Key 255 and length zero are now correct. Startup still fails because the header counts only 19 of the 20 names. |
+| 5 | Directory 2 | The count rises to 20. The machine boots and opens an empty file even though the bitmap still says block 255 is free. |
+| 7 | Bitmap 6 | Bit 0 at `+$01F` clears. The bitmap agrees with the directory. |
+
+At write 1 compare `$DA1F` in Language Card bank 1 with the bitmap on
+disk. In RAM, ProDOS has already reserved block 255. The driver writes
+the zeroed buffer at `$DC00` before storing the new directory entry.
+`CREATE` writes the same directory sectors as `DESTROY` in the same
+order. This time the header temporarily counts one file too few.
+
+### WRITE at $446F
+
+| Write | Block | What reached disk |
+| --- | --- | --- |
+| 1, 2 | Data 255 | The first 512 bytes of the `A5 5A` pattern, a sector at a time. |
+| 3 | Bitmap 6 | `+$020` changes from `EF` to `6F`, reserving index block 256. |
+| 5, 6 | Index 256 | First the low bytes, then the high bytes. Only pointer zero is ready. It leads to block 255. |
+| 7, 8 | Data 257 | The next 512 bytes of the pattern replace the old data, starting with `43 44`. |
+| 9 | Bitmap 6 | `+$020` changes from `6F` to `2F`, reserving block 257. |
+
+At the return at `$4475` the transfer count at `$46C8` is `01 04`.
+The live file has grown to 1,025 bytes. Every export from this call
+still opens as an empty file. The directory describes a seedling, and
+even a reader looking directly at the index on disk would miss two
+pointers. Compare `$8600` and `$8700` with the two sectors of block 256.
+
+### CLOSE at $4478
+
+| Write | Block | What reached disk |
+| --- | --- | --- |
+| 1, 2 | Data 258 | Both writes are identical to the old contents. The final `!` is already there. |
+| 3 | Bitmap 6 | `+$020` changes from `2F` to `0F`, reserving block 258. |
+| 5, 6 | Index 256 | The low bytes become `FF 01 02`. The high bytes then become `00 01 01`. The complete index points to 255, 257 and 258. The file still opens empty. |
+| 7 | Directory 3 | The storage type changes to sapling. The key is briefly zero. Opening the file stops ProDOS. |
+| 8 | Directory 3 | The key becomes 256, the block count becomes four and the length becomes 1,025. All bytes load correctly. |
+
+Save a checkpoint at **CLOSE write 7**. Export, run to write 8 and
+export again. Restore the checkpoint and repeat the last write. Compare
+the two copies of write 8. The two remaining writes to directory block 2
+leave the image unchanged.
+
+### Cold-boot each creation export
+
+Use **Fresh boot** and **Insert read-only** for each copy. On **CREATE
+writes 3 and 4** run **ProDOS · One entry too many** from power-on. Both
+reach the same `$51` error at `$0806` and loop at `$084C` as the interrupted
+deletion. The count is wrong in the opposite direction.
+
+On the other 17 images complete **Boot BASIC.SYSTEM**. Use the first
+two steps of **ProDOS · Test the interrupted disk** to check `NEW!`
+and `OK`. Then choose the walkthrough for the exported write.
+
+| Export | Walkthrough | Result of `BLOAD REUSE.DATA,A$7000` |
+| --- | --- | --- |
+| CREATE 1 and 2 | **How much of REUSE.DATA survived?** | GET_FILE_INFO returns `$46`. There is no OPEN. |
+| CREATE 5 through CLOSE 6 | **How much of REUSE.DATA survived?** | GET_EOF returns zero. READ transfers zero bytes and returns `$4C`. BASIC.SYSTEM reports `END OF DATA`. |
+| CLOSE 7 | **OPEN with a zero key** | GET_FILE_INFO succeeds. OPEN never returns. |
+| CLOSE 8 | **How much of REUSE.DATA survived?** | GET_EOF and READ both report 1,025 bytes. Check `A5 5A` at `$7000` and `$7200` and `21` at `$7400`. |
+
+The slot starts at `+$0EE`. Its key is 17 bytes into the slot, so the low
+byte is the **last byte of one sector** and the high byte is the **first
+byte of the next**. In the exported `.po` these are `$06FF` and `$0700`.
+Watch the little-endian pair change from `FF 00` to `00 00` to `00 01`.
+
+On the middle image, follow `OPEN` at `$EEE8`. The key in the directory
+buffer at `$DCFF–$DD00` has reached the open file record at `$D80C–$D80D`.
+At `$EDFF` ProDOS has checked that both bytes are equal and zero. It loads
+`$0C` and calls `$BF0C`. The message reads `RESTART SYSTEM-$0C` and `BCC`
+loops at `$E00A`. This is a restart code. No MLI error returns to BASIC.
+
 ## Cold boot
 
 Mount either completed export read-only with **Fresh boot**. Complete
@@ -240,14 +334,25 @@ its OPEN list before writing or closing.
 
 The laboratory reads these stops and types the listing above. Disk checks
 use the mounted DOS-order sectors. Each digest covers all 143,360 bytes
-in the exported `.po` image. The seven deletion images each begin with
-a fresh boot in the [native test](../../tests/site/apple2-prodos.test.ts).
+in the exported `.po` image. The [native test](../../tests/site/apple2-prodos.test.ts)
+cold-boots all seven deletion images and all 19 creation images.
 
 [Apple2js](https://github.com/whscullin/apple2js/tree/ee0aed25f73c69d0245e86a2a5fccb3324c3056c)
-also cold-booted each of the seven browser exports. It reproduced every
+also cold-booted each of the seven deletion exports. It reproduced every
 MLI result in the table, including all 2,049 bytes of the first read
 and all 2,048 bytes of each partial read. On disk 7 it returned `$51`
 at `$0806` and looped at `$084C`. The other six loaded `NEW!` and `OK`.
+
+For creation, Apple2js ran the Monitor listing independently on another
+copy of the sparse-file disk. At `$D5E2` the buffer address and the entire
+disk image matched Dromaios after each of the 28 sector writes, including
+the nine identical rewrites.
+
+Both laboratories then started from the 19 distinct browser exports.
+Two lacked the name, two failed during startup, 13 opened empty and one
+stopped inside `OPEN`. Only the image from `CLOSE` write 8 loaded all
+1,025 bytes. Its digest also matches the export after the final two
+rewrites and a replay from a checkpoint between the key bytes.
 
 ```json
 {
@@ -261,11 +366,41 @@ at `$0806` and looped at `$084C`. The other six loaded `NEW!` and `OK`.
     { "write": 7, "sha256": "c5ee445a479393ea9bead5725d675583fccdac0543753c6e2ff80e4aea61e215" },
     { "write": 9, "sha256": "1344cc523cbef1c6992bc20e58818cdee97af3b94cacc66e77dc2aff66c57352" }
   ],
+  "creation": [
+    { "call": "CREATE", "write": 1, "boot": "missing", "sha256": "149c8bb2144f160be5e5a71ef742ca7f0e1d9a5be20c716ac9ad18e7b2b39a31" },
+    { "call": "CREATE", "write": 2, "boot": "missing", "sha256": "d98dddb92dd7ed802152511b95df57140c46d82ea9d2bf93e501e7c8db818b4a" },
+    { "call": "CREATE", "write": 3, "boot": "count", "sha256": "422f5e7445a6b6784a1b10b8a7adde53a875cf61dcbd0e0b78cb3ced01b362f0" },
+    { "call": "CREATE", "write": 4, "boot": "count", "sha256": "37ad9a31ef8e200864c0e676845a1923469f9c143002366132b49417a7fde01b" },
+    { "call": "CREATE", "write": 5, "boot": "empty", "sha256": "abdf82eb0ae70e417b8a072c333038324e3b2bd4fac5e2fffaa007ea56483224" },
+    { "call": "CREATE", "write": 7, "boot": "empty", "sha256": "814e3e9d24577d76667aaebccce7890dcac22f4d88bfbd68d015437d50dbab68" },
+    { "call": "WRITE", "write": 1, "boot": "empty", "sha256": "efe55e9274d4e2bd75ddb104289c4f82a3e389af0b1ebcbc34e48d693846c296" },
+    { "call": "WRITE", "write": 2, "boot": "empty", "sha256": "4734c854fdddc88aec9c85144737197d104d087474ce85bbbedf9ce1972e1f74" },
+    { "call": "WRITE", "write": 3, "boot": "empty", "sha256": "bdb9a3a25ecfd7cea2c26482e0b4991d40490e4a94160bac73a1200ad88201cf" },
+    { "call": "WRITE", "write": 5, "boot": "empty", "sha256": "ff9f206e1e3eee3b102da190d7f98b023d3ae982e13cf88f5380126ef49eb68a" },
+    { "call": "WRITE", "write": 6, "boot": "empty", "sha256": "75c3a2be1b2d459419637c8fe5e024e7251084fea45575340e8e05e527010f42" },
+    { "call": "WRITE", "write": 7, "boot": "empty", "sha256": "dc83646989140933be1a8d2bb3a3bde6865f74cddb67d906ea4d8a8903016e4b" },
+    { "call": "WRITE", "write": 8, "boot": "empty", "sha256": "5d3a5152560e14b4b28bb0b3d78d70445a90bdfaae38a5b043c8f8598dc7b441" },
+    { "call": "WRITE", "write": 9, "boot": "empty", "sha256": "d6425669cce92b46f493cb3a68cff3c22225f27e2ead3dcb62d9de1d5d18608f" },
+    { "call": "CLOSE", "write": 3, "boot": "empty", "sha256": "eada3e4e23ba80511893091a53e581ff11017f6e130477664079c0daf0c1f8a0" },
+    { "call": "CLOSE", "write": 5, "boot": "empty", "sha256": "460e23947410e55359caef2518410fb7f5749eb252b328b2154d40b410628f46" },
+    { "call": "CLOSE", "write": 6, "boot": "empty", "sha256": "800d8e24549677ca48d38ca3b8650310a177762b230dfe3be0a1ca0a438a2227" },
+    { "call": "CLOSE", "write": 7, "boot": "restart", "sha256": "ac4f481a38c2970efd80484daffe07b33283fb2c0b914ad17d51d75f56a75d0c" },
+    { "call": "CLOSE", "write": 8, "boot": "complete", "sha256": "ef967bb49647047ccd32c9dbaa15b64849e860465b3e4c4f259bd72b98cad840" }
+  ],
   "stops": {
     "volume": { "diskOffset": 2820, "bytes": [252, 80, 82, 79, 68, 79, 83, 46, 50, 46, 52, 46, 51] },
     "side": { "diskOffset": 127744, "bytes": [79, 75] },
     "newFile": { "diskOffset": 133376, "bytes": [78, 69, 87, 33] },
     "reused": { "diskOffset": 134400, "bytes": [165, 90] },
+    "reuseName": { "diskOffset": 2543, "bytes": [82, 69, 85, 83, 69, 46, 68, 65, 84, 65] },
+    "shortCount": { "diskOffset": 2853, "bytes": [19, 0] },
+    "sapling": { "diskOffset": 2542, "bytes": [42] },
+    "keyLow": { "diskOffset": 2559, "bytes": [0] },
+    "emptyTail": { "diskOffset": 2048, "bytes": [0, 1, 0, 0, 0, 0] },
+    "completeTail": { "diskOffset": 2048, "bytes": [1, 4, 0, 1, 4, 0] },
+    "keyCopied": { "address": 61160, "space": "lc-upper", "bytes": [133, 70, 172, 134, 254] },
+    "zeroKey": { "address": 60927, "space": "lc-upper", "bytes": [169, 12, 32, 12, 191] },
+    "restart": { "address": 57354, "space": "lc-upper", "bytes": [144, 254] },
     "oldName": { "diskOffset": 2543, "bytes": [79, 76, 68, 46, 68, 65, 84, 65] },
     "emptySlot": { "diskOffset": 2542, "bytes": [0] },
     "oldCount": { "diskOffset": 2853, "bytes": [20, 0] },
@@ -448,7 +583,7 @@ at `$0806` and looped at `$084C`. The other six loaded `NEW!` and `OK`.
       "id": "prodos-reopen",
       "title": "ProDOS · Reload the replacement",
       "setup": "Cold-boot the replacement export read-only and complete Boot BASIC.SYSTEM.",
-      "requires": ["stops.volume", "stops.side", "stops.newFile", "stops.reused"],
+      "requires": ["stops.volume", "stops.side", "stops.newFile", "stops.reused", "stops.reuseName", "stops.sapling", "stops.keyLow", "stops.completeTail"],
       "steps": [
         {
           "stop": "stops.returned",
@@ -507,8 +642,8 @@ at `$0806` and looped at `$084C`. The other six loaded `NEW!` and `OK`.
     {
       "id": "prodos-survivors",
       "title": "ProDOS · Test the interrupted disk",
-      "setup": "Boot BASIC.SYSTEM read-only on a DESTROY export. For write 7, use the directory count walkthrough instead.",
-      "requires": ["stops.volume", "stops.newFile", "stops.side", "stops.oldName"],
+      "setup": "Boot BASIC.SYSTEM read-only. Check RANDOM.DATA and SIDE on any bootable export. For a DESTROY export, continue to OLD.DATA.",
+      "requires": ["stops.volume", "stops.newFile", "stops.side"],
       "steps": [
         {
           "stop": "stops.returned",
@@ -571,6 +706,93 @@ at `$0806` and looped at `$084C`. The other six loaded `NEW!` and `OK`.
           "observe": "Unable to load ATInit file. BEQ branches to itself. Compare the count in block 2 with the empty slot in block 3.",
           "inspect": [{ "label": "Message", "address": 1961, "space": "ram" }],
           "when": [{ "address": 1961, "bytes": [213, 238, 225, 226, 236, 229] }],
+          "limit": 6000000
+        }
+      ]
+    },
+    {
+      "id": "prodos-short",
+      "title": "ProDOS · One entry too many",
+      "setup": "Fresh boot read-only from CREATE write 3 or 4. Start at power-on.",
+      "requires": ["stops.volume", "stops.newFile", "stops.reuseName", "stops.shortCount"],
+      "steps": [
+        {
+          "stop": "stops.lookup",
+          "title": "Count the new name",
+          "prepare": "Follow boot until GET_FILE_INFO returns.",
+          "observe": "ProDOS reports $51 while looking for ATINIT. The header counts 19 files, but REUSE.DATA is already the twentieth.",
+          "inspect": [{ "label": "Parameters", "address": 2153, "space": "ram" }],
+          "when": [{ "address": 2048, "bytes": [32, 0, 191, 196, 105, 8] }],
+          "limit": 6000000
+        },
+        {
+          "stop": "stops.loop",
+          "title": "Stop before the launcher",
+          "prepare": "Continue to the startup error.",
+          "observe": "Compare this loop with DESTROY write 7. Both directions of the count mismatch prevent startup.",
+          "inspect": [{ "label": "Message", "address": 1961, "space": "ram" }],
+          "when": [{ "address": 1961, "bytes": [213, 238, 225, 226, 236, 229] }],
+          "limit": 6000000
+        }
+      ]
+    },
+    {
+      "id": "prodos-probe",
+      "title": "ProDOS · How much of REUSE.DATA survived?",
+      "setup": "Start at the BASIC.SYSTEM prompt on a creation export. For CLOSE write 7 use the zero key walkthrough instead.",
+      "requires": ["stops.volume", "stops.newFile", "stops.side"],
+      "steps": [
+        {
+          "stop": "stops.keyboard",
+          "title": "Read the new file at $7000",
+          "prepare": "Send BLOAD REUSE.DATA,A$7000 and return to the prompt.",
+          "observe": "In MLI, check GET_FILE_INFO, GET_EOF and READ. Look for a missing name ($46), an empty file ($4C on READ) or a transfer of 1,025 bytes.",
+          "inspect": [
+            { "label": "First pair", "address": 28672, "space": "ram" },
+            { "label": "Second block", "address": 29184, "space": "ram" },
+            { "label": "Final byte", "address": 29696, "space": "ram" }
+          ],
+          "when": [{ "address": 531, "bytes": [183, 176, 176, 176, 141] }],
+          "limit": 6000000,
+          "key": "BLOAD REUSE.DATA,A$7000\n"
+        }
+      ]
+    },
+    {
+      "id": "prodos-zero",
+      "title": "ProDOS · OPEN with a zero key",
+      "setup": "Boot BASIC.SYSTEM read-only from CLOSE write 7.",
+      "requires": ["stops.volume", "stops.newFile", "stops.reuseName", "stops.sapling", "stops.keyLow", "stops.emptyTail"],
+      "steps": [
+        {
+          "stop": "stops.keyCopied",
+          "title": "Copy both halves of the key",
+          "prepare": "Send BLOAD REUSE.DATA,A$7000 and follow OPEN.",
+          "observe": "The sapling key spans $DCFF and $DD00. Both bytes are zero. OPEN has copied them to $D80C and $D80D in the file record.",
+          "inspect": [
+            { "label": "Key in directory", "address": 56575, "space": "lc-bank1" },
+            { "label": "Key in file record", "address": 55308, "space": "lc-bank1" }
+          ],
+          "when": [{ "address": 531, "bytes": [183, 176, 176, 176, 141] }],
+          "limit": 6000000,
+          "key": "BLOAD REUSE.DATA,A$7000\n"
+        },
+        {
+          "stop": "stops.zeroKey",
+          "title": "Reject block zero",
+          "prepare": "Follow the key check at $EDF1.",
+          "observe": "Y is $0C. The two bytes match and the low byte is zero. LDA #$0C selects the restart message before JSR $BF0C.",
+          "inspect": [{ "label": "Key in file record", "address": 55308, "space": "lc-bank1" }],
+          "when": [{ "address": 70, "bytes": [0, 0] }],
+          "limit": 6000000
+        },
+        {
+          "stop": "stops.restart",
+          "title": "See why OPEN never returns",
+          "prepare": "Wait for RESTART SYSTEM-$0C.",
+          "observe": "BCC branches to itself. OPEN is still active in MLI. No READ has begun.",
+          "inspect": [{ "label": "Restart message", "address": 1459, "space": "ram" }],
+          "when": [{ "address": 1459, "bytes": [210, 197, 211, 212, 193, 210, 212, 160, 211, 217, 211, 212, 197, 205, 173, 164, 176, 195] }],
           "limit": 6000000
         }
       ]

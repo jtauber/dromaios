@@ -97,6 +97,35 @@ test("ProDOS confirms the entire sector in the driver's mapped bank before attri
   assert.equal(prodosWriteBuffer(machine, write), undefined);
 });
 
+test("CREATE identifies a seedling before publication only for a cleared block with a unique new reservation", () => {
+  const { machine } = createApple2Session(), { image, put } = example();
+  put(6, 1, 0x30); // Blocks 10 and 11 are free on disk.
+  const layout = prodosLayout(prodosCatalogue(image)!)!;
+  const mli = createApple2Mli();
+  function role(half: number, kind = 1, buffer = 0xdc00) {
+    const active = { command: 0xc0, pc: 0x4400, sp: 255, params: 0x4600, path: "/DISK/NEW",
+      input: [7, 0, 4, 195, 6, 0, 112, kind, 0, 0, 0, 0], mark: 0, sample: [] };
+    mli.reset({ active, layout, prefix: "", files: [] });
+    const sector = prodosSector(10, half);
+    const write = { track: sector >> 4, sector: sector & 15, bytes: Array(256).fill(0) };
+    return mli.sectorWritten(machine, write, write.bytes, buffer + half * 256)!.role;
+  }
+  const { bank1 } = machine;
+  bank1.write(0xa01, 0x30); // No change yet.
+  assert.equal(role(0), "Unclassified");
+  bank1.write(0xa01, 0); // Ambiguous.
+  assert.equal(role(0), "Unclassified");
+  bank1.write(0xa01, 0x20); // Wrong block.
+  assert.equal(role(0), "Unclassified");
+  bank1.write(0xa01, 0x10); // Only block 10 reserved.
+  assert.equal(role(0), "Data");
+  assert.equal(role(1), "Data");
+  assert.equal(role(0, 13), "Unclassified");
+  assert.equal(role(0, 1, 0x8400), "Unclassified");
+  bank1.write(0xdff, 1);
+  assert.equal(role(0), "Unclassified");
+});
+
 test("MLI sector stops count identical rewrites and distinguish repeated halves across a checkpoint", () => {
   const { machine } = createApple2Session(), { image } = example();
   const mli = createApple2Mli(), layout = prodosLayout(prodosCatalogue(image)!)!;

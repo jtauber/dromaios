@@ -1266,8 +1266,15 @@ in Language Card bank 1. At `$D5E2` the lab checks the instruction, the
 slot 6 request at `$42–$47` and all 256 bytes against the corresponding
 half of the buffer in main RAM or bank 1. It uses the layout at call
 entry to identify index, bitmap, directory and data blocks even while
-the on-disk pointers change. For newly allocated blocks it also checks
-the open file record and buffer. Unverified roles appear as **Unclassified**.
+the on-disk pointers change. During `WRITE` it also checks the open file
+record and buffer for new allocations.
+
+During [file creation](../../../docs/software/prodos-replacement.md#interrupt-file-creation)
+there is no open file record yet. For a seedling, the lab checks that
+the buffer at `$DC00` contains 512 zeros and that the bitmap at `$DA00`
+in bank 1 reserves exactly one more block than it did on disk at entry.
+If that block is the one being written, the lab can identify **Data**
+before the name appears. Unverified roles appear as **Unclassified**.
 
 Each call retains the last 64 writes with the first eight byte changes
 per sector. **Captured sector** shows the full bytes while the write

@@ -275,8 +275,7 @@ export function createApple2Mli() {
     sectorWritten(machine: Machine, sector: Dos33SectorWrite, previous: readonly number[], buffer: number) {
       if (!active) return;
       const writes = active.writes ?? [];
-      const number = (writes.at(-1)?.number ?? 0) + 1;
-      const write = captureProdosWrite(machine, layout, files.values(), number, sector, previous, buffer);
+      const write = captureProdosWrite(machine, active, layout, files.values(), sector, previous, buffer);
       const call = { ...active, writes: [...writes, write].slice(-writeLimit) };
       active = call;
       revision++;
