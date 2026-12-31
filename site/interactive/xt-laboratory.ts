@@ -1,5 +1,6 @@
 import { createXtDiskActivity } from "./xt-disk-activity.js";
 import { createXtDiskActivityView } from "./xt-disk-activity-view.js";
+import { createXtSectorWritesView } from "./xt-sector-writes-view.js";
 import { createXtDiskFilesView } from "./xt-disk-files-view.js";
 import { createCheckpointView } from "./checkpoint-view.js";
 import { xtFixedCheckpoints, xtSavedCheckpoints } from "./xt-checkpoint-storage.js";
@@ -104,8 +105,11 @@ function mount(root: HTMLElement): void {
     (drive, offset) => { diskFiles.locate(drive, offset); diskMode("files"); }, () => refresh("dma"));
   const dmaView = createXtDmaView(root, browseMemory);
   function diskMode(mode: string): void {
-    for (const button of root.querySelectorAll<HTMLButtonElement>("[data-disk-inspection]")) button.setAttribute("aria-pressed", String(button.dataset.diskInspection === mode));
-    for (const name of ["activity", "files", "registers"]) at(`disk-${name}`).hidden = name !== mode;
+    for (const button of root.querySelectorAll<HTMLButtonElement>("[data-disk-inspection]")) {
+      const selected = button.dataset.diskInspection === mode;
+      button.setAttribute("aria-pressed", String(selected));
+      at(`disk-${button.dataset.diskInspection}`).hidden = !selected;
+    }
     refresh("dma");
   }
   for (const button of root.querySelectorAll<HTMLButtonElement>("[data-disk-inspection]")) button.onclick = () => diskMode(button.dataset.diskInspection!);
@@ -118,6 +122,7 @@ function mount(root: HTMLElement): void {
     (regions, label, operation) => { diskActivityView.filter(regions, label, operation); diskMode("activity"); },
     addEventStop, () => refresh("dma"));
   const debug = createXtDebugger(() => session.machine, undefined, dosCalls, catalogue.cpu);
+  const showWrites = createXtSectorWritesView(root, debug.sectors, () => session.machine, dosCalls, browseDosCall, browseMemory);
   const pixelInspector = ega ? createXtEgaPixelInspector(screen.closest<HTMLElement>("[data-workspace-panel]")!, debug, catalogue.cpu,
     (x, y) => act(() => { debug.runUntilPixelChanges(x, y); execution.run(); screen.focus(); }),
     location => { showCode.browse(location); workspace.show("code"); },
@@ -364,6 +369,7 @@ function mount(root: HTMLElement): void {
         ["dma", () => {
           if (!at("disk-registers").hidden) dmaView.refresh(session.machine.io);
           diskActivityView.refresh(); diskFiles.refresh(session.machine.io, running);
+          showWrites?.(running);
         }]] as const) {
         if (root.querySelector<HTMLElement>(`[data-workspace-panel="${id}"]`)!.getClientRects().length
           && (requested === id || updates.shouldUpdate(id, running))) show();

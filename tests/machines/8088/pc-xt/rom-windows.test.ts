@@ -10,8 +10,10 @@ import { matchesXtDosObservation, type XtDosObservation } from "../../../../site
 import { fat12Locate, inspectFat12Partition, readFat12File } from "../../../../site/interactive/fat12.js";
 import { matchesXtEvent } from "../../../../site/interactive/xt-event-stops.js";
 import { sendXtMouse } from "../../../../site/interactive/xt-serial.js";
+import { XtKeyboard } from "../../../../site/interactive/xt-keyboard.js";
+import { stepXtSessionCpu } from "../../../../site/interactive/xt-session.js";
 import { xtSoftwareSteps } from "../../../helpers/xt-software-guide.js";
-import { runToFileByte } from "./rom-file-stop.js";
+import { runToFileByte, runToSectors } from "./rom-file-stop.js";
 import { runInput, scanCodes, screen } from "./rom-console.js";
 
 type Board = ReturnType<typeof create>;
@@ -127,6 +129,14 @@ test("Windows 2.0: install on C, move and size windows, save in Write and double
   sendXtMouse(board.io, 0, 19, "click");
   stop(board, 5);
   stop(board, 6, "xt.wri\n");
+  const [data, fat, mirror, temp, published] = runToSectors(create(bindings, board.snapshot()), 7298, 20, 28, 6644, 6644);
+  assert.equal(data!.toString("ascii", 0x390480, 0x39048e), "Hello Dromaios");
+  assert.match(inspectFat12Partition(fat!, 1).warnings.join(" "), /copies differ/);
+  assert.deepEqual(inspectFat12Partition(mirror!, 1).warnings, []);
+  const temporary = inspectFat12Partition(temp!, 1).byOffset.get(0x33e840)!;
+  assert.match(temporary.name, /^~WRI.*\.TMP$/);
+  assert.equal(temporary.size, 640);
+  assert.equal(inspectFat12Partition(published!, 1).byOffset.get(0x33e840)!.name, "XT.WRI");
   const replay = create(bindings, board.snapshot());
   const lastLetter = { kind: "file", path: "C:\\WINDOWS\\XT.WRI", offset: 0x8d } as const;
   const rename = runToFileByte(board, { ...lastLetter, direction: "write", phase: "dma" });
@@ -163,4 +173,33 @@ test("Windows 2.0: install on C, move and size windows, save in Write and double
   assert.equal(cold.ram.read(cached.programAddress!), 0x73);
   stop(cold, 10);
   assert.deepEqual(ink(cold), original);
+
+  // Save again. Write moves the original to the root before it publishes the new file.
+  const keyboard = new XtKeyboard();
+  keyboard.paste("!");
+  for (let i = 0; i < 230_000; i++) stepXtSessionCpu(board, keyboard);
+  sendXtMouse(board.io, 0, -19, "click");
+  stop(board, 4);
+  sendXtMouse(board.io, 0, 19, "click");
+  const alias = runToSectors(board, 34, 34, 34, 34).at(-1)!;
+  const shared = inspectFat12Partition(alias, 1);
+  assert.equal(shared.byOffset.get(0x4500)!.firstCluster, 906);
+  assert.equal(shared.byOffset.get(0x33e840)!.firstCluster, 906);
+  assert.match(shared.warnings.join(" "), /shared/);
+  const between = board.snapshot();
+  const [missing, stagedEdit, renamed] = runToSectors(board, 6644, 6644, 6644);
+  assert.equal(inspectFat12Partition(missing!, 1).byOffset.has(0x33e840), false);
+  assert.equal(inspectFat12Partition(stagedEdit!, 1).byOffset.get(0x33e860)!.size, 640);
+  const replacement = inspectFat12Partition(renamed!, 1).byOffset.get(0x33e860)!;
+  assert.equal(replacement.name, "XT.WRI");
+  assert.equal(replacement.firstCluster, 1170);
+  assert.equal(renamed!.toString("ascii", 0x498480, 0x49848f), "Hello Dromaios!");
+  assert.deepEqual(runToSectors(create(bindings, between), 6644, 6644, 6644), [missing, stagedEdit, renamed]);
+  const revised = boot(renamed!);
+  stop(revised, 8);
+  sendXtMouse(revised.io, -87, -22, "double");
+  stop(revised, 10);
+  assert.deepEqual(ink(revised), original);
+  assert.equal(region(cold, 123, 50, 1, 1)[0], 63);
+  assert.equal(region(revised, 123, 50, 1, 1)[0], 0);
 });

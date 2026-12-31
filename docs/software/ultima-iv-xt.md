@@ -128,6 +128,34 @@ page, restore **Half sector** and run again. The same transfer stops the XT.
 The earlier program call is outside the replay, so its link disappears.
 Continue to **Back in Britannia** before exporting.
 
+## Interrupt a two-file save
+
+Disable the file watches. Restore **Half sector** and open **DMA / disks →
+C writes**. Choose **Every sector** and run four times. The controller
+holds the first 256 bytes in its buffer at the checkpoint. The disk still
+contains the old party until the last byte arrives from `$0B63F` before
+`C800:0771`. The inspector records the instruction about to execute when
+DMA ran. The debugger pauses at the following instruction boundary.
+
+| Write | Sector | Image offset | What changed |
+|---|---|---|---|
+| 1 | 1338 | `$0A7400` | 17 bytes change in `PARTY.SAV`. The party count is now two. |
+| 2 | 2359 | `$126E00` | The party directory timestamp changes at sector offset `$96`. |
+| 3 | 1250 | `$09C400` | Eight bytes change in the 256-byte `MONSTERS.SAV`. |
+| 4 | 2358 | `$126C00` | The monster directory timestamp changes at sector offset `$1B6`. |
+
+Select each write in the history and choose **Export disk at this write**.
+Reload the page, restore **Half sector** and repeat. The four images
+should match the original four byte for byte. To go straight to the
+second file, choose **Sector number** and enter `1250`.
+
+Cold-boot each export and choose **Journey**. All four restore the same
+502 party bytes at **Read the party** and the same EGA picture at **Back
+in Britannia**. Compare `MONSTERS.SAV` too. The first two disks still have
+the old monsters. Neither file changes size or needs another cluster,
+so both FAT copies agree throughout. A valid allocation chain and a
+familiar picture can hide an interrupted save.
+
 ## Laboratory stops
 
 ```json
@@ -206,7 +234,7 @@ Continue to **Back in Britannia** before exporting.
       "title": "Halfway through the sector",
       "execution": "C800:0771",
       "prepare": "Continue from Write the party. Use this stop during Q, since character creation also writes this sector.",
-      "observe": "DMA channel 3 just took byte 256 from the DOS buffer. Save a checkpoint named Half sector. Choose Locate in Files, enter 1D8 and Watch writes to catch the party count. Run again to finish the save before exporting C.",
+      "observe": "DMA channel 3 just took byte 256 from the DOS buffer. Save a checkpoint named Half sector. In Files, watch offset 1D8 for the party count. On replay choose DMA / disks → C writes → Every sector. Export after sector 1338 for the new party with the old monsters. Turn stops off to finish.",
       "event": { "kind": "dma", "channel": 3, "disk": { "offset": 685311, "direction": "memory-to-disk", "value": 0 } }
     },
     {

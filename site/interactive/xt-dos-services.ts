@@ -123,6 +123,7 @@ export function createXtDosCalls(catalogue: DosServices, read: Read, observed?: 
     handles: handles.entries,
     openFiles: () => table()?.positions.values(),
     entries(): readonly DosCall[] { return history.slice(); },
+    current(): DosCall | undefined { return history.find(call => call.id === pending.at(-1)); },
     reset(): void { history.length = 0; pending = []; handles.reset(); revision++; },
     preview(record: XtBoundary): DosRequest | undefined {
       const request = dosRequest(catalogue, record, read);

@@ -10,8 +10,17 @@ export { tracks as xtFixedDiskTracks, trackSize as xtFixedDiskTrackSize, sectorS
 
 export interface XtFixedDiskView {
   readonly length: number;
+  /** Accepted sectors since mount or restore. Partial transfers live only in the controller buffer. */
+  readonly lastWrite?: XtSectorCommit;
   at(index: number): number | undefined;
   slice(start: number, end: number): Uint8Array;
+}
+
+export interface XtSectorCommit {
+  readonly medium: object;
+  readonly number: number;
+  readonly offset: number;
+  readonly before: readonly number[];
 }
 
 export interface XtFixedDiskSnapshot {
@@ -34,6 +43,7 @@ export class XtFixedDisk {
   readonly #buffer: Uint8Array;
   #image: Uint8Array | null = null;
   #view?: XtFixedDiskView;
+  #lastWrite?: XtSectorCommit;
 
   constructor(state?: XtFixedDiskSnapshot) {
     this.controller = new IbmXtFixedDisk(state?.controller);
@@ -68,6 +78,7 @@ export class XtFixedDisk {
       throw new RangeError(`XT fixed disk requires a raw ${xtFixedDiskSize}-byte image.`);
     }
     this.#view = undefined;
+    this.#lastWrite = undefined;
     this.#image = bytes && new Uint8Array(bytes);
     this.#buffer.fill(0);
     this.controller.attach(bytes !== null);
@@ -79,7 +90,8 @@ export class XtFixedDisk {
   inspect(): XtFixedDiskView | null {
     const image = this.#image;
     if (!image) return null;
-    return this.#view ??= Object.freeze({ length: image.length, at: image.at.bind(image), slice: image.slice.bind(image) });
+    return this.#view ??= Object.freeze({ length: image.length, lastWrite: this.#lastWrite,
+      at: image.at.bind(image), slice: image.slice.bind(image) });
   }
 
   reset(): void {
@@ -100,8 +112,11 @@ export class XtFixedDisk {
     const index = offset % sectorSize;
     this.#buffer[index] = byte;
     if (index === sectorSize - 1 && !this.controller.bufferOnly()) {
+      const start = offset - index, image = this.#image!;
+      this.#lastWrite = { medium: this.#lastWrite?.medium ?? {}, number: (this.#lastWrite?.number ?? 0) + 1,
+        offset: start, before: Object.freeze(Array.from(image.subarray(start, start + sectorSize))) };
       this.#view = undefined;
-      this.#image!.set(this.#buffer, offset - index);
+      image.set(this.#buffer, start);
     }
   }
 }

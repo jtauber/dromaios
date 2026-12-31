@@ -106,6 +106,7 @@ test("XT fixed disk buffers one complete sector across checkpoint restore, and r
   start(machine, 0x0a, 37);
   for (let i = 0; i < 37; i++) machine.io.serviceDma(machine.memory);
   finish(machine, 2);
+  assert.equal(machine.io.inspectFixedDisk()!.lastWrite?.number, 1);
   machine.reset();
   assert.deepEqual(machine.io.exportFixedDisk()!.slice(offset, offset + 512), payload);
 });

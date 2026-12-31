@@ -1,4 +1,6 @@
 import { matchXtFile, type XtFileCondition, type XtFileHit } from "./xt-file-stops.js";
+import { XtSectorWrites, sectorStopMatches } from "./xt-sector-writes.js";
+import { XtFixedIo } from "../../src/machines/8088/pc-xt/io.js";
 import { xtIoTransfers } from "./xt-io-events.js";
 import { watchXtEgaPixel, xtVideoDma, type XtPixelChange } from "./xt-ega-pixel.js";
 import { createXtEgaPlaneWatches, planeByteLabel, type EgaPlaneStore } from "./xt-ega-plane-watch.js";
@@ -97,6 +99,7 @@ function validate(points: readonly InstructionBreakpoint[], maximum: number, log
 /** Adapt XT boundaries and physical RAM stores to the shared stopping policy. */
 export function createXtDebugger(machine: () => XtMachine, budget = 2_000_000, dosCalls?: ReturnType<typeof createXtDosCalls>, cpu?: Catalogue8088) {
   const policy = createInstructionDebugger(budget), writes = createRamWriteCapture(() => machine().ram);
+  const sectors = new XtSectorWrites();
   const planeWatches = createXtEgaPlaneWatches(() => {
     const board = machine(); return "ega" in board ? board.ega : undefined;
   });
@@ -129,6 +132,20 @@ export function createXtDebugger(machine: () => XtMachine, budget = 2_000_000, d
       if (hit) return hit;
     }
   }
+  function committedSector(record: Boundary) {
+    const dma = record.dma;
+    if (dma?.channel !== 3 || dma.bufferOnly || dma.direction !== "memory-to-disk" || dma.offset % 512 !== 511) return;
+    const io = machine().io;
+    const image = io instanceof XtFixedIo && io.inspectFixedDisk();
+    if (!image) return;
+    // DMA precedes this instruction. A DOS return on the same boundary still encloses the write.
+    const pending = dosCalls?.current();
+    const write = sectors.record(image, dma, record.before, pending);
+    if (!write || !sectorStopMatches(sectors.stop, write)) return;
+    eventHit = { caller: xtDebugLocation(record.before), event: { kind: "dma", ...dma } };
+    dosHit = pending;
+    return `C write #${write.number} · sector ${write.sector} · image $${hex(write.offset, 6)} · ${write.changes.length} changed bytes · DMA3 before ${logical8088(write.cs, write.ip)}.`;
+  }
   function stoppedEvent(record: Boundary): XtObservedEvent | undefined {
     const matches = (event: XtObservedEvent) => targetEvent && matchesXtEvent(targetEvent, event) && (eventCondition?.() ?? true)
       || (event.kind === "access" ? accessStops : activeEvents).some(point => matchesXtEvent(point, event));
@@ -142,6 +159,7 @@ export function createXtDebugger(machine: () => XtMachine, budget = 2_000_000, d
     }
   }
   return {
+    sectors,
     get planeWatchpoints() { return planeWatches.values; },
     setPlaneWatchpoints: planeWatches.set,
     get planeHit() { return planeHit; },
@@ -209,6 +227,7 @@ export function createXtDebugger(machine: () => XtMachine, budget = 2_000_000, d
         const { record, write } = writes.capture(planeWatches.enabled ? () => planeWatches.capture(step) : step);
         if (record.outcome === "unsupported") policy.fail(xtDebugLocation(record.after), "Unsupported instruction.");
         else {
+          const sector = record.dma && committedSector(record);
           const dosCall = dosCalls?.observe(record);
           observe8088Boundary(policy, record);
           const read = readAddresses.size ? watchedDataRead(record, readAddresses) : undefined;
@@ -236,9 +255,10 @@ export function createXtDebugger(machine: () => XtMachine, budget = 2_000_000, d
               details.push(`${writer} ${formatXtDebugAddress(caller)} wrote EGA ${planeByteLabel(plane, write.offset)} through $${hex(physical, 5)} · $${hex(write.before[plane]!, 2)} → $${hex(write.after[plane]!, 2)}.`);
             }
             if (fileHit) details.push(fileHit.detail);
+            if (sector) details.push(sector);
             policy.watchpoint(xtDebugLocation(record.after), details.join(" "));
-          } else if (fileHit) {
-            policy.event(xtDebugLocation(record.after), fileHit.detail);
+          } else if (fileHit || sector) {
+            policy.event(xtDebugLocation(record.after), [fileHit?.detail, sector].filter(Boolean).join(" "));
           } else if (activeEvents.length || accessStops.length || targetEvent) {
             const event = stoppedEvent(record);
             if (event) {
@@ -277,7 +297,7 @@ export function createXtDebugger(machine: () => XtMachine, budget = 2_000_000, d
         throw cause;
       }
     },
-    reset(): void { policy.reset(); clearHit(); dosCalls?.reset(); writes.reconnect(); planeWatches.reconnect(); },
+    reset(): void { policy.reset(); clearHit(); sectors.clear(); dosCalls?.reset(); writes.reconnect(); planeWatches.reconnect(); },
     dispose(): void { endPixelWatch(); writes.dispose(); planeWatches.dispose(); },
   };
 }

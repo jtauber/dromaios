@@ -67,6 +67,13 @@ function reader(bytes: Fat12Bytes) {
   return { byte, word, dword };
 }
 
+/** Adjacent 12-bit links share a byte. A link can straddle two sectors of either FAT. */
+export function fat12Link(bytes: Pick<Fat12Bytes, "at">, start: number, cluster: number): number {
+  const at = start + Math.floor(cluster * 3 / 2);
+  const pair = bytes.at(at)! + bytes.at(at + 1)! * 256;
+  return cluster & 1 ? pair >>> 4 : pair & 0xfff;
+}
+
 /** Keep MBR slot numbers even when slots are empty. Never follow extended partitions. */
 export function dosPartitions(bytes: Fat12Bytes): DosPartition[] {
   const { byte, word, dword } = reader(bytes);
@@ -110,11 +117,7 @@ function inspectVolume(bytes: Fat12Bytes, base: number, sectors: number, media: 
   const clusterCount = Math.floor((base + totalSectors * 512 - dataOffset) / (sectorsPerCluster * 512));
   if (clusterCount < 1 || clusterCount >= 4085) invalid("regions overlap or leave no FAT12 data clusters.");
   if (Math.floor((clusterCount + 1) * 3 / 2) + 2 > fatBytes) invalid("FAT cannot address the declared data region.");
-  // Neighboring 12-bit entries share a byte. The two-byte read can straddle a sector.
-  const fat = Array.from({ length: clusterCount + 2 }, (_, cluster) => {
-    const pair = word(fatOffsets[0]! + Math.floor(cluster * 3 / 2));
-    return cluster & 1 ? pair >>> 4 : pair & 0xfff;
-  });
+  const fat = Array.from({ length: clusterCount + 2 }, (_, cluster) => fat12Link(bytes, fatOffsets[0]!, cluster));
   if (byte(base + 21) !== media || fat[0] !== (0xf00 | media) || fat[1]! < 0xff8) invalid(`missing media descriptor or reserved FAT entries.`);
   const allocationWarnings: string[] = [];
   const copiesDiffer = fatOffsets.slice(1).some(offset => {

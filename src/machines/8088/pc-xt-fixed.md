@@ -109,6 +109,14 @@ page without reading a port. A checkpoint preserves the partial command,
 sector buffer, DMA registers, pending interrupt, and disk contents.
 The ROM identities must match on restore.
 
+The model replaces all 512 disk bytes when the last DMA byte arrives.
+A short transfer leaves the prior sector intact. This is the resolution
+of an interruption in the laboratory. A physical drive losing power
+during a write could also damage part of a sector. The **C writes** view
+records completed sectors, excluding controller buffer tests. See
+[Windows Write](pc-xt-ega-fixed.md#interrupt-the-first-save) for a save
+that changes both FAT copies and two directories.
+
 ## Booting DOS from C
 
 The [firmware test](../../../tests/machines/8088/pc-xt/rom-fixed-disk.test.ts)

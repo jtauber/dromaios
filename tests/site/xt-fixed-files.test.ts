@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Cpu8088 } from "../../src/components/cpus/generated/8088-cpu.js";
-import { xtFixedDiskSize } from "../../src/machines/8088/pc-xt/fixed-disk.js";
+import { XtFixedDisk, xtFixedDiskSize } from "../../src/machines/8088/pc-xt/fixed-disk.js";
 import { create8088PcXtFixed } from "../../src/machines/generated/8088/pc-xt-fixed.js";
 import { dosPartitions, fat12FileRegions, fat12Locate, inspectFat12Partition, readFat12File } from "../../site/interactive/fat12.js";
 import { createXtDebugger } from "../../site/interactive/xt-debugger.js";
@@ -12,6 +12,7 @@ import { xtDiskActivityMatches, xtDiskSectorLabel, xtFileTransfers } from "../..
 import { createXtDosFileLinks } from "../../site/interactive/xt-dos-file-links.js";
 import type { DosCall } from "../../site/interactive/xt-dos-services.js";
 import { xtDosPartition, xtFat12 } from "../../site/interactive/xt-fat12.js";
+import { inspectXtSectorWrite, sectorStopMatches, XtSectorWrites } from "../../site/interactive/xt-sector-writes.js";
 import { XtKeyboard } from "../../site/interactive/xt-keyboard.js";
 import { stepXtSessionCpu } from "../../site/interactive/xt-session.js";
 import { xtRomGuide } from "./xt-inspection-fixture.js";
@@ -149,7 +150,77 @@ test("a checkpoint halfway through a write exposes only committed bytes and reco
 
 test("controller buffer diagnostics never claim a disk sector", () => {
   const f = transfer(0x0e);
-  f.run(512); assert.deepEqual(f.activity.entries(), []); f.activity.dispose();
+  f.run(512); assert.deepEqual(f.activity.entries(), []);
+  assert.equal(f.io().inspectFixedDisk()?.lastWrite, undefined);
+  f.activity.dispose();
+});
+
+test("a C sector stop survives restore and waits for DMA3 to commit byte 512", () => {
+  const f = transfer(0x0a), debug = createXtDebugger(f.board);
+  debug.sectors.stop = { sector: 22 };
+  for (const half of [0, 1]) {
+    if (half) { f.restore(); debug.reset(); }
+    debug.run();
+    for (let i = 0; i < 256; i++) {
+      assert.equal(debug.stop, undefined);
+      assert.equal(debug.sectors.history.length, 0);
+      debug.capture(f.step);
+    }
+  }
+  assert.match(debug.stop?.detail ?? "", /sector 22 .*512 changed bytes/);
+  assert.equal(debug.eventHit?.event.kind, "dma");
+  const [write] = debug.sectors.history;
+  assert.equal(write!.address, 0x300ff);
+  const bytes = debug.sectors.imageAfter(f.io().inspectFixedDisk()!, write!)!;
+  assert.deepEqual(inspectXtSectorWrite(write!, bytes), {
+    role: "Data cluster 3", details: ["C:" + path], warnings: [],
+  });
+  debug.dispose(); f.activity.dispose();
+});
+
+test("historical exports undo repeated directory writes and preserve disagreements between FAT copies", () => {
+  const disk = new XtFixedDisk(), bytes = image(), writes = new XtSectorWrites();
+  disk.mount(bytes);
+  function commit(sector: number) {
+    const offset = sector * 512 + 511;
+    for (let i = offset - 511; i <= offset; i++) disk.write(i, bytes[i]!);
+    return writes.record(disk.inspect()!, { channel: 3, direction: "memory-to-disk", bufferOnly: false,
+      offset, value: bytes[offset]!, address: 0xb63f, terminal: true, oscillatorTicks: 1 }, { cs: 0xc800, ip: 0x771 })!;
+  }
+  const unchanged = commit(18);
+  assert.equal(sectorStopMatches("changed", unchanged), false);
+  assert.equal(sectorStopMatches("all", unchanged), true);
+  bytes[18 * 512 + 12] = 9;
+  const first = commit(18);
+  assert.equal(sectorStopMatches("changed", first), true);
+  assert.equal(sectorStopMatches({ sector: 19 }, first), false);
+  bytes[19 * 512 + 12] = 9;
+  const second = commit(19);
+  const root = 20 * 512 + 32;
+  bytes.writeUInt16LE(3, root + 26);
+  const alias = commit(20);
+  bytes[root] = 0xe5;
+  const removed = commit(20);
+  bytes.write("NEW     DAT", root, "ascii"); bytes.writeUInt16LE(7, root + 26);
+  commit(20);
+  const view = disk.inspect()!;
+  function inspect(write: typeof first) { return inspectXtSectorWrite(write, writes.imageAfter(view, write)!); }
+  assert.deepEqual(inspect(first).details, ["Cluster 8 · 0 → 9"]);
+  assert.match(inspect(first).warnings.join(" "), /copies differ/);
+  assert.equal(inspect(second).role, "FAT 2");
+  assert.deepEqual(inspect(second).warnings, []);
+  assert.match(inspect(alias).warnings.join(" "), /shared/);
+  assert.match(inspect(removed).details.join(" "), /TEST.DAT · cluster 3 .*→ unused/);
+  const original = writes.imageAfter(view, unchanged)!;
+  assert.equal(Buffer.compare(original, image()), 0);
+  original.fill(0);
+  assert.equal(Buffer.compare(disk.export()!, bytes), 0);
+  disk.mount(bytes);
+  assert.equal(writes.imageAfter(disk.inspect()!, first), undefined);
+  commit(20);
+  assert.equal(writes.history.length, 1);
+  writes.clear();
+  assert.equal(writes.imageAfter(view, removed), undefined);
 });
 
 const point: XtFileCondition = { kind: "file", path: "C:" + path, phase: "dma", direction: "write", offset: 0x1d8 };

@@ -135,8 +135,32 @@
       <div class="basic-controls" role="group" aria-label="Disk inspection view">
         <button type="button" data-disk-inspection="activity" aria-pressed="true">Activity</button>
         <button type="button" data-disk-inspection="files" aria-pressed="false">Files</button>
+        {% if fixed %}<button type="button" data-disk-inspection="writes" aria-pressed="false">C writes</button>{% endif %}
         <button type="button" data-disk-inspection="registers" aria-pressed="false">Registers</button>
       </div>
+      {% if fixed %}
+      <div data-disk-writes hidden>
+        <div class="basic-controls">
+          <label>Stop on <select data-xt-write-mode>
+            <option value="off">Off</option>
+            <option value="all">Every sector</option>
+            <option value="changed">Changed sectors</option>
+            <option value="sector">Sector number</option>
+          </select></label>
+          <input type="number" min="0" value="0" aria-label="Drive C sector number" data-xt-write-sector hidden>
+          <button type="button" data-xt-write-clear>Clear history</button>
+        </div>
+        <p data-xt-write-status class="lab-hint"></p>
+        <div data-xt-write-choice hidden>
+          <div class="basic-controls">
+            <select data-xt-write-select aria-label="Drive C sector write"></select>
+            <button type="button" data-xt-write-export>Export disk at this write</button>
+          </div>
+          <table class="lab-hardware-map" aria-label="Drive C sector at commit"><tbody data-xt-write-fields></tbody></table>
+        </div>
+        <details><summary>About sector writes</summary><p class="lab-hint">Physical sectors start at zero. The disk changes on the last DMA byte. A DOS call may flush other files too. RAM links show current memory. Export before restoring a checkpoint or changing disks.</p></details>
+      </div>
+      {% endif %}
       <div data-disk-activity>
         <div class="basic-controls"><span class="lab-hint" data-disk-filter></span><button type="button" data-disk-filter-clear hidden>Show all activity</button></div>
         <div class="basic-controls"><label><input type="checkbox" data-disk-recording checked> Record disk activity</label><button type="button" data-disk-clear>Clear activity</button></div>

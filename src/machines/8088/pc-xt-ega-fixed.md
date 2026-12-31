@@ -188,6 +188,70 @@ rename at `8719:014A` with the same `73` at image offset `$39048D`.
 Use **Show file byte** to inspect the file under its final name.
 Disable the watches before repeating the uninterrupted walkthrough.
 
+#### Interrupt the first save
+
+Restore the checkpoint at **Choose Save** and enter `xt.wri` again.
+In **DMA / disks → C writes** choose **Changed sectors** and run, or
+leave stops off and select an earlier write after pausing. **Sector
+number** takes a decimal sector from the start of the image, including
+the partition table at sector zero. **Every sector** also catches writes
+that leave all 512 bytes unchanged.
+
+The XT commits one sector when DMA channel 3 supplies its last byte.
+**Write the final s** is only 142 bytes into that transfer. Save a
+checkpoint there and run to sector 7298 to see the difference.
+**Export disk at this write** copies C as it stood just after the selected
+commit. It undoes later writes on the copy, even repeated writes to the
+same sector. The laboratory retains the latest 128 commits. Export before
+restoring a checkpoint or changing disks. Restore starts a new history
+and keeps the stop armed. RAM links show live memory.
+
+Count every commit starting at the dialog. Temporary names depend on
+timing. These results came from cold-booting each changed image.
+For the directory checks a test routine in RAM called DOS open, read
+and close just before DOS launched `COMMAND.COM`. Separate boots ran
+Executive and Write unchanged to check both published documents.
+
+| Write | Sector | What survived |
+|---|---|---|
+| 9 | 6644 | DOS opens `C:\WINDOWS\~WRI352C.TMP` as an empty file. |
+| 10 | 7298 | The first 512 document bytes are on disk. DOS still reads an empty file. |
+| 14, 15 | 20, 28 | FAT 1 allocates clusters 842 and 906 for the scratch file and document. FAT 2 catches up one write later. |
+| 16 | 7299 | The last 128 document bytes reach disk. The directory still reports zero bytes. |
+| 18 | 6644 | DOS reads all 640 bytes under the temporary name. |
+| 19 | 6644 | A rename publishes `XT.WRI` in the same slot. Double-clicking it in Executive reopens `Hello Dromaios`. |
+
+#### Replace XT.WRI
+
+At **Finish saving XT.WRI** stay in Write. Append `!` and run until it
+appears. Pause, send **Click** with movement (0,−19) in COM1 and run to
+**Open the File menu**. Save a checkpoint. Set a sector stop at 34,
+send **Click** (0,19) and run four times. Save another checkpoint when
+the inspector warns that two names share cluster 906.
+
+| Write after the menu | Sector | What survived |
+|---|---|---|
+| 1 | 6644 | Write creates `C:\WINDOWS\~WRI3906.TMP` for the revision. |
+| 6 | 34 | During rename, `C:\~WRI3917.TMP` and `C:\WINDOWS\XT.WRI` both open the original 640 bytes. |
+| 7 | 6644 | DOS removes the old slot at `$33E840`. Opening `XT.WRI` returns error 2, file not found. The root copy remains readable. |
+| 8 | 9410 | The exclamation mark reaches `$49848E` in cluster 1170. |
+| 9, 10 | 21, 29 | Each FAT marks cluster 1170 as the end of a chain. |
+| 13 | 9411 | The revised document's second sector reaches disk. |
+| 15 | 6644 | The new temporary file has all 640 bytes. `XT.WRI` is still missing. |
+| 16 | 6644 | The second rename publishes `XT.WRI` at `$33E860`. The original remains under its root name at this instant. |
+
+Set the sector stop to 6644. The next three stops are writes 7, 15 and
+16. Export each, restore the checkpoint at write 6 and repeat. Each pair
+should match byte for byte. At write 9 the FAT changes during the close
+of a different file. **During** identifies the active DOS call. Use the
+cluster and directory history to identify whose bytes reached disk.
+
+Cold-boot the write 16 export with A empty. Use **Find the saved document**
+and double-click as before, then go straight to **Read the reopened page**.
+The earlier disk byte stop still points into cluster 906. The 199 black
+pixels of the original letters are unchanged. The dot of the new `!`
+turns pixel (123,50) from white to black.
+
 ```json
 {
   "id": "windows-write",
@@ -242,14 +306,14 @@ Disable the watches before repeating the uninterrupted walkthrough.
       "title": "Write the final s",
       "execution": "C800:0774",
       "prepare": "Click the screen, type xt.wri and press Enter while paused. Run to this checkpoint.",
-      "observe": "DMA channel 3 has transferred $73 from RAM to C at $39048D. Inspect the transferred byte. Save a checkpoint called Saving XT while the sector is still in progress.",
+      "observe": "DMA channel 3 took $73 from RAM for $39048D. Save a checkpoint called Saving XT. The sector is still in progress. On replay choose DMA / disks → C writes and stop on sector 7298 to see it reach disk.",
       "event": { "kind": "dma", "channel": 3, "disk": { "offset": 3736717, "direction": "memory-to-disk", "value": 115 } }
     },
     {
       "title": "Finish saving XT.WRI",
       "execution": "0E9D:24DF",
       "prepare": "Continue without more input. Restore Saving XT and run to this stop again to compare.",
-      "observe": "The title now reads Write – XT.WRI. Export C. Mount the exported copy, leaving A empty.",
+      "observe": "The title now reads Write – XT.WRI. In C writes find the rename in slot 2 of sector 6644. For a replacement, append ! and save again while watching root sector 34. To reopen the original, export C now and mount the copy with A empty.",
       "expect": { "bytes": { "address": "10EAF", "value": "2E A1 1E 00 0B C0" }, "egaPixel": { "mode": "10h", "x": 316, "y": 13, "index": 7, "pins": 63 } }
     },
     {

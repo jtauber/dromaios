@@ -10,7 +10,7 @@ import { fat12Locate, inspectFat12Partition, readFat12File } from "../../../../s
 import { matchesXtEvent } from "../../../../site/interactive/xt-event-stops.js";
 import { createXtEgaFixedSession } from "../../../../site/interactive/xt-session.js";
 import { xtSoftwareSteps } from "../../../helpers/xt-software-guide.js";
-import { runToFileByte } from "./rom-file-stop.js";
+import { runToFileByte, runToSectors } from "./rom-file-stop.js";
 import { runInput, scanCodes } from "./rom-console.js";
 
 const { XT_BIOS_ROM, XT_BASIC_ROM, XT_EGA_ROM, XT_FIXED_ROM, XT_ULTIMA_IV_DISK } = process.env;
@@ -208,6 +208,13 @@ test("Ultima IV: recruit Iolo, win the bridge fight and recover a half-written D
   const first = finish();
   const completed = lab.machine.snapshot();
   lab.restore(checkpoint);
+  const [partyOnly, dated, monsters, both] = runToSectors(lab.machine, 1338, 2359, 1250, 2358);
+  assert.deepEqual(partyOnly!.subarray(sector, sector + partySize), partyBytes);
+  assert.deepEqual(partyOnly!.subarray(0x9c400, 0x9c500), dated!.subarray(0x9c400, 0x9c500));
+  assert.notDeepEqual(dated!.subarray(0x9c400, 0x9c500), monsters!.subarray(0x9c400, 0x9c500));
+  assert.deepEqual(monsters!.subarray(0x9c400, 0x9c500), both!.subarray(0x9c400, 0x9c500));
+  assert.equal(Buffer.compare(both!, first), 0);
+  lab.restore(checkpoint);
   const exported = finish();
   assert.deepEqual(lab.machine.snapshot(), completed);
   assert.deepEqual(exported, first);
@@ -222,11 +229,13 @@ test("Ultima IV: recruit Iolo, win the bridge fight and recover a half-written D
   assert.equal(half.fileOffset, 255);
   assert.deepEqual(Buffer.from(readFat12File(image, volume, half.entry)), partyBytes);
   assert.equal(sha256(partyBytes), "3c101ea75aff92ac6a60e9a1f7f0a7a70cb6ddf8918d4612e8a8a0313e6d3242");
-  const fresh = boot(exported).machine;
-  title(fresh);
-  reach(fresh, 1);
-  reach(fresh, 2, "j");
-  assert.deepEqual(roster(fresh), partyBytes);
-  reach(fresh, 8);
-  assert.deepEqual(roster(fresh).subarray(4, 86), partyBytes.subarray(4, 86));
+  for (const disk of [partyOnly!, exported]) {
+    const fresh = boot(disk).machine;
+    title(fresh);
+    reach(fresh, 1);
+    reach(fresh, 2, "j");
+    assert.deepEqual(roster(fresh), partyBytes);
+    reach(fresh, 8);
+    assert.deepEqual(roster(fresh).subarray(4, 86), partyBytes.subarray(4, 86));
+  }
 });

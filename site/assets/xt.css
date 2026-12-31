@@ -45,6 +45,11 @@
 .xt-laboratory .basic-controls [data-disk-inspection][aria-pressed=false] { background: #101c30; color: var(--ink); }
 .xt-laboratory .basic-controls [data-disk-inspection][aria-pressed=true] { background: #304e73; color: #eff6ff; }
 [data-disk-activity] .basic-controls label { display: inline-flex; align-items: center; gap: 6px; }
+[data-disk-writes] .basic-controls { align-items: center; margin: 6px 0; }
+[data-disk-writes] select { max-width: 100%; }
+[data-xt-write-sector] { width: 7em; }
+[data-xt-write-fields] th { text-align: left; vertical-align: top; }
+[data-xt-write-fields] td { white-space: normal; overflow-wrap: anywhere; }
 .xt-laboratory [data-dos-next], .xt-laboratory [data-dos-detail] { margin: .6rem 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .xt-laboratory .xt-dos-filename { display: flex; align-items: center; gap: 6px; margin: 6px 0; }
